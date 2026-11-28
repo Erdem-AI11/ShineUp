@@ -12,6 +12,12 @@ Shine Up is a desktop presentation editor and live presentation controller built
 - Control a live presentation across one or more displays
 - Use the interface in eight languages
 
+## Releases
+
+Download the latest version from [GitHub Releases](https://github.com/Erdem-AI11/ShineUp/releases/latest). GitHub provides a ZIP archive of the source for each release. The source version requires Python and PySide6 as described below.
+
+The project is in alpha. Releases are source-code snapshots and do not include a Windows installer yet.
+
 ## Requirements
 
 - Windows 10 or later
