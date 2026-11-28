@@ -10,6 +10,7 @@ import uuid
 from copy import deepcopy
 from PySide6.QtWidgets import QDialog
 import math
+import os
 import re
 import sys
 import shutil
@@ -38,11 +39,16 @@ APP_DIR = (
     if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parent
 )
-IMAGE_DIR = APP_DIR / "assets" / "images"
-PROJECTS_DIR = APP_DIR / "projects"
-MEDIA_DIR = APP_DIR / "assets" / "media"
-LIBRARY_DIR = APP_DIR / "library" / "slides"
-SETTINGS_FILE = APP_DIR / "settings.json"
+USER_DATA_DIR = (
+    Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ShineUp"
+    if getattr(sys, "frozen", False)
+    else APP_DIR
+)
+IMAGE_DIR = USER_DATA_DIR / "assets" / "images"
+PROJECTS_DIR = USER_DATA_DIR / "projects"
+MEDIA_DIR = USER_DATA_DIR / "assets" / "media"
+LIBRARY_DIR = USER_DATA_DIR / "library" / "slides"
+SETTINGS_FILE = USER_DATA_DIR / "settings.json"
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".bmp"}
 
 

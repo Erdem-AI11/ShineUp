@@ -14,9 +14,9 @@ Shine Up is a desktop presentation editor and live presentation controller built
 
 ## Releases
 
-Download the latest version from [GitHub Releases](https://github.com/Erdem-AI11/ShineUp/releases/latest). GitHub provides a ZIP archive of the source for each release. The source version requires Python and PySide6 as described below.
+Download the Windows 64-bit installer from [GitHub Releases](https://github.com/Erdem-AI11/ShineUp/releases/latest). Run `ShineUp-Setup-0.1.0-x64.exe` and follow the setup steps. The installer can add a Start menu shortcut and, if selected, a desktop shortcut.
 
-The project is in alpha. Releases are source-code snapshots and do not include a Windows installer yet.
+The project is in alpha. GitHub also provides source-code ZIP files for each release. The installer keeps user settings and presentations in the current Windows user's local app data folder.
 
 ## Requirements
 

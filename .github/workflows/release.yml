@@ -1,21 +1,58 @@
-name: Publish GitHub release
+name: Build and publish Shine Up release
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and update
+        required: true
+        default: v0.1.0-alpha.1
 
 permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  windows-installer:
+    runs-on: windows-latest
     steps:
-      - name: Check out tagged source
+      - name: Check out release source
         uses: actions/checkout@v4
-      - name: Publish release
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          choco install innosetup --yes --no-progress
+      - name: Build Windows application
+        shell: pwsh
+        run: >-
+          pyinstaller --noconfirm --clean --windowed --onedir
+          --name ShineUp --icon assets/ShineUp.ico
+          --add-data "assets;assets"
+          --hidden-import PySide6.QtMultimedia
+          --hidden-import PySide6.QtMultimediaWidgets
+          main.py
+      - name: Build Windows installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+        shell: pwsh
+      - name: Create or update GitHub release and upload installer
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create "$RELEASE_TAG" --title "Shine Up $RELEASE_TAG" --generate-notes --latest
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          gh release view "$env:RELEASE_TAG" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:RELEASE_TAG" --title "Shine Up $env:RELEASE_TAG" --generate-notes
+          }
+          gh release upload "$env:RELEASE_TAG" dist/ShineUp-Setup-0.1.0-x64.exe --clobber
+          gh release edit "$env:RELEASE_TAG" --latest
