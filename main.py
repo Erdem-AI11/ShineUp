@@ -35,7 +35,7 @@ from PySide6.QtGui import (
 # Keep writable project data alongside the application so a copied folder
 # remains portable between computers and drive letters.
 APP_DIR = (
-    Path(sys.executable).resolve().parent
+    Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
     if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parent
 )
