@@ -3,6 +3,7 @@ name: Build and publish Shine Up release
 on:
   push:
     tags:
+      - "build-*"
       - "v*"
   workflow_dispatch:
     inputs:
@@ -47,7 +48,7 @@ jobs:
       - name: Create or update GitHub release and upload installer
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.0-alpha.1') || github.ref_name }}
         shell: pwsh
         run: |
           gh release view "$env:RELEASE_TAG" 2>$null
