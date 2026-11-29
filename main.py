@@ -154,7 +154,7 @@ def add_choice(combo, key, value):
     combo.setItemData(combo.count() - 1, key, Qt.ItemDataRole.UserRole + 1)
 
 
-RELEASE = "0.1.0 Alpha 1"
+RELEASE = "0.1.0 Alpha 2"
 BRAND_DIR = APP_DIR / "assets" / "brand"
 
 
@@ -533,7 +533,7 @@ def studio_tool(parent, key, caption, callback):
     icon.fill(Qt.GlobalColor.transparent)
     painter = QPainter(icon)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(QPen(QColor(244, 244, 253), 1.8))
+    painter.setPen(QPen(QColor(135, 142, 154) if key == "home" else QColor(244, 244, 253), 1.8))
     if key == "pencil":
         painter.drawLine(5, 18, 17, 6)
         painter.drawLine(8, 20, 20, 8)
@@ -819,6 +819,30 @@ def page_tool_icon(index, color="#f6efff"):
         p.drawLine(7,12,11,16)
         p.drawLine(11,16,17,8)
     p.end()
+    return QIcon(pix)
+
+
+def music_action_icon(kind,color="#dce0e6"):
+    pix = QPixmap(48,48)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.scale(2,2)
+    painter.setPen(QPen(QColor(color),1.7,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+    if kind=="playlist":
+        for y in (5,10,15):
+            painter.drawLine(3,y,12,y)
+        painter.drawLine(18,7,18,18)
+        painter.drawLine(18,7,22,6)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(QRectF(14,17,4,3))
+    else:
+        painter.drawRoundedRect(QRectF(2,3,20,17),2,2)
+        painter.drawLine(14,7,14,15)
+        painter.drawLine(14,7,18,6)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(QRectF(10,14,4,3))
+    painter.end()
     return QIcon(pix)
 
 
@@ -1117,6 +1141,13 @@ def glyph_outline(item,scale=1.0,alpha=1.0):
     color = QColor(item.get("outline_color","#59356c"))
     color.setAlphaF(alpha)
     return QPen(color,width,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin)
+
+
+def resolved_text_alignment(item):
+    alignment = item.get("alignment", "center")
+    if alignment == "auto":
+        return "center"
+    return alignment
 
 
 class SlideCanvas(QWidget):
@@ -1460,7 +1491,7 @@ class SlideCanvas(QWidget):
         all_text.mergeCharFormat(fmt)
         block = QTextBlockFormat()
         block.setAlignment({"left": Qt.AlignmentFlag.AlignLeft, "right": Qt.AlignmentFlag.AlignRight}
-                           .get(item.get("alignment"), Qt.AlignmentFlag.AlignHCenter))
+                           .get(resolved_text_alignment(item), Qt.AlignmentFlag.AlignHCenter))
         line_height = QFontMetricsF(font).height()
         block.setLineHeight(max(line_height * 0.55, line_height + item.get("line_spacing", 0) * scale),
                             QTextBlockFormat.LineHeightTypes.FixedHeight.value)
@@ -1599,12 +1630,8 @@ class SlideCanvas(QWidget):
         white_contrast = 1.05 / (luminance + 0.05)
         black_contrast = (luminance + 0.05) / 0.05
         return QColor("#000000" if black_contrast >= white_contrast else "#FFFFFF")
-    def add_text(self, text, x, y, width, height, font_size):
-        if not text.strip():
-            return
-        self.push_history()
-
-        item = {
+    def text_item(self, text, x, y, width, height, font_size, alignment="center"):
+        return {
             "type": "text",
             "text": text,
             "x": x,
@@ -1616,7 +1643,7 @@ class SlideCanvas(QWidget):
             "font_family": "Segoe UI",
             "bold": False,
             "italic": False,
-            "alignment": "center",
+            "alignment": alignment,
             "underline": False,
             "strikeout": False,
             "opacity": 100,
@@ -1624,6 +1651,11 @@ class SlideCanvas(QWidget):
             "line_spacing": 0.0
         }
 
+    def add_text(self, text, x, y, width, height, font_size):
+        if not text.strip():
+            return
+        self.push_history()
+        item = self.text_item(text, x, y, width, height, font_size)
         self.items.append(item)
 
         # Keep the requested width and grow only when wrapped text needs it.
@@ -2176,7 +2208,7 @@ class SlideCanvas(QWidget):
             float(item.get("letter_spacing", 0.0))
         )
 
-        alignment_name = item.get("alignment", "center")
+        alignment_name = resolved_text_alignment(item)
         if alignment_name == "center":
             text_alignment = Qt.AlignmentFlag.AlignHCenter
         elif alignment_name == "right":
@@ -3131,11 +3163,11 @@ class LiveIconButton(QPushButton):
 
     def paintEvent(self,event):
         light = getattr(self.window(),"_theme_is_light",True)
-        fill,ink,edge = ("#f3edf7","#593368","#cfbed9") if light else ("#39313f","#f6eafa","#796785")
+        fill,ink,edge = ("#e9eaed","#33363d","#cdd0d6") if light else ("#2b2d32","#dce0e6","#45484f")
         if self.isChecked() or self.kind=="next":
-            fill,ink,edge = "#76498c","#ffffff","#aa86bb"
+            fill,ink,edge = "#685276","#f4f1f6","#685276"
         if not self.isEnabled():
-            fill,ink,edge = ("#f1eff2","#998f9c","#ded8e1") if light else ("#302c34","#948999","#514957")
+            fill,ink,edge = ("#f0f1f2","#989ca5","#e2e3e6") if light else ("#25272a","#7d828b","#34363b")
         elif self.underMouse():
             fill = QColor(fill).lighter(108).name()
         painter = QPainter(self)
@@ -3145,7 +3177,7 @@ class LiveIconButton(QPushButton):
         scale = 0.93 if self.isDown() else 1-0.09*pulse
         painter.scale(scale,scale)
         radius = self.width()/2-2
-        painter.setPen(QPen(QColor("#a87abb" if self.hasFocus() else edge),2 if self.hasFocus() else 1))
+        painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(fill))
         painter.drawEllipse(QPointF(0,0),radius,radius)
         painter.setPen(QPen(QColor(ink),2.2,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
@@ -3739,6 +3771,137 @@ class SlideMusic(QObject):
                 self.player.play()
 
 
+class SlidePlaylist(QDialog):
+    extensions = {".mp3",".wav",".m4a",".aac",".ogg",".flac",".opus",".wma",".aif",".aiff",".mp4",".webm"}
+
+    def __init__(self, owner, tracks, editable=False, single_track=False):
+        super().__init__(owner, Qt.Window)
+        self.setWindowTitle(msg("Slide music" if single_track else "Presentation music"))
+        self.single_track = single_track
+        self.resize(348,268)
+        self.tracks = deepcopy(tracks)
+        self.owner = owner
+        self.editable = editable
+        layout = QVBoxLayout(self)
+        self.rows = QListWidget()
+        self.rows.addItems([t.get("name",Path(t["path"]).name) for t in self.tracks])
+        layout.addWidget(self.rows)
+        controls = QHBoxLayout()
+        layout.addLayout(controls)
+        def button(label, callback):
+            b = QPushButton(label)
+            b.clicked.connect(callback)
+            controls.addWidget(b)
+            return b
+        if editable:
+            button("+",self.browse).setToolTip(msg("Choose music"))
+            button("−",self.remove).setToolTip(msg("Remove"))
+            button(str(msg("Apply")),self.accept)
+            self.setAcceptDrops(True)
+            self.rows.viewport().setAcceptDrops(False)
+        self.rows.setSelectionMode(QListWidget.SingleSelection)
+        if not editable:
+            self.audio = SlideMusic(self)
+            self.slider = QSlider(Qt.Horizontal)
+            self.slider.setAccessibleName(msg("Seek"))
+            self.slider.setEnabled(False)
+            layout.insertWidget(1,self.slider)
+            self.slider.sliderMoved.connect(self.seek)
+            self.slider.sliderReleased.connect(lambda:self.seek(self.slider.value()))
+            self.play = button("▶",self.toggle)
+            self.play.setAccessibleName(msg("Play / pause"))
+            button("−10 s",lambda:self.seek(max(0,self.slider.value()-10000)))
+            self.time = QLabel("0:00 / 0:00")
+            controls.addWidget(self.time)
+            controls.addStretch()
+            self.rows.itemClicked.connect(lambda item:self.start(self.rows.row(item)))
+            self.rows.itemActivated.connect(lambda item:self.start(self.rows.row(item)))
+            self.audio.failed.connect(lambda error:QMessageBox.warning(self,msg("Slide playlist"),error))
+            self.audio.playingChanged.connect(lambda playing:self.play.setText("Ⅱ" if playing else "▶"))
+            self.finished.connect(lambda _:self.audio.clear())
+        light = owner._theme_is_light
+        bg,card,ink,edge = ("#f6f7f8","#ffffff","#252830","#d9dce1") if light else ("#191b1f","#23262b","#e2e5eb","#373b42")
+        self.setStyleSheet(owner.borderless_buttons(f"QDialog {{background:{bg};}} QListWidget,QPushButton {{background:{card};color:{ink};border:1px solid {edge};border-radius:6px;padding:4px;}} QListWidget::item {{padding:5px;}} QLabel {{color:{ink};}}"))
+
+    def closeEvent(self,event):
+        if not self.editable:
+            self.audio.clear()
+        super().closeEvent(event)
+
+    def seek(self,position):
+        if self.audio.player and self.audio.player.isSeekable():
+            self.audio.player.setPosition(position)
+
+    def refresh_time(self,*_):
+        player = self.audio.player
+        position,duration = player.position(),max(0,player.duration())
+        self.slider.setRange(0,duration)
+        self.slider.setEnabled(player.isSeekable() and duration>0)
+        if not self.slider.isSliderDown():
+            self.slider.setValue(position)
+        def stamp(ms):
+            minutes,seconds = divmod(ms//1000,60)
+            return f"{minutes}:{seconds:02d}"
+        self.time.setText(f"{stamp(position)} / {stamp(duration)}")
+
+    def start(self,index):
+        if not 0 <= index < len(self.tracks):
+            return
+        track = self.tracks[index]
+        key = track["path"]
+        first = self.audio.player is None
+        self.audio.enter(key,{**track,"autoplay":True,"loop":False},self.owner.active_project_path)
+        if first:
+            self.audio.player.positionChanged.connect(self.refresh_time)
+            self.audio.player.durationChanged.connect(self.refresh_time)
+            self.audio.player.seekableChanged.connect(self.refresh_time)
+        self.audio.player.play()
+        self.refresh_time()
+
+    def toggle(self):
+        if self.audio.key is None and self.tracks:
+            index = max(0,self.rows.currentRow())
+            self.rows.setCurrentRow(index)
+            self.start(index)
+        else:
+            self.audio.toggle()
+
+    def append_paths(self,paths):
+        eligible = [p for p in map(Path,paths) if p.is_file() and p.suffix.lower() in self.extensions]
+        if self.single_track and eligible:
+            self.tracks.clear()
+            self.rows.clear()
+            eligible = eligible[:1]
+        for path in eligible:
+            self.tracks.append({"name":path.name,"path":str(path)})
+            self.rows.addItem(path.name)
+
+    def browse(self):
+        pattern = " ".join("*"+s for s in sorted(self.extensions))
+        filters = f"{msg('Audio files')} ({pattern});;{msg('All files')} (*)"
+        if self.single_track:
+            path,_ = QFileDialog.getOpenFileName(self,msg("Choose music"),str(Path.home()/"Downloads"),filters)
+            self.append_paths([path] if path else [])
+        else:
+            paths,_ = QFileDialog.getOpenFileNames(self,msg("Choose music"),str(Path.home()/"Downloads"),filters)
+            self.append_paths(paths)
+
+    def dragEnterEvent(self,event):
+        if self.editable and event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self,event):
+        if self.editable:
+            self.append_paths(url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile())
+            event.acceptProposedAction()
+
+    def remove(self):
+        index = self.rows.currentRow()
+        if index >= 0:
+            del self.tracks[index]
+            self.rows.takeItem(index)
+
+
 class OperatorNote(QTextEdit):
     def event(self,event):
         if event.type()==QEvent.ShortcutOverride and (event.text() or event.key() in (Qt.Key_Left,Qt.Key_Right,Qt.Key_PageUp,Qt.Key_PageDown)):
@@ -3843,6 +4006,41 @@ class StageAudio(QFrame):
             control.setEnabled(False)
 
 
+def transition_overlay(widget, style):
+    previous = getattr(widget,"_transition_layer",None)
+    if previous:
+        previous.hide()
+        previous.deleteLater()
+        widget._transition_layer = None
+    if style not in ("fade","slide") or not widget.isVisible():
+        return
+    old = widget.grab()
+    layer = QLabel(widget)
+    layer.setAttribute(Qt.WA_TransparentForMouseEvents)
+    layer.setPixmap(old)
+    layer.setGeometry(widget.rect())
+    widget._transition_layer = layer
+    layer.show()
+    if style == "fade":
+        effect = QGraphicsOpacityEffect(layer)
+        layer.setGraphicsEffect(effect)
+        animation = QPropertyAnimation(effect,b"opacity",layer)
+        animation.setStartValue(1.0)
+        animation.setEndValue(0.0)
+    else:
+        animation = QPropertyAnimation(layer,b"pos",layer)
+        animation.setStartValue(QPoint())
+        animation.setEndValue(QPoint(-widget.width(),0))
+    animation.setDuration(320)
+    animation.setEasingCurve(QEasingCurve.OutCubic)
+    def finish():
+        if widget._transition_layer is layer:
+            widget._transition_layer = None
+        layer.deleteLater()
+    animation.finished.connect(finish)
+    animation.start()
+
+
 class DesignPreview(QDialog):
     def __init__(self,editor,pages,start):
         super().__init__(editor)
@@ -3855,13 +4053,11 @@ class DesignPreview(QDialog):
         self.renderer.motion.changed.connect(self.render_frame)
         self.finished.connect(lambda _:self.renderer.motion.sync([]))
         self.pixmap = QPixmap()
-        self.music = SlideMusic(self)
-        self.music.failed.connect(lambda error:QMessageBox.warning(self,msg("Slide music"),error))
-        self.finished.connect(self.music.clear)
         self.show_page()
 
     def show_page(self):
-        self.music.enter(self.index,self.pages[self.index].get("music"),self.editor.active_project_path)
+        if self.editor.settings.get("animations_enabled",True):
+            transition_overlay(self,self.pages[self.index].get("transition"))
         page = self.pages[self.index]
         self.renderer.motion.sync([])
         self.renderer.items = page["items"]
@@ -3893,9 +4089,6 @@ class DesignPreview(QDialog):
                         clip.player.pause()
                     else:
                         clip.player.play()
-            return
-        if event.key()==Qt.Key_M:
-            self.music.toggle()
             return
         if event.key() in (Qt.Key.Key_Right,Qt.Key.Key_Space,Qt.Key.Key_PageDown):
             self.index = min(len(self.pages)-1,self.index+1)
@@ -4088,39 +4281,16 @@ class WorkspaceTabBar(QTabBar):
                 self.detachRequested.emit(index)
             menu.deleteLater()
 
-    def __init__(self):
-        super().__init__()
-        self.growth = 1.0
-        self.selection_animation = QVariantAnimation(self)
-        self.selection_animation.setDuration(240)
-        self.selection_animation.setStartValue(0.0)
-        self.selection_animation.setEndValue(1.0)
-        self.selection_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.selection_animation.valueChanged.connect(self.set_growth)
-        self.currentChanged.connect(self.animate_selection)
-    def set_growth(self, value):
-        self.growth = value
-        self.update()
-
-    def animate_selection(self, index):
-        self.selection_animation.stop()
-        if self.isVisible() and getattr(self.window(), "settings", {}).get("animations_enabled", True):
-            self.selection_animation.start()
-        else:
-            self.set_growth(1.0)
-
     def addTab(self, title):
         index = super().addTab(title)
         if index:
             button = QToolButton(self)
             button.setText("×")
-            button.setFixedSize(24, 24)
+            button.setFixedSize(22, 22)
             set_caption(button, "setAccessibleName", msg("Close tab"))
             set_caption(button, "setToolTip", msg("Close tab"))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setStyleSheet("QToolButton { color:#aeb4bd; background:transparent;"
-                                 " border:0; border-radius:4px; font: 14px 'Segoe UI'; padding:0; }"
-                                 "QToolButton:hover { background:#414449; color:#ffffff; }")
+            button.setObjectName("workspaceTabClose")
             side = QTabBar.ButtonPosition.RightSide
             self.setTabButton(index, side, button)
             def close():
@@ -4132,19 +4302,8 @@ class WorkspaceTabBar(QTabBar):
 
     def tabSizeHint(self, index):
         size = super().tabSizeHint(index)
-        size.setWidth(66 if self.tabData(index) == "__home__" or index == 0 else max(118, size.width()))
+        size.setWidth(66 if self.tabData(index) == "__home__" or index == 0 else max(112, min(216, size.width())))
         return size
-
-    def paintEvent(self,event):
-        super().paintEvent(event)
-        if self.currentIndex()<0 or self.growth>=1:
-            return
-        r = self.tabRect(self.currentIndex())
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(202,162,236,round(157*(1-self.growth))),2.3))
-        span = r.width()*(.12+.24*self.growth)
-        p.drawLine(QPointF(r.center().x()-span,r.bottom()-2),QPointF(r.center().x()+span,r.bottom()-2))
 
 
 LIVE_TAB = "__live_control__"
@@ -4187,6 +4346,7 @@ class StageOne(QMainWindow):
         set_ui_language(self.settings.get("language", "tr"))
         self.settings_default_color = QColor("#FFFFFF")
         self.active_project_path = None
+        self.project_playlist = []
 
         excluded_assets = {
             "shineuplogo.png", "s.png", "sparkle.jpeg", "s-before-sphere.png",
@@ -4257,7 +4417,16 @@ class StageOne(QMainWindow):
 
         if startup_progress:
             startup_progress(1)
+        from PySide6.QtCore import QStandardPaths
+        self.recovery_dir = Path(QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation)) / "ShineUp" / "Recovery"
+        self.recovery_paths = {}
+        self.recovery_last = {}
         self.build_interface(startup_progress)
+        self.recovery_timer = QTimer(self)
+        self.recovery_timer.timeout.connect(self.save_recovery_copy)
+        self.recovery_timer.start(15000)
+        if not secondary and not live_window:
+            QTimer.singleShot(500,self.recover_drafts)
         self.apply_theme()
         self.pages.currentChanged.connect(
             self.handle_page_changed
@@ -4355,7 +4524,7 @@ class StageOne(QMainWindow):
                             "QPushButton {text-align:left;border:0;padding:5px 8px;border-radius:5px;}"
                             "QPushButton:hover,QPushButton:focus {background:rgba(255,255,255,37);}")
         symbols = {"New presentation":"▤", "New slide":"⊞", "Save":"▣", "Home":"⌂",
-                   "All slides":"▦", "Live control":"▷", "Previous tab":"◁", "Next tab":"▹",
+                   "All slides":"▦", "Launch Slide":"▷", "Previous tab":"◁", "Next tab":"▹",
                    "Close tab":"×", "Close other tabs":"⊠", "Reopen closed tab":"↶",
                    "Center window":"⊙", "Default size":"▭", "Toggle full screen":"⛶",
                    "Help":"?", "Quit Shine Up":"⏻"}
@@ -4381,7 +4550,7 @@ class StageOne(QMainWindow):
         self.confirm_tab_close_action.toggled.connect(self.set_confirm_tab_close)
         edit.insertWidget(0, self.confirm_tab_close_action)
         group("View", [("Home", self.go_home), ("All slides", self.open_projects),
-                       ("Live control", self.open_live_control)])
+                       ("Launch Slide", self.open_live_control)])
         group("Tab", [("Previous tab", self.previous_workspace_tab), ("Next tab", self.next_workspace_tab),
                       ("Close tab", lambda: self.close_workspace_tab(self.workspace_tabs.currentIndex())),
                       ("Close other tabs", self.close_other_workspace_tabs),
@@ -4489,9 +4658,9 @@ class StageOne(QMainWindow):
             ("Text", "Click once to select an object. Double-click text or a shape to type inside it. Enter starts a new line. Esc ends editing and releases the selection."),
             ("Layers", "Ctrl-click objects to select several. Ctrl+G groups them and Ctrl+Shift+G ungroups them. Use the layer menu to change stacking order or unlock an object you cannot select on the slide."),
             ("Import media", "Import an image, GIF or video into the current slide. A background image must be 16:9, for example 1920 × 1080. For other proportions, import the picture as an object and resize it on the slide."),
-            ("Slide music", "Choose an audio file in the slide music settings. Set its volume and choose automatic or manual playback. For a video, use its playback controls to pause or seek."),
+            ("Slide music", "Add or remove tracks in the slide playlist. Play, pause or seek in Live Control."),
             ("Preview", "Preview starts at the first slide included in the presentation. Use the slide card menu to skip a draft. Export saves the current slide as a 1920 × 1080 PNG. Save the project to keep editing later."),
-            ("Live control", "Open Live Control and choose a saved presentation. Choose your monitor for the controls and the audience display for the slides. With one screen, choose the preview in Live Control. Use ← and → to change slides, H to freeze the output and B to switch blackout on or off."),
+            ("Launch Slide", "Open Live Control and choose a saved presentation. Choose your monitor for the controls and the audience display for the slides. With one screen, choose the preview in Live Control. Use ← and → to change slides, H to freeze the output and B to switch blackout on or off."),
             ("Timers", "Open the timer tools to add another stopwatch. Pause keeps the elapsed time. Lap records the current reading while the clock runs. Reset clears the time and laps for that stopwatch."),
             ("Recycle bin", "Double-click a project in All presentations to open it. To remove it, select it, press Delete and confirm. Restore it from the recycle bin if needed. Emptying the bin permanently deletes its contents."),
             ("Settings", "Open Settings with Ctrl+, to change language, theme or shortcuts. On the canvas, Ctrl+Z undoes an edit and Ctrl+D duplicates the selection. While typing, Ctrl+Z undoes typing. Ctrl+H opens this guide when shortcuts are enabled."),
@@ -4574,6 +4743,7 @@ class StageOne(QMainWindow):
     def _capture_editor_state(self):
         return {
             "project_path": str(self.active_project_path) if self.active_project_path else None,
+            "project_playlist": deepcopy(self.project_playlist),
             "slides": list(self.slides),
             "selected_index": self.selected_index,
             "design_pages": self.capture_design_page(),
@@ -4603,6 +4773,7 @@ class StageOne(QMainWindow):
     def _restore_editor_state(self, state):
         project_path = state.get("project_path")
         self.active_project_path = Path(project_path) if project_path and Path(project_path).is_dir() else None
+        self.project_playlist = deepcopy(state.get("project_playlist", []))
         self.slides = [Path(path) for path in state.get("slides", []) if Path(path).is_file()]
         self.selected_index = max(0, min(int(state.get("selected_index", 0)), max(0, len(self.slides) - 1)))
         self.slide_canvas.items = [dict(item) for item in state.get("canvas_items", [])]
@@ -4644,6 +4815,7 @@ class StageOne(QMainWindow):
         state = self._project_tab_states.setdefault(key, {})
         state.update({
             "page": self._active_project_view,
+            "project_playlist": deepcopy(self.project_playlist),
             "slides": list(self.slides),
             "selected_index": self.selected_index,
             "design_pages": self.capture_design_page(),
@@ -4697,6 +4869,7 @@ class StageOne(QMainWindow):
             self.slide_canvas.redo_stack = []
             manifest = self._project_manifest(folder)
             designs = manifest.get("design_pages") or [manifest.get("design",{})]
+            self.project_playlist = self.presentation_tracks(manifest)
             self.design_pages = []
             for number,design in enumerate(designs):
                 files = manifest.get("design_files",[])
@@ -4729,6 +4902,7 @@ class StageOne(QMainWindow):
             self.rebuild_slide_strip()
             return
         self.slides = [Path(path) for path in state["slides"] if Path(path).is_file()]
+        self.project_playlist = deepcopy(state.get("project_playlist", []))
         self.selected_index = max(0, min(int(state.get("selected_index", 0)), max(0, len(self.slides)-1)))
         self.slide_canvas.items = [dict(item) for item in state.get("canvas_items", [])]
         self.slide_canvas.selected = int(state.get("canvas_selected", -1))
@@ -4822,8 +4996,7 @@ class StageOne(QMainWindow):
         for button in (self.export_button, self.project_save_button):
             button.setVisible(current is self.create_page and not narrow)
         self.rail_stack.setVisible(rail is not None and self.rail_toggle.isChecked())
-        self.home_button.setVisible(not self.live_window)
-        self.tab_strip.setVisible(not self.live_window)
+        self.tab_strip.setVisible(True)
         if self.live_window:
             for button in [self.chrome_create, self.compact_menu, self.rail_toggle,
                            *self.presentation_menus, *self.chrome_options]:
@@ -4835,7 +5008,6 @@ class StageOne(QMainWindow):
         self.sync_navigation_rail()
         page = self.pages.currentWidget()
         if page is not self.create_page:
-            self.editor_music.clear()
             self.slide_canvas.motion.sync([])
         else:
             self.refresh_music_badge()
@@ -5064,39 +5236,9 @@ class StageOne(QMainWindow):
         if not self.title_strip.rect().contains(self.title_strip.mapFrom(self, point)):
             return False
         target = self.childAt(point)
-        return (target in (self.title_strip, self.window_name) or
+        return (target is self.title_strip or
                 (target is self.workspace_tabs and self.workspace_tabs.tabAt(
                     self.workspace_tabs.mapFrom(self, point)) < 0))
-
-    def maximized_title_event(self, widget, event):
-        kind = event.type()
-        if kind == QEvent.MouseButtonDblClick and event.button() == Qt.LeftButton:
-            if self.isMaximized() and self.is_title_background(self.mapFromGlobal(event.globalPosition().toPoint())):
-                self._title_press = None
-                self.showNormal()
-                return True
-        if kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
-            pos = event.globalPosition().toPoint()
-            if self.isMaximized() and not self.isFullScreen() and self.is_title_background(self.mapFromGlobal(pos)):
-                self._title_press = pos
-                return True
-        press = getattr(self, "_title_press", None)
-        if press is None:
-            return False
-        if kind in (QEvent.MouseButtonRelease, QEvent.UngrabMouse):
-            self._title_press = None
-        if kind != QEvent.MouseMove or not event.buttons() & Qt.LeftButton:
-            return False
-        pos = event.globalPosition().toPoint()
-        if (pos - press).manhattanLength() < QApplication.startDragDistance():
-            return True
-        anchor = self.mapFromGlobal(press)
-        fraction = min(1, max(0, anchor.x() / max(1,self.width())))
-        self._title_press = None
-        self.showNormal()
-        self.move(pos - QPoint(round(fraction * self.width()), anchor.y()))
-        self.windowHandle().startSystemMove()
-        return True
 
     def nativeEvent(self, event_type, message):
         if sys.platform == "win32" and hasattr(self, "title_strip"):
@@ -5124,15 +5266,14 @@ class StageOne(QMainWindow):
                             if (col,row) in hits:
                                 return True, hits[col,row]
                         if not self.isFullScreen() and self.is_title_background(point):
-                            # Maximized drags restore explicitly before handing the move to Windows.
-                            return True, 1 if self.isMaximized() else 2
+                            return True, 2  # HTCAPTION: Windows owns the entire drag, including restore.
         return super().nativeEvent(event_type, message)
 
     def closeEvent(self, event):
+        self.save_recovery_copy()
         self.projector_timer.stop()
         self.projector.close()
         self.end_live_session()
-        self.editor_music.clear()
         self.live_music.clear()
         super().closeEvent(event)
 
@@ -5162,6 +5303,7 @@ class StageOne(QMainWindow):
         self.workspace_tabs.setMovable(True)
         self.workspace_tabs.setDrawBase(False)
         self.workspace_tabs.setTabsClosable(True)
+        self.workspace_tabs.setAutoHide(True)
         self.workspace_tabs.setExpanding(False)
         self.workspace_tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.home_tab_index = self.workspace_tabs.addTab(msg('Home'))
@@ -5194,8 +5336,8 @@ class StageOne(QMainWindow):
             QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#presentationMenu {color:#353940;}
             QToolButton#presentationMenu::menu-indicator {image:none;width:0;}
             QToolButton#presentationMenu:hover,QToolButton#presentationMenu:focus {border:1px solid #777b82;}
-            QLabel#captionName {background:transparent;color:#d9dce1;font-size:11px;font-weight:650;padding-right:8px;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QLabel#captionName {color:#353940;}
+            QPushButton#captionName {background:transparent;color:#d9dce1;font-size:11px;font-weight:650;padding-right:8px;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QPushButton#captionName {color:#353940;}
             QToolButton#windowControl,QToolButton#windowClose {border:0;border-radius:0;background:transparent;color:#d9dce1;font-family:"Segoe MDL2 Assets";font-size:11px;}
             QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowControl,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose {color:#353940;}
             QToolButton#windowControl:hover {background:rgba(128,128,128,55);}
@@ -5219,12 +5361,15 @@ class StageOne(QMainWindow):
         chrome_row = QHBoxLayout(chrome)
         chrome_row.setContentsMargins(6, 2, 8, 2)
         chrome_row.setSpacing(5)
-        self.window_name = QLabel("SHINE UP")
+        self.window_name = QPushButton("SHINE UP")
+        self.window_name.setFlat(True)
+        self.window_name.setCursor(Qt.PointingHandCursor)
+        set_caption(self.window_name, "setToolTip", msg("Home"))
+        self.window_name.clicked.connect(self.open_workspace_home)
         self.window_name.setObjectName("captionName")
         self.menu_button.setFixedSize(42,32)
         chrome_row.addWidget(self.menu_button)
         chrome_row.addWidget(self.window_name)
-        self.home_button = studio_tool(chrome,"home","Home",self.open_workspace_home)
         self.chrome_create = self.make_button(msg("Create slide"), "chromeCreate", self.create_from_command_strip)
         self.chrome_create.setFocusPolicy(Qt.StrongFocus)
         self.chrome_create.setMinimumHeight(30)
@@ -5248,12 +5393,19 @@ class StageOne(QMainWindow):
             self.presentation_menus.append(button)
 
         add_menu("File", [
+            ("Recover draft", self.recover_drafts, False),
             ("New presentation", lambda: self.create_project(copy_current_slides=False), False),
             ("Open presentation", self.open_projects, False),
+            ("Presentation music", self.edit_playlist, True),
             ("Save project", self.save_design_project, True),
             ("Export", self.export_slide, True),
         ])
         add_menu("Slide", [
+            ("Add answer choices", self.add_answer_choices, True),
+            ("Add question", self.add_question, True),
+            ("Slide music", self.edit_slide_music, True),
+            ("Slide settings", self.slide_options, True),
+            ("Presentation palette", self.choose_deck_palette, True),
             ("New slide", self.insert_design_page, True),
             ("Duplicate", lambda: self.duplicate_design_page(self.design_index), True),
             ("Preview", self.preview_design, True),
@@ -5329,7 +5481,7 @@ class StageOne(QMainWindow):
                 self.window_controls.append(button)
                 chrome_row.addWidget(button)
 
-        for drag_surface in (chrome, self.window_name, self.workspace_tabs):
+        for drag_surface in (chrome, self.workspace_tabs):
             drag_surface.installEventFilter(self)
         shell = QWidget()
         shell.setObjectName("workspaceShell")
@@ -5346,20 +5498,22 @@ class StageOne(QMainWindow):
         self.tab_strip = QWidget(shell)
         self.tab_strip.setObjectName("documentTabStrip")
         self.tab_strip.setStyleSheet("""
-            QWidget#documentTabStrip {background:#191a1d;border-bottom:1px solid #303236;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] {background:#f7f8f9;border-bottom:1px solid #d9dce0;}
+            QWidget#documentTabStrip {background:#191a1d;border:0;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] {background:#f7f8f9;}
             QTabBar#workspaceTabs {background:transparent;border:0;}
-            QTabBar::tab {background:transparent;color:#aeb4bd;border:0;border-bottom:2px solid transparent;padding:6px 12px;margin:0;}
-            QTabBar::tab:selected {color:#e2e8f0;background:#25272b;border-bottom:2px solid #9b88b3;}
-            QTabBar::tab:hover:!selected {background:#202226;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab {color:#535963;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:selected {color:#252932;background:#e9ebee;}
+            QTabBar#workspaceTabs::tab {background:transparent;color:#acafb7;border:0;border-radius:6px;margin:3px 2px;padding:3px 9px;height:25px;}
+            QTabBar#workspaceTabs::tab:hover {background:#25272d;color:#e2e4e9;}
+            QTabBar#workspaceTabs::tab:selected {background:#34363e;color:#f0f0f3;font-weight:600;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab {color:#565964;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:hover {background:#ededf0;color:#31333a;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:selected {background:#dedfe5;color:#22252c;}
+            QToolButton#workspaceTabClose {background:transparent;color:#aaadb5;border:0;border-radius:4px;padding:0;font-size:15px;}
+            QToolButton#workspaceTabClose:hover {background:#494b54;color:white;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose {color:#555a64;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose:hover {background:#c8cbd2;color:#202228;}
         """)
         tab_row = QHBoxLayout(self.tab_strip)
-        tab_row.setContentsMargins(0, 0, 0, 0)
-        tab_row.setSpacing(0)
-        self.home_button.setFixedSize(58, 34)
-        tab_row.addWidget(self.home_button)
+        tab_row.setContentsMargins(8, 0, 8, 0)
         tab_row.addWidget(self.workspace_tabs, 1)
         self.workspace_tabs.setUsesScrollButtons(True)
         shell_layout.addWidget(self.tab_strip, 1, 0, 1, 2)
@@ -5420,17 +5574,29 @@ class StageOne(QMainWindow):
         self.hold_button = LiveIconButton("hold",msg("Hold: off"),self.toggle_hold)
         self.black_button = LiveIconButton("blackout",msg("Blackout: off"),self.toggle_blackout)
 
-        self.live_project_name = QLabel()
-        self.live_project_name.setTextFormat(Qt.PlainText)
-        self.live_project_name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
-        self.live_project_name.setObjectName("sectionTitle")
-        header_layout.addSpacing(6)
-        header_layout.addWidget(self.live_project_name,1)
+        self.clock_summary = QPushButton()
+        self.clock_summary.setObjectName("clockSummary")
+        self.clock_summary.setFixedSize(148,34)
+        set_caption(self.clock_summary,"setToolTip",msg("Timers"))
+        header_layout.addWidget(self.clock_summary)
+        self.clock_switch = QToolButton()
+        self.clock_switch.setFixedSize(34,34)
+        self.clock_switch.clicked.connect(lambda: self.toggle_live_stopwatch(self.stopwatches[0]))
+        header_layout.addWidget(self.clock_switch)
+        header_layout.addStretch()
         self.blackout_status = localized_widget(QLabel, msg("Blackout: active"))
         self.blackout_status.hide()
         header_layout.addWidget(self.blackout_status)
         header_layout.addWidget(self.hold_button)
         header_layout.addWidget(self.black_button)
+        self.playlist_launcher = QToolButton()
+        self.playlist_launcher.setObjectName("playlistLauncher")
+        self.playlist_launcher.setText("♫")
+        self.playlist_launcher.setFixedSize(34,34)
+        set_caption(self.playlist_launcher,"setToolTip",msg("Presentation music"))
+        self.playlist_launcher.clicked.connect(self.show_live_playlist)
+        self.playlist_launcher.hide()
+        header_layout.addWidget(self.playlist_launcher)
         root.addWidget(header)
 
         # MAIN WORKSPACE
@@ -5474,6 +5640,7 @@ class StageOne(QMainWindow):
         self.slide_list.setObjectName("liveQueue")
 
         self.slide_list.currentRowChanged.connect(self.select_slide)
+        self.slide_list.itemClicked.connect(lambda item: self.navigate_live(self.slide_list.row(item)))
         self.slide_list.orderChanged.connect(self.reorder_slides)
         self.slide_list.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu
@@ -5585,18 +5752,9 @@ class StageOne(QMainWindow):
             column.setContentsMargins(0, 8, 0, 0)
         utilities.addTab(timers_page, msg("Timers"))
         utilities.addTab(notes_page, msg("Operator note"))
-        summary = QHBoxLayout()
-        self.clock_summary = QPushButton()
-        self.clock_summary.setCheckable(True)
-        set_caption(self.clock_summary, "setToolTip", msg("Timers"))
-        self.clock_summary.toggled.connect(utilities.setVisible)
-        summary.addWidget(self.clock_summary, 1)
-        self.clock_switch = QToolButton()
-        self.clock_switch.clicked.connect(lambda: self.toggle_live_stopwatch(self.stopwatches[0]))
-        summary.addWidget(self.clock_switch)
-        next_layout.addLayout(summary)
-        next_layout.addWidget(utilities, 1)
-        utilities.hide()
+        self.clock_summary.clicked.connect(lambda: utilities.setCurrentWidget(timers_page))
+        utilities.setFixedHeight(230)
+        next_layout.addWidget(utilities)
         next_layout.addStretch()
         self.operator_note = OperatorNote()
         self.operator_note.setAcceptRichText(False)
@@ -5605,6 +5763,10 @@ class StageOne(QMainWindow):
         self.note_store = self.note_key = None
         self.operator_note.textChanged.connect(self.store_operator_note)
         self.operator_note.setMaximumHeight(16777215)
+        self.speaker_display = QTextEdit()
+        self.speaker_display.setReadOnly(True)
+        self.speaker_display.setAccessibleName(msg("Speaker notes"))
+        notes_layout.addWidget(self.speaker_display)
         notes_layout.addWidget(self.operator_note)
         timer_heading = QHBoxLayout()
         timer_heading.addStretch()
@@ -5710,14 +5872,14 @@ class StageOne(QMainWindow):
             QLabel#brandTitle {
                 color: #F4F7FC;
                 font-size: 23px;
-                font-weight: 900;
+                font-weight: 600;
                 letter-spacing: 3px;
                 background: transparent;
             }
 
             QLabel#brandSubtitle {
                 color: #8495AB;
-                font-size: 9px;
+                font-size: 12px;
                 font-weight: bold;
                 letter-spacing: 2px;
                 background: transparent;
@@ -5725,21 +5887,21 @@ class StageOne(QMainWindow):
 
             QLabel#sectionTitle {
                 color: #EAF0F8;
-                font-size: 13px;
-                font-weight: 800;
+                font-size: 14px;
+                font-weight: 600;
                 letter-spacing: 1px;
                 background: transparent;
             }
 
             QLabel#mutedText {
                 color: #8494A9;
-                font-size: 10px;
+                font-size: 12px;
                 background: transparent;
             }
 
             QLabel#smallTag {
                 color: #8DA4C0;
-                font-size: 9px;
+                font-size: 12px;
                 font-weight: bold;
                 letter-spacing: 1px;
                 background: transparent;
@@ -5753,7 +5915,7 @@ class StageOne(QMainWindow):
                 border: 1px solid #304B6A;
                 border-radius: 6px;
                 padding: 8px 12px;
-                font-size: 10px;
+                font-size: 12px;
                 font-weight: bold;
             }
 
@@ -5763,7 +5925,7 @@ class StageOne(QMainWindow):
                 border: 1px solid #285940;
                 border-radius: 6px;
                 padding: 8px 12px;
-                font-size: 10px;
+                font-size: 12px;
                 font-weight: bold;
             }
 
@@ -5773,28 +5935,28 @@ class StageOne(QMainWindow):
                 border: 1px solid #713B46;
                 border-radius: 5px;
                 padding: 6px 10px;
-                font-size: 9px;
+                font-size: 12px;
                 font-weight: bold;
                 letter-spacing: 1px;
             }
 
             QLabel#counterLabel {
                 color: #C5D3E5;
-                font-size: 11px;
+                font-size: 14px;
                 font-weight: bold;
                 background: transparent;
             }
 
             QLabel#nextSlideName {
                 color: #DCE6F3;
-                font-size: 11px;
+                font-size: 14px;
                 font-weight: bold;
                 background: transparent;
             }
 
             QLabel#infoText {
                 color: #AAB9CC;
-                font-size: 10px;
+                font-size: 12px;
                 background: transparent;
                 padding: 4px 0;
             }
@@ -5804,9 +5966,14 @@ class StageOne(QMainWindow):
                 border: none;
             }
 
+            QToolButton {
+                border: 0;
+                outline: 0;
+            }
+
             QPushButton {
                 border-radius: 7px;
-                font-size: 11px;
+                font-size: 14px;
                 font-weight: bold;
                 padding: 10px 14px;
                 min-height: 34px;
@@ -5893,20 +6060,30 @@ class StageOne(QMainWindow):
         header_host.setFixedHeight(150)
         header_grid = QGridLayout(header_host)
         header_grid.setContentsMargins(0, 0, 0, 0)
-        header_grid.setSpacing(0)
+        header_grid.setHorizontalSpacing(10)
+        header_grid.setVerticalSpacing(0)
         header_grid.setColumnStretch(0, 1)
         header_grid.setColumnStretch(1, 0)
+        header_grid.setColumnStretch(2, 1)
+        header_grid.setColumnStretch(3, 0)
         self.workshop_clip = QWidget(header_host)
         self.workshop_clip.setObjectName("workshopClip")
         self.workshop_clip.setStyleSheet("QWidget#workshopClip {background:transparent;border:0;}")
-        self.workshop_clip.setFixedSize(258,150)
-        header_grid.addWidget(self.workshop_clip,0,0,Qt.AlignLeft|Qt.AlignTop)
+        self.workshop_clip.setFixedSize(568,150)
+        self.workshop_clip.hide()
+        header_grid.addWidget(self.workshop_clip,0,1,Qt.AlignHCenter|Qt.AlignTop)
         self.workshop_motion = QVariantAnimation(self)
         self.workshop_motion.setDuration(610)
         self.workshop_motion.setEasingCurve(QEasingCurve.Type.InOutCubic)
         self.workshop_motion.valueChanged.connect(self.shape_workshop)
         self.workshop_width = 258
-        self.context_bar = QFrame(self.workshop_clip)
+        self.right_header_panel = QWidget(header_host)
+        self.right_header_panel.setObjectName("studioHeaderTools")
+        self.right_header_panel.setFixedWidth(340)
+        right_header_layout = QVBoxLayout(self.right_header_panel)
+        right_header_layout.setContentsMargins(0,0,0,0)
+        right_header_layout.setSpacing(6)
+        self.context_bar = QFrame(self.right_header_panel)
         self.context_bar.setObjectName("floatingTypographyBar")
         self.context_bar.setFixedSize(258,44)
         context_layout = QVBoxLayout(self.context_bar)
@@ -5931,7 +6108,10 @@ class StageOne(QMainWindow):
                 ("Compare slides",self.compare_slides),("Slide versions",self.slide_versions),
                 ("Find and replace",self.deck_replace),("Inspect presentation",self.inspect_deck),("Slide music",self.edit_slide_music),
                 ("Create text",self.arm_text_box))):
+            if title=="Slide music":
+                continue
             button = QToolButton()
+            button.setProperty("pageToolIcon",i)
             button.setFixedSize(32,32)
             button.setIcon(page_tool_icon(i))
             button.setIconSize(QSize(20,20))
@@ -5940,7 +6120,7 @@ class StageOne(QMainWindow):
             set_caption(button,"setAccessibleName",msg(title))
             button.setStyleSheet("QToolButton {background:rgb(83,60,105);border:0;border-radius:7px;} QToolButton:hover {background:rgb(117,75,148);}")
             button.clicked.connect(action)
-            tools_grid.addWidget(button,0,i,Qt.AlignLeft)
+            tools_grid.addWidget(button,0,i if i<5 else i-1,Qt.AlignLeft)
         tools_grid.setVerticalSpacing(4)
         tools_grid.setHorizontalSpacing(4)
         context_layout.addWidget(self.page_tools)
@@ -5983,12 +6163,29 @@ class StageOne(QMainWindow):
         self.preview_button = self.make_button(msg("Preview"),"secondary",self.preview_design)
         self.preview_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
         self.preview_button.setFixedSize(self.import_image_button.size())
-        actions = QVBoxLayout()
-        actions.setContentsMargins(6,0,0,0)
+        self.presentation_music_button = QToolButton()
+        self.slide_music_button = QToolButton()
+        for button,caption,kind,callback in (
+            (self.presentation_music_button,"Presentation music","playlist",self.edit_playlist),
+            (self.slide_music_button,"Slide music","slide",self.edit_slide_music),
+        ):
+            button.setFixedSize(34,32)
+            button.setIcon(music_action_icon(kind))
+            button.setIconSize(QSize(22,22))
+            set_caption(button,"setToolTip",msg(caption))
+            set_caption(button,"setAccessibleName",msg(caption))
+            button.clicked.connect(callback)
+        actions = QHBoxLayout()
+        actions.setContentsMargins(0,0,0,0)
         actions.setSpacing(6)
+        actions.addStretch()
         actions.addWidget(self.preview_button)
         actions.addWidget(self.import_image_button)
-        header_grid.addLayout(actions,0,1,Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignTop)
+        actions.addWidget(self.presentation_music_button)
+        actions.addWidget(self.slide_music_button)
+        right_header_layout.addLayout(actions)
+        right_header_layout.addWidget(self.context_bar,0,Qt.AlignRight|Qt.AlignTop)
+        header_grid.addWidget(self.right_header_panel,0,3,Qt.AlignRight|Qt.AlignTop)
         # The fixed property slot belongs to the canvas column.
 
         workspace = QHBoxLayout()
@@ -6126,8 +6323,6 @@ class StageOne(QMainWindow):
         self.editor_transport = VideoTransport(self.slide_canvas.motion,self.slide_canvas)
         self.slide_canvas.selectionChanged.connect(self.select_editor_video)
         self.slide_canvas.motion.tracksChanged.connect(lambda:self.select_editor_video(self.slide_canvas.selected))
-        self.editor_music = SlideMusic(self)
-        self.editor_music.failed.connect(lambda error:self.statusBar().showMessage(error,8000))
         bar = preview_panel.music_badge = QFrame(page)
         bar.setObjectName("editorMusicBar")
         bar.setFixedHeight(32)
@@ -6152,27 +6347,10 @@ class StageOne(QMainWindow):
         set_caption(note,"setAccessibleName",msg("Slide music"))
         note.clicked.connect(self.edit_slide_music)
         audio_row.addWidget(note)
-        self.editor_play = QToolButton()
-        self.editor_play.setText("▶")
-        self.editor_play.setFixedSize(22,21)
-        set_caption(self.editor_play,"setToolTip",msg("Play / pause music"))
-        set_caption(self.editor_play,"setAccessibleName",msg("Play / pause music"))
-        self.editor_play.clicked.connect(self.toggle_editor_music)
-        self.editor_music.playingChanged.connect(lambda playing:self.editor_play.setText("Ⅱ" if playing else "▶"))
-        audio_row.addWidget(self.editor_play)
         self.editor_track_label = QLabel()
         self.editor_track_label.setTextFormat(Qt.PlainText)
         self.editor_track_label.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
         audio_row.addWidget(self.editor_track_label,1)
-        self.editor_volume = QSlider(Qt.Horizontal)
-        self.editor_volume.setRange(0,100)
-        set_caption(self.editor_volume,"setAccessibleName",msg("Volume"))
-        set_caption(self.editor_volume,"setToolTip",msg("Volume"))
-        audio_row.addWidget(self.editor_volume,1)
-        self.editor_volume_label = QLabel()
-        self.editor_volume_label.setFixedWidth(36)
-        audio_row.addWidget(self.editor_volume_label)
-        self.editor_volume.valueChanged.connect(self.change_editor_volume)
         bar.hide()
         self.slide_canvas.imageRequested.connect(self.add_canvas_image)
         self.slide_canvas.backgroundRequested.connect(self.choose_slide_background)
@@ -6975,22 +7153,15 @@ class StageOne(QMainWindow):
         item = self.slide_canvas.items[index] if valid else None
         is_text = valid and item.get("type", "text") == "text"
         self.toolbar_slot.setVisible(is_text)
+        self.workshop_clip.setVisible(is_text)
         self.context_bar.setVisible(not is_text)
         self.refresh_tool_context(item)
         compact = not valid and not self.slide_canvas.selection_group and not self.slide_canvas.draw_tool
         width = 568 if is_text else 258 if compact else 366 if item and item.get("type")=="image" else 505
         self.context_bar.setFixedSize(width,44 if compact else 77)
-
-        self.shape_workshop(self.workshop_clip.width())
-        if width!=self.workshop_width:
-            self.workshop_width = width
-            self.workshop_motion.stop()
-            if self.settings.get("animations_enabled",True) and self.workshop_clip.isVisible():
-                self.workshop_motion.setStartValue(self.workshop_clip.width())
-                self.workshop_motion.setEndValue(width)
-                self.workshop_motion.start()
-            else:
-                self.shape_workshop(width)
+        self.right_header_panel.setFixedWidth(max(340,width if not is_text else 340))
+        if is_text:
+            self.shape_workshop(width)
 
         for widget in self.property_widgets:
             widget.setEnabled(is_text)
@@ -7053,7 +7224,7 @@ class StageOne(QMainWindow):
             f"{self.property_line_spacing.value() / 10:.1f} px"
         )
 
-        alignment = item.get("alignment", "left")
+        alignment = resolved_text_alignment(item)
         if alignment not in ("left", "center", "right"):
             alignment = "left"
         self.property_alignment = alignment
@@ -7103,9 +7274,7 @@ class StageOne(QMainWindow):
             return
 
         order = ("left", "center", "right")
-        current = self.slide_canvas.items[index].get(
-            "alignment", "left"
-        )
+        current = resolved_text_alignment(self.slide_canvas.items[index])
         if current not in order:
             current = "left"
 
@@ -7172,7 +7341,8 @@ class StageOne(QMainWindow):
         item["line_spacing"] = (
             self.property_line_spacing.value() / 10.0
         )
-        item["alignment"] = self.property_alignment
+        if self.sender() is self.property_alignment_button or item.get("alignment") != "auto":
+            item["alignment"] = self.property_alignment
 
         new_width_signature = (
             item["font_family"],
@@ -7314,11 +7484,11 @@ class StageOne(QMainWindow):
         animation.start()
     @staticmethod
     def page_metadata(page):
-        return {k:page[k] for k in ("master_id","follows","reference","versions","music","cue_id") if k in page}
+        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition") if k in page}
 
     @staticmethod
     def snapshot_page(page):
-        return {"music":deepcopy(page.get("music")),"items":[{**deepcopy(o),"color":QColor(o["color"]).name(QColor.NameFormat.HexArgb)} for o in page["items"]],
+        return {"slide_audio":deepcopy(page.get("slide_audio")),"playlist":deepcopy(page.get("playlist",[])),"music":deepcopy(page.get("music")),"items":[{**deepcopy(o),"color":QColor(o["color"]).name(QColor.NameFormat.HexArgb)} for o in page["items"]],
                 "background":page["background"].name(QColor.NameFormat.HexArgb),
                 "background_image":page.get("background_image",""),"skipped":page.get("skipped",False)}
 
@@ -7327,118 +7497,66 @@ class StageOne(QMainWindow):
         return {**data,"background":QColor(data["background"]),
                 "items":[{**deepcopy(o),"color":QColor(o["color"])} for o in data["items"]]}
 
+    @staticmethod
+    def presentation_tracks(manifest):
+        if "presentation_playlist" in manifest:
+            return deepcopy(manifest["presentation_playlist"])
+        tracks = []
+        seen = set()
+        for page in manifest.get("design_pages") or [manifest.get("design", {})]:
+            for track in [page.get("music"), *(page.get("playlist") or [])]:
+                if track and track.get("path") and track["path"] not in seen:
+                    tracks.append(deepcopy(track))
+                    seen.add(track["path"])
+        return tracks
+
+    def edit_playlist(self,checked=False,row=None):
+        dialog = SlidePlaylist(self,self.project_playlist,editable=True)
+        if dialog.exec() == QDialog.Accepted:
+            self.project_playlist = dialog.tracks
+        self.refresh_music_badge()
+        dialog.deleteLater()
+        self.save_recovery_copy()
+
     def edit_slide_music(self,checked=False,row=None):
-        self.editor_music.clear()
-        dialog,layout = self.tool_dialog("Slide music")
-        page = self.design_pages[self.design_index if row is None else row]
-        track = dict(page.get("music") or {})
-        sample = SlideMusic(dialog)
-        status = QLabel()
-        status.setWordWrap(True)
-        layout.addWidget(status)
-        def label():
-            status.setText(track.get("name") or str(msg("No music selected")))
-        label()
-        def browse():
-            from PySide6.QtCore import QDir,QStandardPaths,QUrl
-            locations = QStandardPaths.StandardLocation
-            folders = [QStandardPaths.writableLocation(location) for location in
-                       (locations.DesktopLocation,locations.DownloadLocation,locations.MusicLocation)]
-            start = getattr(self,"last_music_folder","")
-            if not QDir(start).exists() or not start:
-                start = next((f for f in folders if f and QDir(f).exists()),str(Path.home()))
-            picker = QFileDialog(dialog,msg("Choose music"),start)
-            picker.setFileMode(QFileDialog.ExistingFile)
-            picker.setNameFilters([f"{msg('Audio files')} (*.mp3 *.wav *.m4a *.aac *.ogg *.flac *.opus *.wma *.aif *.aiff *.mp4 *.webm *.mpeg *.mpg)",f"{msg('All files')} (*)"])
-            sidebar = picker.sidebarUrls()
-            for folder in folders:
-                url = QUrl.fromLocalFile(folder)
-                if folder and url not in sidebar:
-                    sidebar.append(url)
-            picker.setSidebarUrls(sidebar)
-            selected = picker.selectedFiles() if picker.exec() else []
-            picker.deleteLater()
-            if selected:
-                path = selected[0]
-                self.last_music_folder = str(Path(path).parent)
-                sample.clear()
-                track.update(path=path,name=Path(path).name)
-                label()
-        layout.addWidget(self.make_button(msg("Choose music"),"secondary",browse))
-        auto = playback_mode()
-        auto.setCurrentIndex(0 if track.get("autoplay",True) else 1)
-        loop = QCheckBox(msg("Loop on this slide"))
-        loop.setChecked(track.get("loop",False))
-        layout.addWidget(auto)
-        layout.addWidget(loop)
-        volume = QSlider(Qt.Horizontal)
-        volume.setRange(0,100)
-        volume.setValue(track.get("volume",70))
-        level = QLabel()
-        def volume_changed(value):
-            level.setText(f"{msg('Volume')} · {value}%")
-            if sample.player:
-                sample.output.setVolume(value/100)
-        volume_changed(volume.value())
-        volume.valueChanged.connect(volume_changed)
-        layout.addWidget(level)
-        layout.addWidget(volume)
-        def settings():
-            return {**track,"volume":volume.value(),"loop":loop.isChecked(),"autoplay":auto.currentIndex()==0}
-        def listen():
-            if track.get("path"):
-                sample.enter((track["path"],loop.isChecked()),{**settings(),"autoplay":False},self.active_project_path)
-                sample.toggle()
-        def remove():
-            sample.clear()
-            track.clear()
-            label()
-        sample.failed.connect(status.setText)
-        layout.addWidget(self.make_button(msg("Play / pause music"),"secondary",listen))
-        layout.addWidget(self.make_button(msg("Remove music"),"secondary",remove))
-        layout.addWidget(QLabel(msg("Press M to play or pause during preview.")))
-        layout.addWidget(self.make_button(msg("Apply"),"primary",dialog.accept))
-        dialog.finished.connect(sample.clear)
-        if dialog.exec():
-            page["music"] = settings() if track.get("path") else None
-            self.refresh_music_badge()
+        index = self.design_index if row is None else row
+        track = self.design_pages[index].get("slide_audio")
+        dialog = SlidePlaylist(self,[track] if track else [],editable=True,single_track=True)
+        if dialog.exec() == QDialog.Accepted:
+            self.design_pages[index]["slide_audio"] = dialog.tracks[0] if dialog.tracks else None
+        dialog.deleteLater()
+        self.refresh_music_badge()
+        self.save_recovery_copy()
 
-    def change_editor_volume(self,value):
-        page = self.design_pages[self.design_index]
-        if page.get("music"):
-            page["music"] = {**page["music"],"volume":value}
-            self.editor_volume_label.setText(f"{value}%")
-            if self.editor_music.player:
-                self.editor_music.output.setVolume(value/100)
+    def show_live_playlist(self):
+        panel = getattr(self,"playlist_window",None)
+        if panel is None and self.project_playlist:
+            panel = self.playlist_window = SlidePlaylist(self,self.project_playlist)
+        if panel:
+            panel.showNormal()
+            panel.raise_()
+            panel.activateWindow()
 
-    def toggle_editor_music(self):
-        track = self.design_pages[self.design_index].get("music")
-        if not track:
-            return
-        self.editor_music.enter((self.design_index,track["path"]),{**track,"autoplay":False},self.active_project_path)
-        self.editor_music.toggle()
+    def close_live_playlist(self):
+        self.playlist_launcher.hide()
+        panel = getattr(self,"playlist_window",None)
+        if panel:
+            panel.close()
+            panel.deleteLater()
+            self.playlist_window = None
 
     def refresh_music_badge(self):
-        self.editor_music.clear()
-        track = self.design_pages[self.design_index].get("music") or {}
-        badge = self.preview_panel.music_badge
-        self.music_clearance.setVisible(bool(track.get("path")))
-        badge.setVisible(bool(track.get("path")))
-        if track.get("path"):
-            if self.pages.currentWidget() is getattr(self,"create_page",None):
-                self.editor_music.enter((self.design_index,track["path"]),track,self.active_project_path)
-            value = max(0,min(100,track.get("volume",70)))
-            blocked = self.editor_volume.blockSignals(True)
-            self.editor_volume.setValue(value)
-            self.editor_volume.blockSignals(blocked)
-            self.editor_volume_label.setText(f"{value}%")
-            self.editor_track_label.setText(track.get("name") or Path(track["path"]).stem)
-            badge.setToolTip(f"{msg('Slide music')} · {track.get('name') or Path(track['path']).name}")
-            self.preview_panel.place_music_badge()
+        self.music_clearance.hide()
+        self.preview_panel.music_badge.hide()
+        track = self.design_pages[self.design_index].get("slide_audio")
+        self.slide_music_button.setProperty("hasMusic",bool(track))
+        self.slide_music_button.setToolTip(str(msg("Slide music")) + (f" · {track['name']}" if track and track.get("name") else ""))
 
     @staticmethod
     def load_motion_paths(design,folder):
         for page in [design,*[v["page"] for v in design.get("versions",[])]]:
+            if page.get("slide_audio"):
+                page["slide_audio"]["path"] = str(music_path(page["slide_audio"],folder))
             for item in page.get("items",[]):
                 if motion_item(item):
                     path = Path(item["path"])
@@ -7482,6 +7600,15 @@ class StageOne(QMainWindow):
     def store_page_music(self,design,folder,stored):
         import tempfile
         for state in [design,*[v["page"] for v in design.get("versions",[])]]:
+            if state.get("slide_audio"):
+                wrapper = {"music":state["slide_audio"]}
+                self.store_page_music(wrapper,folder,stored)
+                state["slide_audio"] = wrapper["music"]
+            if state.get("playlist"):
+                for entry in state["playlist"]:
+                    wrapper = {"music":entry}
+                    self.store_page_music(wrapper,folder,stored)
+                    entry["path"] = wrapper["music"]["path"]
             track = state.get("music")
             if not track:
                 continue
@@ -7873,7 +8000,7 @@ class StageOne(QMainWindow):
         skip.setChecked(self.design_pages[row].get("skipped",False))
         chosen = menu.exec(self.slide_strip.viewport().mapToGlobal(point))
         if chosen==music:
-            self.edit_slide_music(row=row)
+            self.edit_playlist(row=row)
         elif chosen==duplicate:
             self.duplicate_design_page(row)
         elif chosen==reference:
@@ -7898,8 +8025,108 @@ class StageOne(QMainWindow):
         self.rebuild_slide_strip()
         self.cue_new_slide()
 
+    def save_recovery_copy(self):
+        if QApplication.activeModalWidget() or self.pages.currentWidget() is not self.create_page or not self.design_pages:
+            return
+        key = str(self._active_workspace_tab_data)
+        path = self.recovery_paths.setdefault(key, self.recovery_dir / (uuid.uuid4().hex + ".json"))
+        pages = [self.page_metadata(p) | self.snapshot_page(p) for p in self.capture_design_page()]
+        data = json.dumps({"title":self.workspace_tabs.tabText(self.workspace_tabs.currentIndex()),
+                           "index":self.design_index, "pages":pages,
+                           "presentation_playlist":self.project_playlist,
+                           "folder":str(self.active_project_path or "")}, ensure_ascii=False,
+                          default=lambda value: value.name(QColor.HexArgb) if isinstance(value,QColor) else str(value)).encode()
+        if self.recovery_last.get(key) == data:
+            return
+        from PySide6.QtCore import QSaveFile, QIODevice
+        try:
+            self.recovery_dir.mkdir(parents=True, exist_ok=True)
+            out = QSaveFile(str(path))
+            if not out.open(QIODevice.WriteOnly) or out.write(data)!=len(data) or not out.commit():
+                raise OSError(out.errorString())
+            self.recovery_last[key] = data
+        except OSError as error:
+            self.statusBar().showMessage(str(error), 5000)
+
+    def recover_drafts(self):
+        for path in sorted(self.recovery_dir.glob("*.json")):
+            if path in self.recovery_paths.values():
+                continue
+            try:
+                draft = json.loads(path.read_text(encoding="utf8"))
+                pages = [self.unpack_page(p) for p in draft["pages"]]
+                index = int(draft["index"])
+                page = pages[index]
+            except (ValueError, KeyError, IndexError, TypeError, OSError):
+                continue
+            if QMessageBox.question(self,msg("Recover draft"),str(draft["title"]) + " — " + str(msg("Recover draft"))+"?") != QMessageBox.Yes:
+                continue
+            folder = draft.get("folder")
+            self.create_scratch_tab({"design_pages":pages,"design_index":index,"canvas_items":page["items"],
+                "canvas_background":page["background"],"canvas_background_image":page.get("background_image",""),
+                "project_playlist":draft.get("presentation_playlist",self.presentation_tracks({"design_pages":pages})),
+                "project_path":None},title=draft["title"])
+            if folder and Path(folder).is_dir():
+                for p in pages:
+                    self.load_motion_paths(p,Path(folder))
+                    for entry in p.get("playlist",[]):
+                        entry["path"] = str(music_path(entry,Path(folder)))
+                    track = p.get("music")
+                    if track and track.get("path"):
+                        track["path"] = str(music_path(track,Path(folder)))
+                for entry in self.project_playlist:
+                    entry["path"] = str(music_path(entry,Path(folder)))
+                self.show_design_page(index)
+            self.recovery_paths[str(self._active_workspace_tab_data)] = path
+
+    def slide_options(self):
+        dialog, layout = self.tool_dialog("Slide settings")
+        page = self.design_pages[self.design_index]
+        layout.addWidget(localized_widget(QLabel,msg("Speaker notes")))
+        notes = QTextEdit()
+        notes.setAcceptRichText(False)
+        notes.setPlainText(page.get("speaker_notes",""))
+        notes.setMinimumHeight(110)
+        layout.addWidget(notes)
+        layout.addWidget(localized_widget(QLabel,msg("Transition")))
+        transition = QComboBox()
+        for label,value in (("None","none"),("Fade","fade"),("Slide left","slide")):
+            add_choice(transition,label,value)
+        transition.setCurrentIndex(max(0,transition.findData(page.get("transition","none"))))
+        layout.addWidget(transition)
+        save = self.make_button(msg("Apply"),"primary",dialog.accept)
+        layout.addWidget(save,0,Qt.AlignRight)
+        if dialog.exec():
+            self.design_pages[self.design_index].update(speaker_notes=notes.toPlainText(),transition=transition.currentData())
+            self.save_recovery_copy()
+
+    def choose_deck_palette(self):
+        dialog, layout = self.tool_dialog("Presentation palette")
+        palettes = (("Graphite","#191d24","#f4f5f7","#9aaee2"),("Paper","#faf7f1","#262923","#ae503d"),
+                    ("Ocean","#0d3040","#f1f8f6","#61c9bb"),("Lavender","#f4effa","#30233e","#8158a1"))
+        for title,bg,ink,accent in palettes:
+            icon = QPixmap(78,22)
+            painter = QPainter(icon)
+            for i,color in enumerate((bg,ink,accent)):
+                painter.fillRect(i*26,0,26,22,QColor(color))
+            painter.end()
+            button = self.make_button(msg(title),"secondary",lambda checked=False, palette=(bg,ink,accent): (dialog.setProperty("paletteChoice",list(palette)),dialog.accept()))
+            button.setIcon(QIcon(icon))
+            button.setIconSize(icon.size())
+            layout.addWidget(button)
+        if dialog.exec():
+            bg,ink,accent = dialog.property("paletteChoice")
+            for page in self.design_pages:
+                page["background"] = QColor(bg)
+                for item in page["items"]:
+                    kind = item.get("type","text")
+                    if kind in ("text","shape","line"):
+                        item["color"] = QColor(ink if kind=="text" else accent)
+            self.show_design_page(self.design_index)
+            self.rebuild_slide_strip()
+            self.save_recovery_copy()
+
     def preview_design(self):
-        self.editor_music.clear()
         self.slide_canvas.finish_inline_edit()
         pages = self.capture_design_page()
         visible = [i for i,page in enumerate(pages) if not page.get("skipped")]
@@ -8000,6 +8227,106 @@ class StageOne(QMainWindow):
         self.projector.hide()
         self.animate_page_entry(self.create_page)
         self.slide_canvas.update()
+
+    def add_answer_choices(self):
+        dialog, layout = self.tool_dialog("Add answer choices")
+        fields = []
+        for letter in "ABCDE":
+            row = QHBoxLayout()
+            row.addWidget(QLabel(letter + ")"))
+            field = QLineEdit()
+            field.setAccessibleName(letter + ")")
+            row.addWidget(field)
+            layout.addLayout(row)
+            fields.append(field)
+        add = self.make_button(msg("Add answer choices"), "primary", dialog.accept)
+        layout.addWidget(add, 0, Qt.AlignRight)
+        add.setEnabled(False)
+        for field in fields:
+            field.textChanged.connect(lambda _: add.setEnabled(any(f.text().strip() for f in fields)))
+        fields[0].setFocus()
+        if not dialog.exec():
+            return
+        values = [field.text().strip() for field in fields if field.text().strip()]
+        canvas = self.slide_canvas
+        choices = [canvas.text_item(f"{chr(65+i)}) {value}", 180, 0, 600, 50, 32, "left")
+                   for i,value in enumerate(values)]
+        if not choices:
+            return
+        for item in choices:
+            item["h"] = canvas.required_text_height(item)
+        height = sum(item["h"] for item in choices) + 8*(len(choices)-1)
+        if height > 540:
+            QMessageBox.information(self, msg("Add answer choices"), msg("Choices exceed slide height"))
+            return
+        y = (540-height)/2
+        canvas.push_history()
+        canvas.release_selection()
+        for item in choices:
+            item["y"] = y
+            y += item["h"] + 8
+            canvas.items.append(item)
+        canvas.set_selection([len(canvas.items)-len(choices)])
+        canvas.update()
+        self.refresh_layer_list()
+        self.queue_thumbnail()
+
+    def add_question(self):
+        dialog, layout = self.tool_dialog("Add question")
+        layout.addWidget(localized_widget(QLabel, msg("Question")))
+        prompt = QLineEdit()
+        prompt.setAccessibleName(msg("Question"))
+        layout.addWidget(prompt)
+        fields = []
+        for letter in "ABCDE":
+            row = QHBoxLayout()
+            row.addWidget(QLabel(letter + ")"))
+            field = QLineEdit()
+            field.setAccessibleName(letter + ")")
+            row.addWidget(field)
+            layout.addLayout(row)
+            fields.append(field)
+        hint = localized_widget(QLabel, msg("Enter a question and at least two answers"))
+        layout.addWidget(hint)
+        canvas = self.slide_canvas
+
+        def insert():
+            answers = [f.text().strip() for f in fields if f.text().strip()]
+            title = canvas.text_item(prompt.text().strip(), 96, 0, 768, 50, 38, "left")
+            title["bold"] = True
+            items = [title]
+            for i, answer in enumerate(answers):
+                items.append(canvas.text_item(f"{chr(65+i)}) {answer}",96,0,768,50,30,"left"))
+            y = 0
+            for idx,item in enumerate(items):
+                item["h"] = canvas.required_text_height(item)
+                item["y"] = y
+                y += item["h"] + (20 if idx == 0 else 6)
+            height = y - 6
+            if height > 508:
+                hint.setText(msg("Shorten the question or answers"))
+                return
+            canvas.push_history()
+            canvas.release_selection()
+            first = len(canvas.items)
+            for item in items:
+                item["y"] += (540-height)/2
+            canvas.items.extend(items)
+            canvas.set_selection([first])
+            canvas.update()
+            self.refresh_layer_list()
+            self.queue_thumbnail()
+            dialog.accept()
+
+        add = self.make_button(msg("Add question"), "primary", insert)
+        layout.addWidget(add,0,Qt.AlignRight)
+        def validate():
+            add.setEnabled(bool(prompt.text().strip()) and sum(bool(f.text().strip()) for f in fields)>=2)
+        for field in [prompt,*fields]:
+            field.textChanged.connect(validate)
+        validate()
+        prompt.setFocus()
+        dialog.exec()
 
     def arm_text_box(self):
         self.slide_canvas.release_selection()
@@ -8592,7 +8919,7 @@ class StageOne(QMainWindow):
             QMessageBox.warning(self, msg('Save error'), str(error))
 
     def build_live_project_picker_page(self):
-        page,root = self.library_page("Live control", with_rail=True)
+        page,root = self.library_page("Launch Slide", with_rail=True)
         title = localized_widget(QLabel,msg("Choose a presentation"))
         title.setObjectName("homeSection")
         root.addWidget(title)
@@ -8720,7 +9047,7 @@ class StageOne(QMainWindow):
         item = self.live_project_list.currentItem()
         if item is None:
             QMessageBox.information(
-                self, msg('Live control'), msg('Select a presentation first.')
+                self, msg('Launch Slide'), msg('Select a presentation first.')
             )
             return
         self.open_live_project_item(item)
@@ -8729,7 +9056,7 @@ class StageOne(QMainWindow):
         item = self.project_list.currentItem()
         if item is None:
             QMessageBox.information(
-                self, msg('Live control'), msg('Select a presentation first.')
+                self, msg('Launch Slide'), msg('Select a presentation first.')
             )
             return
         self.open_live_project_item(item)
@@ -8850,13 +9177,35 @@ class StageOne(QMainWindow):
 
         return rule_pattern.sub(convert_rule, stylesheet)
 
+    @staticmethod
+    def borderless_buttons(stylesheet):
+        if "Button" not in stylesheet:
+            return stylesheet
+        def restyle(match):
+            selectors,body = match.groups()
+            buttons,others = [],[]
+            for selector in selectors.split(","):
+                (buttons if re.search(r"Q(?:Push|Tool|Abstract)Button",selector) else others).append(selector)
+            if not buttons:
+                return match.group(0)
+            clean = re.sub(r"(?i)(?<![\w-])(?:border(?:-(?:top|right|bottom|left))?(?:-(?:width|style|color))?|outline)\s*:[^;{}]*;?", "", body)
+            clean = ";".join(part.strip() for part in clean.split(";") if part.strip())
+            result = ",".join(others)+"{"+body+"}" if others else ""
+            return result + ",".join(buttons)+"{"+clean+";border:0;outline:0;}"
+        return re.sub(r"([^{}]+)\{([^{}]*)\}",restyle,stylesheet)
+
     def _scaled_stylesheet(self, stylesheet):
+        stylesheet = self.borderless_buttons(stylesheet)
         factor = max(50, min(100, int(self.settings.get("ui_scale", 100)))) / 100.0
         return re.sub(r"font-size\s*:\s*(\d+(?:\.\d+)?)(px|pt)", lambda m: f"font-size: {max(7, float(m.group(1))*factor):.1f}{m.group(2)}", stylesheet, flags=re.I)
 
     def style_studio_actions(self,light):
         fill,ink,edge,hover = (("#f3f4f5","#363a40","#c9cdd2","#e5e8ea") if light else
                                ("#282a2d","#e2e8f0","#494c52","#323438"))
+        for button in (self.presentation_music_button,self.slide_music_button):
+            button.setStyleSheet(f"QToolButton {{background:{fill};color:{ink};border:0;border-radius:6px;padding:0;}} QToolButton:hover {{background:{hover};}}")
+        self.presentation_music_button.setIcon(music_action_icon("playlist",ink))
+        self.slide_music_button.setIcon(music_action_icon("slide",ink))
         for button,kind in ((self.preview_button,"preview"),(self.import_image_button,"import"),(self.project_save_button,"save")):
             primary = kind=="save"
             button.setStyleSheet(f"QPushButton {{background:{'#744986' if primary else fill};color:{'white' if primary else ink};border:1px solid {edge};border-radius:6px;padding:3px 10px;font-weight:600;}} QPushButton:hover {{background:{'#845598' if primary else hover};border-color:{edge};}} QPushButton:pressed {{background:{hover};color:{ink};}}")
@@ -8935,7 +9284,7 @@ class StageOne(QMainWindow):
         """)
         for index, button in enumerate(self.page_tools.findChildren(QToolButton)):
             button.setStyleSheet(buttons)
-            button.setIcon(page_tool_icon(index, ink))
+            button.setIcon(page_tool_icon(button.property("pageToolIcon"), ink))
         for button, kind in zip(self.dock_tools, [*SHAPES, *PENS, *LINES]):
             button.setIcon(workshop_icon(kind, ink))
         self.bottom_dock.setStyleSheet(f"""
@@ -9054,7 +9403,7 @@ class StageOne(QMainWindow):
             live_style = f"""
                 QWidget#liveDesk {{background:{background};color:{ink};}}
                 QFrame#header,QFrame#controlDeck,QFrame#panel {{background:transparent;border:0;}}
-                QFrame#header,QFrame#slideShelf {{border:0;border-bottom:1px solid {edge};}}
+                QFrame#header,QFrame#slideShelf {{border:0;}}
                 QFrame#slideShelf {{border-bottom:0;border-top:1px solid {edge};}}
                 QLabel {{color:{ink};background:transparent;}}
                 QLabel#brandTitle,QLabel#sectionTitle,QLabel#counterLabel {{color:{ink};font-weight:700;}}
@@ -9064,23 +9413,38 @@ class StageOne(QMainWindow):
                 QListWidget#liveQueue::item {{color:{ink};background:{surface};border:1px solid {edge};border-radius:7px;padding:5px;}}
                 QListWidget#liveQueue::item:hover {{background:{hover};}}
                 QListWidget#liveQueue::item:selected {{background:{hover};color:{ink};border-color:{edge};}}
-                QFrame#stopwatchCard {{background:{background};border:1px solid {edge};border-radius:8px;}}
+                QFrame#stopwatchCard {{background:{surface};border:0;border-radius:8px;}}
                 QFrame#stopwatchCard QLabel {{color:{ink};background:transparent;}}
-                QTabWidget::pane {{border:0;background:{surface};}}
-                QTabBar::tab {{background:{surface};color:{muted};padding:6px 9px;border-bottom:2px solid transparent;}}
-                QTabBar::tab:selected {{color:{ink};border-bottom-color:#9986ac;}}
+                QTabWidget::pane {{border:0;background:transparent;}}
+                QTabBar::tab {{background:transparent;color:{muted};padding:7px 10px;border:0;border-radius:6px;}}
+                QTabBar::tab:selected {{background:{hover};color:{ink};}}
                 QLabel#clockDigits {{font:600 20px "Consolas";color:{ink};}}
-                QPushButton#clockControl {{background:{hover};color:{ink};border:0;border-radius:5px;padding:2px;font-size:11px;}}
-                QPushButton#clockControl:hover {{border:1px solid {muted};}}
+                QPushButton#clockSummary {{font:500 18px "Consolas";background:transparent;color:{ink};border:0;padding:0;min-height:0;}}
+                QPushButton#clockControl {{background:{hover};color:{ink};border:0;border-radius:6px;padding:3px;font-size:12px;font-weight:500;}}
+                QPushButton#clockControl:hover {{background:{edge};}}
                 QPushButton#clockControl:disabled {{color:{muted};background:{background};}}
                 QFrame#stopwatchCard QListWidget {{background:{surface};color:{ink};border:0;border-radius:5px;}}
-                QPushButton {{background:{surface};color:{ink};border:1px solid {edge};border-radius:8px;padding:5px 12px;}}
+                QPushButton,QToolButton#playlistLauncher {{background:{surface};color:{ink};border:0;border-radius:7px;padding:5px 12px;font-size:12px;}}
+                QToolButton {{background:{surface};color:{ink};border:0;border-radius:7px;padding:5px;font-size:12px;}}
+                QToolButton:hover {{background:{hover};}}
                 QPushButton:hover {{background:{hover};}}
-                QPushButton#primary,QPushButton:checked {{background:#724787;color:white;border-color:#825c94;}}
+                QToolButton#playlistLauncher:hover {{background:{hover};}}
+                QToolButton#playlistLauncher {{padding:0;font-size:18px;}}
+                QPushButton#primary,QPushButton:checked {{background:#685276;color:white;border:0;}}
                 QPushButton#danger:checked {{background:#8d3751;color:white;}}
-                QPushButton:disabled {{background:{background};color:{muted};border-color:{edge};}}
+                QPushButton:disabled {{background:{background};color:{muted};border:0;}}
             """
             self.live_page.setStyleSheet(self._scaled_stylesheet(live_style))
+        for widget in [self,*self.findChildren(QWidget)]:
+            current = widget.styleSheet()
+            cleaned = self.borderless_buttons(current)
+            if cleaned != current:
+                widget.setStyleSheet(cleaned)
+                if widget.property("_sparkleAppliedStyleSheet") == current:
+                    widget.setProperty("_sparkleAppliedStyleSheet",cleaned)
+                base = widget.property("_sparkleBaseStyleSheet")
+                if base:
+                    widget.setProperty("_sparkleBaseStyleSheet",self.borderless_buttons(base))
         if hasattr(self,"settings_status"):
             set_caption(self.settings_status, 'setText', msg('Settings saved'))
 
@@ -9104,7 +9468,8 @@ class StageOne(QMainWindow):
         for index in range(self.workspace_tabs.count()):
             key = self.workspace_tabs.tabData(index)
             if key == LIVE_TAB:
-                self.workspace_tabs.setTabText(index,msg("Live control"))
+                title = self._project_manifest(self.active_project_path).get("name",self.active_project_path.name) if self.live_window and self.active_project_path else None
+                self.workspace_tabs.setTabText(index,f"{msg('Launch Slide')} · {title}" if title else msg("Launch Slide"))
             elif key == "__home__":
                 self.workspace_tabs.setTabText(index, msg("Home"))
             elif key in self._scratch_tab_states and key not in self._named_drafts:
@@ -9126,10 +9491,6 @@ class StageOne(QMainWindow):
             self.update_video_shortcuts()
 
     def eventFilter(self, watched, event):
-        if (sys.platform == "win32" and watched in (getattr(self, "title_strip", None),
-                getattr(self, "window_name", None), getattr(self, "workspace_tabs", None))
-                and self.maximized_title_event(watched, event)):
-            return True
         if event.type()==QEvent.Type.Resize and watched is getattr(self,"preview_panel",None):
             self.fit_dock_tools()
         if watched is getattr(self,"pages",None) and event.type()==QEvent.Type.Resize and hasattr(self,"loading_overlay"):
@@ -9235,7 +9596,7 @@ class StageOne(QMainWindow):
         l.addLayout(scale_line)
         root.addWidget(c)
         c,l=card(msg('Startup')); self.startup_selector=QComboBox()
-        for label,value in [("Home","home"),("All slides","all_slides"),("Live control","live_control")]: add_choice(self.startup_selector, label, value)
+        for label,value in [("Home","home"),("All slides","all_slides"),("Launch Slide","live_control")]: add_choice(self.startup_selector, label, value)
         self.startup_selector.setCurrentIndex(max(0,self.startup_selector.findData(self.settings.get("startup_page","home")))); row(l,msg('Startup page'),self.startup_selector)
         self.reopen_last_project_check=localized_widget(QCheckBox, msg('Open last presentation at startup')); self.reopen_last_project_check.setChecked(bool(self.settings.get("reopen_last_project",True))); l.addWidget(self.reopen_last_project_check)
         hint=localized_widget(QLabel, msg('Reopen the most recently used presentation when Shine Up starts.')); hint.setStyleSheet("font-size:10px; color:#7e7f81;"); l.addWidget(hint); root.addWidget(c)
@@ -10081,6 +10442,7 @@ class StageOne(QMainWindow):
                 self.hide_menu_loading()
 
     def save_design_project(self):
+        recovery_key = str(self._active_workspace_tab_data)
         self.slide_canvas.finish_inline_edit()
         folder = self.active_project_path
         new = folder is None
@@ -10100,11 +10462,18 @@ class StageOne(QMainWindow):
             from PySide6.QtCore import QSaveFile, QIODevice, QBuffer
             pages = self.capture_design_page()
             designs, filenames, stored = [], [], {}
+            stored_playlist = deepcopy(self.project_playlist)
+            for entry in stored_playlist:
+                wrapper = {"music":entry}
+                self.store_page_music(wrapper,folder,stored)
+                entry["path"] = wrapper["music"]["path"]
             for number,page in enumerate(pages,1):
                 page.setdefault("cue_id",uuid.uuid4().hex)
                 designs.append({"skipped":page.get("skipped",False),**deepcopy(self.page_metadata(page)),"background":page["background"].name(),"background_image":page.get("background_image",""),"items":[
                     {key:(v.name(QColor.NameFormat.HexArgb) if isinstance(v,QColor) else v)
                      for key,v in item.items()} for item in page["items"]]})
+                designs[-1].pop("music",None)
+                designs[-1].pop("playlist",None)
                 self.store_page_music(designs[-1],folder,stored)
                 self.store_motion_paths(designs[-1],folder,stored)
                 buffer = QBuffer()
@@ -10123,15 +10492,19 @@ class StageOne(QMainWindow):
             extra = [name for name in manifest.get("slides",[]) if name not in old] if "design" in manifest else []
             playback = [name for name,page in zip(filenames,pages) if not page.get("skipped")]
             manifest["edited_at"] = time.time()
-            manifest.update(design=designs[0],design_pages=designs,design_files=filenames,slides=playback+extra)
+            manifest.update(design=designs[0],design_pages=designs,design_files=filenames,
+                            slides=playback+extra,presentation_playlist=stored_playlist)
             manifest.setdefault("name", folder.name)
             from PySide6.QtCore import QSaveFile, QIODevice
             out = QSaveFile(str(folder / "project.json"))
             data = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
             if not out.open(QIODevice.OpenModeFlag.WriteOnly) or out.write(data)!=len(data) or not out.commit():
                 raise OSError(out.errorString())
+            self.project_playlist = stored_playlist
             for page,design in zip(pages,designs):
-                for field in ("music","versions"):
+                page.pop("music",None)
+                page.pop("playlist",None)
+                for field in ("music","playlist","slide_audio","versions"):
                     if field in design: page[field] = design[field]
             if new:
                 old_key = self._active_workspace_tab_data
@@ -10153,6 +10526,14 @@ class StageOne(QMainWindow):
             QMessageBox.warning(self, msg("Save error"), str(error))
             return
         self.project_save_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogApplyButton))
+        recovered = self.recovery_paths.pop(recovery_key,None)
+        if recovered:
+            recovered.unlink(missing_ok=True)
+        self.recovery_last.pop(str(self._active_workspace_tab_data),None)
+        self.save_recovery_copy()
+        baseline = self.recovery_paths.get(str(self._active_workspace_tab_data))
+        if baseline:
+            baseline.unlink(missing_ok=True)
         self.save_feedback_timer.start(1000)
         StudioCue.play(self.project_save_button,"save",self.project_save_button.rect())
 
@@ -10288,7 +10669,7 @@ class StageOne(QMainWindow):
         links = [
             ("Home",0xe80f,self.open_workspace_home),
             ("All presentations",0xe8fd,self.open_projects),
-            ("Live control",0xe768,self.open_live_control),
+            ("Launch Slide",0xe768,self.open_live_control),
             ("Shine AI",0xe945,self.show_shine_ai),
             ("Recycle bin",0xe74d,self.open_bin),
             ("Settings",0xe713,self.open_settings),
@@ -10379,7 +10760,7 @@ class StageOne(QMainWindow):
         set_caption(search.field, "setPlaceholderText", msg("Search presentations or type / for commands"))
         search.setMaximumWidth(360)
         commands = [("Create presentation", self.start_blank_slide), ("All presentations", self.open_projects),
-                    ("Live control", self.open_live_control), ("Settings", self.open_settings)]
+                    ("Launch Slide", self.open_live_control), ("Settings", self.open_settings)]
         self.chrome_options = []
         chrome_layout = self.menu_button.parentWidget().layout()
         for key, glyph in (("Workspace options", "⋯"), ("Local profile", "♙")):
@@ -10452,7 +10833,10 @@ class StageOne(QMainWindow):
         main = QVBoxLayout(group)
         main.setContentsMargins(0,0,0,0)
         main.setSpacing(10)
-        section = QHBoxLayout()
+        recent_header = QWidget()
+        self.home_recent_header = recent_header
+        section = QHBoxLayout(recent_header)
+        section.setContentsMargins(0, 0, 0, 0)
         recent_title = localized_widget(QLabel,msg("Recent presentations"))
         self.home_list_title = recent_title
         recent_title.setObjectName("homeSection")
@@ -10462,11 +10846,70 @@ class StageOne(QMainWindow):
         open_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         section.addWidget(open_button)
         main.addSpacing(12)
-        main.addLayout(section)
+        main.addWidget(recent_header)
         self.recent_empty_title = localized_widget(QLabel,msg("Saved presentations appear here."))
         self.recent_empty_title.setMinimumHeight(100)
         self.recent_empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         main.addWidget(self.recent_empty_title)
+
+        # A branded first-run state for a new workspace. Keep this separate from
+        # the recent-project grid so an empty search still gets its own message.
+        self.home_empty_state = QFrame()
+        self.home_empty_state.setObjectName("homeEmptyState")
+        empty_column = QVBoxLayout(self.home_empty_state)
+        empty_column.setContentsMargins(24, 25, 24, 24)
+        empty_column.setSpacing(8)
+        empty_column.addStretch(1)
+        mark = QLabel()
+        mark.setObjectName("homeEmptyMark")
+        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo = brand_logo()
+        if not logo.isNull():
+            mark.setPixmap(logo.scaled(68, 68, Qt.AspectRatioMode.KeepAspectRatio,
+                                       Qt.TransformationMode.SmoothTransformation))
+        empty_column.addWidget(mark)
+        welcome = localized_widget(QLabel, msg("Create presentation"))
+        welcome.setObjectName("homeEmptyTitle")
+        welcome.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_column.addWidget(welcome)
+        welcome_note = localized_widget(QLabel, msg("Start with a blank slide and add your content."))
+        welcome_note.setObjectName("homeEmptyNote")
+        welcome_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        welcome_note.setWordWrap(True)
+        empty_column.addWidget(welcome_note)
+        empty_column.addSpacing(14)
+        quick_actions = QVBoxLayout()
+        quick_actions.setContentsMargins(0, 0, 0, 0)
+        quick_actions.setSpacing(4)
+        self.home_quick_actions = []
+        for label, glyph, shortcut_text, callback in (
+            ("Create presentation", "✦", "Ctrl + N", self.open_create_hub),
+            ("Open presentation", "▱", "Ctrl + O", self.open_projects),
+            ("Search presentations", "⌕", "Ctrl + K", self.home_search.setFocus),
+        ):
+            action = QPushButton()
+            action.setObjectName("homeQuickAction")
+            action.setCursor(Qt.CursorShape.PointingHandCursor)
+            action.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            action_row = QHBoxLayout(action)
+            action_row.setContentsMargins(12, 5, 10, 5)
+            action_row.setSpacing(10)
+            symbol = QLabel(glyph)
+            symbol.setObjectName("homeQuickSymbol")
+            symbol.setFixedWidth(22)
+            caption = localized_widget(QLabel, msg(label))
+            caption.setObjectName("homeQuickCaption")
+            action_row.addWidget(symbol)
+            action_row.addWidget(caption, 1)
+            key = QLabel(shortcut_text)
+            key.setObjectName("homeQuickKey")
+            action_row.addWidget(key)
+            action.clicked.connect(lambda checked=False, fn=callback: fn())
+            quick_actions.addWidget(action)
+            self.home_quick_actions.append(action)
+        empty_column.addLayout(quick_actions)
+        empty_column.addStretch(1)
+        main.addWidget(self.home_empty_state)
         self.recent_rows_container = DashboardGrid(305,3)
         self.recent_rows_container.setObjectName("homeRecentGrid")
         main.addWidget(self.recent_rows_container)
@@ -10508,6 +10951,14 @@ class StageOne(QMainWindow):
             QFrame#recentActivityPreview:hover {border:1px solid #bc88a6;}
             QLabel#recentName {font-size:16px;font-weight:700;color:#f4f1f5;}
             QLabel#recentTime,QLabel#recentCount {font-size:11px;color:#b8b4c4;}
+            QFrame#homeEmptyState {background:transparent;border:0;}
+            QLabel#homeEmptyTitle {font-size:22px;font-weight:650;color:#e2e5eb;}
+            QLabel#homeEmptyNote {font-size:13px;color:#969ba5;}
+            QPushButton#homeQuickAction {background:transparent;color:#d8dbe1;border:1px solid transparent;border-radius:7px;text-align:left;}
+            QPushButton#homeQuickAction:hover,QPushButton#homeQuickAction:focus {background:#202226;border-color:#383b41;}
+            QLabel#homeQuickSymbol {color:#a7abb4;font-size:17px;}
+            QLabel#homeQuickCaption {color:#d8dbe1;font-size:13px;}
+            QLabel#homeQuickKey {background:#1b1d20;color:#aeb3bc;border:1px solid #36393f;border-radius:4px;padding:3px 7px;font-size:11px;}
             QWidget#presentationHome[sparkleLightTheme="true"] QFrame#recentActivityPreview,
             QWidget#presentationHome[sparkleLightTheme="true"] QToolButton#templateCard {background:white;color:#382940;}
             QWidget#presentationHome[sparkleLightTheme="true"] QLabel#recentName {color:rgb(45,37,52);}
@@ -10543,6 +10994,13 @@ class StageOne(QMainWindow):
                 "QLabel#recentTime": f"color:{muted};font-size:12px;",
                 "QLabel#recentCount": f"color:{muted};font-size:12px;",
                 "QToolButton#homePin": f"background:{active};color:{ink};border:0;border-radius:8px;",
+                "QLabel#homeEmptyTitle": f"color:{ink};font-size:22px;font-weight:650;",
+                "QLabel#homeEmptyNote": f"color:{muted};font-size:13px;",
+                "QPushButton#homeQuickAction": f"background:transparent;color:{ink};border:1px solid transparent;border-radius:7px;text-align:left;",
+                "QPushButton#homeQuickAction:hover": f"background:{active};border-color:{edge};",
+                "QLabel#homeQuickSymbol": f"color:{muted};font-size:17px;",
+                "QLabel#homeQuickCaption": f"color:{ink};font-size:13px;",
+                "QLabel#homeQuickKey": f"background:{background};color:{muted};border:1px solid {edge};border-radius:4px;padding:3px 7px;font-size:11px;",
                 "QToolButton#templateCard": f"background:{surface};color:{ink};border:1px solid {edge};border-radius:10px;",
                 "QToolButton#templateCard:hover": f"background:{active};border-color:rgb(112,117,126);",
             }
@@ -10611,7 +11069,7 @@ class StageOne(QMainWindow):
         blocked = tabs.blockSignals(True)
         try:
             if index < 0:
-                index = tabs.addTab(msg("Live control"))
+                index = tabs.addTab(msg("Launch Slide"))
                 tabs.setTabData(index, LIVE_TAB)
             tabs.setCurrentIndex(index)
             self._active_workspace_tab_data = LIVE_TAB
@@ -10659,7 +11117,14 @@ class StageOne(QMainWindow):
 
     def open_live_control(self):
         self._save_active_project_tab_state()
-        self.open_workspace_home()
+        blocked = self.workspace_tabs.blockSignals(True)
+        self.workspace_tabs.setCurrentIndex(0)
+        for index in range(self.workspace_tabs.count()-1,0,-1):
+            if self.workspace_tabs.tabData(index) == LIVE_TAB:
+                self.workspace_tabs.removeTab(index)
+        self.workspace_tabs.blockSignals(blocked)
+        self._active_workspace_tab_data = "__home__"
+        self._live_tab_state = None
         self.show_menu_loading("Preparing live control")
         try:
             self.refresh_live_project_list()
@@ -10700,8 +11165,10 @@ class StageOne(QMainWindow):
             window.close()
             return None
         title = window._project_manifest(folder).get("name", Path(folder).name)
-        window.setWindowTitle(str(title) + " — " + str(msg("Live control")) + " — Shine Up")
-        window.window_name.setText(str(title) + " · " + str(msg("Live control")))
+        window.setWindowTitle(str(title) + " — " + str(msg("Launch Slide")) + " — Shine Up")
+        window.window_name.setText("SHINE UP")
+        window.workspace_tabs.setTabText(window.workspace_tabs.currentIndex(),
+                                         f"{msg('Launch Slide')} · {title}")
         window.showNormal()
         window.raise_()
         window.activateWindow()
@@ -10727,11 +11194,9 @@ class StageOne(QMainWindow):
         toggle = localized_widget(QPushButton, msg("Start"))
         lap_button = localized_widget(QPushButton, msg("Lap"))
         reset_button = localized_widget(QPushButton, msg("Reset"))
-        for button, glyph in ((toggle, QStyle.SP_MediaPlay), (lap_button, QStyle.SP_DialogApplyButton),
-                              (reset_button, QStyle.SP_BrowserReload)):
-            button.setIcon(self.style().standardIcon(glyph))
+        for button in (toggle, lap_button, reset_button):
             button.setObjectName("clockControl")
-            button.setMinimumHeight(32)
+            button.setMinimumHeight(30)
             controls.addWidget(button, 1)
         layout.addLayout(controls)
         laps = QListWidget()
@@ -10817,9 +11282,11 @@ class StageOne(QMainWindow):
             folder = self.active_project_path
             self.note_store = QSettings(str(folder/"operator-notes.ini"),QSettings.IniFormat)
             manifest = self._project_manifest(folder)
+            self.live_page_meta = dict(zip(manifest.get("design_files",[]),manifest.get("design_pages",[])))
             self.note_ids = {name:p.get("cue_id",name) for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))}
 
     def end_live_session(self):
+        self.close_live_playlist()
         if self.note_store:
             self.note_store.sync()
         self.note_store = self.note_key = None
@@ -10842,11 +11309,7 @@ class StageOne(QMainWindow):
         for timer in self.stopwatches:
             timer["display"].setText(self.format_stopwatch(self.stopwatch_elapsed(timer)))
             running = timer["started"] is not None
-            if timer.get("running_icon") != running:
-                timer["running_icon"] = running
-                glyph = QStyle.SP_MediaPause if running else QStyle.SP_MediaPlay
-                timer["toggle"].setIcon(self.style().standardIcon(glyph))
-                timer["lap_button"].setEnabled(running)
+            timer["lap_button"].setEnabled(running)
         if not any(timer["started"] is not None for timer in self.stopwatches):
             self.clock_timer.stop()
 
@@ -10857,6 +11320,10 @@ class StageOne(QMainWindow):
 
     def update_operator_note(self):
         path = self.output_path
+        notes = getattr(self,"live_page_meta",{}).get(path.name,{}).get("speaker_notes","") if path else ""
+        if self.speaker_display.toPlainText()!=notes:
+            self.speaker_display.setPlainText(notes)
+        self.speaker_display.setVisible(bool(notes))
         key = self.note_ids.get(path.name,path.name) if path and self.note_store else None
         if key!=self.note_key or not key:
             self.note_key = key
@@ -10927,7 +11394,6 @@ class StageOne(QMainWindow):
 
         self.update_interface()
         self.has_projector = audience_screen in QApplication.screens() and audience_screen!=operator
-        self.live_project_name.setText(str(self._project_manifest(self.active_project_path).get("name",self.active_project_path.name)) if self.active_project_path else "")
         if self.has_projector:
             self.projector.setScreen(audience_screen)
             self.projector.setGeometry(audience_screen.geometry())
@@ -11302,7 +11768,10 @@ class StageOne(QMainWindow):
             folders = folders[:max(4,len([f for f in folders if f.name in pinned]))]
         set_caption(self.home_list_title,"setText",msg("Search results" if query else "Recent presentations"))
         set_caption(self.recent_empty_title,"setText",msg("No matching presentations" if query else "Saved presentations appear here."))
-        self.recent_empty_title.setVisible(not folders)
+        is_first_run = not folders and not query
+        self.home_empty_state.setVisible(is_first_run)
+        self.recent_empty_title.setVisible(not folders and not is_first_run)
+        self.home_recent_header.setVisible(bool(folders) or bool(query))
         self.recent_rows_container.setVisible(bool(folders))
         for i,folder in enumerate(folders):
             manifest = self._project_manifest(folder)
@@ -11374,19 +11843,22 @@ class StageOne(QMainWindow):
         if self.pages.currentWidget() is not self.live_page:
             return
         if not path or not self.active_project_path:
+            self.close_live_playlist()
             self.live_music.clear()
             self.live_music_bar.hide()
             return
-        if self.live_music.key==path:
-            return
-        manifest = self._project_manifest(self.active_project_path)
-        track = next((page.get("music") for name,page in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))
-                      if name==path.name),None)
-        self.live_music.enter(path,track,self.active_project_path)
-        self.live_music_bar.setVisible(bool(track and track.get("path")))
-        if track:
-            self.live_volume.setValue(max(0,min(100,track.get("volume",70))))
-            self.live_volume_value.setText(f"{self.live_volume.value()}%")
+        self.playlist_launcher.setVisible(bool(self.project_playlist))
+        if self.live_music.key != path:
+            manifest = self._project_manifest(self.active_project_path)
+            page = next((p for filename,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))
+                         if filename==path.name),{})
+            track = page.get("slide_audio")
+            self.live_music.enter(path,{**track,"autoplay":False} if track else None,self.active_project_path)
+            self.live_music_bar.setVisible(bool(track))
+            if track:
+                self.live_volume.setValue(max(0,min(100,track.get("volume",70))))
+        if self.project_playlist and getattr(self,"playlist_window",None) is None:
+            self.show_live_playlist()
 
     def sync_live_motion(self,path):
         if self.pages.currentWidget() is not self.live_page or self.live_motion_key==path:
@@ -11432,6 +11904,10 @@ class StageOne(QMainWindow):
         self.mark_live_slide(index)
         self.sync_live_music(self.output_path)
         self.sync_live_motion(self.output_path)
+        if self.settings.get("animations_enabled",True):
+            style = getattr(self,"live_page_meta",{}).get(self.output_path.name,{}).get("transition")
+            transition_overlay(self.current_view,style)
+            transition_overlay(self.projector.label,style)
         self.current_view.set_image(self.output_path)
         self.projector.set_image(self.output_path)
         self.draw_live_motion()
