@@ -10,7 +10,7 @@ on:
       tag:
         description: Existing release tag to build and update
         required: true
-        default: v0.1.0-alpha.1
+        default: v0.1.0-alpha.3
 
 permissions:
   contents: write
@@ -42,18 +42,30 @@ jobs:
           --hidden-import PySide6.QtMultimedia
           --hidden-import PySide6.QtMultimediaWidgets
           main.py
+      - name: Verify release version
+        shell: pwsh
+        env:
+          BUILD_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.0-alpha.3') || github.ref_name }}
+        run: |
+          $version = python -c "from updater import VERSION; print(VERSION)"
+          if ($env:BUILD_TAG -ne "v$version") { throw "Release tag and updater version must match" }
+          "APP_RELEASE=$version" >> $env:GITHUB_ENV
       - name: Build Windows installer
-        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppRelease=$env:APP_RELEASE" installer.iss'
         shell: pwsh
       - name: Create or update GitHub release and upload installer
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.0-alpha.1') || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.0-alpha.3') || github.ref_name }}
         shell: pwsh
         run: |
           gh release view "$env:RELEASE_TAG" 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create "$env:RELEASE_TAG" --title "Shine Up $env:RELEASE_TAG" --generate-notes
+            gh release create "$env:RELEASE_TAG" --title "Shine Up $env:RELEASE_TAG" --notes-file RELEASE_NOTES.md --draft
           }
-          gh release upload "$env:RELEASE_TAG" dist/ShineUp-Setup-0.1.0-x64.exe --clobber
-          gh release edit "$env:RELEASE_TAG" --latest
+          gh release upload "$env:RELEASE_TAG" "dist/ShineUp-Setup-$env:APP_RELEASE-x64.exe" --clobber
+          if ($env:APP_RELEASE.Contains('-')) {
+            gh release edit "$env:RELEASE_TAG" --draft=false --prerelease --latest=false
+          } else {
+            gh release edit "$env:RELEASE_TAG" --draft=false --prerelease=false --latest
+          }

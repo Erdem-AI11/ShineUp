@@ -1,19 +1,22 @@
-# Shine Up Alpha 0.1.0
+# Shine Up 0.1.0-alpha.3
 
-First public alpha release of Shine Up, a Python and PySide6 desktop presentation editor and live presentation controller.
+Download **ShineUp-Setup-0.1.0-alpha.3-x64.exe** from the assets below. Existing users should install this version once to gain in-app updates.
 
-## Included
+## Updates inside Shine Up
 
-- Multi-slide presentation editing with text, shapes, images, GIFs, and video
-- Layer ordering, grouping, and object editing
-- Per-slide music and playback settings
-- Slide preview and PNG export
-- Live presentation control for one or more displays
-- Eight interface languages
-- Built-in help guide
+- Added **Check for updates** under Help in the Shine Up logo menu.
+- Installed builds check for updates in the background at startup.
+- New versions download with confirmation and a progress indicator.
+- Installers are checked against the SHA-256 digest supplied by GitHub.
+- Open presentation tabs receive recovery copies before installation.
+- Installation waits until the live presentation has ended and requires confirmation. Windows may request administrator permission.
+- Alpha builds can receive newer alpha, beta, release-candidate and stable versions.
 
-## Run from source
+## Editor improvements
 
-Install Python 3.11 or later and PySide6, then run `py main.py`. See the README for full setup instructions.
+- Shape entrance effects with fade, rise and grow options.
+- Reorganized shape tools with a visible animation button.
+- Faster switching between open presentation tabs.
+- Centered slide entrance animation and updated branding.
 
-This alpha is distributed as source code. A Windows installer is not included in this release.
+This is an alpha prerelease for Windows x64. A complete upgrade between two published updater-enabled installers still requires verification.

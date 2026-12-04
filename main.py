@@ -15,6 +15,7 @@ import re
 import sys
 import shutil
 from pathlib import Path
+from updater import UpdateController, VERSION
 
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel,
@@ -154,15 +155,35 @@ def add_choice(combo, key, value):
     combo.setItemData(combo.count() - 1, key, Qt.ItemDataRole.UserRole + 1)
 
 
-RELEASE = "0.1.0 Alpha 2"
+RELEASE = VERSION
 BRAND_DIR = APP_DIR / "assets" / "brand"
+
+
+def transparent_brand_region(region):
+    source = QImage(str(BRAND_DIR / "shineup-new.jpg")).copy(region)
+    source = source.convertToFormat(QImage.Format.Format_ARGB32)
+    # The supplied JPEG has a near-black matte. Remove it when drawing
+    # the brand over application surfaces, including antialiased edges.
+    for y in range(source.height()):
+        for x in range(source.width()):
+            color = source.pixelColor(x, y)
+            brightness = max(color.red(), color.green(), color.blue())
+            color.setAlpha(max(0, min(255, round((brightness - 28) * 255 / 42))))
+            source.setPixelColor(x, y, color)
+    return QPixmap.fromImage(source)
 
 
 def brand_logo():
     app = QApplication.instance()
     if not hasattr(app, "_brand_logo"):
-        app._brand_logo = QPixmap(str(BRAND_DIR / "icon.png"))
+        app._brand_logo = transparent_brand_region(QRect(160, 285, 320, 300))
     return app._brand_logo
+
+def brand_wordmark():
+    app = QApplication.instance()
+    if not hasattr(app, "_brand_wordmark"):
+        app._brand_wordmark = transparent_brand_region(QRect(690, 285, 1030, 300))
+    return app._brand_wordmark
 
 
 class StartupSplash(QWidget):
@@ -172,7 +193,7 @@ class StartupSplash(QWidget):
         super().__init__(None, flags)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.cover = QPixmap(str(BRAND_DIR / "cover.jpg"))
-        self.wordmark = QPixmap(str(BRAND_DIR / "wordmark.png"))
+        self.wordmark = brand_wordmark()
         self.step = 0
         area = screen.availableGeometry()
         scale = min(1, area.width() / 520, area.height() / 300)
@@ -377,7 +398,7 @@ class ProjectorWindow(QWidget):
             Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
         )
         set_caption(self, 'setWindowTitle', msg("Shine Up · {0}", msg("Projector")))
-        self.setWindowIcon(QIcon(str(APP_DIR / "assets" / "ShineUp.ico")))
+        self.setWindowIcon(QIcon(brand_logo()))
         self.pixmap = QPixmap()
         self.is_black = False
         self.loading = False
@@ -478,17 +499,13 @@ class GlassCommands(QFrame):
 class LogoButton(QToolButton):
     def __init__(self):
         super().__init__()
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAutoFillBackground(False)
         self.progress = 0.0
-        source = QPixmap(str(BRAND_DIR / "wordmark.png"))
-        symbol = source.copy(0, 0, 98, 98)
+        symbol = brand_wordmark().copy(0, 0, 310, 300)
         self.marks = {}
         for light, ink in ((True, "#363b42"), (False, "#dce1e7")):
-            mark = symbol.copy()
-            painter = QPainter(mark)
-            painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
-            painter.fillRect(mark.rect(), QColor(ink))
-            painter.end()
-            self.marks[light] = mark
+            self.marks[light] = symbol
         self.setFixedSize(42, 48)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -499,7 +516,7 @@ class LogoButton(QToolButton):
         painter.translate(self.width() / 2, self.height() / 2)
         painter.rotate(360 * self.progress)
         light = getattr(self.window(), "_theme_is_light", False)
-        painter.drawPixmap(QRect(-13, -13, 26, 26), self.marks[light])
+        painter.drawPixmap(QRect(-16, -16, 32, 32), self.marks[light])
 
 
 class StudioBackdrop(QWidget):
@@ -629,6 +646,13 @@ class CanvasSurface(QFrame):
             alpha = (1 if spread > 7 else 3) if light else (3 if spread > 7 else 9)
             painter.setBrush(QColor(0, 0, 0, alpha))
             painter.drawRoundedRect(rect.adjusted(-spread, -spread, spread, spread), spread, spread)
+
+
+SHAPE_EFFECTS = {"fade": "Fade", "rise": "Rise", "grow": "Grow"}
+
+
+def animated_shape(item):
+    return item.get("type") == "shape" and item.get("entry_effect") in SHAPE_EFFECTS
 
 
 SHAPES = {"rectangle":"▭", "square":"□", "ellipse":"⬭", "circle":"○", "triangle":"△", "arrow":"➜", "star":"☆"}
@@ -1151,6 +1175,18 @@ def resolved_text_alignment(item):
 
 
 class SlideCanvas(QWidget):
+    mediaDropped = Signal(object, object)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls() and any(url.isLocalFile() for url in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        if paths:
+            self.mediaDropped.emit(paths, event.position().toPoint())
+            event.acceptProposedAction()
+
     def wheelEvent(self,event):
         surface = self.parentWidget()
         if isinstance(surface,CanvasSurface) and event.modifiers() & Qt.ControlModifier:
@@ -1169,6 +1205,19 @@ class SlideCanvas(QWidget):
 
     def __init__(self):
         super().__init__()
+        self.shape_target = None
+        self.shape_animation = QVariantAnimation(self)
+        self.shape_animation.setStartValue(0.0)
+        self.shape_animation.setEndValue(1.0)
+        self.shape_animation.setDuration(500)
+        self.shape_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.shape_animation.valueChanged.connect(self.update_entry_frame)
+        self.entry_reveal = QVariantAnimation(self)
+        self.entry_reveal.setDuration(160)
+        self.entry_reveal.setStartValue(0.0)
+        self.entry_reveal.setEndValue(1.0)
+        self.entry_reveal.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.entry_reveal.valueChanged.connect(self.update_entry_frame)
         self.inline_editor = None
         self.edited_item = None
         self.layer_target = None
@@ -2331,6 +2380,18 @@ class SlideCanvas(QWidget):
                     painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
 
             elif item_type in ("shape","line","stroke"):
+                if (animated_shape(item) and self.shape_animation.state() == QVariantAnimation.State.Running
+                        and (self.shape_target is None or (show_selection and item is self.shape_target))):
+                    progress = self.shape_animation.currentValue()
+                    painter.setOpacity(painter.opacity() * progress)
+                    if item["entry_effect"] == "rise":
+                        painter.translate(0, 28 * (1 - progress))
+                    elif item["entry_effect"] == "grow":
+                        center = rect.center()
+                        scale = 0.76 + 0.24 * progress
+                        painter.translate(center)
+                        painter.scale(scale, scale)
+                        painter.translate(-center)
                 path = vector_path(item)
                 if item_type == "shape":
                     painter.fillPath(path,item["color"])
@@ -2443,6 +2504,20 @@ class SlideCanvas(QWidget):
                 self.image_cache[item["path"]] = poster
         self.update()
 
+    def play_shape_entrance(self, target=None):
+        self.shape_animation.stop()
+        self.shape_target = target
+        if any(animated_shape(item) for item in ([target] if target is not None else self.items)):
+            self.shape_animation.start()
+
+    def update_entry_frame(self, progress):
+        QWidget.update(self)
+
+    def stop_entry_reveal(self):
+        if self.entry_reveal.state() == QVariantAnimation.State.Running:
+            self.entry_reveal.stop()
+            self.update()
+
     def paintEvent(self, event):
         if self.motion and not getattr(self,"media_suspended",False):
             self.motion.sync(self.items)
@@ -2455,7 +2530,17 @@ class SlideCanvas(QWidget):
             self.height() / 540
         )
 
+        revealing = self.entry_reveal.state() == QVariantAnimation.State.Running
+        if revealing:
+            remaining = 1.0 - self.entry_reveal.currentValue()
+            scale = 1.0 - 0.01 * remaining
+            painter.translate(480 * (1.0 - scale), 270 * (1.0 - scale))
+            painter.scale(scale, scale)
         self.draw_scene(painter, True)
+        if revealing:
+            veil = QColor("#e4e5e8" if getattr(self.window(), "_theme_is_light", False) else "#18191c")
+            veil.setAlphaF(0.16 * remaining)
+            painter.fillRect(QRectF(0, 0, 960, 540), veil)
         if self.transfer and self.transfer["point"]:
             item = self.transfer["item"]
             painter.setOpacity(.78)
@@ -2691,6 +2776,7 @@ class SlideCanvas(QWidget):
         self.inline_editor.selectAll()
 
     def mousePressEvent(self, event):
+        self.stop_entry_reveal()
         self.pending_text_edit = None
         self.finish_inline_edit()
         if 0<=self.selected<len(self.items) and self.layer_locked(self.selected):
@@ -4051,6 +4137,8 @@ class DesignPreview(QDialog):
         self.renderer.hide()
         self.renderer.motion = SlideMotion(self.renderer)
         self.renderer.motion.changed.connect(self.render_frame)
+        self.renderer.shape_animation.valueChanged.connect(lambda _: self.render_frame())
+        self.finished.connect(lambda _: self.renderer.shape_animation.stop())
         self.finished.connect(lambda _:self.renderer.motion.sync([]))
         self.pixmap = QPixmap()
         self.show_page()
@@ -4064,6 +4152,8 @@ class DesignPreview(QDialog):
         self.renderer.background = page["background"]
         self.renderer.background_image = page.get("background_image","")
         self.renderer.motion.sync(self.renderer.items)
+        if self.editor.settings.get("animations_enabled", True):
+            self.renderer.play_shape_entrance()
         self.render_frame()
 
     def render_frame(self):
@@ -4321,7 +4411,7 @@ class StageOne(QMainWindow):
         if sys.platform == "win32":
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         set_caption(self, 'setWindowTitle', "SHINE UP")
-        self.setWindowIcon(QIcon(str(APP_DIR / "assets" / "ShineUp.ico")))
+        self.setWindowIcon(QIcon(brand_logo()))
         self.resize(1450, 850)
         self.setMinimumSize(330, 270)
 
@@ -4499,8 +4589,35 @@ class StageOne(QMainWindow):
         self.update_interface()
         self.apply_language()
         self.apply_shortcut_preference()
+        self.updater = UpdateController(self, lambda key: str(msg(key)), self.prepare_update_install,
+            lambda: any(isinstance(w, StageOne) and w.isVisible() and w.pages.currentWidget() is w.live_page
+                        for w in QApplication.topLevelWidgets()))
         if not secondary:
             QTimer.singleShot(0, self.open_startup_page)
+            if getattr(sys, "frozen", False):
+                QTimer.singleShot(8000, lambda: self.updater.check(manual=False))
+
+    def prepare_update_install(self):
+        from PySide6.QtCore import QSaveFile, QIODevice
+        for window in QApplication.topLevelWidgets():
+            if not isinstance(window, StageOne):
+                continue
+            window._save_active_project_tab_state()
+            for index in range(1, window.workspace_tabs.count()):
+                key = window.workspace_tabs.tabData(index)
+                state = window._scratch_tab_states.get(key) or window._project_tab_states.get(key)
+                if not state or not state.get("design_pages"):
+                    continue
+                path = window.recovery_paths.setdefault(str(key), window.recovery_dir / (uuid.uuid4().hex + ".json"))
+                window.recovery_dir.mkdir(parents=True, exist_ok=True)
+                data = json.dumps({"title": window.workspace_tabs.tabText(index),
+                    "index": state.get("design_index", 0),
+                    "pages": [window.page_metadata(p) | window.snapshot_page(p) for p in state["design_pages"]],
+                    "presentation_playlist": state.get("project_playlist", []),
+                    "folder": "" if str(key).startswith("__scratch__:") else str(key)}, ensure_ascii=False).encode("utf-8")
+                output = QSaveFile(str(path))
+                if not output.open(QIODevice.WriteOnly) or output.write(data) != len(data) or not output.commit():
+                    raise OSError("Could not back up presentation")
 
     def build_command_panel(self):
         panel = GlassCommands()
@@ -4577,7 +4694,8 @@ class StageOne(QMainWindow):
         scale_layout.addLayout(scale_row)
         interface.insertWidget(0, scale_panel)
         self.menu_scale_slider.valueChanged.connect(self.on_interface_scale_changed)
-        group("Help", [("Help", self.open_help)])
+        symbols["Check for updates"] = "↻"
+        group("Help", [("Help", self.open_help), ("Check for updates", lambda: self.updater.check())])
         group("Shine Up", [("Quit Shine Up", QApplication.quit)])
         column.addSpacing(8)
         column.addWidget(QLabel("Credits · Berkay Erdem"))
@@ -4747,6 +4865,7 @@ class StageOne(QMainWindow):
             "slides": list(self.slides),
             "selected_index": self.selected_index,
             "design_pages": self.capture_design_page(),
+            "strip_icons": self.capture_strip_icons(),
             "design_index": self.design_index,
             "canvas_items": [dict(item) for item in self.slide_canvas.saved_items()],
             "canvas_selected": self.slide_canvas.saved_selection(),
@@ -4796,6 +4915,7 @@ class StageOne(QMainWindow):
         self.slide_canvas.selectionChanged.emit(self.slide_canvas.selected)
 
     def _save_active_project_tab_state(self):
+        self.slide_canvas.stop_entry_reveal()
         self.slide_canvas.finish_inline_edit()
         tab_data = getattr(self, "_active_workspace_tab_data", None)
         if isinstance(tab_data, str) and tab_data.startswith("__scratch__:"):
@@ -4819,6 +4939,7 @@ class StageOne(QMainWindow):
             "slides": list(self.slides),
             "selected_index": self.selected_index,
             "design_pages": self.capture_design_page(),
+            "strip_icons": self.capture_strip_icons(),
             "design_index": self.design_index,
             "canvas_items": [dict(item) for item in self.slide_canvas.saved_items()],
             "canvas_selected": self.slide_canvas.saved_selection(),
@@ -4962,22 +5083,28 @@ class StageOne(QMainWindow):
             try:
                 self._restore_editor_state(state)
                 if self.pages.currentWidget() is not self.create_page:
-                    self.animate_page_entry(self.create_page)
+                    self.pages.setCurrentWidget(self.create_page)
             finally:
                 self._tab_switching = False
             return
         self._tab_switching = True
         try:
-            self.open_project(Path(folder), destination="create", _from_tab=True, _animate=False)
-            self.animate_page_entry(self.create_page)
+            if "slides" in self._project_tab_states.get(folder, {}) and Path(folder).is_dir():
+                self.active_project_path = Path(folder)
+                self._apply_project_tab_state(folder)
+            else:
+                self.open_project(Path(folder), destination="create", _from_tab=True, _animate=False)
+            self.pages.setCurrentWidget(self.create_page)
         finally:
             self._tab_switching = False
 
     def create_from_command_strip(self):
+        menu = presentation_menu(self.chrome_create)
         if self.pages.currentWidget() is self.create_page:
-            self.insert_design_page()
-        else:
-            self.start_blank_slide()
+            menu_caption(menu, "addAction", msg("New slide")).triggered.connect(self.insert_design_page)
+        menu_caption(menu, "addAction", msg("New presentation")).triggered.connect(self.start_blank_slide)
+        menu.exec(self.chrome_create.mapToGlobal(self.chrome_create.rect().bottomLeft()))
+        menu.deleteLater()
 
     def sync_navigation_rail(self, _checked=None):
         rail = getattr(self.pages.currentWidget(), "navigation_rail", None)
@@ -5014,6 +5141,7 @@ class StageOne(QMainWindow):
         if page is not self.live_page:
             self.end_live_session()
             self.live_motion_key = None
+            self.live_renderer.shape_animation.stop()
             self.live_renderer.motion.sync([])
             self.projector_timer.stop()
             self.projector.hide()
@@ -5361,13 +5489,16 @@ class StageOne(QMainWindow):
         chrome_row = QHBoxLayout(chrome)
         chrome_row.setContentsMargins(6, 2, 8, 2)
         chrome_row.setSpacing(5)
-        self.window_name = QPushButton("SHINE UP")
+        self.window_name = QPushButton()
+        self.window_name.setIcon(QIcon(brand_wordmark().copy(345, 85, 685, 140)))
+        self.window_name.setIconSize(QSize(90, 24))
+        self.window_name.setFixedWidth(94)
         self.window_name.setFlat(True)
         self.window_name.setCursor(Qt.PointingHandCursor)
         set_caption(self.window_name, "setToolTip", msg("Home"))
         self.window_name.clicked.connect(self.open_workspace_home)
         self.window_name.setObjectName("captionName")
-        self.menu_button.setFixedSize(42,32)
+        self.menu_button.setFixedSize(34,32)
         chrome_row.addWidget(self.menu_button)
         chrome_row.addWidget(self.window_name)
         self.chrome_create = self.make_button(msg("Create slide"), "chromeCreate", self.create_from_command_strip)
@@ -5394,6 +5525,7 @@ class StageOne(QMainWindow):
 
         add_menu("File", [
             ("Recover draft", self.recover_drafts, False),
+            ("Sunum geçmişi", self.show_presentation_history, False),
             ("New presentation", lambda: self.create_project(copy_current_slides=False), False),
             ("Open presentation", self.open_projects, False),
             ("Presentation music", self.edit_playlist, True),
@@ -5811,6 +5943,7 @@ class StageOne(QMainWindow):
         self.live_renderer.hide()
         self.live_renderer.motion = SlideMotion(self.live_renderer)
         self.live_renderer.motion.changed.connect(self.draw_live_motion)
+        self.live_renderer.shape_animation.valueChanged.connect(lambda _: self.draw_live_motion())
         self.live_renderer.motion.failed.connect(lambda message:self.statusBar().showMessage(message,8000))
         self.live_motion_key = None
         self.live_transport = VideoTransport(self.live_renderer.motion)
@@ -6129,6 +6262,14 @@ class StageOne(QMainWindow):
         self.swap_button.hide()
         self.context_color = self.make_button(msg("Color"),"secondary",self.pick_tool_color)
         header.addWidget(self.context_color)
+        self.shape_effect_button = self.make_button(msg("Shape animation"), "secondary", self.choose_shape_animation)
+        self.shape_effect_button.setObjectName("shapeAnimationButton")
+        self.shape_effect_button.setFixedHeight(34)
+        self.shape_effect_button.setFocusPolicy(Qt.StrongFocus)
+        self.shape_effect_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+        self.shape_effect_button.setIconSize(QSize(16,16))
+        context_layout.insertWidget(0, self.shape_effect_button)
+        self.shape_effect_button.hide()
         self.context_controls = {}
         for field,caption in (("opacity","Opacity"),("thickness","Thickness"),("dash","Line style")):
             group = QWidget()
@@ -6314,6 +6455,8 @@ class StageOne(QMainWindow):
         preview_panel.setObjectName("paperStage")
 
         self.slide_canvas = SlideCanvas()
+        self.slide_canvas.setAcceptDrops(True)
+        self.slide_canvas.mediaDropped.connect(self.import_dropped_media)
         self.slide_canvas.layerLocked.connect(self.show_locked_layer)
         self.slide_canvas.setParent(preview_panel)
         preview_panel.canvas = self.slide_canvas
@@ -7154,12 +7297,16 @@ class StageOne(QMainWindow):
         is_text = valid and item.get("type", "text") == "text"
         self.toolbar_slot.setVisible(is_text)
         self.workshop_clip.setVisible(is_text)
-        self.context_bar.setVisible(not is_text)
+        self.context_bar.setVisible(True)
         self.refresh_tool_context(item)
         compact = not valid and not self.slide_canvas.selection_group and not self.slide_canvas.draw_tool
         width = 568 if is_text else 258 if compact else 366 if item and item.get("type")=="image" else 505
-        self.context_bar.setFixedSize(width,44 if compact else 77)
-        self.right_header_panel.setFixedWidth(max(340,width if not is_text else 340))
+        is_shape = bool(item and item.get("type") == "shape")
+        context_width = 340 if is_shape else 258 if is_text else width
+        self.context_bar.setFixedSize(context_width, 94 if is_shape else 44 if compact or is_text else 77)
+        if is_shape:
+            self.shape_effect_button.setFixedWidth(context_width - 12)
+        self.right_header_panel.setFixedWidth(max(340,context_width))
         if is_text:
             self.shape_workshop(width)
 
@@ -7438,50 +7585,33 @@ class StageOne(QMainWindow):
         previous = getattr(self, "_page_entry_animation", None)
         if previous is not None:
             previous.stop()
-            old_page = self._entry_page
-            old_page.setGeometry(self.pages.contentsRect())
-            old_page._entry_opacity_effect.setOpacity(1.0)
+            self._entry_page.setGeometry(self.pages.contentsRect())
             previous.deleteLater()
             self._page_entry_animation = None
-        if not self.settings.get("animations_enabled", True):
-            self.pages.setCurrentWidget(page)
-            page.setGeometry(self.pages.contentsRect())
-            return
-
         self.pages.setCurrentWidget(page)
         final_rect = self.pages.contentsRect()
-        margin_x = max(90, int(final_rect.width() * 0.15))
-        margin_y = max(64, int(final_rect.height() * 0.15))
-        start_rect = final_rect.adjusted(
-            margin_x, margin_y, -margin_x, -margin_y
-        )
-        start_rect.translate(0, 54)
-
-        effect = getattr(page, "_entry_opacity_effect", None)
-        if effect is None:
-            effect = QGraphicsOpacityEffect(page)
-            page.setGraphicsEffect(effect)
-            page._entry_opacity_effect = effect
-        effect.setOpacity(0.0)
+        if page is self.create_page:
+            page.setGeometry(final_rect)
+            self.slide_canvas.stop_entry_reveal()
+            if self.settings.get("animations_enabled", True):
+                self.slide_canvas.entry_reveal.start()
+            return
+        if not self.settings.get("animations_enabled", True):
+            page.setGeometry(final_rect)
+            return
+        start_rect = QRect(final_rect)
+        start_rect.translate(0, 16)
         page.setGeometry(start_rect)
-
-        animation = QParallelAnimationGroup(self)
-        zoom = QPropertyAnimation(page, b"geometry", animation)
-        zoom.setDuration(880)
-        zoom.setStartValue(start_rect)
-        zoom.setEndValue(final_rect)
-        zoom.setEasingCurve(QEasingCurve.Type.OutBack)
-        fade = QPropertyAnimation(effect, b"opacity", animation)
-        fade.setDuration(760)
-        fade.setStartValue(0.0)
-        fade.setEndValue(1.0)
-        fade.setEasingCurve(QEasingCurve.Type.OutCubic)
-        animation.addAnimation(zoom)
-        animation.addAnimation(fade)
+        animation = QPropertyAnimation(page, b"geometry", self)
+        animation.setDuration(260)
+        animation.setStartValue(start_rect)
+        animation.setEndValue(final_rect)
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         animation.finished.connect(lambda: page.setGeometry(self.pages.contentsRect()))
         self._entry_page = page
         self._page_entry_animation = animation
         animation.start()
+
     @staticmethod
     def page_metadata(page):
         return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition") if k in page}
@@ -7956,6 +8086,7 @@ class StageOne(QMainWindow):
         return list(self.design_pages)
 
     def show_design_page(self,index):
+        self.slide_canvas.stop_entry_reveal()
         c = self.slide_canvas
         c.release_selection()
         c.motion.sync([])
@@ -8049,7 +8180,8 @@ class StageOne(QMainWindow):
             self.statusBar().showMessage(str(error), 5000)
 
     def recover_drafts(self):
-        for path in sorted(self.recovery_dir.glob("*.json")):
+        candidates = {}
+        for path in self.recovery_dir.glob("*.json"):
             if path in self.recovery_paths.values():
                 continue
             try:
@@ -8057,27 +8189,44 @@ class StageOne(QMainWindow):
                 pages = [self.unpack_page(p) for p in draft["pages"]]
                 index = int(draft["index"])
                 page = pages[index]
+                title = str(draft["title"])
+                modified = path.stat().st_mtime
+                signature = json.dumps(draft, sort_keys=True)
             except (ValueError, KeyError, IndexError, TypeError, OSError):
                 continue
-            if QMessageBox.question(self,msg("Recover draft"),str(draft["title"]) + " — " + str(msg("Recover draft"))+"?") != QMessageBox.Yes:
-                continue
-            folder = draft.get("folder")
-            self.create_scratch_tab({"design_pages":pages,"design_index":index,"canvas_items":page["items"],
-                "canvas_background":page["background"],"canvas_background_image":page.get("background_image",""),
-                "project_playlist":draft.get("presentation_playlist",self.presentation_tracks({"design_pages":pages})),
-                "project_path":None},title=draft["title"])
-            if folder and Path(folder).is_dir():
-                for p in pages:
-                    self.load_motion_paths(p,Path(folder))
-                    for entry in p.get("playlist",[]):
-                        entry["path"] = str(music_path(entry,Path(folder)))
-                    track = p.get("music")
-                    if track and track.get("path"):
-                        track["path"] = str(music_path(track,Path(folder)))
-                for entry in self.project_playlist:
+            if signature not in candidates or modified > candidates[signature][0]:
+                candidates[signature] = (modified, path, draft, pages, index, page, title)
+        if not candidates:
+            return
+        choices = sorted(candidates.values(), key=lambda entry: entry[0], reverse=True)
+        selected = 0
+        if len(choices) == 1:
+            if QMessageBox.question(self, msg("Recover draft"), choices[0][-1] + " — " + str(msg("Recover draft")) + "?") != QMessageBox.Yes:
+                return
+        else:
+            labels = [f"{n}. {entry[-1]}  ·  {time.strftime('%d.%m.%Y %H:%M', time.localtime(entry[0]))}" for n, entry in enumerate(choices, 1)]
+            label, accepted = QInputDialog.getItem(self, msg("Recover draft"), msg("Recover draft"), labels, 0, False)
+            if not accepted:
+                return
+            selected = labels.index(label)
+        _, path, draft, pages, index, page, _ = choices[selected]
+        folder = draft.get("folder")
+        self.create_scratch_tab({"design_pages":pages,"design_index":index,"canvas_items":page["items"],
+            "canvas_background":page["background"],"canvas_background_image":page.get("background_image",""),
+            "project_playlist":draft.get("presentation_playlist",self.presentation_tracks({"design_pages":pages})),
+            "project_path":None},title=draft["title"])
+        if folder and Path(folder).is_dir():
+            for p in pages:
+                self.load_motion_paths(p,Path(folder))
+                for entry in p.get("playlist",[]):
                     entry["path"] = str(music_path(entry,Path(folder)))
-                self.show_design_page(index)
-            self.recovery_paths[str(self._active_workspace_tab_data)] = path
+                track = p.get("music")
+                if track and track.get("path"):
+                    track["path"] = str(music_path(track,Path(folder)))
+            for entry in self.project_playlist:
+                entry["path"] = str(music_path(entry,Path(folder)))
+            self.show_design_page(index)
+        self.recovery_paths[str(self._active_workspace_tab_data)] = path
 
     def slide_options(self):
         dialog, layout = self.tool_dialog("Slide settings")
@@ -8192,13 +8341,26 @@ class StageOne(QMainWindow):
         self.page_renderer.background_image = page.get("background_image","")
         return self.create_slide_image(width,height,self.page_renderer)
 
-    def rebuild_slide_strip(self):
+    def capture_strip_icons(self):
+        if self.slide_strip.count() != len(self.design_pages):
+            return []
+        master = self.design_pages[self.design_index].get("master_id")
+        return [
+            None if (i == self.design_index and self.thumb_timer.isActive())
+            or (master and page.get("follows") == master) else self.slide_strip.item(i).icon()
+            for i, page in enumerate(self.design_pages)
+        ]
+
+    def rebuild_slide_strip(self, icons=()):
         strip = self.slide_strip
         blocked = strip.blockSignals(True)
         strip.clear()
         for i,page in enumerate(self.design_pages):
-            image = self.render_design_page(page,128,72)
-            row = QListWidgetItem(QIcon(QPixmap.fromImage(image)),f"{msg('Slide')} {i+1}")
+            icon = icons[i] if i < len(icons) else None
+            if icon is None or icon.isNull():
+                image = self.render_design_page(page,128,72)
+                icon = QIcon(QPixmap.fromImage(image))
+            row = QListWidgetItem(icon,f"{msg('Slide')} {i+1}")
             if page.get("skipped"):
                 font = row.font()
                 font.setStrikeOut(True)
@@ -8215,7 +8377,7 @@ class StageOne(QMainWindow):
         self.design_index = state.get("design_index",0)
         self.refresh_music_badge()
         self.capture_design_page()
-        self.rebuild_slide_strip()
+        self.rebuild_slide_strip(state.get("strip_icons", ()))
 
     def start_blank_slide(self):
         state = {"project_path": None, "slides": []}
@@ -8362,6 +8524,26 @@ class StageOne(QMainWindow):
             QMessageBox.warning(self, msg('Add image'), msg('This image could not be opened.'))
         self.refresh_layer_list()
 
+    def import_dropped_media(self, paths, position):
+        x, y = self.slide_canvas.scene_position(position)
+        audio_extensions = SlidePlaylist.extensions - VIDEO_SUFFIXES - MOTION_SUFFIXES
+        for filename in paths:
+            path = Path(filename)
+            if not path.is_file():
+                continue
+            if path.suffix.lower() in audio_extensions:
+                self.design_pages[self.design_index]["slide_audio"] = {"name": path.name, "path": str(path)}
+                self.refresh_music_badge()
+                self.save_recovery_copy()
+            elif path.suffix.lower() in IMAGE_EXTENSIONS | MOTION_SUFFIXES:
+                if self.slide_canvas.add_image(str(path)):
+                    item = self.slide_canvas.items[self.slide_canvas.selected]
+                    item["x"] = max(0, min(960 - item["w"], int(x - item["w"] / 2)))
+                    item["y"] = max(0, min(540 - item["h"], int(y - item["h"] / 2)))
+                    self.slide_canvas.update()
+                    self.queue_thumbnail()
+        self.refresh_layer_list()
+
     def select_drawing_tool(self,name):
         canvas = self.slide_canvas
         canvas.release_selection()
@@ -8389,6 +8571,32 @@ class StageOne(QMainWindow):
             self.slide_canvas.push_history()
         target[key] = value
         self.slide_canvas.update()
+
+    def choose_shape_animation(self):
+        canvas = self.slide_canvas
+        item = self.tool_target()
+        if not item or item.get("type") != "shape" or item.get("locked"):
+            return
+        menu = presentation_menu(self.shape_effect_button)
+        for key, label in {"": "None", **SHAPE_EFFECTS}.items():
+            action = menu.addAction(msg(label))
+            action.setCheckable(True)
+            action.setChecked(key == item.get("entry_effect", ""))
+            action.setData(key)
+        action = menu.exec(self.shape_effect_button.mapToGlobal(self.shape_effect_button.rect().bottomLeft()))
+        if action is not None and item is self.tool_target():
+            key = action.data()
+            if key != item.get("entry_effect", ""):
+                canvas.push_history()
+                if key:
+                    item["entry_effect"] = key
+                else:
+                    item.pop("entry_effect", None)
+            self.shape_effect_button.setToolTip(str(msg(SHAPE_EFFECTS.get(key, "None"))))
+            if self.settings.get("animations_enabled", True):
+                canvas.play_shape_entrance(item)
+            canvas.update()
+        menu.deleteLater()
 
     def pick_tool_color(self):
         target = self.tool_target()
@@ -8517,7 +8725,7 @@ class StageOne(QMainWindow):
         self.arrange_button.setVisible(bool(groups))
         self.arrange_button.setEnabled(not any(canvas.items[i].get("locked") for i in canvas.selection_group))
         pen = canvas.draw_tool
-        self.page_tools.setVisible(item is None and not groups and not pen)
+        self.page_tools.setVisible(not groups and not pen and (item is None or item.get("type", "text") == "text"))
         self.swap_button.setVisible(len(canvas.selection_group)==2 and all(canvas.items[i].get("type")=="image" for i in canvas.selection_group))
         for name,button in self.pen_buttons.items():
             button.setChecked(name==pen)
@@ -8528,6 +8736,15 @@ class StageOne(QMainWindow):
         self.context_title.hide()
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
+        is_shape = kind == "shape"
+        self.shape_effect_button.setVisible(is_shape)
+        if is_shape:
+            self.shape_effect_button.setToolTip(str(msg(SHAPE_EFFECTS.get(item.get("entry_effect"), "None"))))
+        self.context_color.setFixedHeight(32 if is_shape else 44)
+        opacity_layout = self.context_controls["opacity"][0].layout()
+        opacity_layout.setDirection(QHBoxLayout.Direction.LeftToRight if is_shape else QVBoxLayout.Direction.TopToBottom)
+        opacity_layout.setSpacing(6 if is_shape else 0)
+        self.shape_effect_button.setEnabled(bool(item and not item.get("locked")))
         self.context_color.setVisible(bool(ink))
         if ink:
             swatch = QPixmap(26,20)
@@ -9315,6 +9532,8 @@ class StageOne(QMainWindow):
             QWidget,QLabel {{background:transparent;color:{ink};border:0;}}
             QPushButton,QSpinBox,QComboBox {{background:{field};color:{ink};border:1px solid {edge};border-radius:5px;padding:3px;}}
             QPushButton:hover {{background:{hover};}}
+            QPushButton#shapeAnimationButton {{background:{hover};color:{ink};border:0;border-radius:6px;padding:0 10px;text-align:left;font-weight:600;}}
+            QPushButton#shapeAnimationButton:hover,QPushButton#shapeAnimationButton:focus {{background:{edge};}}
         """)
         self.typography_toolbar.setStyleSheet(self.typography_toolbar.styleSheet().replace("border-radius:18px", "border-radius:8px").replace("padding:0;}", "padding:0;letter-spacing:0px;}"))
         self.preview_panel.music_badge.setStyleSheet(f"""
@@ -10670,7 +10889,6 @@ class StageOne(QMainWindow):
             ("Home",0xe80f,self.open_workspace_home),
             ("All presentations",0xe8fd,self.open_projects),
             ("Launch Slide",0xe768,self.open_live_control),
-            ("Shine AI",0xe945,self.show_shine_ai),
             ("Recycle bin",0xe74d,self.open_bin),
             ("Settings",0xe713,self.open_settings),
         ]
@@ -10705,32 +10923,6 @@ class StageOne(QMainWindow):
                 {scope} QPushButton:pressed, {scope} QPushButton#homeActive:pressed {{background:{edge};border:1px solid transparent;}}
             """)
         return rail
-
-    def show_shine_ai(self):
-        if not hasattr(self, "ai_dialog"):
-            dialog = self.ai_dialog = QDialog(self)
-            dialog.setWindowTitle("Shine AI")
-            dialog.setMinimumWidth(340)
-            layout = QVBoxLayout(dialog)
-            self.ai_question = QLineEdit()
-            set_caption(self.ai_question, "setPlaceholderText", msg("Ask Shine AI"))
-            layout.addWidget(self.ai_question)
-            send = localized_widget(QPushButton, msg("Send question"))
-            layout.addWidget(send)
-            note = localized_widget(QLabel, msg("Shine AI is not connected yet. Your question stays here."))
-            note.setWordWrap(True)
-            note.hide()
-            layout.addWidget(note)
-            send.setEnabled(False)
-            def update(value):
-                send.setEnabled(bool(value.strip()))
-                note.hide()
-            self.ai_question.textChanged.connect(update)
-            self.ai_question.returnPressed.connect(send.click)
-            send.clicked.connect(note.show)
-        self.ai_dialog.show()
-        self.ai_dialog.raise_()
-        self.ai_question.setFocus()
 
     def build_home_page(self):
         page = QWidget()
@@ -11166,7 +11358,7 @@ class StageOne(QMainWindow):
             return None
         title = window._project_manifest(folder).get("name", Path(folder).name)
         window.setWindowTitle(str(title) + " — " + str(msg("Launch Slide")) + " — Shine Up")
-        window.window_name.setText("SHINE UP")
+        window.window_name.setIcon(QIcon(brand_wordmark().copy(345, 85, 685, 140)))
         window.workspace_tabs.setTabText(window.workspace_tabs.currentIndex(),
                                          f"{msg('Launch Slide')} · {title}")
         window.showNormal()
@@ -11261,6 +11453,7 @@ class StageOne(QMainWindow):
         from PySide6.QtCore import QSettings
         self.end_live_session()
         self.session_started = time.monotonic()
+        self.session_wall_start = time.time()
         first = self.stopwatches[0]
         first["elapsed"] = 0.0
         first["started"] = time.monotonic()
@@ -11286,6 +11479,8 @@ class StageOne(QMainWindow):
             self.note_ids = {name:p.get("cue_id",name) for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))}
 
     def end_live_session(self):
+        if self.session_started is not None and self.active_project_path:
+            self.record_presentation_session()
         self.close_live_playlist()
         if self.note_store:
             self.note_store.sync()
@@ -11299,6 +11494,41 @@ class StageOne(QMainWindow):
                 timer["started"] = None
                 set_caption(timer["toggle"], "setText", msg("Resume"))
         self.stage_audio.clear()
+
+    def record_presentation_session(self):
+        from PySide6.QtCore import QStandardPaths, QSaveFile, QIODevice
+        path = Path(QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation)) / "ShineUp" / "presentation_history.json"
+        try:
+            records = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+            records.append({"project": self.active_project_path.name,
+                            "started": self.session_wall_start,
+                            "duration": max(0, round(time.monotonic() - self.session_started))})
+            path.parent.mkdir(parents=True, exist_ok=True)
+            output = QSaveFile(str(path))
+            data = json.dumps(records, ensure_ascii=False).encode("utf-8")
+            if not output.open(QIODevice.WriteOnly) or output.write(data) != len(data) or not output.commit():
+                raise OSError(output.errorString())
+        except (OSError, ValueError, TypeError) as error:
+            self.statusBar().showMessage(str(error), 8000)
+
+    def show_presentation_history(self):
+        from PySide6.QtCore import QStandardPaths
+        path = Path(QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation)) / "ShineUp" / "presentation_history.json"
+        try:
+            records = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+        except (OSError, ValueError):
+            records = []
+        lines = []
+        for record in reversed(records):
+            minutes, seconds = divmod(int(record.get("duration", 0)), 60)
+            date = time.strftime("%d.%m.%Y %H:%M", time.localtime(record.get("started", 0)))
+            lines.append(f"{record.get('project', '')}  ·  {date}  ·  {minutes:02d}:{seconds:02d}")
+        dialog, layout = self.tool_dialog("Sunum geçmişi")
+        entries = QListWidget()
+        entries.addItems(lines or ["Henüz sunum geçmişi yok"])
+        layout.addWidget(entries)
+        dialog.resize(480, 360)
+        dialog.exec()
 
     def tick_session(self):
         first = self.stopwatches[0]
@@ -11865,6 +12095,7 @@ class StageOne(QMainWindow):
             return
         self.live_motion_key = path
         renderer = self.live_renderer
+        renderer.shape_animation.stop()
         renderer.motion.sync([])
         renderer.items = []
         if not path or not self.active_project_path:
@@ -11872,16 +12103,19 @@ class StageOne(QMainWindow):
         manifest = self._project_manifest(self.active_project_path)
         page = next((p for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))
                      if name==path.name),None)
-        if page and any(motion_item(i) for i in page["items"]):
+        animate = self.settings.get("animations_enabled", True)
+        if page and any(motion_item(i) or (animate and animated_shape(i)) for i in page["items"]):
             self.load_motion_paths(page,self.active_project_path)
             renderer.items = self.unpack_page(page)["items"]
             renderer.background = QColor(page["background"])
             renderer.background_image = page.get("background_image","")
             renderer.motion.sync(renderer.items)
+            if animate:
+                renderer.play_shape_entrance()
 
     def draw_live_motion(self):
         renderer = self.live_renderer
-        if not renderer.motion.clips or self.is_black or self.held or self.pages.currentWidget() is not self.live_page:
+        if not renderer.items or self.is_black or self.held or self.pages.currentWidget() is not self.live_page:
             return
         frame = QPixmap.fromImage(self.create_slide_image(1280,720,renderer))
         self.current_view.original = frame
@@ -11982,7 +12216,7 @@ if __name__ == "__main__":
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ShineUp.Desktop")
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_CompressHighFrequencyEvents, False)
     app = QApplication(sys.argv)
-    app.setWindowIcon(QIcon(str(APP_DIR / "assets" / "ShineUp.ico")))
+    app.setWindowIcon(QIcon(brand_logo()))
     screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
     splash = StartupSplash(screen)
     splash.show()
