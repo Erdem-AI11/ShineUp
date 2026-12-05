@@ -383,8 +383,10 @@ class EditorToolsMixin:
         kind = item.get("type") if item else None
         target = self.tool_target()
         name = pen or (item.get("shape") or item.get("tool") or kind if item else "slide")
-        set_caption(self.context_title,"setText",msg(name.title()))
-        self.context_title.hide()
+        if canvas.selection_group and item is None and not pen:
+            set_caption(self.context_title,"setText",msg("Group"))
+        else:
+            set_caption(self.context_title,"setText",msg(name.title()))
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
         is_shape = kind == "shape"
@@ -429,7 +431,16 @@ class EditorToolsMixin:
         self.slide_canvas.add_shape(shape_name)
         self.refresh_layer_list()
 
+    def show_inspector_page(self, page):
+        self.inspector_stack.setCurrentIndex(page)
+        self.inspector_tabs.button(page).setChecked(True)
+        if page == 1:
+            self.show_canvas_layers()
+
     def show_canvas_layers(self):
+        if self.inspector_stack.currentIndex() != 1:
+            self.show_inspector_page(1)
+            return
         self.slide_canvas.finish_inline_edit()
         self.refresh_layer_list()
         self.layer_list.setFocus()

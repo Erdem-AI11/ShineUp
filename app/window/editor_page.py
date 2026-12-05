@@ -12,6 +12,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QButtonGroup,
     QComboBox,
     QFrame,
     QGridLayout,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSlider,
     QSpinBox,
@@ -58,15 +60,16 @@ class EditorPageMixin:
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        header = QHBoxLayout()
+        header = QVBoxLayout()
 
         self.slide_background = QColor("#172B43")
 
         header.setContentsMargins(0, 0, 0, 0)
-        header.setAlignment(Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignTop)
+        header.setAlignment(Qt.AlignmentFlag.AlignTop)
+        header.setSpacing(10)
         header_host = self.studio_header = QWidget()
         header_host.setObjectName("studioHeader")
-        header_host.setFixedHeight(150)
+        header_host.setFixedHeight(36)
         header_grid = QGridLayout(header_host)
         header_grid.setContentsMargins(0, 0, 0, 0)
         header_grid.setHorizontalSpacing(10)
@@ -80,7 +83,6 @@ class EditorPageMixin:
         self.workshop_clip.setStyleSheet("QWidget#workshopClip {background:transparent;border:0;}")
         self.workshop_clip.setFixedSize(568,150)
         self.workshop_clip.hide()
-        header_grid.addWidget(self.workshop_clip,0,1,Qt.AlignHCenter|Qt.AlignTop)
         self.workshop_motion = QVariantAnimation(self)
         self.workshop_motion.setDuration(610)
         self.workshop_motion.setEasingCurve(QEasingCurve.Type.InOutCubic)
@@ -88,19 +90,17 @@ class EditorPageMixin:
         self.workshop_width = 258
         self.right_header_panel = QWidget(header_host)
         self.right_header_panel.setObjectName("studioHeaderTools")
-        self.right_header_panel.setFixedWidth(340)
         right_header_layout = QVBoxLayout(self.right_header_panel)
         right_header_layout.setContentsMargins(0,0,0,0)
         right_header_layout.setSpacing(6)
         self.context_bar = QFrame(self.right_header_panel)
-        self.context_bar.setObjectName("floatingTypographyBar")
-        self.context_bar.setFixedSize(258,44)
+        self.context_bar.setObjectName("inspectorSection")
         context_layout = QVBoxLayout(self.context_bar)
-        context_layout.setContentsMargins(6,4,6,4)
-        context_layout.setSpacing(0)
-        context_layout.setAlignment(Qt.AlignTop|Qt.AlignLeft)
+        context_layout.setContentsMargins(0,0,0,0)
+        context_layout.setSpacing(10)
+        context_layout.setAlignment(Qt.AlignTop)
         self.context_title = QLabel()
-        header.addWidget(self.context_title,0,Qt.AlignTop)
+        self.context_title.setObjectName("inspectorTitle")
         context_layout.addLayout(header)
         self.artwork_swatches = QWidget()
         self.artwork_row = QHBoxLayout(self.artwork_swatches)
@@ -124,6 +124,7 @@ class EditorPageMixin:
         self.context_controls = {}
         for field,caption in (("opacity","Opacity"),("thickness","Thickness"),("dash","Line style")):
             group = QWidget()
+            group.setObjectName("contextField")
             layout = QVBoxLayout(group)
             layout.setContentsMargins(0,0,0,0)
             layout.addWidget(localized_widget(QLabel,msg(caption)))
@@ -148,7 +149,6 @@ class EditorPageMixin:
         self.arrange_button.hide()
         self.group_button.hide()
         self.context_color.hide()
-        self.context_title.hide()
         self.preview_button = self.make_button(msg("Preview"),"secondary",self.preview_design)
         self.preview_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
         self.preview_button.setFixedSize(104,32)
@@ -176,16 +176,14 @@ class EditorPageMixin:
         actions.addWidget(self.preview_button)
         actions.addWidget(self.deck_tools_button)
         right_header_layout.addLayout(actions)
-        right_header_layout.addWidget(self.context_bar,0,Qt.AlignRight|Qt.AlignTop)
         header_grid.addWidget(self.right_header_panel,0,3,Qt.AlignRight|Qt.AlignTop)
-        # The fixed property slot belongs to the canvas column.
 
         workspace = QHBoxLayout()
         workspace.setSpacing(0)
 
         tools_panel = FrostedSidebar(page)
         tools_panel.setObjectName("studioGlass")
-        tools_panel.setFixedWidth(200)
+        tools_panel.setFixedWidth(264)
         tools_layout = QVBoxLayout(tools_panel)
         tools_layout.setContentsMargins(10, 12, 10, 12)
         tools_layout.setSpacing(8)
@@ -266,18 +264,42 @@ class EditorPageMixin:
         self.slide_music_button.setPopupMode(QToolButton.InstantPopup)
         set_caption(self.slide_music_button,"setToolTip",msg("Slide music"))
 
-        layer_toggle = QToolButton(tools_panel)
-        set_caption(layer_toggle, 'setText', msg('Layers'))
-        layer_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        layer_toggle.setObjectName("layersHeading")
-        layer_toggle.setFixedHeight(32)
-        tools_layout.addWidget(layer_toggle)
-        layer_panel = QWidget(tools_panel)
+        # RIGHT: INSPECTOR. "Properties" adjusts what is selected (or the slide); "Layers" lists objects.
+        tab_row = QHBoxLayout()
+        tab_row.setSpacing(4)
+        self.inspector_tabs = QButtonGroup(tools_panel)
+        self.inspector_tabs.setExclusive(True)
+        for number, caption in enumerate(("Properties", "Layers")):
+            tab = localized_widget(QPushButton, msg(caption))
+            tab.setObjectName("inspectorTab")
+            tab.setCheckable(True)
+            tab.setFixedHeight(30)
+            tab.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.inspector_tabs.addButton(tab, number)
+            tab_row.addWidget(tab, 1)
+        tools_layout.addLayout(tab_row)
+        self.inspector_stack = QStackedWidget(tools_panel)
+        self.inspector_stack.setObjectName("inspectorStack")
+        tools_layout.addWidget(self.inspector_stack, 1)
+        inspector_scroll = QScrollArea()
+        inspector_scroll.setObjectName("inspectorScroll")
+        inspector_scroll.setWidgetResizable(True)
+        inspector_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        inspector_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.inspector_body = QWidget()
+        self.inspector_body.setObjectName("inspectorBody")
+        self.inspector_layout = QVBoxLayout(self.inspector_body)
+        self.inspector_layout.setContentsMargins(2, 6, 6, 6)
+        self.inspector_layout.setSpacing(14)
+        inspector_scroll.setWidget(self.inspector_body)
+        self.inspector_stack.addWidget(inspector_scroll)
+        layer_panel = QWidget()
         layer_panel.setObjectName("studioLayersBody")
         layer_layout = QVBoxLayout(layer_panel)
-        layer_layout.setContentsMargins(0, 0, 0, 0)
-        tools_layout.addWidget(layer_panel, 1)
-        layer_toggle.clicked.connect(self.show_canvas_layers)
+        layer_layout.setContentsMargins(0, 4, 0, 0)
+        self.inspector_stack.addWidget(layer_panel)
+        self.inspector_tabs.idClicked.connect(self.show_inspector_page)
+        self.inspector_tabs.button(0).setChecked(True)
         self.layer_list = LayerList()
         self.layer_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.layer_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -472,30 +494,39 @@ class EditorPageMixin:
         self.designer_page = page
         self.preview_panel = preview_panel
 
-        toolbar = QFrame(preview_panel)
-        toolbar.setObjectName("floatingTypographyBar")
-        toolbar.setFixedHeight(68)
-        toolbar.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
+        # Text formatting is a vertical section of the inspector, shown while a text box is selected.
+        toolbar = QFrame()
+        toolbar.setObjectName("inspectorSection")
         toolbar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        # A fixed slot keeps the slide in place when the text controls appear.
         toolbar_slot = toolbar
-        toolbar.setParent(self.workshop_clip)
-        toolbar.setFixedSize(568,150)
         toolbar_layout = QVBoxLayout(toolbar)
-        toolbar_layout.setContentsMargins(8, 2, 8, 2)
-        toolbar_layout.setSpacing(3)
-        toolbar_top = QHBoxLayout()
-        toolbar_top.setSpacing(6)
-        toolbar_bottom = QHBoxLayout()
-        toolbar_bottom.setSpacing(6)
+        toolbar_layout.setContentsMargins(0, 0, 0, 0)
+        toolbar_layout.setSpacing(12)
 
-        toolbar_layout.addLayout(toolbar_top)
-        toolbar_layout.addLayout(toolbar_bottom)
+        def field(caption, *widgets, stretch=None, parent_layout=None):
+            """A labelled inspector row: caption above, controls side by side."""
+            group = QVBoxLayout()
+            group.setSpacing(5)
+            if caption is not None:
+                label = localized_widget(QLabel, caption if isinstance(caption, UiMessage) else msg(caption))
+                label.setObjectName("sectionTitle")
+                group.addWidget(label)
+            line = QHBoxLayout()
+            line.setSpacing(6)
+            for n, widget in enumerate(widgets):
+                if isinstance(widget, int):
+                    line.addSpacing(widget)
+                elif widget is None:
+                    line.addStretch()
+                else:
+                    line.addWidget(widget, 1 if n == stretch else 0)
+            group.addLayout(line)
+            (parent_layout or toolbar_layout).addLayout(group)
+            return group
+
         presets = QToolButton(toolbar)
         presets.setText("Aa")
-        presets.setFixedSize(47,34)
+        presets.setFixedSize(40,34)
         set_caption(presets,"setToolTip",msg("Text styles"))
         set_caption(presets,"setAccessibleName",msg("Text styles"))
         presets.setPopupMode(QToolButton.InstantPopup)
@@ -509,93 +540,54 @@ class EditorPageMixin:
             set_caption(action,"setText",caption if isinstance(caption,UiMessage) else msg(caption))
             action.triggered.connect(lambda checked=False,s=size,b=bold,i=italic:self.apply_type_preset(s,b,i))
         presets.setMenu(preset_menu)
-        toolbar_top.addWidget(presets,0,Qt.AlignBottom)
-
-        font_group = QVBoxLayout()
-        font_group.setSpacing(4)
-        font_label = localized_widget(QLabel, msg('Font family'))
-        font_label.setObjectName("sectionTitle")
-        font_group.addWidget(font_label)
 
         self.property_font = FontPicker()
         self.property_font.aboutToOpen.connect(self.finish_workshop_motion)
         self.property_font.setEditable(False)
         self.property_font.setMinimumHeight(34)
-        self.property_font.setFixedWidth(148)
+        self.property_font.setMinimumWidth(80)
         self.property_font.setCursor(Qt.CursorShape.PointingHandCursor)
-        font_group.addWidget(self.property_font)
-        toolbar_top.addLayout(font_group)
-
-        size_group = QVBoxLayout()
-        size_group.setSpacing(4)
-        size_label = localized_widget(QLabel, msg('Font size'))
-        size_label.setObjectName("sectionTitle")
-        size_group.addWidget(size_label)
+        field('Font family', presets, self.property_font, stretch=1)
 
         self.property_size = TypographySizeBox()
         self.property_size.setRange(8, 1000)
         self.property_size.setValue(36)
         self.property_size.setSuffix(" px")
         self.property_size.setMinimumHeight(34)
-        self.property_size.setFixedWidth(82)
-        size_group.addWidget(self.property_size)
-        toolbar_top.addLayout(size_group)
+        self.property_size.setFixedWidth(92)
 
         self.property_color_button = self.make_button(
             msg('Text color'), "secondary", self.choose_text_color
         )
         set_caption(self.property_color_button, 'setText', "A")
         self.property_color_button.setFixedSize(54,34)
-        color_group = QVBoxLayout()
-        color_group.setSpacing(4)
-        color_label = localized_widget(QLabel,msg("Text color"))
-        color_label.setObjectName("sectionTitle")
-        color_label.setMinimumWidth(78)
-        color_group.addWidget(color_label)
-        color_group.addWidget(self.property_color_button)
-        toolbar_top.addLayout(color_group)
+        size_color = QHBoxLayout()
+        size_color.setSpacing(14)
+        field('Font size', self.property_size, parent_layout=size_color)
+        field("Text color", self.property_color_button, None, parent_layout=size_color)
+        size_color.addStretch()
+        toolbar_layout.addLayout(size_color)
 
-        style_group = QVBoxLayout()
-        style_group.setSpacing(4)
-        style_label = localized_widget(QLabel, msg('Style'))
-        style_label.setObjectName("sectionTitle")
-        style_group.addWidget(style_label)
-
-        style_controls = QHBoxLayout()
-        style_controls.setSpacing(8)
         self.property_bold = localized_widget(QPushButton, msg('Bold'))
         self.property_italic = localized_widget(QPushButton, msg('Italic'))
-        self.property_bold.setCheckable(True)
-        self.property_italic.setCheckable(True)
-        self.property_bold.setObjectName("textEmphasisToggle")
-        self.property_italic.setObjectName("textEmphasisToggle")
-        for button, symbol in ((self.property_bold, "B"), (self.property_italic, "I")):
+        self.property_underline = localized_widget(QPushButton, msg('Underline'))
+        self.property_strikeout = localized_widget(QPushButton, msg('Strikethrough'))
+        for button, symbol, css in ((self.property_bold, "B", "font-weight:bold;"),
+                                    (self.property_italic, "I", "font-style:italic;"),
+                                    (self.property_underline, "U", "text-decoration:underline;"),
+                                    (self.property_strikeout, "S", "text-decoration:line-through;")):
+            button.setCheckable(True)
+            button.setObjectName("textEmphasisToggle")
             set_caption(button, "setToolTip", button._ui_captions["setText"])
             set_caption(button, "setText", symbol)
             button.setFixedSize(34, 34)
-        self.property_bold.setStyleSheet("font-weight:bold;")
-        self.property_italic.setStyleSheet("font-style:italic;")
-        style_controls.addWidget(self.property_bold)
-        style_controls.addWidget(self.property_italic)
-        style_group.addLayout(style_controls)
-        toolbar_top.addLayout(style_group)
-        toolbar_top.addSpacing(0)
-
-        alignment_group = QVBoxLayout()
-        alignment_group.setSpacing(4)
-        alignment_label = localized_widget(QLabel, msg('Alignment'))
-        alignment_label.setObjectName("sectionTitle")
-        alignment_label.setMinimumWidth(78)
-        alignment_group.addWidget(alignment_label)
-
-        alignment_buttons_row = QHBoxLayout()
-        alignment_buttons_row.setSpacing(5)
+            button.setStyleSheet(css)
 
         self.property_alignment = "left"
         self.property_alignment_button = QPushButton()
         self.property_alignment_button.setObjectName("alignmentButton")
-        self.property_alignment_button.setFixedSize(42, 36)
-        self.property_alignment_button.setIconSize(QSize(26, 26))
+        self.property_alignment_button.setFixedSize(40, 34)
+        self.property_alignment_button.setIconSize(QSize(24, 24))
         set_caption(self.property_alignment_button, 'setToolTip', msg("{0}: {1}", msg("Alignment"), msg("Left")))
         self.property_alignment_button.setIcon(
             self.make_alignment_icon("left")
@@ -603,127 +595,39 @@ class EditorPageMixin:
         self.property_alignment_button.clicked.connect(
             self.cycle_text_alignment
         )
-        alignment_buttons_row.addWidget(self.property_alignment_button)
+        field('Style', self.property_bold, self.property_italic, self.property_underline,
+              self.property_strikeout, None, self.property_alignment_button)
 
-        alignment_group.addLayout(alignment_buttons_row)
-        toolbar_top.addLayout(alignment_group)
-        toolbar_top.addStretch()
-
-        # SECOND ROW: DECORATION, OPACITY AND SPACING
-        self.property_underline = localized_widget(QPushButton, msg('Underline'))
-        self.property_strikeout = localized_widget(QPushButton, msg('Strikethrough'))
-        self.property_underline.setCheckable(True)
-        self.property_underline.setObjectName("textEmphasisToggle")
-        self.property_strikeout.setCheckable(True)
-        self.property_strikeout.setObjectName("textEmphasisToggle")
-        self.property_underline.setFixedHeight(34)
-        self.property_strikeout.setFixedHeight(34)
-        decoration_group = QHBoxLayout()
-        decoration_group.setSpacing(8)
-        for button, symbol in ((self.property_underline, "U"), (self.property_strikeout, "S")):
-            set_caption(button, "setToolTip", button._ui_captions["setText"])
-            set_caption(button, "setText", symbol)
-            button.setFixedWidth(34)
-        self.property_underline.setStyleSheet("text-decoration:underline;")
-        self.property_strikeout.setStyleSheet("text-decoration:line-through;")
-        decoration_group.addWidget(self.property_underline)
-        decoration_group.addWidget(self.property_strikeout)
-        toolbar_bottom.addLayout(decoration_group)
-
-        opacity_group = QVBoxLayout()
-        opacity_group.setSpacing(3)
-        opacity_label = localized_widget(QLabel, msg('Opacity'))
-        opacity_label.setObjectName("sectionTitle")
-        opacity_group.addWidget(opacity_label)
-
-        opacity_row = QHBoxLayout()
-        opacity_row.setSpacing(7)
-
-        self.property_opacity = QSlider(Qt.Orientation.Horizontal)
-        self.property_opacity.setRange(0, 100)
-        self.property_opacity.setValue(100)
-        self.property_opacity.setFixedWidth(72)
-        self.property_opacity.setMinimumHeight(22)
-
-        self.property_opacity_value = localized_widget(QLabel, "100%")
-        self.property_opacity_value.setFixedWidth(38)
-        self.property_opacity_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.property_opacity_value.setObjectName("toolbarValuePill")
-        self.property_opacity_value.setMinimumHeight(27)
-
-        opacity_row.addWidget(self.property_opacity)
-        opacity_row.addWidget(self.property_opacity_value)
-        opacity_group.addLayout(opacity_row)
-        toolbar_bottom.addLayout(opacity_group)
-
-        def make_spacing_control(label_text, minimum, maximum):
-            group = QVBoxLayout()
-            group.setSpacing(3)
-
-            label = localized_widget(QLabel, label_text)
-            label.setObjectName("sectionTitle")
-            group.addWidget(label)
-
-            row = QHBoxLayout()
-            row.setSpacing(7)
-
+        def slider_field(caption, minimum, maximum, value, text, object_name=None):
             slider = QSlider(Qt.Orientation.Horizontal)
             slider.setRange(minimum, maximum)
-            slider.setValue(0)
-            slider.setFixedWidth(72)
-            slider.setMinimumHeight(19)
-            slider.setObjectName("spacingSlider")
-
-            value_label = localized_widget(QLabel, "0.0 px")
+            slider.setValue(value)
+            slider.setMinimumHeight(22)
+            if object_name:
+                slider.setObjectName(object_name)
+            value_label = localized_widget(QLabel, text)
             value_label.setObjectName("toolbarValuePill")
-            value_label.setFixedWidth(48)
+            value_label.setFixedWidth(52)
             value_label.setMinimumHeight(24)
-            value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            field(caption, slider, value_label, stretch=0)
+            return slider, value_label
 
-            row.addWidget(slider)
-            row.addWidget(value_label)
-            group.addLayout(row)
+        self.property_opacity, self.property_opacity_value = slider_field('Opacity', 0, 100, 100, "100%")
+        (self.property_letter_spacing,
+         self.property_letter_spacing_value) = slider_field('Letter spacing', -100, 500, 0, "0.0 px", "spacingSlider")
+        (self.property_line_spacing,
+         self.property_line_spacing_value) = slider_field('Line spacing', -150, 600, 0, "0.0 px", "spacingSlider")
 
-            return slider, value_label, group
-
-        (
-            self.property_letter_spacing,
-            self.property_letter_spacing_value,
-            letter_spacing_group
-        ) = make_spacing_control(msg('Letter spacing'), -100, 500)
-
-        (
-            self.property_line_spacing,
-            self.property_line_spacing_value,
-            line_spacing_group
-        ) = make_spacing_control(msg('Line spacing'), -150, 600)
-
-        toolbar_bottom.addLayout(letter_spacing_group)
-        toolbar_bottom.addLayout(line_spacing_group)
-
-        toolbar_bottom.addStretch()
-        effects = QHBoxLayout()
-        effects.setContentsMargins(7,0,7,0)
-        effects.setSpacing(6)
-        toolbar_layout.addLayout(effects)
         self.outline_button = QToolButton()
-        self.outline_button.setFixedSize(30,26)
+        self.outline_button.setFixedSize(34,28)
         self.outline_button.clicked.connect(self.choose_outline_color)
-        effects.addWidget(localized_widget(QLabel,msg("Outline color")))
-        effects.addWidget(self.outline_button)
-        self.outline_width = QSlider(Qt.Horizontal)
-        self.outline_width.setRange(0,20)
-        self.outline_value = QLabel()
-        self.weight_slider = QSlider(Qt.Horizontal)
-        self.weight_slider.setRange(1,9)
-        self.weight_value = QLabel()
-        for key,slider,label in (("Outline width",self.outline_width,self.outline_value),
-                                 ("Font weight",self.weight_slider,self.weight_value)):
-            effects.addWidget(localized_widget(QLabel,msg(key)))
+        set_caption(self.outline_button,"setAccessibleName",msg("Outline color"))
+        field("Outline color", self.outline_button, None)
+        self.outline_width, self.outline_value = slider_field("Outline width", 0, 20, 0, "")
+        self.weight_slider, self.weight_value = slider_field("Font weight", 1, 9, 1, "")
+        for key,slider in (("Outline width",self.outline_width),("Font weight",self.weight_slider)):
             set_caption(slider,"setAccessibleName",msg(key))
-            slider.setMinimumWidth(48)
-            effects.addWidget(slider,1)
-            effects.addWidget(label)
             slider.valueChanged.connect(lambda _:self.apply_text_properties())
 
         self.property_widgets = [
@@ -804,6 +708,27 @@ class EditorPageMixin:
         self.typography_toolbar = toolbar
         toolbar.hide()
         toolbar_slot.hide()
+
+        # Nothing selected: the inspector offers the slide's own settings.
+        self.slide_section = QWidget()
+        self.slide_section.setObjectName("slideSection")
+        slide_layout = QVBoxLayout(self.slide_section)
+        slide_layout.setContentsMargins(0, 0, 0, 0)
+        slide_layout.setSpacing(6)
+        for caption, callback in (("Background color", self.choose_slide_background),
+                                  ("Background image", self.choose_background_image),
+                                  ("Slide settings", self.slide_options),
+                                  ("Slide music", self.edit_slide_music),
+                                  ("Presentation palette", self.choose_deck_palette)):
+            button = self.make_button(msg(caption), "secondary", callback)
+            button.setObjectName("inspectorAction")
+            button.setFixedHeight(34)
+            slide_layout.addWidget(button)
+        self.inspector_layout.addWidget(self.context_title)
+        self.inspector_layout.addWidget(self.slide_section)
+        self.inspector_layout.addWidget(self.context_bar)
+        self.inspector_layout.addWidget(toolbar)
+        self.inspector_layout.addStretch()
 
         root.addLayout(workspace, 1)
         root.addWidget(self.editor_transport)
@@ -1142,6 +1067,8 @@ class EditorPageMixin:
             """)
         self.layer_list.setStyleSheet("QListWidget {background:rgba(19,23,32,142);color:white;border:1px solid rgba(204,210,235,55);border-radius:10px;} QListWidget::item {padding:6px;} QListWidget::item:selected {background:white;color:rgb(27,30,38);}")
         for button in tools_panel.findChildren(QPushButton):
+            if self.inspector_body.isAncestorOf(button) or button.objectName() == "inspectorTab":
+                continue   # the inspector is styled as a whole by style_inspector
             button.setStyleSheet("QPushButton { color:rgb(230,227,237); background:rgb(49,50,61);"
                                  " border:1px solid rgb(80,79,94); border-radius:8px; padding:4px; }"
                                  "QPushButton:hover {background:rgb(73,62,86);border-color:rgb(163,138,182);}")
@@ -1226,7 +1153,8 @@ class EditorPageMixin:
         """
         for sidebar in self.create_page.findChildren(FrostedSidebar):
             for button in sidebar.findChildren(QPushButton) + sidebar.findChildren(QToolButton):
-                button.setStyleSheet(buttons)
+                if not self.inspector_body.isAncestorOf(button) and button.objectName() != "inspectorTab":
+                    button.setStyleSheet(buttons)
             heading = sidebar.findChild(QToolButton, "layersHeading")
             if heading:
                 heading.setStyleSheet(f"QToolButton {{color:{ink};background:transparent;border:0;text-align:left;font-weight:600;padding:0;}}")
@@ -1263,15 +1191,7 @@ class EditorPageMixin:
             QToolButton#zoomButton {{color:{ink};background:transparent;border:1px solid transparent;border-radius:6px;font-size:12px;}}
             QToolButton#zoomButton:hover {{background:{hover};border-color:{edge};}}
         """)
-        self.context_bar.setStyleSheet(f"""
-            QFrame#floatingTypographyBar {{background:{surface};border:0;border-radius:8px;}}
-            QWidget,QLabel {{background:transparent;color:{ink};border:0;}}
-            QPushButton,QSpinBox,QComboBox {{background:{field};color:{ink};border:1px solid {edge};border-radius:5px;padding:3px;}}
-            QPushButton:hover {{background:{hover};}}
-            QPushButton#shapeAnimationButton {{background:{hover};color:{ink};border:0;border-radius:6px;padding:0 10px;text-align:left;font-weight:600;}}
-            QPushButton#shapeAnimationButton:hover,QPushButton#shapeAnimationButton:focus {{background:{edge};}}
-        """)
-        self.typography_toolbar.setStyleSheet(self.typography_toolbar.styleSheet().replace("border-radius:18px", "border-radius:8px").replace("padding:0;}", "padding:0;letter-spacing:0px;}"))
+        self.style_inspector(light, surface, field, ink, muted, edge, hover)
         self.preview_panel.music_badge.setStyleSheet(f"""
             QFrame#editorMusicBar {{background:{surface};border:1px solid {edge};border-radius:5px;}}
             QToolButton,QLabel {{background:transparent;color:{ink};border:0;}}
@@ -1347,3 +1267,50 @@ class EditorPageMixin:
             total = len(self.design_pages)
             set_caption(self.slide_position_label, "setText",
                         msg("Slide {0} of {1}", min(self.design_index, total - 1) + 1, total))
+
+    def style_inspector(self, light, surface, field, ink, muted, edge, hover):
+        """Right panel: tabs, section titles and controls in one calm, flat style."""
+        accent = "#7a5a93"
+        for tab in self.inspector_tabs.buttons():
+            tab.setStyleSheet(f"""
+                QPushButton {{background:transparent;color:{muted};border:0;border-bottom:2px solid transparent;
+                              border-radius:0;font-size:12px;font-weight:600;padding:0 4px;}}
+                QPushButton:hover {{color:{ink};}}
+                QPushButton:checked {{color:{ink};border-bottom:2px solid {accent};}}
+            """)
+        sheet = f"""
+            QScrollArea#inspectorScroll, QWidget#qt_scrollarea_viewport, QWidget#inspectorBody, QWidget#slideSection {{background:transparent;border:0;}}
+            QFrame#inspectorSection, QWidget#contextField {{background:transparent;border:0;}}
+            QWidget {{color:{ink};}}
+            QLabel {{background:transparent;color:{ink};border:0;}}
+            QLabel#inspectorTitle {{font-size:14px;font-weight:700;padding:2px 0 0 0;}}
+            QLabel#sectionTitle {{color:{muted};font-size:11px;font-weight:600;padding:0;letter-spacing:0px;}}
+            QLabel#toolbarValuePill {{color:{muted};font-size:11px;font-weight:400;}}
+            QPushButton,QToolButton,QComboBox,QSpinBox {{color:{ink};background:{field};border:1px solid {edge};
+                                                         border-radius:6px;padding:2px 6px;font-size:12px;}}
+            QPushButton:hover,QToolButton:hover,QComboBox:hover,QSpinBox:hover {{background:{hover};border-color:{muted};}}
+            QPushButton#textEmphasisToggle,QPushButton#alignmentButton,QPushButton#shapeAnimationButton,
+            QPushButton#secondary,QPushButton#inspectorAction {{color:{ink};background:{field};border:1px solid {edge};border-radius:6px;}}
+            QPushButton#textEmphasisToggle:hover,QPushButton#alignmentButton:hover,QPushButton#shapeAnimationButton:hover,
+            QPushButton#secondary:hover,QPushButton#inspectorAction:hover {{background:{hover};border-color:{muted};}}
+            QPushButton:checked,QPushButton#textEmphasisToggle:checked {{background:{accent};color:white;border-color:{accent};}}
+            QPushButton:disabled,QToolButton:disabled,QComboBox:disabled,QSpinBox:disabled {{color:{muted};}}
+            QPushButton#inspectorAction,QPushButton#shapeAnimationButton {{text-align:left;padding:0 12px;font-weight:600;}}
+            QComboBox::drop-down {{background:transparent;border:0;width:22px;}}
+            QComboBox::down-arrow {{image:none;border:0;width:0;height:0;}}
+            QSpinBox::up-button,QSpinBox::down-button {{width:16px;border:0;background:transparent;}}
+            QSlider {{background:transparent;}}
+            QSlider::groove:horizontal {{height:4px;background:{edge};border:0;border-radius:2px;}}
+            QSlider::sub-page:horizontal {{background:{accent};border-radius:2px;}}
+            QSlider::add-page:horizontal {{background:{edge};border-radius:2px;}}
+            QSlider::handle:horizontal {{width:14px;margin:-5px 0;background:{"#ffffff" if light else "#e6e8ec"};
+                                         border:1px solid {muted};border-radius:7px;}}
+            QScrollBar:vertical {{background:transparent;width:8px;margin:0;}}
+            QScrollBar::handle:vertical {{background:{edge};border-radius:4px;min-height:30px;}}
+            QScrollBar::handle:vertical:hover {{background:{muted};}}
+            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{height:0;background:transparent;}}
+        """
+        self.inspector_stack.setStyleSheet("QStackedWidget#inspectorStack {background:transparent;border:0;}")
+        self.inspector_stack.widget(0).setStyleSheet(sheet)
+        self.typography_toolbar.setStyleSheet("")
+        self.context_bar.setStyleSheet("")

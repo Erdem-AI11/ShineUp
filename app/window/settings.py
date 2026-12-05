@@ -233,8 +233,11 @@ class SettingsMixin:
                                          ("#2a2d31","#faf9fc","#c8c4d2","#e8eaed"))
             for side in studio.findChildren(FrostedSidebar):
                 for label in side.findChildren(QLabel):
-                    label.setStyleSheet(f"color:{ink};background:transparent;")
+                    if not self.inspector_body.isAncestorOf(label):
+                        label.setStyleSheet(f"color:{ink};background:transparent;")
                 for button in side.findChildren(QPushButton)+side.findChildren(QToolButton):
+                    if self.inspector_body.isAncestorOf(button) or button.objectName() == "inspectorTab":
+                        continue
                     button.setStyleSheet(f"QAbstractButton {{ color:{ink};background:{surface};border:1px solid {edge};border-radius:8px;padding:4px; }} QAbstractButton:hover {{ background:{hover}; }}")
                 side.update()
             self.layer_list.setStyleSheet(f"QListWidget {{color:{ink};background:{surface};border:1px solid {edge};border-radius:9px;}} QListWidget::item {{padding:6px;}} QListWidget::item:selected {{background:#705589;color:white;}}")

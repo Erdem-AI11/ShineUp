@@ -18,8 +18,24 @@ class EditorTextMixin:
         toolbar.show()
 
     def fit_dock_tools(self):
-        # The shape, pen and line tools now sit in fixed-size insert-bar menus.
-        return
+        """Insert bar: labelled buttons when there is room, icons only on narrow windows."""
+        if not hasattr(self, "insert_buttons"):
+            return
+        labelled = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        first = next(iter(self.insert_buttons.values()))
+        if first.toolButtonStyle() == labelled:
+            self._insert_bar_width = self.bottom_dock.sizeHint().width()
+        needed = getattr(self, "_insert_bar_width", 600) + self.editor_status.sizeHint().width() + 32
+        style = labelled if self.preview_panel.width() >= needed else Qt.ToolButtonStyle.ToolButtonIconOnly
+        for button in self.insert_buttons.values():
+            if button.toolButtonStyle() != style:
+                button.setToolButtonStyle(style)
+                if style == labelled:
+                    button.setMinimumWidth(0)
+                    button.setMaximumWidth(16777215)
+                else:
+                    button.setFixedWidth(42)
+        self.slide_position_label.setVisible(self.preview_panel.width() >= 420)
 
     def finish_workshop_motion(self):
         if self.workshop_motion.state() == self.workshop_motion.State.Running:
@@ -41,19 +57,11 @@ class EditorTextMixin:
         item = self.slide_canvas.items[index] if valid else None
         is_text = valid and item.get("type", "text") == "text"
         self.toolbar_slot.setVisible(is_text)
-        self.workshop_clip.setVisible(is_text)
         self.refresh_tool_context(item)
         compact = not valid and not self.slide_canvas.selection_group and not self.slide_canvas.draw_tool
-        self.context_bar.setVisible(not compact)   # nothing selected: nothing to adjust
-        width = 568 if is_text else 258 if compact else 366 if item and item.get("type")=="image" else 505
-        is_shape = bool(item and item.get("type") == "shape")
-        context_width = 340 if is_shape else 258 if is_text else width
-        self.context_bar.setFixedSize(context_width, 94 if is_shape else 82 if is_text else 44 if compact else 112 if item else 77)
-        if item:
-            self.shape_effect_button.setFixedWidth(context_width - 12)
-        self.right_header_panel.setFixedWidth(max(340,context_width))
-        if is_text:
-            self.shape_workshop(width)
+        # Nothing selected: the inspector shows the slide's settings instead of object controls.
+        self.context_bar.setVisible(not compact)
+        self.slide_section.setVisible(compact)
 
         for widget in self.property_widgets:
             widget.setEnabled(is_text)
