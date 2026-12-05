@@ -1,0 +1,1269 @@
+"""Builds the slide editor page and styles its studio controls."""
+from PySide6.QtCore import (
+    QEasingCurve,
+    QPointF,
+    QPropertyAnimation,
+    QRectF,
+    QSize,
+    QTimer,
+    QVariantAnimation,
+    Qt,
+)
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QPushButton,
+    QSizePolicy,
+    QSlider,
+    QSpinBox,
+    QStackedWidget,
+    QStyle,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.core import (
+    DASHES,
+    LINES,
+    PENS,
+    SHAPES,
+    UiMessage,
+    localized_widget,
+    msg,
+    presentation_menu,
+    set_caption,
+)
+from app.graphics import music_action_icon, page_tool_icon, workshop_icon
+from app.widgets.common import CanvasSurface, FrostedSidebar, StudioBackdrop, studio_tool
+from app.widgets.media import SlideMotion, VideoTransport
+from app.widgets.canvas import SlideCanvas
+from app.widgets.panels import FontPicker, LayerList, SlideStrip, TypographySizeBox
+
+
+class EditorPageMixin:
+    def build_create_slide_page(self):
+        page = StudioBackdrop()
+        page.setObjectName("createSlidePage")
+        self.designer_page = page
+
+        root = QVBoxLayout(page)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        header = QHBoxLayout()
+
+        self.slide_background = QColor("#172B43")
+
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setAlignment(Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignTop)
+        header_host = self.studio_header = QWidget()
+        header_host.setObjectName("studioHeader")
+        header_host.setFixedHeight(150)
+        header_grid = QGridLayout(header_host)
+        header_grid.setContentsMargins(0, 0, 0, 0)
+        header_grid.setHorizontalSpacing(10)
+        header_grid.setVerticalSpacing(0)
+        header_grid.setColumnStretch(0, 1)
+        header_grid.setColumnStretch(1, 0)
+        header_grid.setColumnStretch(2, 1)
+        header_grid.setColumnStretch(3, 0)
+        self.workshop_clip = QWidget(header_host)
+        self.workshop_clip.setObjectName("workshopClip")
+        self.workshop_clip.setStyleSheet("QWidget#workshopClip {background:transparent;border:0;}")
+        self.workshop_clip.setFixedSize(568,150)
+        self.workshop_clip.hide()
+        header_grid.addWidget(self.workshop_clip,0,1,Qt.AlignHCenter|Qt.AlignTop)
+        self.workshop_motion = QVariantAnimation(self)
+        self.workshop_motion.setDuration(610)
+        self.workshop_motion.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.workshop_motion.valueChanged.connect(self.shape_workshop)
+        self.workshop_width = 258
+        self.right_header_panel = QWidget(header_host)
+        self.right_header_panel.setObjectName("studioHeaderTools")
+        self.right_header_panel.setFixedWidth(340)
+        right_header_layout = QVBoxLayout(self.right_header_panel)
+        right_header_layout.setContentsMargins(0,0,0,0)
+        right_header_layout.setSpacing(6)
+        self.context_bar = QFrame(self.right_header_panel)
+        self.context_bar.setObjectName("floatingTypographyBar")
+        self.context_bar.setFixedSize(258,44)
+        context_layout = QVBoxLayout(self.context_bar)
+        context_layout.setContentsMargins(6,4,6,4)
+        context_layout.setSpacing(0)
+        context_layout.setAlignment(Qt.AlignTop|Qt.AlignLeft)
+        self.context_title = QLabel()
+        header.addWidget(self.context_title,0,Qt.AlignTop)
+        context_layout.addLayout(header)
+        self.artwork_swatches = QWidget()
+        self.artwork_row = QHBoxLayout(self.artwork_swatches)
+        self.artwork_row.setContentsMargins(0,0,0,0)
+        self.artwork_row.setSpacing(4)
+        header.insertWidget(0,self.artwork_swatches,0,Qt.AlignTop)
+        self.artwork_swatches.hide()
+        self.page_tools = QWidget()
+        self.page_tools.setObjectName("pageToolIcons")
+        self.page_tools.setStyleSheet("QWidget#pageToolIcons {background:transparent;border:0;}")
+        tools_grid = QGridLayout(self.page_tools)
+        tools_grid.setContentsMargins(0,0,0,0)
+        for i,(title,action) in enumerate((("Master layout",self.edit_master_layout),
+                ("Compare slides",self.compare_slides),("Slide versions",self.slide_versions),
+                ("Find and replace",self.deck_replace),("Inspect presentation",self.inspect_deck),("Slide music",self.edit_slide_music),
+                ("Create text",self.arm_text_box))):
+            if title=="Slide music":
+                continue
+            button = QToolButton()
+            button.setProperty("pageToolIcon",i)
+            button.setFixedSize(32,32)
+            button.setIcon(page_tool_icon(i))
+            button.setIconSize(QSize(20,20))
+            button.setCursor(Qt.PointingHandCursor)
+            set_caption(button,"setToolTip",msg(title))
+            set_caption(button,"setAccessibleName",msg(title))
+            button.setStyleSheet("QToolButton {background:rgb(83,60,105);border:0;border-radius:7px;} QToolButton:hover {background:rgb(117,75,148);}")
+            button.clicked.connect(action)
+            tools_grid.addWidget(button,0,i if i<5 else i-1,Qt.AlignLeft)
+        import_button = QToolButton()
+        import_button.setIcon(self.style().standardIcon(QStyle.SP_DialogOpenButton))
+        import_button.setFixedSize(32,32)
+        set_caption(import_button,"setToolTip",msg("Import presentation"))
+        set_caption(import_button,"setAccessibleName",msg("Import presentation"))
+        import_button.clicked.connect(self.import_presentation)
+        tools_grid.addWidget(import_button,0,6)
+        tools_grid.setVerticalSpacing(4)
+        tools_grid.setHorizontalSpacing(4)
+        context_layout.addWidget(self.page_tools)
+        self.swap_button = self.make_button(msg("Swap images"),"secondary",self.swap_images)
+        header.addWidget(self.swap_button)
+        self.swap_button.hide()
+        self.context_color = self.make_button(msg("Color"),"secondary",self.pick_tool_color)
+        header.addWidget(self.context_color)
+        self.shape_effect_button = self.make_button(msg("Animation"), "secondary", self.choose_shape_animation)
+        self.shape_effect_button.setObjectName("shapeAnimationButton")
+        self.shape_effect_button.setFixedHeight(34)
+        self.shape_effect_button.setFocusPolicy(Qt.StrongFocus)
+        self.shape_effect_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+        self.shape_effect_button.setIconSize(QSize(16,16))
+        context_layout.insertWidget(0, self.shape_effect_button)
+        self.shape_effect_button.hide()
+        self.context_controls = {}
+        for field,caption in (("opacity","Opacity"),("thickness","Thickness"),("dash","Line style")):
+            group = QWidget()
+            layout = QVBoxLayout(group)
+            layout.setContentsMargins(0,0,0,0)
+            layout.addWidget(localized_widget(QLabel,msg(caption)))
+            control = QComboBox() if field=="dash" else QSpinBox()
+            if field=="dash":
+                for style in DASHES:
+                    control.addItem(msg(style),style)
+                    control.setItemData(control.count()-1,style,Qt.ItemDataRole.UserRole+1)
+                control.currentIndexChanged.connect(lambda _: self.change_tool_property("dash",self.context_controls["dash"][1].currentData()))
+            else:
+                control.setRange(0 if field=="opacity" else 1,100)
+                control.setSuffix("%" if field=="opacity" else " px")
+                control.valueChanged.connect(lambda value,key=field: self.change_tool_property(key,value))
+            layout.addWidget(control)
+            self.context_controls[field] = group, control
+            header.addWidget(group)
+            group.hide()
+        self.arrange_button = self.make_button(msg("Align"),"secondary",self.open_arrange_menu)
+        header.addWidget(self.arrange_button)
+        self.group_button = self.make_button(msg("Group"),"secondary",self.toggle_active_group)
+        header.addWidget(self.group_button)
+        self.arrange_button.hide()
+        self.group_button.hide()
+        self.context_color.hide()
+        self.context_title.hide()
+        self.import_image_button = self.make_button(msg("Import media"),"secondary",self.add_canvas_image)
+        self.import_image_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
+        self.import_image_button.setFixedSize(120,32)
+        self.preview_button = self.make_button(msg("Preview"),"secondary",self.preview_design)
+        self.preview_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+        self.preview_button.setFixedSize(self.import_image_button.size())
+        self.presentation_music_button = QToolButton()
+        self.slide_music_button = QToolButton()
+        for button,caption,kind,callback in (
+            (self.presentation_music_button,"Presentation music","playlist",self.edit_playlist),
+            (self.slide_music_button,"Slide music","slide",self.edit_slide_music),
+        ):
+            button.setFixedSize(34,32)
+            button.setIcon(music_action_icon(kind))
+            button.setIconSize(QSize(22,22))
+            set_caption(button,"setToolTip",msg(caption))
+            set_caption(button,"setAccessibleName",msg(caption))
+            button.clicked.connect(callback)
+        actions = QHBoxLayout()
+        actions.setContentsMargins(0,0,0,0)
+        actions.setSpacing(6)
+        actions.addStretch()
+        actions.addWidget(self.preview_button)
+        actions.addWidget(self.import_image_button)
+        actions.addWidget(self.presentation_music_button)
+        actions.addWidget(self.slide_music_button)
+        right_header_layout.addLayout(actions)
+        right_header_layout.addWidget(self.context_bar,0,Qt.AlignRight|Qt.AlignTop)
+        header_grid.addWidget(self.right_header_panel,0,3,Qt.AlignRight|Qt.AlignTop)
+        # The fixed property slot belongs to the canvas column.
+
+        workspace = QHBoxLayout()
+        workspace.setSpacing(0)
+
+        tools_panel = FrostedSidebar(page)
+        tools_panel.setObjectName("studioGlass")
+        tools_panel.setFixedWidth(200)
+        tools_layout = QVBoxLayout(tools_panel)
+        tools_layout.setContentsMargins(10, 12, 10, 12)
+        tools_layout.setSpacing(8)
+
+        self.bottom_dock = QFrame(page)
+        self.bottom_dock.setObjectName("designerToolDock")
+        dock_layout = QHBoxLayout(self.bottom_dock)
+        dock_layout.setContentsMargins(4, 4, 6, 4)
+        dock_layout.setAlignment(Qt.AlignLeft|Qt.AlignVCenter)
+        self.bottom_dock.setFixedHeight(52)
+        workshop = QWidget()
+        workshop.setObjectName("workshopGroup")
+        choices_layout = QHBoxLayout(workshop)
+        choices_layout.setContentsMargins(0,0,0,0)
+        self.dock_tools = []
+        def toggle_dock(checked):
+            self.fit_dock_tools()
+            workshop.setVisible(checked)
+        opener = studio_tool(self.bottom_dock,"pencil","Workshop",toggle_dock)
+        opener.setCheckable(True)
+        dock_layout.addWidget(opener)
+        dock_layout.addWidget(workshop)
+        category = self.workshop_category = QComboBox()
+        category.setFixedHeight(32)
+        category.setFixedWidth(94)
+        workshop.setFixedHeight(48)
+        choices_layout.setAlignment(Qt.AlignLeft|Qt.AlignVCenter)
+        choices_layout.addWidget(category)
+        tools = QStackedWidget()
+        choices_layout.addWidget(tools)
+        self.pen_buttons = {}
+        for title, options in (("Shapes",SHAPES),("Drawing",PENS),("Lines",LINES)):
+            category.addItem(msg(title))
+            category.setItemData(category.count()-1,title,Qt.ItemDataRole.UserRole+1)
+            strip = QWidget()
+            row = QHBoxLayout(strip)
+            row.setContentsMargins(0,0,0,0)
+            row.setSpacing(3)
+            for kind,symbol in options.items():
+                button = QToolButton()
+                button.setText(symbol)
+                set_caption(button,"setToolTip",msg(kind.title()))
+                set_caption(button,"setAccessibleName",msg(kind.title()))
+                button.setFixedSize(46,44)
+                self.dock_tools.append(button)
+                button.setIcon(workshop_icon(kind))
+                button.setIconSize(QSize(29,29))
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                if options is PENS:
+                    button.setCheckable(True)
+                    self.pen_buttons[kind] = button
+                    button.clicked.connect(lambda checked,name=kind:self.select_drawing_tool(name if checked else None))
+                else:
+                    button.clicked.connect(lambda _,name=kind:self.add_canvas_shape(name))
+                row.addWidget(button)
+            row.addStretch()
+            tools.addWidget(strip)
+        category.currentIndexChanged.connect(tools.setCurrentIndex)
+        category.currentIndexChanged.connect(lambda _:self.select_drawing_tool(None))
+        workshop.hide()
+        self.bottom_dock.setStyleSheet("QFrame#designerToolDock {background:rgba(30,33,43,238);"
+                                      "border:1px solid rgba(210,212,235,72);border-radius:20px;}"
+                                      "QToolButton {background:#363739;border:1px solid #5a5b5d;border-radius:9px;}"
+                                      "QToolButton:hover {background:#47484a;} QToolButton:checked {background:#505153;border-color:#c5c6c8;}")
+        dock_policy = self.bottom_dock.sizePolicy()
+        dock_policy.setRetainSizeWhenHidden(True)
+        self.bottom_dock.setSizePolicy(dock_policy)
+        self.bottom_dock.show()
+
+        layer_toggle = QToolButton(tools_panel)
+        set_caption(layer_toggle, 'setText', msg('Layers'))
+        layer_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        layer_toggle.setObjectName("layersHeading")
+        layer_toggle.setFixedHeight(32)
+        tools_layout.addWidget(layer_toggle)
+        layer_panel = QWidget(tools_panel)
+        layer_panel.setObjectName("studioLayersBody")
+        layer_layout = QVBoxLayout(layer_panel)
+        layer_layout.setContentsMargins(0, 0, 0, 0)
+        tools_layout.addWidget(layer_panel, 1)
+        layer_toggle.clicked.connect(self.show_canvas_layers)
+        self.layer_list = LayerList()
+        self.layer_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.layer_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.layer_list.customContextMenuRequested.connect(self.open_layer_menu)
+        self.layer_list.deleteRequested.connect(lambda: self.slide_canvas.delete_selected())
+        self.layer_list.setDefaultDropAction(Qt.DropAction.MoveAction)
+        set_caption(self.layer_list, 'setToolTip', msg('Drag to reorder layers'))
+        self.layer_list.groupingRequested.connect(lambda ungroup:self.slide_canvas.group_selection(ungroup))
+        self.layer_list.toggleRequested.connect(lambda idx:self.slide_canvas.toggle_selection(idx))
+        self.layer_list.visibilityRequested.connect(self.toggle_layer_visibility)
+        self.layer_list.reorderRequested.connect(self.reorder_canvas_layer)
+        self.layer_list.setMinimumHeight(120)
+        self.layer_list.setStyleSheet(
+            "QListWidget { background: #161719; color: #f0f1f3;"
+            " border: 1px solid #3f4042; border-radius: 9px; }"
+            "QListWidget::item { padding: 6px; }"
+            "QListWidget::item:selected { background: white; color: #232426; }"
+        )
+        self.layer_list.currentRowChanged.connect(self.select_canvas_layer)
+        self.layer_list.itemClicked.connect(lambda layer: self.select_canvas_layer(self.layer_list.row(layer))
+                                            if self.slide_canvas.selection_group else None)
+
+        layer_actions = QHBoxLayout()
+        layer_actions.addWidget(self.make_button(
+            msg('Duplicate'), "secondary", self.duplicate_canvas_object
+        ))
+        layer_actions.addWidget(self.make_button(
+            msg('Delete'), "secondary", self.delete_canvas_object
+        ))
+        layer_layout.addWidget(self.layer_list, 1)
+        layer_layout.addLayout(layer_actions)
+
+        workspace.addWidget(tools_panel)
+
+        preview_panel = CanvasSurface()
+        self.preview_panel = preview_panel
+        preview_panel.setObjectName("paperStage")
+
+        self.slide_canvas = SlideCanvas()
+        self.slide_canvas.layerLocked.connect(self.show_locked_layer)
+        self.slide_canvas.setParent(preview_panel)
+        preview_panel.canvas = self.slide_canvas
+        self.slide_canvas.motion = SlideMotion(self.slide_canvas)
+        self.slide_canvas.motion.changed.connect(self.slide_canvas.editor_media_frame)
+        self.slide_canvas.motion.failed.connect(lambda message:self.statusBar().showMessage(message,8000))
+        self.editor_transport = VideoTransport(self.slide_canvas.motion,self.slide_canvas)
+        self.slide_canvas.selectionChanged.connect(self.select_editor_video)
+        self.slide_canvas.motion.tracksChanged.connect(lambda:self.select_editor_video(self.slide_canvas.selected))
+        bar = preview_panel.music_badge = QFrame(page)
+        bar.setObjectName("editorMusicBar")
+        bar.setFixedHeight(32)
+        bar.setStyleSheet("""
+            QFrame#editorMusicBar {background:rgb(78,57,91);border-radius:10px;}
+            QFrame#editorMusicBar QToolButton {background:transparent;color:white;border:0;padding:0;}
+            QFrame#editorMusicBar QToolButton:hover {background:rgb(119,83,141);border-radius:6px;}
+            QFrame#editorMusicBar QLabel {background:transparent;color:white;font-size:11px;}
+            QFrame#editorMusicBar QSlider {background:transparent;}
+            QFrame#editorMusicBar QSlider::groove:horizontal {height:4px;background:rgb(151,130,164);border-radius:2px;}
+            QFrame#editorMusicBar QSlider::sub-page:horizontal {background:rgb(223,191,245);}
+            QFrame#editorMusicBar QSlider::handle:horizontal {width:10px;background:white;margin:-3px 0;border-radius:5px;}
+        """)
+        audio_row = QHBoxLayout(bar)
+        audio_row.setContentsMargins(5,1,5,1)
+        audio_row.setSpacing(4)
+        note = QToolButton()
+        note.setIcon(page_tool_icon(5))
+        note.setIconSize(QSize(17,17))
+        note.setFixedSize(22,21)
+        set_caption(note,"setToolTip",msg("Slide music"))
+        set_caption(note,"setAccessibleName",msg("Slide music"))
+        note.clicked.connect(self.edit_slide_music)
+        audio_row.addWidget(note)
+        self.editor_track_label = QLabel()
+        self.editor_track_label.setTextFormat(Qt.PlainText)
+        self.editor_track_label.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        audio_row.addWidget(self.editor_track_label,1)
+        bar.hide()
+        self.slide_canvas.imageRequested.connect(self.add_canvas_image)
+        self.slide_canvas.backgroundRequested.connect(self.choose_slide_background)
+        self.slide_canvas.backgroundImageRequested.connect(self.choose_background_image)
+        self.slide_canvas.deleteRequested.connect(self.delete_canvas_object)
+        self.slide_canvas.background = QColor(self.settings_default_color)
+        self.slide_background = QColor(self.settings_default_color)
+        self.slide_preview = self.slide_canvas
+
+        center_column = QVBoxLayout()
+        center_column.setContentsMargins(12, 10, 12, 8)
+        center_column.setSpacing(8)
+        center_column.addWidget(header_host)
+        center_column.addWidget(preview_panel, 1)
+        self.music_clearance = QWidget()
+        self.music_clearance.setFixedHeight(bar.height()+5)
+        self.music_clearance.hide()
+        center_column.addWidget(self.music_clearance)
+        self.design_pages = [self.blank_design_page()]
+        self.design_index = 0
+        self.page_renderer = SlideCanvas()
+        self.page_renderer.setParent(page)
+        self.page_renderer.hide()
+        self.page_renderer.image_cache = self.slide_canvas.image_cache
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0,0,0,0)
+        footer.addWidget(self.bottom_dock)
+        self.slide_strip = SlideStrip()
+        self.slide_strip.setFlow(QListWidget.Flow.TopToBottom)
+        self.slide_strip.setWrapping(False)
+        self.slide_strip.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.slide_strip.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.slide_strip.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.slide_strip.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.slide_strip.setIconSize(QSize(96,54))
+        self.slide_strip.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.slide_strip.setMinimumWidth(82)
+        self.slide_strip.setStyleSheet("QListWidget{background:transparent;border:0;} QListWidget::item{padding:3px;border:2px solid transparent;border-radius:6px;} QListWidget::item:selected{background:#3d3e40;color:white;border-color:#97989a;}")
+        self.slide_strip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.slide_strip.customContextMenuRequested.connect(self.open_slide_menu)
+        self.slide_strip.currentRowChanged.connect(self.switch_design_page)
+        self.slide_strip.moved.connect(self.move_design_page)
+        footer.setContentsMargins(5,0,0,0)
+        footer.setAlignment(Qt.AlignLeft|Qt.AlignVCenter)
+        footer.addStretch()
+        add_page = QToolButton()
+        add_page.setText("+")
+        set_caption(add_page,"setToolTip",msg("New slide"))
+        set_caption(add_page,"setAccessibleName",msg("New slide"))
+        add_page.setFixedSize(36,36)
+        add_page.clicked.connect(self.insert_design_page)
+
+        center_column.addLayout(footer)
+        self.thumb_timer = QTimer(self)
+        self.thumb_timer.setSingleShot(True)
+        self.thumb_timer.setInterval(120)
+        self.thumb_timer.timeout.connect(self.update_current_thumbnail)
+        self.slide_canvas.previewChanged.connect(self.queue_thumbnail)
+        self.rebuild_slide_strip()
+        workspace.addLayout(center_column, 1)
+
+        # RIGHT: OBJECT PROPERTIES PANEL
+        geometry_panel = FrostedSidebar(page)
+        geometry_panel.setObjectName("studioGlass")
+        geometry_panel.setFixedWidth(184)
+
+        geometry_layout = QVBoxLayout(geometry_panel)
+        geometry_layout.setContentsMargins(10, 12, 10, 12)
+        geometry_layout.setSpacing(12)
+
+        slides_heading = QHBoxLayout()
+        slides_title = localized_widget(QLabel, msg("Slides"))
+        slides_title.setObjectName("panelHeading")
+        slides_heading.addWidget(slides_title, 1)
+        slides_heading.addWidget(add_page)
+        geometry_layout.addLayout(slides_heading)
+        geometry_layout.addWidget(self.slide_strip,1)
+
+        workspace.addWidget(geometry_panel)
+
+        # TOP: TEXT FORMATTING TOOLBAR
+        # TYPOGRAPHY PANEL
+        self.designer_page = page
+        self.preview_panel = preview_panel
+
+        toolbar = QFrame(preview_panel)
+        toolbar.setObjectName("floatingTypographyBar")
+        toolbar.setFixedHeight(68)
+        toolbar.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        toolbar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        # A fixed slot keeps the slide in place when the text controls appear.
+        toolbar_slot = toolbar
+        toolbar.setParent(self.workshop_clip)
+        toolbar.setFixedSize(568,150)
+        toolbar_layout = QVBoxLayout(toolbar)
+        toolbar_layout.setContentsMargins(8, 2, 8, 2)
+        toolbar_layout.setSpacing(3)
+        toolbar_top = QHBoxLayout()
+        toolbar_top.setSpacing(6)
+        toolbar_bottom = QHBoxLayout()
+        toolbar_bottom.setSpacing(6)
+
+        toolbar_layout.addLayout(toolbar_top)
+        toolbar_layout.addLayout(toolbar_bottom)
+        presets = QToolButton(toolbar)
+        presets.setText("Aa")
+        presets.setFixedSize(47,34)
+        set_caption(presets,"setToolTip",msg("Text styles"))
+        set_caption(presets,"setAccessibleName",msg("Text styles"))
+        presets.setPopupMode(QToolButton.InstantPopup)
+        preset_menu = presentation_menu(presets)
+        for caption,size,bold,italic in (
+            ("Presentation title",76,True,False),("Subtitle",44,False,False),
+            *((msg("Heading {0}",n),px,True,False) for n,px in enumerate((60,50,42,36,30,26),1)),
+            ("Body text",30,False,False),("Caption",21,False,False),
+            ("Quotation",34,False,True),("Footnote",16,False,False)):
+            action = preset_menu.addAction(caption if isinstance(caption,UiMessage) else msg(caption))
+            set_caption(action,"setText",caption if isinstance(caption,UiMessage) else msg(caption))
+            action.triggered.connect(lambda checked=False,s=size,b=bold,i=italic:self.apply_type_preset(s,b,i))
+        presets.setMenu(preset_menu)
+        toolbar_top.addWidget(presets,0,Qt.AlignBottom)
+
+        font_group = QVBoxLayout()
+        font_group.setSpacing(4)
+        font_label = localized_widget(QLabel, msg('Font family'))
+        font_label.setObjectName("sectionTitle")
+        font_group.addWidget(font_label)
+
+        self.property_font = FontPicker()
+        self.property_font.aboutToOpen.connect(self.finish_workshop_motion)
+        self.property_font.setEditable(False)
+        self.property_font.setMinimumHeight(34)
+        self.property_font.setFixedWidth(148)
+        self.property_font.setCursor(Qt.CursorShape.PointingHandCursor)
+        font_group.addWidget(self.property_font)
+        toolbar_top.addLayout(font_group)
+
+        size_group = QVBoxLayout()
+        size_group.setSpacing(4)
+        size_label = localized_widget(QLabel, msg('Font size'))
+        size_label.setObjectName("sectionTitle")
+        size_group.addWidget(size_label)
+
+        self.property_size = TypographySizeBox()
+        self.property_size.setRange(8, 1000)
+        self.property_size.setValue(36)
+        self.property_size.setSuffix(" px")
+        self.property_size.setMinimumHeight(34)
+        self.property_size.setFixedWidth(82)
+        size_group.addWidget(self.property_size)
+        toolbar_top.addLayout(size_group)
+
+        self.property_color_button = self.make_button(
+            msg('Text color'), "secondary", self.choose_text_color
+        )
+        set_caption(self.property_color_button, 'setText', "A")
+        self.property_color_button.setFixedSize(54,34)
+        color_group = QVBoxLayout()
+        color_group.setSpacing(4)
+        color_label = localized_widget(QLabel,msg("Text color"))
+        color_label.setObjectName("sectionTitle")
+        color_label.setMinimumWidth(78)
+        color_group.addWidget(color_label)
+        color_group.addWidget(self.property_color_button)
+        toolbar_top.addLayout(color_group)
+
+        style_group = QVBoxLayout()
+        style_group.setSpacing(4)
+        style_label = localized_widget(QLabel, msg('Style'))
+        style_label.setObjectName("sectionTitle")
+        style_group.addWidget(style_label)
+
+        style_controls = QHBoxLayout()
+        style_controls.setSpacing(8)
+        self.property_bold = localized_widget(QPushButton, msg('Bold'))
+        self.property_italic = localized_widget(QPushButton, msg('Italic'))
+        self.property_bold.setCheckable(True)
+        self.property_italic.setCheckable(True)
+        self.property_bold.setObjectName("textEmphasisToggle")
+        self.property_italic.setObjectName("textEmphasisToggle")
+        for button, symbol in ((self.property_bold, "B"), (self.property_italic, "I")):
+            set_caption(button, "setToolTip", button._ui_captions["setText"])
+            set_caption(button, "setText", symbol)
+            button.setFixedSize(34, 34)
+        self.property_bold.setStyleSheet("font-weight:bold;")
+        self.property_italic.setStyleSheet("font-style:italic;")
+        style_controls.addWidget(self.property_bold)
+        style_controls.addWidget(self.property_italic)
+        style_group.addLayout(style_controls)
+        toolbar_top.addLayout(style_group)
+        toolbar_top.addSpacing(0)
+
+        alignment_group = QVBoxLayout()
+        alignment_group.setSpacing(4)
+        alignment_label = localized_widget(QLabel, msg('Alignment'))
+        alignment_label.setObjectName("sectionTitle")
+        alignment_label.setMinimumWidth(78)
+        alignment_group.addWidget(alignment_label)
+
+        alignment_buttons_row = QHBoxLayout()
+        alignment_buttons_row.setSpacing(5)
+
+        self.property_alignment = "left"
+        self.property_alignment_button = QPushButton()
+        self.property_alignment_button.setObjectName("alignmentButton")
+        self.property_alignment_button.setFixedSize(42, 36)
+        self.property_alignment_button.setIconSize(QSize(26, 26))
+        set_caption(self.property_alignment_button, 'setToolTip', msg("{0}: {1}", msg("Alignment"), msg("Left")))
+        self.property_alignment_button.setIcon(
+            self.make_alignment_icon("left")
+        )
+        self.property_alignment_button.clicked.connect(
+            self.cycle_text_alignment
+        )
+        alignment_buttons_row.addWidget(self.property_alignment_button)
+
+        alignment_group.addLayout(alignment_buttons_row)
+        toolbar_top.addLayout(alignment_group)
+        toolbar_top.addStretch()
+
+        # SECOND ROW: DECORATION, OPACITY AND SPACING
+        self.property_underline = localized_widget(QPushButton, msg('Underline'))
+        self.property_strikeout = localized_widget(QPushButton, msg('Strikethrough'))
+        self.property_underline.setCheckable(True)
+        self.property_underline.setObjectName("textEmphasisToggle")
+        self.property_strikeout.setCheckable(True)
+        self.property_strikeout.setObjectName("textEmphasisToggle")
+        self.property_underline.setFixedHeight(34)
+        self.property_strikeout.setFixedHeight(34)
+        decoration_group = QHBoxLayout()
+        decoration_group.setSpacing(8)
+        for button, symbol in ((self.property_underline, "U"), (self.property_strikeout, "S")):
+            set_caption(button, "setToolTip", button._ui_captions["setText"])
+            set_caption(button, "setText", symbol)
+            button.setFixedWidth(34)
+        self.property_underline.setStyleSheet("text-decoration:underline;")
+        self.property_strikeout.setStyleSheet("text-decoration:line-through;")
+        decoration_group.addWidget(self.property_underline)
+        decoration_group.addWidget(self.property_strikeout)
+        toolbar_bottom.addLayout(decoration_group)
+
+        opacity_group = QVBoxLayout()
+        opacity_group.setSpacing(3)
+        opacity_label = localized_widget(QLabel, msg('Opacity'))
+        opacity_label.setObjectName("sectionTitle")
+        opacity_group.addWidget(opacity_label)
+
+        opacity_row = QHBoxLayout()
+        opacity_row.setSpacing(7)
+
+        self.property_opacity = QSlider(Qt.Orientation.Horizontal)
+        self.property_opacity.setRange(0, 100)
+        self.property_opacity.setValue(100)
+        self.property_opacity.setFixedWidth(72)
+        self.property_opacity.setMinimumHeight(22)
+
+        self.property_opacity_value = localized_widget(QLabel, "100%")
+        self.property_opacity_value.setFixedWidth(38)
+        self.property_opacity_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.property_opacity_value.setObjectName("toolbarValuePill")
+        self.property_opacity_value.setMinimumHeight(27)
+
+        opacity_row.addWidget(self.property_opacity)
+        opacity_row.addWidget(self.property_opacity_value)
+        opacity_group.addLayout(opacity_row)
+        toolbar_bottom.addLayout(opacity_group)
+
+        def make_spacing_control(label_text, minimum, maximum):
+            group = QVBoxLayout()
+            group.setSpacing(3)
+
+            label = localized_widget(QLabel, label_text)
+            label.setObjectName("sectionTitle")
+            group.addWidget(label)
+
+            row = QHBoxLayout()
+            row.setSpacing(7)
+
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(minimum, maximum)
+            slider.setValue(0)
+            slider.setFixedWidth(72)
+            slider.setMinimumHeight(19)
+            slider.setObjectName("spacingSlider")
+
+            value_label = localized_widget(QLabel, "0.0 px")
+            value_label.setObjectName("toolbarValuePill")
+            value_label.setFixedWidth(48)
+            value_label.setMinimumHeight(24)
+            value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+            row.addWidget(slider)
+            row.addWidget(value_label)
+            group.addLayout(row)
+
+            return slider, value_label, group
+
+        (
+            self.property_letter_spacing,
+            self.property_letter_spacing_value,
+            letter_spacing_group
+        ) = make_spacing_control(msg('Letter spacing'), -100, 500)
+
+        (
+            self.property_line_spacing,
+            self.property_line_spacing_value,
+            line_spacing_group
+        ) = make_spacing_control(msg('Line spacing'), -150, 600)
+
+        toolbar_bottom.addLayout(letter_spacing_group)
+        toolbar_bottom.addLayout(line_spacing_group)
+
+        toolbar_bottom.addStretch()
+        effects = QHBoxLayout()
+        effects.setContentsMargins(7,0,7,0)
+        effects.setSpacing(6)
+        toolbar_layout.addLayout(effects)
+        self.outline_button = QToolButton()
+        self.outline_button.setFixedSize(30,26)
+        self.outline_button.clicked.connect(self.choose_outline_color)
+        effects.addWidget(localized_widget(QLabel,msg("Outline color")))
+        effects.addWidget(self.outline_button)
+        self.outline_width = QSlider(Qt.Horizontal)
+        self.outline_width.setRange(0,20)
+        self.outline_value = QLabel()
+        self.weight_slider = QSlider(Qt.Horizontal)
+        self.weight_slider.setRange(1,9)
+        self.weight_value = QLabel()
+        for key,slider,label in (("Outline width",self.outline_width,self.outline_value),
+                                 ("Font weight",self.weight_slider,self.weight_value)):
+            effects.addWidget(localized_widget(QLabel,msg(key)))
+            set_caption(slider,"setAccessibleName",msg(key))
+            slider.setMinimumWidth(48)
+            effects.addWidget(slider,1)
+            effects.addWidget(label)
+            slider.valueChanged.connect(lambda _:self.apply_text_properties())
+
+        self.property_widgets = [
+            self.property_font,
+            self.property_size,
+            self.property_color_button,
+            self.property_bold,
+            self.property_italic,
+            self.property_underline,
+            self.property_strikeout,
+            self.property_opacity,
+            self.property_opacity_value,
+            self.property_letter_spacing,
+            self.property_letter_spacing_value,
+            self.property_line_spacing,
+            self.property_line_spacing_value,
+            self.property_alignment_button
+        ]
+
+        for widget in self.property_widgets:
+            widget.setEnabled(False)
+
+        # Font boyutu tek spinbox uzerinden kontrol edilir.
+        self.property_size.valueChanged.connect(
+            lambda value: self.apply_text_properties()
+        )
+        self.property_font.textActivated.connect(
+            lambda family: self.apply_text_properties(font_family=family)
+        )
+        self.property_bold.toggled.connect(
+            lambda checked: self.apply_text_properties()
+        )
+        self.property_italic.toggled.connect(
+            lambda checked: self.apply_text_properties()
+        )
+        self.property_underline.toggled.connect(
+            lambda checked: self.apply_text_properties()
+        )
+        self.property_strikeout.toggled.connect(
+            lambda checked: self.apply_text_properties()
+        )
+        self.property_opacity.valueChanged.connect(
+            lambda value: set_caption(self.property_opacity_value, 'setText', f"{value}%")
+        )
+        self.property_opacity.valueChanged.connect(
+            lambda value: self.apply_text_properties()
+        )
+        self.property_letter_spacing.valueChanged.connect(
+            lambda value: set_caption(self.property_letter_spacing_value, 'setText', 
+                f"{value / 10:.1f} px"
+            )
+        )
+        self.property_letter_spacing.valueChanged.connect(
+            lambda value: self.apply_text_properties()
+        )
+
+        self.property_line_spacing.valueChanged.connect(
+            lambda value: set_caption(self.property_line_spacing_value, 'setText', 
+                f"{value / 10:.1f} px"
+            )
+        )
+        self.property_line_spacing.valueChanged.connect(
+            lambda value: self.apply_text_properties()
+        )
+
+        self.slide_canvas.selectionChanged.connect(
+            self.refresh_text_properties
+        )
+        self.slide_canvas.selectionChanged.connect(
+            self.sync_layer_selection
+        )
+        self.refresh_layer_list()
+
+        for label in toolbar.findChildren(QLabel,"sectionTitle"):
+            label.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+            label.setToolTip(label.text())
+        self.toolbar_slot = toolbar_slot
+        self.typography_toolbar = toolbar
+        toolbar.hide()
+        toolbar_slot.hide()
+
+        root.addLayout(workspace, 1)
+        root.addWidget(self.editor_transport)
+
+
+
+        # SHINE UP - COMPLETE SLIDE DESIGNER THEME
+        page.setStyleSheet("""
+            QWidget#createSlidePage {
+                background-color: #111214;
+                color: #f0f1f3;
+                font-family: "Segoe UI";
+                font-size: 11px;
+            }
+
+            QWidget#createSlidePage QFrame#panel {
+                background-color: #1d1e20;
+                border: 1px solid #383b40;
+                border-radius: 18px;
+            }
+
+            QWidget#createSlidePage QLabel {
+                color: #e5e6e8;
+                background: transparent;
+            }
+
+            QWidget#createSlidePage QLabel#sectionTitle {
+                color: #b3b4b6;
+                font-size: 10px;
+                font-weight: 800;
+                letter-spacing: 1.2px;
+                padding-bottom: 3px;
+            }
+
+            QWidget#createSlidePage QLineEdit,
+            QWidget#createSlidePage QTextEdit {
+                background-color: #161719;
+                color: #f0f1f3;
+                border: 1px solid #3f4042;
+                border-radius: 11px;
+                padding: 10px 12px;
+                selection-background-color: #746285;
+                font-size: 12px;
+            }
+
+            QWidget#createSlidePage QLineEdit:hover,
+            QWidget#createSlidePage QTextEdit:hover {
+                border: 1px solid #666769;
+                background-color: #1d1e20;
+            }
+
+            QWidget#createSlidePage QLineEdit:focus,
+            QWidget#createSlidePage QTextEdit:focus {
+                border: 1px solid #746285;
+                background-color: #212224;
+            }
+
+            QWidget#createSlidePage QLineEdit::placeholder,
+            QWidget#createSlidePage QTextEdit {
+                selection-background-color: #746285;
+            }
+
+            QWidget#createSlidePage QSpinBox,
+            QWidget#createSlidePage QComboBox,
+            QWidget#createSlidePage QFontComboBox {
+                background-color: #1c1d1f;
+                color: #f0f1f3;
+                border: 1px solid #454648;
+                border-radius: 10px;
+                padding: 6px 10px;
+                min-height: 22px;
+                font-size: 11px;
+                font-weight: 650;
+            }
+
+            QWidget#createSlidePage QSpinBox:hover,
+            QWidget#createSlidePage QComboBox:hover,
+            QWidget#createSlidePage QFontComboBox:hover {
+                border: 1px solid #727375;
+                background-color: #27282a;
+            }
+
+            QWidget#createSlidePage QSpinBox:focus,
+            QWidget#createSlidePage QComboBox:focus,
+            QWidget#createSlidePage QFontComboBox:focus {
+                border: 1px solid #746285;
+            }
+
+            QWidget#createSlidePage QComboBox::drop-down,
+            QWidget#createSlidePage QFontComboBox::drop-down {
+                border: none;
+                width: 25px;
+            }
+
+            QWidget#createSlidePage QComboBox QAbstractItemView,
+            QWidget#createSlidePage QFontComboBox QAbstractItemView {
+                background-color: #222325;
+                color: #f0f1f3;
+                border: 1px solid #525355;
+                selection-background-color: #746285;
+                selection-color: white;
+                outline: none;
+                padding: 5px;
+            }
+
+            QWidget#createSlidePage QSpinBox::up-button,
+            QWidget#createSlidePage QSpinBox::down-button {
+                background-color: #363739;
+                border: none;
+                width: 20px;
+                margin: 3px;
+                border-radius: 5px;
+            }
+
+            QWidget#createSlidePage QSpinBox::up-button:hover,
+            QWidget#createSlidePage QSpinBox::down-button:hover {
+                background-color: #746285;
+            }
+
+            QWidget#createSlidePage QPushButton {
+                border-radius: 10px;
+                padding: 9px 14px;
+                font-size: 10px;
+                font-weight: 800;
+                letter-spacing: 0.5px;
+                min-height: 22px;
+            }
+
+            QWidget#createSlidePage QPushButton:hover {
+                border: 1px solid #746285;
+            }
+
+            QWidget#createSlidePage QPushButton:pressed {
+                padding-top: 11px;
+                padding-bottom: 7px;
+            }
+
+            QWidget#createSlidePage QPushButton:disabled {
+                color: #737476;
+                background-color: #262729;
+                border: 1px solid #353638;
+            }
+
+            QWidget#createSlidePage QCheckBox {
+                color: #e6e7e9;
+                spacing: 7px;
+                font-size: 11px;
+                font-weight: 650;
+                padding: 4px;
+            }
+
+            QWidget#createSlidePage QCheckBox::indicator {
+                width: 17px;
+                height: 17px;
+                border-radius: 5px;
+                background-color: #17181a;
+                border: 1px solid #565759;
+            }
+
+            QWidget#createSlidePage QCheckBox::indicator:hover {
+                border: 1px solid #746285;
+            }
+
+            QWidget#createSlidePage QCheckBox::indicator:checked {
+                background-color: #746285;
+                border: 1px solid #9fa0a2;
+            }
+
+            QWidget#createSlidePage QFrame#propertyFieldCard {
+                background-color: #222325;
+                border: 1px solid #3f4042;
+                border-radius: 12px;
+            }
+
+            QWidget#createSlidePage QFrame#propertyFieldCard:hover {
+                background-color: #2a2b2d;
+                border: 1px solid #666769;
+            }
+
+            QWidget#createSlidePage QFrame#propertyFieldCard QLabel {
+                color: #cdced0;
+                font-size: 10px;
+                font-weight: 800;
+                letter-spacing: 0.8px;
+            }
+
+            QWidget#createSlidePage QLabel#designerHint {
+                color: #939496;
+                font-size: 9px;
+                letter-spacing: 1px;
+            }
+
+            QFrame#floatingTypographyBar {
+                background-color: #1d1e20;
+                border: 1px solid #606163;
+                border-radius: 15px;
+            }
+
+            QFrame#floatingTypographyBar QLabel {
+                background: transparent;
+                border: none;
+                color: #c1c2c4;
+            }
+
+            QFrame#floatingTypographyBar QCheckBox {
+                spacing: 4px;
+                padding: 2px;
+            }
+
+            QFrame#floatingTypographyBar QPushButton {
+                border-radius: 8px;
+                padding: 4px;
+                min-height: 20px;
+            }
+
+            QFrame#floatingTypographyBar QPushButton#textEmphasisToggle,
+            QFrame#floatingTypographyBar QCheckBox#textStyleToggle {
+                color: #e6e7e9;
+                background-color: #27282a;
+                border: 1px solid #454648;
+                border-radius: 9px;
+                padding: 5px 10px;
+                spacing: 0px;
+                font-size: 11px;
+                font-weight: 750;
+            }
+
+            QFrame#floatingTypographyBar QPushButton#textEmphasisToggle:hover,
+            QFrame#floatingTypographyBar QCheckBox#textStyleToggle:hover {
+                background-color: #37383a;
+                border: 1px solid #746285;
+            }
+
+            QFrame#floatingTypographyBar QPushButton#textEmphasisToggle:checked,
+            QFrame#floatingTypographyBar QCheckBox#textStyleToggle:checked {
+                color: white;
+                background-color: #746285;
+                border: 1px solid #9fa0a2;
+            }
+
+            QFrame#floatingTypographyBar QCheckBox#textEmphasisToggle::indicator,
+            QFrame#floatingTypographyBar QCheckBox#textStyleToggle::indicator {
+                width: 0px;
+                height: 0px;
+                image: none;
+                border: none;
+                background: transparent;
+            }
+
+            QFrame#floatingTypographyBar QLabel#toolbarValuePill {
+                color: #f0f1f3;
+                background: transparent;
+                border: none;
+                border-radius: 8px;
+                padding: 3px 5px;
+                font-size: 10px;
+                font-weight: 850;
+            }
+
+            QFrame#floatingTypographyBar QComboBox {
+                padding-right: 27px;
+            }
+
+            QFrame#floatingTypographyBar QComboBox::drop-down {
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 25px;
+                border-left: 1px solid #515254;
+                border-top-right-radius: 8px;
+                border-bottom-right-radius: 8px;
+                background: #343537;
+            }
+
+            QFrame#floatingTypographyBar QComboBox::down-arrow {
+                image: none;
+                width: 0px;
+                height: 0px;
+                border-left: 5px solid transparent;
+                border-right: 5px solid transparent;
+                border-top: 6px solid #dadbdd;
+            }
+
+            QFrame#floatingTypographyBar QSlider::groove:horizontal {
+                height: 6px;
+                background: #3a3b3d;
+                border: 1px solid #515254;
+                border-radius: 3px;
+            }
+
+            QFrame#floatingTypographyBar QSlider::sub-page:horizontal {
+                background: #746285;
+                border-radius: 3px;
+            }
+
+            QFrame#floatingTypographyBar QSlider::add-page:horizontal {
+                background: #3a3b3d;
+                border: 1px solid #515254;
+                border-radius: 3px;
+            }
+
+            QFrame#floatingTypographyBar QSlider::handle:horizontal {
+                width: 14px;
+                height: 14px;
+                margin: -5px 0px;
+                background: #f0f1f3;
+                border: 2px solid #746285;
+                border-radius: 7px;
+            }
+
+            QFrame#floatingTypographyBar QSlider::handle:horizontal:hover {
+                background: white;
+                border: 2px solid #acadaf;
+            }
+        """)
+
+        # Keep the paper surround optically continuous through layout containers.
+        page.setStyleSheet(page.styleSheet() + """
+            QFrame#floatingTypographyBar > .QWidget, QFrame#floatingTypographyBar QLabel,
+            QFrame#floatingTypographyBar QSpinBox QLineEdit, QFrame#designerToolDock QWidget#workshopGroup,
+            QFrame#designerToolDock QStackedWidget, QFrame#designerToolDock QStackedWidget > QWidget,
+            QWidget#studioHeader, QFrame#paperStage, QFrame#studioGlass, QWidget#studioLayersBody {
+                background: transparent; border: none;
+            }
+            QWidget#createSlidePage QFrame#propertyFieldCard {
+                background: rgba(36,38,47,170); border: 1px solid rgb(73,75,87); border-radius: 10px;
+            }
+            QWidget#createSlidePage QLabel#sectionTitle { color: rgb(218,216,228); }
+            QFrame#floatingTypographyBar { background: rgb(40,41,50); border:0; }
+        """)
+        for sidebar in (tools_panel, geometry_panel):
+            sidebar.setStyleSheet("""
+                QLabel { color: rgb(230,234,245); background:transparent; }
+                QPushButton,QToolButton { color:white;background:rgba(98,108,132,80);border:1px solid rgba(203,211,237,56);border-radius:9px;padding:4px; }
+                QPushButton:hover,QToolButton:hover { background:rgba(144,120,178,112);border-color:rgb(186,169,221); }
+                QFrame#propertyFieldCard { background:rgba(36,42,56,156);border:1px solid rgba(180,194,220,50);border-radius:11px; }
+            """)
+        self.layer_list.setStyleSheet("QListWidget {background:rgba(19,23,32,142);color:white;border:1px solid rgba(204,210,235,55);border-radius:10px;} QListWidget::item {padding:6px;} QListWidget::item:selected {background:white;color:rgb(27,30,38);}")
+        for button in tools_panel.findChildren(QPushButton):
+            button.setStyleSheet("QPushButton { color:rgb(230,227,237); background:rgb(49,50,61);"
+                                 " border:1px solid rgb(80,79,94); border-radius:8px; padding:4px; }"
+                                 "QPushButton:hover {background:rgb(73,62,86);border-color:rgb(163,138,182);}")
+        self.layer_list.setStyleSheet("QListWidget {background:rgb(31,32,40);color:rgb(234,230,242);"
+                                     "border:1px solid rgb(67,66,79);border-radius:10px;}"
+                                     "QListWidget::item {padding:7px;}"
+                                     "QListWidget::item:selected {background:white;color:rgb(32,31,41);}")
+        return page
+
+    def style_studio_actions(self,light):
+        fill,ink,edge,hover = (("#f3f4f5","#363a40","#c9cdd2","#e5e8ea") if light else
+                               ("#282a2d","#e2e8f0","#494c52","#323438"))
+        for button in (self.presentation_music_button,self.slide_music_button):
+            button.setStyleSheet(f"QToolButton {{background:{fill};color:{ink};border:0;border-radius:6px;padding:0;}} QToolButton:hover {{background:{hover};}}")
+        self.presentation_music_button.setIcon(music_action_icon("playlist",ink))
+        self.slide_music_button.setIcon(music_action_icon("slide",ink))
+        for button,kind in ((self.preview_button,"preview"),(self.import_image_button,"import"),(self.project_save_button,"save")):
+            primary = kind=="save"
+            button.setStyleSheet(f"QPushButton {{background:{'#744986' if primary else fill};color:{'white' if primary else ink};border:1px solid {edge};border-radius:6px;padding:3px 10px;font-weight:600;}} QPushButton:hover {{background:{'#845598' if primary else hover};border-color:{edge};}} QPushButton:pressed {{background:{hover};color:{ink};}}")
+            pix = QPixmap(48,48)
+            pix.fill(Qt.transparent)
+            painter = QPainter(pix)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.scale(2,2)
+            color = QColor("white" if primary else ink)
+            painter.setPen(QPen(color,1.8,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+            if kind=="preview":
+                path = QPainterPath(QPointF(7,4))
+                path.lineTo(20,12)
+                path.lineTo(7,20)
+                path.closeSubpath()
+                painter.fillPath(path,color)
+            elif kind=="import":
+                painter.drawLine(12,3,12,15)
+                painter.drawLine(7,10,12,15)
+                painter.drawLine(12,15,17,10)
+                painter.drawRoundedRect(QRectF(3,17,18,4),1.5,1.5)
+            else:
+                painter.drawRoundedRect(QRectF(3,3,18,18),3,3)
+                painter.drawRect(QRectF(7,3,9,6))
+                painter.drawRoundedRect(QRectF(7,13,10,8),1,1)
+            painter.end()
+            icon = QIcon(pix)
+            if primary:
+                self.save_icon = icon
+            button.setIcon(icon)
+            if not hasattr(button,"press_motion"):
+                button.setIconSize(QSize(19,19))
+                motion = button.press_motion = QPropertyAnimation(button,b"iconSize",button)
+                motion.setDuration(220)
+                motion.setStartValue(QSize(19,19))
+                motion.setKeyValueAt(0.35,QSize(15,15))
+                motion.setEndValue(QSize(19,19))
+                button.pressed.connect(lambda m=motion:self.pulse_studio_action(m))
+
+    def pulse_studio_action(self,motion):
+        if self.settings.get("animations_enabled",True):
+            motion.stop()
+            motion.start()
+
+    def style_editor_workspace(self, light):
+        surface, field, ink, muted, edge, hover = (
+            ("#f7f8f9", "#ffffff", "#30343b", "#626973", "#daddE2", "#e7e9ed") if light else
+            ("#1b1d20", "#23262a", "#e2e6ec", "#a2a9b3", "#34383e", "#2e3238")
+        )
+        buttons = f"""
+            QAbstractButton {{background:{field};color:{ink};border:1px solid {edge};border-radius:5px;padding:4px 8px;}}
+            QAbstractButton:hover {{background:{hover};border-color:{muted};}}
+            QAbstractButton:pressed {{background:{edge};}}
+            QAbstractButton:checked {{background:{hover};border-color:#9683af;}}
+        """
+        for sidebar in self.create_page.findChildren(FrostedSidebar):
+            for button in sidebar.findChildren(QPushButton) + sidebar.findChildren(QToolButton):
+                button.setStyleSheet(buttons)
+            heading = sidebar.findChild(QToolButton, "layersHeading")
+            if heading:
+                heading.setStyleSheet(f"QToolButton {{color:{ink};background:transparent;border:0;text-align:left;font-weight:600;padding:0;}}")
+            for label in sidebar.findChildren(QLabel, "panelHeading"):
+                label.setStyleSheet(f"color:{ink};background:transparent;font-weight:600;font-size:12px;")
+            sidebar.update()
+        self.layer_list.setStyleSheet(f"""
+            QListWidget {{background:transparent;color:{ink};border:0;outline:0;}}
+            QListWidget::item {{padding:8px 6px;border:1px solid transparent;border-radius:4px;}}
+            QListWidget::item:hover {{background:{hover};}}
+            QListWidget::item:selected {{background:{hover};color:{ink};border-color:{edge};}}
+        """)
+        self.slide_strip.setStyleSheet(f"""
+            QListWidget {{background:transparent;color:{muted};border:0;outline:0;}}
+            QListWidget::item {{padding:7px 4px;margin-bottom:7px;border:1px solid transparent;border-radius:5px;}}
+            QListWidget::item:hover {{background:{hover};}}
+            QListWidget::item:selected {{background:{hover};color:{ink};border-color:#9785aa;}}
+        """)
+        for index, button in enumerate(self.page_tools.findChildren(QToolButton)):
+            button.setStyleSheet(buttons)
+            button.setIcon(page_tool_icon(button.property("pageToolIcon"), ink))
+        for button, kind in zip(self.dock_tools, [*SHAPES, *PENS, *LINES]):
+            button.setIcon(workshop_icon(kind, ink))
+        self.bottom_dock.setStyleSheet(f"""
+            QFrame#designerToolDock {{background:{surface};border:1px solid {edge};border-radius:7px;}}
+            QWidget#workshopGroup,QStackedWidget,QStackedWidget > QWidget {{background:transparent;border:0;}}
+            QToolButton {{color:{ink};background:transparent;border:1px solid transparent;border-radius:5px;padding:0;}}
+            QToolButton:hover {{background:{hover};}}
+            QToolButton:checked {{background:{hover};border-color:#9785aa;}}
+            QComboBox {{color:{ink};background:{field};border:1px solid {edge};border-radius:5px;padding:3px;}}
+        """)
+        for button in self.bottom_dock.findChildren(QToolButton):
+            button.setStyleSheet("")
+        opener = self.bottom_dock.findChildren(QToolButton)[0]
+        mark = QPixmap(24, 24)
+        mark.fill(Qt.transparent)
+        painter = QPainter(mark)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(ink), 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.drawLine(5, 17, 16, 6)
+        painter.drawLine(8, 20, 19, 9)
+        painter.drawLine(16, 6, 19, 9)
+        painter.drawLine(5, 17, 4, 21)
+        painter.drawLine(4, 21, 8, 20)
+        painter.end()
+        opener.setIcon(QIcon(mark))
+        self.context_bar.setStyleSheet(f"""
+            QFrame#floatingTypographyBar {{background:{surface};border:0;border-radius:8px;}}
+            QWidget,QLabel {{background:transparent;color:{ink};border:0;}}
+            QPushButton,QSpinBox,QComboBox {{background:{field};color:{ink};border:1px solid {edge};border-radius:5px;padding:3px;}}
+            QPushButton:hover {{background:{hover};}}
+            QPushButton#shapeAnimationButton {{background:{hover};color:{ink};border:0;border-radius:6px;padding:0 10px;text-align:left;font-weight:600;}}
+            QPushButton#shapeAnimationButton:hover,QPushButton#shapeAnimationButton:focus {{background:{edge};}}
+        """)
+        self.typography_toolbar.setStyleSheet(self.typography_toolbar.styleSheet().replace("border-radius:18px", "border-radius:8px").replace("padding:0;}", "padding:0;letter-spacing:0px;}"))
+        self.preview_panel.music_badge.setStyleSheet(f"""
+            QFrame#editorMusicBar {{background:{surface};border:1px solid {edge};border-radius:5px;}}
+            QToolButton,QLabel {{background:transparent;color:{ink};border:0;}}
+            QToolButton:hover {{background:{hover};}}
+            QSlider {{background:transparent;}}
+            QSlider::groove:horizontal {{height:4px;background:{edge};border-radius:2px;}}
+            QSlider::sub-page:horizontal {{background:{muted};}}
+            QSlider::handle:horizontal {{width:10px;background:{ink};margin:-3px 0;border-radius:5px;}}
+        """)
