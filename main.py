@@ -103,6 +103,15 @@ def msg(key, *values):
     return UiMessage(key, values)
 
 
+def write_text_atomic(path, text, encoding="utf-8"):
+    """Write a whole file so a crash mid-write never leaves it truncated."""
+    from PySide6.QtCore import QSaveFile, QIODevice
+    data = text.encode(encoding)
+    output = QSaveFile(str(path))
+    if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
+        raise OSError(f"{path}: {output.errorString()}")
+
+
 def set_caption(widget, setter, value):
     bindings = getattr(widget, "_ui_captions", None)
     if isinstance(value, UiMessage):
@@ -9414,9 +9423,9 @@ class StageOne(QMainWindow):
             manifest = self._project_manifest(self.active_project_path)
             if not (self.active_project_path/"project.json").is_file() or manifest.get("slides")!=names:
                 manifest.update(slides=names,edited_at=time.time())
-                (self.active_project_path/"project.json").write_text(
+                write_text_atomic(self.active_project_path/"project.json",
                     json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
-            (self.projects_dir / "last_active.json").write_text(
+            write_text_atomic(self.projects_dir / "last_active.json",
                 json.dumps({"folder": self.active_project_path.name}, indent=2),
                 encoding="utf-8",
             )
@@ -10044,7 +10053,7 @@ class StageOne(QMainWindow):
             })
         self.settings.pop("default_slide_background",None)
         try:
-            self.settings_file.write_text(json.dumps(self.settings,ensure_ascii=False,indent=2),encoding="utf-8")
+            write_text_atomic(self.settings_file, json.dumps(self.settings,ensure_ascii=False,indent=2),encoding="utf-8")
             if hasattr(self,"settings_status"): set_caption(self.settings_status, 'setText', msg('Settings saved'))
         except OSError as error:
             set_caption(self.settings_status, 'setText', msg("{0}: {1}", msg("Could not save settings"), error))
@@ -10617,7 +10626,7 @@ class StageOne(QMainWindow):
             self.output_path = None
             self.held = False
             self.is_black = False
-            (folder / "project.json").write_text(
+            write_text_atomic(folder / "project.json",
                 json.dumps({"name": name, "slides": [p.name for p in copied]},
                            ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -10804,6 +10813,7 @@ class StageOne(QMainWindow):
             self.remember_design_page()
             self.remember_home_project(folder)
             self.slides = [folder/"slides"/name for name in manifest["slides"]]
+            self.remove_stale_slide_images(folder, set(manifest["slides"]) | set(filenames))
             self.selected_index = min(sum(not p.get("skipped") for p in pages[:self.design_index]),max(0,len(self.slides)-1))
             self.refresh_slide_list()
             self.update_interface()
@@ -10822,6 +10832,28 @@ class StageOne(QMainWindow):
         self.save_feedback_timer.start(1000)
         StudioCue.play(self.project_save_button,"save",self.project_save_button.rect())
         return True
+
+    def remove_stale_slide_images(self, folder, keep):
+        """Delete generated slide PNGs that the saved manifest no longer lists."""
+        in_use = set()
+        for window in QApplication.topLevelWidgets():
+            if not isinstance(window, StageOne):
+                continue
+            states = [state for key, state in window._project_tab_states.items()
+                      if window is not self or key != str(folder.resolve())]
+            states.append(window._live_tab_state or {})
+            if window is not self:
+                states.append({"slides": window.slides})
+            for state in states:
+                in_use.update(str(Path(p).resolve()) for p in state.get("slides", []))
+        for path in (folder / "slides").glob("slide-*.png"):
+            if (path.name in keep or not re.fullmatch(r"slide-\d+-[0-9a-f]{20}\.png", path.name)
+                    or str(path.resolve()) in in_use):
+                continue
+            try:
+                path.unlink()
+            except OSError:
+                pass
 
     def save_project_from_page(self):
         if self.pages.currentWidget() is self.create_page:
@@ -11914,7 +11946,7 @@ class StageOne(QMainWindow):
         })
         self.recent_slides = self.recent_slides[:8]
         try:
-            self.recent_activity_file.write_text(
+            write_text_atomic(self.recent_activity_file,
                 json.dumps({"items": self.recent_slides},
                            ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -12187,6 +12219,10 @@ class StageOne(QMainWindow):
 
     def keyPressEvent(self, event):
         if event.isAutoRepeat():
+            return
+        # Same keys as the window shortcuts, so the Shortcuts setting governs both.
+        if not self.settings.get("shortcuts_enabled", True):
+            super().keyPressEvent(event)
             return
 
         key = event.key()
