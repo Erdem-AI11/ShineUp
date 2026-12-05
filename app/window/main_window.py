@@ -191,6 +191,10 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
             ("Ctrl+Shift+Z", self.slide_canvas.redo), ("Ctrl+C", self.slide_canvas.copy_selected),
             ("Ctrl+V", self.slide_canvas.paste_clipboard), ("Ctrl+D", self.slide_canvas.duplicate_selected),
             ("Delete", self.slide_canvas.delete_selected),
+            ("Ctrl+0", self.preview_panel.reset_zoom),
+            ("Ctrl+=", lambda: self.preview_panel.zoom_at(self.preview_panel.zoom*1.2)),
+            ("Ctrl++", lambda: self.preview_panel.zoom_at(self.preview_panel.zoom*1.2)),
+            ("Ctrl+-", lambda: self.preview_panel.zoom_at(self.preview_panel.zoom/1.2)),
         ]
         for sequence, callback in app_shortcuts:
             shortcut = QShortcut(QKeySequence(sequence), self)

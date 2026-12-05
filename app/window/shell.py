@@ -514,6 +514,8 @@ class ShellMixin:
             ("New slide", self.insert_design_page, True),
             ("Duplicate", lambda: self.duplicate_design_page(self.design_index), True),
             ("Preview", self.preview_design, True),
+            *((title, action, True) for title, action in self.deck_tool_entries()
+              if title and title != "Import presentation"),
         ])
         add_menu("View", [
             ("Home", self.open_workspace_home, False),

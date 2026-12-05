@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from app.core import (
@@ -44,7 +45,7 @@ from app.graphics import music_action_icon, page_tool_icon, workshop_icon
 from app.widgets.common import CanvasSurface, FrostedSidebar, StudioBackdrop, studio_tool
 from app.widgets.media import SlideMotion, VideoTransport
 from app.widgets.canvas import SlideCanvas
-from app.widgets.panels import FontPicker, LayerList, SlideStrip, TypographySizeBox
+from app.widgets.panels import FontPicker, LayerList, SlideStrip, SlideThumbDelegate, TypographySizeBox
 
 
 class EditorPageMixin:
@@ -107,38 +108,6 @@ class EditorPageMixin:
         self.artwork_row.setSpacing(4)
         header.insertWidget(0,self.artwork_swatches,0,Qt.AlignTop)
         self.artwork_swatches.hide()
-        self.page_tools = QWidget()
-        self.page_tools.setObjectName("pageToolIcons")
-        self.page_tools.setStyleSheet("QWidget#pageToolIcons {background:transparent;border:0;}")
-        tools_grid = QGridLayout(self.page_tools)
-        tools_grid.setContentsMargins(0,0,0,0)
-        for i,(title,action) in enumerate((("Master layout",self.edit_master_layout),
-                ("Compare slides",self.compare_slides),("Slide versions",self.slide_versions),
-                ("Find and replace",self.deck_replace),("Inspect presentation",self.inspect_deck),("Slide music",self.edit_slide_music),
-                ("Create text",self.arm_text_box))):
-            if title=="Slide music":
-                continue
-            button = QToolButton()
-            button.setProperty("pageToolIcon",i)
-            button.setFixedSize(32,32)
-            button.setIcon(page_tool_icon(i))
-            button.setIconSize(QSize(20,20))
-            button.setCursor(Qt.PointingHandCursor)
-            set_caption(button,"setToolTip",msg(title))
-            set_caption(button,"setAccessibleName",msg(title))
-            button.setStyleSheet("QToolButton {background:rgb(83,60,105);border:0;border-radius:7px;} QToolButton:hover {background:rgb(117,75,148);}")
-            button.clicked.connect(action)
-            tools_grid.addWidget(button,0,i if i<5 else i-1,Qt.AlignLeft)
-        import_button = QToolButton()
-        import_button.setIcon(self.style().standardIcon(QStyle.SP_DialogOpenButton))
-        import_button.setFixedSize(32,32)
-        set_caption(import_button,"setToolTip",msg("Import presentation"))
-        set_caption(import_button,"setAccessibleName",msg("Import presentation"))
-        import_button.clicked.connect(self.import_presentation)
-        tools_grid.addWidget(import_button,0,6)
-        tools_grid.setVerticalSpacing(4)
-        tools_grid.setHorizontalSpacing(4)
-        context_layout.addWidget(self.page_tools)
         self.swap_button = self.make_button(msg("Swap images"),"secondary",self.swap_images)
         header.addWidget(self.swap_button)
         self.swap_button.hide()
@@ -180,32 +149,32 @@ class EditorPageMixin:
         self.group_button.hide()
         self.context_color.hide()
         self.context_title.hide()
-        self.import_image_button = self.make_button(msg("Import media"),"secondary",self.add_canvas_image)
-        self.import_image_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
-        self.import_image_button.setFixedSize(120,32)
         self.preview_button = self.make_button(msg("Preview"),"secondary",self.preview_design)
         self.preview_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
-        self.preview_button.setFixedSize(self.import_image_button.size())
-        self.presentation_music_button = QToolButton()
-        self.slide_music_button = QToolButton()
-        for button,caption,kind,callback in (
-            (self.presentation_music_button,"Presentation music","playlist",self.edit_playlist),
-            (self.slide_music_button,"Slide music","slide",self.edit_slide_music),
-        ):
-            button.setFixedSize(34,32)
-            button.setIcon(music_action_icon(kind))
-            button.setIconSize(QSize(22,22))
-            set_caption(button,"setToolTip",msg(caption))
-            set_caption(button,"setAccessibleName",msg(caption))
-            button.clicked.connect(callback)
+        self.preview_button.setFixedSize(104,32)
+        # Presentation-wide tools that are used now and then live behind "⋯" (and in the Slide menu).
+        self.deck_tools_button = QToolButton()
+        self.deck_tools_button.setObjectName("deckToolsButton")
+        self.deck_tools_button.setText("⋯")
+        self.deck_tools_button.setFixedSize(34,32)
+        set_caption(self.deck_tools_button,"setToolTip",msg("More tools"))
+        set_caption(self.deck_tools_button,"setAccessibleName",msg("More tools"))
+        deck_menu = presentation_menu(self.deck_tools_button)
+        for title,action in self.deck_tool_entries():
+            if title is None:
+                deck_menu.addSeparator()
+                continue
+            entry = deck_menu.addAction(str(msg(title)))
+            set_caption(entry,"setText",msg(title))
+            entry.triggered.connect(lambda checked=False,fn=action:fn())
+        self.deck_tools_button.setMenu(deck_menu)
+        self.deck_tools_button.setPopupMode(QToolButton.InstantPopup)
         actions = QHBoxLayout()
         actions.setContentsMargins(0,0,0,0)
         actions.setSpacing(6)
         actions.addStretch()
         actions.addWidget(self.preview_button)
-        actions.addWidget(self.import_image_button)
-        actions.addWidget(self.presentation_music_button)
-        actions.addWidget(self.slide_music_button)
+        actions.addWidget(self.deck_tools_button)
         right_header_layout.addLayout(actions)
         right_header_layout.addWidget(self.context_bar,0,Qt.AlignRight|Qt.AlignTop)
         header_grid.addWidget(self.right_header_panel,0,3,Qt.AlignRight|Qt.AlignTop)
@@ -221,70 +190,81 @@ class EditorPageMixin:
         tools_layout.setContentsMargins(10, 12, 10, 12)
         tools_layout.setSpacing(8)
 
+        # INSERT BAR: one labelled row for everything that adds content to the slide.
         self.bottom_dock = QFrame(page)
         self.bottom_dock.setObjectName("designerToolDock")
         dock_layout = QHBoxLayout(self.bottom_dock)
-        dock_layout.setContentsMargins(4, 4, 6, 4)
-        dock_layout.setAlignment(Qt.AlignLeft|Qt.AlignVCenter)
-        self.bottom_dock.setFixedHeight(52)
-        workshop = QWidget()
-        workshop.setObjectName("workshopGroup")
-        choices_layout = QHBoxLayout(workshop)
-        choices_layout.setContentsMargins(0,0,0,0)
+        dock_layout.setContentsMargins(6, 4, 6, 4)
+        dock_layout.setSpacing(2)
+        self.bottom_dock.setFixedHeight(48)
         self.dock_tools = []
-        def toggle_dock(checked):
-            self.fit_dock_tools()
-            workshop.setVisible(checked)
-        opener = studio_tool(self.bottom_dock,"pencil","Workshop",toggle_dock)
-        opener.setCheckable(True)
-        dock_layout.addWidget(opener)
-        dock_layout.addWidget(workshop)
-        category = self.workshop_category = QComboBox()
-        category.setFixedHeight(32)
-        category.setFixedWidth(94)
-        workshop.setFixedHeight(48)
-        choices_layout.setAlignment(Qt.AlignLeft|Qt.AlignVCenter)
-        choices_layout.addWidget(category)
-        tools = QStackedWidget()
-        choices_layout.addWidget(tools)
         self.pen_buttons = {}
-        for title, options in (("Shapes",SHAPES),("Drawing",PENS),("Lines",LINES)):
-            category.addItem(msg(title))
-            category.setItemData(category.count()-1,title,Qt.ItemDataRole.UserRole+1)
-            strip = QWidget()
-            row = QHBoxLayout(strip)
-            row.setContentsMargins(0,0,0,0)
-            row.setSpacing(3)
-            for kind,symbol in options.items():
-                button = QToolButton()
-                button.setText(symbol)
-                set_caption(button,"setToolTip",msg(kind.title()))
-                set_caption(button,"setAccessibleName",msg(kind.title()))
-                button.setFixedSize(46,44)
-                self.dock_tools.append(button)
-                button.setIcon(workshop_icon(kind))
-                button.setIconSize(QSize(29,29))
-                button.setCursor(Qt.CursorShape.PointingHandCursor)
-                if options is PENS:
-                    button.setCheckable(True)
-                    self.pen_buttons[kind] = button
-                    button.clicked.connect(lambda checked,name=kind:self.select_drawing_tool(name if checked else None))
+        self.insert_buttons = {}
+
+        def insert_button(key, caption, callback=None):
+            button = QToolButton()
+            button.setObjectName("insertButton")
+            set_caption(button,"setText",msg(caption))
+            set_caption(button,"setToolTip",msg(caption))
+            set_caption(button,"setAccessibleName",msg(caption))
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            button.setIconSize(QSize(18,18))
+            button.setFixedHeight(38)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            if callback:
+                button.clicked.connect(callback)
+            self.insert_buttons[key] = button
+            dock_layout.addWidget(button)
+            return button
+
+        def tool_menu(button, options, pens=False):
+            menu = presentation_menu(button)
+            grid_host = QWidget()
+            grid_host.setObjectName("insertToolGrid")
+            grid = QGridLayout(grid_host)
+            grid.setContentsMargins(8,8,8,8)
+            grid.setSpacing(4)
+            for n,(kind,symbol) in enumerate(options.items()):
+                tool = QToolButton()
+                tool.setText(symbol)
+                set_caption(tool,"setToolTip",msg(kind.title()))
+                set_caption(tool,"setAccessibleName",msg(kind.title()))
+                tool.setFixedSize(44,42)
+                tool.setIcon(workshop_icon(kind))
+                tool.setIconSize(QSize(28,28))
+                tool.setCursor(Qt.CursorShape.PointingHandCursor)
+                self.dock_tools.append(tool)
+                if pens:
+                    tool.setCheckable(True)
+                    self.pen_buttons[kind] = tool
+                    tool.clicked.connect(lambda checked,name=kind:self.select_drawing_tool(name if checked else None))
                 else:
-                    button.clicked.connect(lambda _,name=kind:self.add_canvas_shape(name))
-                row.addWidget(button)
-            row.addStretch()
-            tools.addWidget(strip)
-        category.currentIndexChanged.connect(tools.setCurrentIndex)
-        category.currentIndexChanged.connect(lambda _:self.select_drawing_tool(None))
-        workshop.hide()
-        self.bottom_dock.setStyleSheet("QFrame#designerToolDock {background:rgba(30,33,43,238);"
-                                      "border:1px solid rgba(210,212,235,72);border-radius:20px;}"
-                                      "QToolButton {background:#363739;border:1px solid #5a5b5d;border-radius:9px;}"
-                                      "QToolButton:hover {background:#47484a;} QToolButton:checked {background:#505153;border-color:#c5c6c8;}")
-        dock_policy = self.bottom_dock.sizePolicy()
-        dock_policy.setRetainSizeWhenHidden(True)
-        self.bottom_dock.setSizePolicy(dock_policy)
-        self.bottom_dock.show()
+                    tool.clicked.connect(lambda _,name=kind:self.add_canvas_shape(name))
+                tool.clicked.connect(menu.close)
+                grid.addWidget(tool,n//4,n%4)
+            holder = QWidgetAction(menu)
+            holder.setDefaultWidget(grid_host)
+            menu.addAction(holder)
+            button.setMenu(menu)
+            button.setPopupMode(QToolButton.InstantPopup)
+
+        insert_button("text","Text",self.arm_text_box)
+        tool_menu(insert_button("shape","Shapes"),SHAPES)
+        self.draw_menu_button = insert_button("draw","Drawing")
+        self.draw_menu_button.setCheckable(True)
+        tool_menu(self.draw_menu_button,PENS,pens=True)
+        tool_menu(insert_button("line","Lines"),LINES)
+        self.import_image_button = insert_button("media","Media",self.add_canvas_image)
+        set_caption(self.import_image_button,"setToolTip",msg("Import media"))
+        self.slide_music_button = insert_button("music","Music")
+        music_menu = presentation_menu(self.slide_music_button)
+        for caption,callback in (("Slide music",self.edit_slide_music),("Presentation music",self.edit_playlist)):
+            entry = music_menu.addAction(str(msg(caption)))
+            set_caption(entry,"setText",msg(caption))
+            entry.triggered.connect(lambda checked=False,fn=callback:fn())
+        self.slide_music_button.setMenu(music_menu)
+        self.slide_music_button.setPopupMode(QToolButton.InstantPopup)
+        set_caption(self.slide_music_button,"setToolTip",msg("Slide music"))
 
         layer_toggle = QToolButton(tools_panel)
         set_caption(layer_toggle, 'setText', msg('Layers'))
@@ -310,6 +290,8 @@ class EditorPageMixin:
         self.layer_list.visibilityRequested.connect(self.toggle_layer_visibility)
         self.layer_list.reorderRequested.connect(self.reorder_canvas_layer)
         self.layer_list.setMinimumHeight(120)
+        self.layer_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.layer_list.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.layer_list.setStyleSheet(
             "QListWidget { background: #161719; color: #f0f1f3;"
             " border: 1px solid #3f4042; border-radius: 9px; }"
@@ -329,8 +311,6 @@ class EditorPageMixin:
         ))
         layer_layout.addWidget(self.layer_list, 1)
         layer_layout.addLayout(layer_actions)
-
-        workspace.addWidget(tools_panel)
 
         preview_panel = CanvasSurface()
         self.preview_panel = preview_panel
@@ -398,9 +378,39 @@ class EditorPageMixin:
         self.page_renderer.setParent(page)
         self.page_renderer.hide()
         self.page_renderer.image_cache = self.slide_canvas.image_cache
-        footer = QHBoxLayout()
+        # FOOTER: insert bar in the middle, slide position and zoom on the right.
+        footer = QGridLayout()
         footer.setContentsMargins(0,0,0,0)
-        footer.addWidget(self.bottom_dock)
+        footer.setColumnStretch(0,1)
+        footer.setColumnStretch(2,1)
+        footer.addWidget(self.bottom_dock,0,1,Qt.AlignCenter)
+        self.editor_status = QWidget()
+        self.editor_status.setObjectName("editorStatus")
+        status_row = QHBoxLayout(self.editor_status)
+        status_row.setContentsMargins(0,0,4,0)
+        status_row.setSpacing(2)
+        self.slide_position_label = QLabel()
+        self.slide_position_label.setObjectName("slidePosition")
+        status_row.addWidget(self.slide_position_label)
+        status_row.addSpacing(10)
+        self.zoom_buttons = []
+        for text,caption,callback in (("−","Zoom out",lambda:preview_panel.zoom_at(preview_panel.zoom/1.2)),
+                                      ("100%","Fit to window",preview_panel.reset_zoom),
+                                      ("+","Zoom in",lambda:preview_panel.zoom_at(preview_panel.zoom*1.2))):
+            button = QToolButton()
+            button.setObjectName("zoomButton")
+            button.setText(text)
+            set_caption(button,"setToolTip",msg(caption))
+            set_caption(button,"setAccessibleName",msg(caption))
+            button.setFixedSize(46 if text=="100%" else 26,26)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(callback)
+            status_row.addWidget(button)
+            self.zoom_buttons.append(button)
+        self.zoom_label = self.zoom_buttons[1]
+        preview_panel.zoomChanged.connect(self.refresh_zoom_label)
+        self.refresh_zoom_label()
+        footer.addWidget(self.editor_status,0,2,Qt.AlignRight|Qt.AlignVCenter)
         self.slide_strip = SlideStrip()
         self.slide_strip.setFlow(QListWidget.Flow.TopToBottom)
         self.slide_strip.setWrapping(False)
@@ -408,7 +418,11 @@ class EditorPageMixin:
         self.slide_strip.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.slide_strip.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.slide_strip.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.slide_strip.setIconSize(QSize(96,54))
+        self.slide_strip.setIconSize(QSize(128,72))
+        self.slide_strip.setItemDelegate(SlideThumbDelegate(self.slide_strip))
+        self.slide_strip.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.slide_strip.setUniformItemSizes(True)
+        self.slide_strip.setMouseTracking(True)
         self.slide_strip.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.slide_strip.setMinimumWidth(82)
         self.slide_strip.setStyleSheet("QListWidget{background:transparent;border:0;} QListWidget::item{padding:3px;border:2px solid transparent;border-radius:6px;} QListWidget::item:selected{background:#3d3e40;color:white;border-color:#97989a;}")
@@ -416,9 +430,7 @@ class EditorPageMixin:
         self.slide_strip.customContextMenuRequested.connect(self.open_slide_menu)
         self.slide_strip.currentRowChanged.connect(self.switch_design_page)
         self.slide_strip.moved.connect(self.move_design_page)
-        footer.setContentsMargins(5,0,0,0)
-        footer.setAlignment(Qt.AlignLeft|Qt.AlignVCenter)
-        footer.addStretch()
+        self.slide_strip.currentRowChanged.connect(self.refresh_slide_position)
         add_page = QToolButton()
         add_page.setText("+")
         set_caption(add_page,"setToolTip",msg("New slide"))
@@ -435,10 +447,10 @@ class EditorPageMixin:
         self.rebuild_slide_strip()
         workspace.addLayout(center_column, 1)
 
-        # RIGHT: OBJECT PROPERTIES PANEL
+        # LEFT: SLIDES (where every presentation app keeps them); layers go to the right.
         geometry_panel = FrostedSidebar(page)
         geometry_panel.setObjectName("studioGlass")
-        geometry_panel.setFixedWidth(184)
+        geometry_panel.setFixedWidth(188)
 
         geometry_layout = QVBoxLayout(geometry_panel)
         geometry_layout.setContentsMargins(10, 12, 10, 12)
@@ -452,7 +464,8 @@ class EditorPageMixin:
         geometry_layout.addLayout(slides_heading)
         geometry_layout.addWidget(self.slide_strip,1)
 
-        workspace.addWidget(geometry_panel)
+        workspace.insertWidget(0, geometry_panel)
+        workspace.addWidget(tools_panel)
 
         # TOP: TEXT FORMATTING TOOLBAR
         # TYPOGRAPHY PANEL
@@ -1111,7 +1124,7 @@ class EditorPageMixin:
             QFrame#floatingTypographyBar > .QWidget, QFrame#floatingTypographyBar QLabel,
             QFrame#floatingTypographyBar QSpinBox QLineEdit, QFrame#designerToolDock QWidget#workshopGroup,
             QFrame#designerToolDock QStackedWidget, QFrame#designerToolDock QStackedWidget > QWidget,
-            QWidget#studioHeader, QFrame#paperStage, QFrame#studioGlass, QWidget#studioLayersBody {
+            QWidget#studioHeader, QWidget#studioHeaderTools, QFrame#paperStage, QFrame#studioGlass, QWidget#studioLayersBody {
                 background: transparent; border: none;
             }
             QWidget#createSlidePage QFrame#propertyFieldCard {
@@ -1141,11 +1154,22 @@ class EditorPageMixin:
     def style_studio_actions(self,light):
         fill,ink,edge,hover = (("#f3f4f5","#363a40","#c9cdd2","#e5e8ea") if light else
                                ("#282a2d","#e2e8f0","#494c52","#323438"))
-        for button in (self.presentation_music_button,self.slide_music_button):
-            button.setStyleSheet(f"QToolButton {{background:{fill};color:{ink};border:0;border-radius:6px;padding:0;}} QToolButton:hover {{background:{hover};}}")
-        self.presentation_music_button.setIcon(music_action_icon("playlist",ink))
-        self.slide_music_button.setIcon(music_action_icon("slide",ink))
-        for button,kind in ((self.preview_button,"preview"),(self.import_image_button,"import"),(self.project_save_button,"save")):
+        self.deck_tools_button.setStyleSheet(
+            f"QToolButton {{background:{fill};color:{ink};border:1px solid {edge};border-radius:6px;padding:0;font-size:16px;font-weight:700;}}"
+            f" QToolButton:hover {{background:{hover};}} QToolButton::menu-indicator {{image:none;width:0;}}")
+        dots = QPixmap(40,40)
+        dots.fill(Qt.transparent)
+        painter = QPainter(dots)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(ink))
+        for x in (10,20,30):
+            painter.drawEllipse(QPointF(x,20),2.6,2.6)
+        painter.end()
+        self.deck_tools_button.setText("")
+        self.deck_tools_button.setIcon(QIcon(dots))
+        self.deck_tools_button.setIconSize(QSize(20,20))
+        for button,kind in ((self.preview_button,"preview"),(self.project_save_button,"save")):
             primary = kind=="save"
             button.setStyleSheet(f"QPushButton {{background:{'#744986' if primary else fill};color:{'white' if primary else ink};border:1px solid {edge};border-radius:6px;padding:3px 10px;font-weight:600;}} QPushButton:hover {{background:{'#845598' if primary else hover};border-color:{edge};}} QPushButton:pressed {{background:{hover};color:{ink};}}")
             pix = QPixmap(48,48)
@@ -1215,40 +1239,30 @@ class EditorPageMixin:
             QListWidget::item:hover {{background:{hover};}}
             QListWidget::item:selected {{background:{hover};color:{ink};border-color:{edge};}}
         """)
-        self.slide_strip.setStyleSheet(f"""
-            QListWidget {{background:transparent;color:{muted};border:0;outline:0;}}
-            QListWidget::item {{padding:7px 4px;margin-bottom:7px;border:1px solid transparent;border-radius:5px;}}
-            QListWidget::item:hover {{background:{hover};}}
-            QListWidget::item:selected {{background:{hover};color:{ink};border-color:#9785aa;}}
-        """)
-        for index, button in enumerate(self.page_tools.findChildren(QToolButton)):
-            button.setStyleSheet(buttons)
-            button.setIcon(page_tool_icon(button.property("pageToolIcon"), ink))
+        self.slide_strip.setStyleSheet(f"QListWidget {{background:transparent;color:{muted};border:0;outline:0;}}")
+        self.slide_strip.itemDelegate().set_colors(ink=ink, muted=muted, hover=hover, edge=edge, accent="#9785aa")
+        self.slide_strip.viewport().update()
         for button, kind in zip(self.dock_tools, [*SHAPES, *PENS, *LINES]):
             button.setIcon(workshop_icon(kind, ink))
+            button.setStyleSheet(f"QToolButton {{background:transparent;border:1px solid transparent;border-radius:6px;}}"
+                                 f" QToolButton:hover {{background:{hover};}}"
+                                 f" QToolButton:checked {{background:{hover};border-color:#9785aa;}}")
         self.bottom_dock.setStyleSheet(f"""
-            QFrame#designerToolDock {{background:{surface};border:1px solid {edge};border-radius:7px;}}
-            QWidget#workshopGroup,QStackedWidget,QStackedWidget > QWidget {{background:transparent;border:0;}}
-            QToolButton {{color:{ink};background:transparent;border:1px solid transparent;border-radius:5px;padding:0;}}
-            QToolButton:hover {{background:{hover};}}
-            QToolButton:checked {{background:{hover};border-color:#9785aa;}}
-            QComboBox {{color:{ink};background:{field};border:1px solid {edge};border-radius:5px;padding:3px;}}
+            QFrame#designerToolDock {{background:{surface};border:1px solid {edge};border-radius:10px;}}
+            QToolButton#insertButton {{color:{ink};background:transparent;border:1px solid transparent;border-radius:7px;
+                                       padding:0 12px 0 9px;font-size:12px;font-weight:600;}}
+            QToolButton#insertButton:hover {{background:{hover};}}
+            QToolButton#insertButton:checked,QToolButton#insertButton:open {{background:{hover};border-color:#9785aa;}}
+            QToolButton#insertButton::menu-indicator {{image:none;width:0;}}
         """)
-        for button in self.bottom_dock.findChildren(QToolButton):
-            button.setStyleSheet("")
-        opener = self.bottom_dock.findChildren(QToolButton)[0]
-        mark = QPixmap(24, 24)
-        mark.fill(Qt.transparent)
-        painter = QPainter(mark)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(QColor(ink), 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        painter.drawLine(5, 17, 16, 6)
-        painter.drawLine(8, 20, 19, 9)
-        painter.drawLine(16, 6, 19, 9)
-        painter.drawLine(5, 17, 4, 21)
-        painter.drawLine(4, 21, 8, 20)
-        painter.end()
-        opener.setIcon(QIcon(mark))
+        for key, icon in self.insert_icons(ink).items():
+            self.insert_buttons[key].setIcon(icon)
+        self.editor_status.setStyleSheet(f"""
+            QWidget#editorStatus {{background:transparent;}}
+            QLabel#slidePosition {{color:{muted};font-size:12px;}}
+            QToolButton#zoomButton {{color:{ink};background:transparent;border:1px solid transparent;border-radius:6px;font-size:12px;}}
+            QToolButton#zoomButton:hover {{background:{hover};border-color:{edge};}}
+        """)
         self.context_bar.setStyleSheet(f"""
             QFrame#floatingTypographyBar {{background:{surface};border:0;border-radius:8px;}}
             QWidget,QLabel {{background:transparent;color:{ink};border:0;}}
@@ -1267,3 +1281,69 @@ class EditorPageMixin:
             QSlider::sub-page:horizontal {{background:{muted};}}
             QSlider::handle:horizontal {{width:10px;background:{ink};margin:-3px 0;border-radius:5px;}}
         """)
+
+    def insert_icons(self, ink):
+        """Icons for the insert bar, drawn in one line style at 24px."""
+        def draw(paint):
+            pix = QPixmap(48, 48)
+            pix.fill(Qt.transparent)
+            painter = QPainter(pix)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.scale(2, 2)
+            painter.setPen(QPen(QColor(ink), 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            paint(painter)
+            painter.end()
+            return QIcon(pix)
+
+        def text(p):
+            p.drawLine(5, 5, 19, 5)
+            p.drawLine(12, 5, 12, 20)
+            p.drawLine(9, 20, 15, 20)
+
+        def shape(p):
+            p.drawRoundedRect(QRectF(3, 8, 11, 11), 2, 2)
+            p.drawEllipse(QRectF(10, 3, 11, 11))
+
+        def draw_tool(p):
+            p.drawLine(5, 19, 17, 7)
+            p.drawLine(8, 21, 20, 9)
+            p.drawLine(17, 7, 20, 9)
+            p.drawLine(5, 19, 4, 22)
+            p.drawLine(4, 22, 8, 21)
+
+        def line(p):
+            p.drawLine(4, 20, 20, 4)
+            p.drawEllipse(QRectF(2.5, 18.5, 3, 3))
+            p.drawEllipse(QRectF(18.5, 2.5, 3, 3))
+
+        def media(p):
+            p.drawRoundedRect(QRectF(3, 5, 18, 14), 2.5, 2.5)
+            path = QPainterPath(QPointF(4, 17))
+            path.lineTo(9, 11)
+            path.lineTo(13, 15)
+            path.lineTo(15.5, 12.5)
+            path.lineTo(20, 17)
+            p.drawPath(path)
+            p.drawEllipse(QRectF(14.5, 7.5, 3, 3))
+
+        return {"text": draw(text), "shape": draw(shape), "draw": draw(draw_tool), "line": draw(line),
+                "media": draw(media), "music": music_action_icon("slide", ink)}
+
+    def deck_tool_entries(self):
+        """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""
+        return [("Master layout", self.edit_master_layout), ("Slide versions", self.slide_versions),
+                ("Compare slides", self.compare_slides), (None, None),
+                ("Find and replace", self.deck_replace), ("Inspect presentation", self.inspect_deck), (None, None),
+                ("Import presentation", self.import_presentation)]
+
+    def refresh_zoom_label(self, zoom=None):
+        zoom = self.preview_panel.zoom if zoom is None else zoom
+        self.zoom_label.setText(f"{round(zoom * 100)}%")
+        self.zoom_buttons[0].setEnabled(zoom > self.preview_panel.MIN_ZOOM)
+        self.zoom_buttons[2].setEnabled(zoom < self.preview_panel.MAX_ZOOM)
+
+    def refresh_slide_position(self, *_):
+        if hasattr(self, "slide_position_label"):
+            total = len(self.design_pages)
+            set_caption(self.slide_position_label, "setText",
+                        msg("Slide {0} of {1}", min(self.design_index, total - 1) + 1, total))

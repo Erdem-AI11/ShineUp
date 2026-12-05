@@ -509,6 +509,61 @@ class SlideStrip(QListWidget):
             self.moved.emit(source,target)
 
 
+class SlideThumbDelegate(QStyledItemDelegate):
+    """Slide list row: number on the left, a large 16:9 thumbnail with a rounded frame."""
+    NUMBER = 22
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.colors = dict(ink=QColor("#e2e6ec"), muted=QColor("#a2a9b3"), hover=QColor("#2e3238"),
+                           edge=QColor("#34383e"), accent=QColor("#9785aa"))
+
+    def set_colors(self, **colors):
+        self.colors.update({key: QColor(value) for key, value in colors.items()})
+
+    def thumb_width(self):
+        view = self.parent()
+        return max(60, view.viewport().width() - self.NUMBER - 14)
+
+    def sizeHint(self, option, index):
+        return QSize(self.thumb_width() + self.NUMBER + 10, round(self.thumb_width() * 9 / 16) + 14)
+
+    def paint(self, painter, option, index):
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        skipped = bool(index.data(Qt.ItemDataRole.FontRole) and index.data(Qt.ItemDataRole.FontRole).strikeOut())
+        rect = option.rect
+        width = self.thumb_width()
+        thumb = QRectF(rect.left() + self.NUMBER + 4, rect.top() + 7, width, round(width * 9 / 16))
+        number = QRect(rect.left(), round(thumb.top()), self.NUMBER, 18)
+        font = QFont(option.font)
+        font.setPixelSize(11)
+        font.setBold(selected)
+        font.setStrikeOut(skipped)
+        painter.setFont(font)
+        painter.setPen(self.colors["ink"] if selected else self.colors["muted"])
+        painter.drawText(number, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop, str(index.row() + 1))
+        icon = index.data(Qt.ItemDataRole.DecorationRole)
+        frame = QPainterPath()
+        frame.addRoundedRect(thumb, 4, 4)
+        if icon is not None and not icon.isNull():
+            painter.save()
+            painter.setClipPath(frame)
+            if skipped:
+                painter.setOpacity(.4)
+            painter.drawPixmap(thumb.toRect(), icon.pixmap(QSize(256, 144)))
+            painter.restore()
+        if selected:
+            painter.setPen(QPen(self.colors["accent"], 2.2))
+            painter.drawRoundedRect(thumb.adjusted(-1.5, -1.5, 1.5, 1.5), 5, 5)
+        else:
+            painter.setPen(QPen(self.colors["muted"] if hovered else self.colors["edge"], 1))
+            painter.drawPath(frame)
+        painter.restore()
+
+
 class TransientRowDelegate(QStyledItemDelegate):
     def paint(self,painter,option,index):
         if not index.data(Qt.UserRole+10):

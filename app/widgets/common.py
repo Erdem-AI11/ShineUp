@@ -401,6 +401,7 @@ def studio_tool(parent, key, caption, callback):
 
 
 class CanvasSurface(QFrame):
+    zoomChanged = Signal(float)
     zoom = 1.
     pan = QPointF()            # slide offset from the centred position while zoomed in
     MIN_ZOOM, MAX_ZOOM = .5, 3.
@@ -458,10 +459,12 @@ class CanvasSurface(QFrame):
         wanted = anchor-QPointF(fx*size.width(), fy*size.height())
         self.pan = wanted-centred
         self.fit_slide()
+        self.zoomChanged.emit(self.zoom)
 
     def reset_zoom(self):
         self.zoom, self.pan = 1., QPointF()
         self.fit_slide()
+        self.zoomChanged.emit(self.zoom)
 
     def fitted_size(self):
         w = max(1, self.width() - 48)

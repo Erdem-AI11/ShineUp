@@ -591,7 +591,7 @@ class EditorDeckMixin:
     def update_current_thumbnail(self):
         row = self.slide_strip.item(self.design_index)
         if row is not None:
-            image = self.create_slide_image(128,72)
+            image = self.create_slide_image(256,144)
             row.setIcon(QIcon(QPixmap.fromImage(image)))
 
     def render_design_page(self,page,width,height):
@@ -617,7 +617,7 @@ class EditorDeckMixin:
         for i,page in enumerate(self.design_pages):
             icon = icons[i] if i < len(icons) else None
             if icon is None or icon.isNull():
-                image = self.render_design_page(page,128,72)
+                image = self.render_design_page(page,256,144)
                 icon = QIcon(QPixmap.fromImage(image))
             row = QListWidgetItem(icon,f"{msg('Slide')} {i+1}")
             if page.get("skipped"):
@@ -630,6 +630,7 @@ class EditorDeckMixin:
         strip.setCurrentRow(self.design_index)
         strip.scrollToItem(strip.currentItem())
         strip.blockSignals(blocked)
+        self.refresh_slide_position()
 
     def restore_design_strip(self,state):
         self.design_pages = list(state.get("design_pages") or [self.blank_design_page()])

@@ -320,13 +320,14 @@ class SettingsMixin:
         for obj in [self, *self.findChildren(QObject)]:
             for setter, value in getattr(obj, "_ui_captions", {}).items():
                 getattr(obj, setter)(value.render())
-        for combo in (self.editor_transport.mode,self.theme_selector, self.startup_selector, self.workshop_category, self.context_controls["dash"][1]):
+        for combo in (self.editor_transport.mode,self.theme_selector, self.startup_selector, self.context_controls["dash"][1]):
             for index in range(combo.count()):
                 key = combo.itemData(index, Qt.ItemDataRole.UserRole + 1)
                 if key:
                     combo.setItemText(index, msg(key))
         for i in range(self.slide_strip.count()):
             self.slide_strip.item(i).setText(f"{msg('Slide')} {i+1}")
+        self.refresh_slide_position()
         for index in range(self.workspace_tabs.count()):
             key = self.workspace_tabs.tabData(index)
             if key == LIVE_TAB:

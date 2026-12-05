@@ -376,10 +376,10 @@ class EditorToolsMixin:
         self.arrange_button.setVisible(bool(groups))
         self.arrange_button.setEnabled(not any(canvas.items[i].get("locked") for i in canvas.selection_group))
         pen = canvas.draw_tool
-        self.page_tools.setVisible(not groups and not pen and (item is None or item.get("type", "text") == "text"))
         self.swap_button.setVisible(len(canvas.selection_group)==2 and all(canvas.items[i].get("type")=="image" for i in canvas.selection_group))
         for name,button in self.pen_buttons.items():
             button.setChecked(name==pen)
+        self.draw_menu_button.setChecked(bool(pen))
         kind = item.get("type") if item else None
         target = self.tool_target()
         name = pen or (item.get("shape") or item.get("tool") or kind if item else "slide")

@@ -18,11 +18,8 @@ class EditorTextMixin:
         toolbar.show()
 
     def fit_dock_tools(self):
-        size = max(18,min(46,(self.preview_panel.width()-194)//len(SHAPES)))
-        for button in self.dock_tools:
-            button.setFixedWidth(size)
-            icon = min(size-4,29)
-            button.setIconSize(QSize(icon,icon))
+        # The shape, pen and line tools now sit in fixed-size insert-bar menus.
+        return
 
     def finish_workshop_motion(self):
         if self.workshop_motion.state() == self.workshop_motion.State.Running:
@@ -45,9 +42,9 @@ class EditorTextMixin:
         is_text = valid and item.get("type", "text") == "text"
         self.toolbar_slot.setVisible(is_text)
         self.workshop_clip.setVisible(is_text)
-        self.context_bar.setVisible(True)
         self.refresh_tool_context(item)
         compact = not valid and not self.slide_canvas.selection_group and not self.slide_canvas.draw_tool
+        self.context_bar.setVisible(not compact)   # nothing selected: nothing to adjust
         width = 568 if is_text else 258 if compact else 366 if item and item.get("type")=="image" else 505
         is_shape = bool(item and item.get("type") == "shape")
         context_width = 340 if is_shape else 258 if is_text else width
