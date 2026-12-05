@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QEvent,
     QPoint,
     QPointF,
     QRect,
@@ -54,11 +55,18 @@ from app.widgets.common import CanvasSurface, InlineTextEdit, StudioCue
 
 class SlideCanvas(QWidget):
     def wheelEvent(self,event):
+        # Pinch zoom (Ctrl+wheel) and, once zoomed in, two-finger panning belong to the surface.
         surface = self.parentWidget()
-        if isinstance(surface,CanvasSurface) and event.modifiers() & Qt.ControlModifier:
+        if isinstance(surface,CanvasSurface) and (event.modifiers() & Qt.ControlModifier or surface.zoom > 1):
             surface.wheelEvent(event)
         else:
             super().wheelEvent(event)
+
+    def event(self,event):
+        surface = self.parentWidget()
+        if event.type() == QEvent.Type.NativeGesture and isinstance(surface,CanvasSurface):
+            return surface.event(event)
+        return super().event(event)
 
     layerLocked = Signal(int)
     inner_frame = QRectF(48,27,864,486)

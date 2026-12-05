@@ -20,6 +20,7 @@ from app.core import (
     set_ui_language,
 )
 from app.widgets.common import ProjectorWindow
+from app.touchpad import SwipePager
 from app.window.shell import ShellMixin
 from app.window.tabs import TabsMixin
 from app.window.recovery import RecoveryMixin
@@ -213,6 +214,9 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
 
         self.projector = ProjectorWindow(self)
         self.has_projector = False
+        # Two-finger swipe (or wheel) over the live preview or the projector turns the slide.
+        self.swipe_pager = SwipePager(self.next_slide, self.previous_slide, parent=self).watch(
+            self.current_view, self.projector, self.projector.label)
 
         self.projector_timer = QTimer(self)
         self.projector_timer.setSingleShot(True)

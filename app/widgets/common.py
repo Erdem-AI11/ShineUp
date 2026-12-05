@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from app.core import BRAND_DIR, RELEASE, brand_logo, brand_wordmark, msg, set_caption
 from app.graphics import paint_flat_logo
+from app.touchpad import scroll_pixels, zoom_factor
 
 
 class StartupSplash(QWidget):
@@ -401,19 +402,71 @@ def studio_tool(parent, key, caption, callback):
 
 class CanvasSurface(QFrame):
     zoom = 1.
-    focus_point = None
+    pan = QPointF()            # slide offset from the centred position while zoomed in
+    MIN_ZOOM, MAX_ZOOM = .5, 3.
 
     def wheelEvent(self,event):
-        if not event.modifiers() & Qt.ControlModifier:
-            return super().wheelEvent(event)
-        delta = event.angleDelta().y() or event.pixelDelta().y()
-        if delta:
+        # Ctrl+wheel is also what Windows sends for a touchpad pinch.
+        if event.modifiers() & Qt.ControlModifier:
             anchor = self.mapFromGlobal(event.globalPosition().toPoint())
-            box = self.canvas.geometry()
-            self.focus_point = (anchor,(anchor.x()-box.x())/max(1,box.width()),(anchor.y()-box.y())/max(1,box.height()))
-            self.zoom = max(.75,min(1.5,round(self.zoom+.05*max(-3,min(3,delta/120)),3)))
+            self.zoom_at(self.zoom*zoom_factor(event), anchor)
+        elif self.zoom > 1:
+            move = scroll_pixels(event)
+            if event.modifiers() & Qt.ShiftModifier and not move.x():
+                move = QPointF(move.y(), 0)
+            self.pan += move
             self.fit_slide()
+        else:
+            return super().wheelEvent(event)
         event.accept()
+
+    def event(self,event):
+        if event.type() == QEvent.Type.NativeGesture:
+            gesture = event.gestureType()
+            anchor = self.mapFromGlobal(event.globalPosition().toPoint())
+            if gesture == Qt.NativeGestureType.ZoomNativeGesture:
+                event.accept()
+                self.zoom_at(self.zoom*(1+event.value()), anchor)
+                return True
+            if gesture == Qt.NativeGestureType.SmartZoomNativeGesture:
+                event.accept()
+                self.zoom_at(1 if self.zoom != 1 else 2, anchor)
+                return True
+            if gesture == Qt.NativeGestureType.PanNativeGesture:
+                self.pan += event.delta()
+                event.accept()
+                self.fit_slide()
+                return True
+        return super().event(event)
+
+    def zoom_at(self, zoom, anchor=None):
+        """Zoom to `zoom`, keeping the slide point under `anchor` in place."""
+        if not hasattr(self, "canvas"):
+            return
+        zoom = max(self.MIN_ZOOM, min(self.MAX_ZOOM, round(zoom, 4)))
+        if abs(zoom-1) < .04 or (self.zoom-1)*(zoom-1) < 0:
+            zoom = 1.   # pause at the fitted size when a pinch passes through it
+        if zoom == self.zoom:
+            return
+        box = QRectF(self.canvas.geometry())
+        anchor = QPointF(anchor if anchor is not None else self.rect().center())
+        fx = (anchor.x()-box.x())/max(1., box.width())
+        fy = (anchor.y()-box.y())/max(1., box.height())
+        self.zoom = zoom
+        size = self.fitted_size()*zoom
+        centred = QRectF(self.rect()).center()-QPointF(size.width()/2, size.height()/2)
+        wanted = anchor-QPointF(fx*size.width(), fy*size.height())
+        self.pan = wanted-centred
+        self.fit_slide()
+
+    def reset_zoom(self):
+        self.zoom, self.pan = 1., QPointF()
+        self.fit_slide()
+
+    def fitted_size(self):
+        w = max(1, self.width() - 48)
+        h = max(1, self.height() - 48)
+        return QSize(960, 540).scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -427,17 +480,16 @@ class CanvasSurface(QFrame):
         if not hasattr(self, "canvas"):
             return
         center = self.rect().center()
-        w = max(1, self.width() - 48)
-        h = max(1, self.height() - 48)
-        size = QSize(960, 540).scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio)
-        box = QRect(QPoint(), size*self.zoom)
+        box = QRect(QPoint(), self.fitted_size()*self.zoom)
         box.moveCenter(center)
-        if self.focus_point and self.zoom>1:
-            anchor,fx,fy = self.focus_point
-            if box.width()>self.width():
-                box.moveLeft(max(self.width()-box.width(),min(0,round(anchor.x()-fx*box.width()))))
-            if box.height()>self.height():
-                box.moveTop(max(self.height()-box.height(),min(0,round(anchor.y()-fy*box.height()))))
+        # While the slide is bigger than the view it can be panned, but never past its own edges.
+        pan_x = pan_y = 0.
+        if box.width() > self.width():
+            pan_x = max(self.width()-box.width()-box.x(), min(-box.x(), self.pan.x()))
+        if box.height() > self.height():
+            pan_y = max(self.height()-box.height()-box.y(), min(-box.y(), self.pan.y()))
+        self.pan = QPointF(pan_x, pan_y)
+        box.translate(round(pan_x), round(pan_y))
         self.canvas.setGeometry(box)
         self.place_music_badge()
         self.update()
