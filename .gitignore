@@ -1,0 +1,29 @@
+# Python / tooling
+__pycache__/
+*.pyc
+.venv/
+portable_venv/
+portable_build_tmp/
+
+# Build output
+SparklePortable/
+*.exe
+*.build/
+*.dist/
+
+# Old manual backups (history now lives in git)
+backups/
+before-*/
+*.bak
+
+# User data and runtime state, not source
+projects/
+library/
+cache/
+logs/
+exports/
+settings.json
+assets/images/
+assets/media/
+assets/audio/
+assets/videos/
