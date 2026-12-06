@@ -798,27 +798,38 @@ class SlideCanvas(QWidget):
         return x_targets, y_targets
 
 
+    def handle_unit(self):
+        """Slide units per screen pixel, so handles keep one on-screen size at any zoom."""
+        return 960 / self.width() if self.width() > 0 else 1.0
+
     def get_resize_handles(self, item):
         if item.get("locked"):
             return {}
         if item.get("type")=="line":
             return {f"node{i}":p.toTuple() for i,p in enumerate(line_nodes(item))}
-        x, y, w, h = item["x"], item["y"], item["w"], item["h"]
-        return {
-            "nw": (x, y),
-            "n": (x + w / 2, y),
-            "ne": (x + w, y),
-            "e": (x + w, y + h / 2),
-            "se": (x + w, y + h),
-            "s": (x + w / 2, y + h),
-            "sw": (x, y + h),
-            "w": (x, y + h / 2)
-        }
+        unit = self.handle_unit()
+        box = QRectF(item["x"], item["y"], item["w"], item["h"]).normalized()
+        # Small objects keep their corner handles just outside, so the handles never cover them.
+        reach = 26 * unit
+        frame = QRectF(box)
+        if frame.width() < reach:
+            frame.adjust(-(reach - frame.width()) / 2, 0, (reach - frame.width()) / 2, 0)
+        if frame.height() < reach:
+            frame.adjust(0, -(reach - frame.height()) / 2, 0, (reach - frame.height()) / 2)
+        x, y, w, h = frame.x(), frame.y(), frame.width(), frame.height()
+        handles = {"nw": (x, y), "ne": (x + w, y), "se": (x + w, y + h), "sw": (x, y + h)}
+        # Side handles only where there is room for them between the corners.
+        if box.width() >= 44 * unit:
+            handles.update(n=(x + w / 2, y), s=(x + w / 2, y + h))
+        if box.height() >= 44 * unit:
+            handles.update(e=(x + w, y + h / 2), w=(x, y + h / 2))
+        return handles
 
     def hit_resize_handle(self, item, x, y):
+        unit = self.handle_unit()
         for name, (hx, hy) in self.get_resize_handles(item).items():
             half_w, half_h = (5, 9) if name in ("e", "w") else (9, 5) if name in ("n", "s") else (7, 7)
-            if abs(x - hx) <= half_w and abs(y - hy) <= half_h:
+            if abs(x - hx) <= half_w * unit and abs(y - hy) <= half_h * unit:
                 return name
         return None
 
@@ -1341,8 +1352,9 @@ class SlideCanvas(QWidget):
                                         Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
             painter.restore()
 
+        unit = self.handle_unit()
         if show_selection and self.selection_group:
-            painter.setPen(QPen(QColor("#48A5FF"),1.5))
+            painter.setPen(QPen(QColor("#48A5FF"),1.5 * unit))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             for index in self.selection_group:
                 item = self.items[index]
@@ -1351,8 +1363,9 @@ class SlideCanvas(QWidget):
                 box = self.selection_bounds()
                 painter.drawRect(box)
                 painter.setBrush(QColor("white"))
+                painter.setPen(QPen(QColor("#286BC5"), 1.2 * unit))
                 for corner in (box.topLeft(),box.topRight(),box.bottomLeft(),box.bottomRight()):
-                    painter.drawEllipse(corner,5,5)
+                    painter.drawEllipse(corner,4.5 * unit,4.5 * unit)
         if show_selection and self.marquee_start is not None:
             light = getattr(self.window(),"_theme_is_light",True)
             painter.setPen(QPen(QColor("#754495" if light else "#d7a6f1"),1.5))
@@ -1361,21 +1374,22 @@ class SlideCanvas(QWidget):
         if show_selection and not self.selection_group and 0 <= self.selected < len(self.items):
             item = self.items[self.selected]
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
-            painter.setPen(QPen(QColor("#48A5FF"), 2))
+            painter.setPen(QPen(QColor("#48A5FF"), 1.5 * unit))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             if item.get("type")!="line":
                 painter.drawRect(rect)
+            # Handles are drawn in screen pixels: 9 px dots and 5 x 13 px pills at every zoom level.
             for handle_name, (hx, hy) in self.get_resize_handles(item).items():
-                painter.setPen(QPen(QColor("#286BC5"), 1.2))
+                painter.setPen(QPen(QColor("#286BC5"), 1.2 * unit))
                 painter.setBrush(QColor("#FFFFFF"))
                 if handle_name in ("e", "w"):
-                    handle_rect = QRectF(hx - 4, hy - 8, 8, 16)
-                    painter.drawRoundedRect(handle_rect, 4, 4)
+                    handle_rect = QRectF(hx - 2.5 * unit, hy - 6.5 * unit, 5 * unit, 13 * unit)
+                    painter.drawRoundedRect(handle_rect, 2.5 * unit, 2.5 * unit)
                 elif handle_name in ("n", "s"):
-                    handle_rect = QRectF(hx - 8, hy - 4, 16, 8)
-                    painter.drawRoundedRect(handle_rect, 4, 4)
+                    handle_rect = QRectF(hx - 6.5 * unit, hy - 2.5 * unit, 13 * unit, 5 * unit)
+                    painter.drawRoundedRect(handle_rect, 2.5 * unit, 2.5 * unit)
                 else:
-                    handle_rect = QRectF(hx - 6, hy - 6, 12, 12)
+                    handle_rect = QRectF(hx - 4.5 * unit, hy - 4.5 * unit, 9 * unit, 9 * unit)
                     painter.drawEllipse(handle_rect)
 
         if show_selection:
@@ -1796,7 +1810,7 @@ class SlideCanvas(QWidget):
             box = self.selection_bounds()
             for corner,anchor in ((box.topLeft(),box.bottomRight()),(box.bottomLeft(),box.topRight()),
                                   (box.topRight(),box.bottomLeft()),(box.bottomRight(),box.topLeft())):
-                if (corner-QPointF(x,y)).manhattanLength()<12:
+                if (corner-QPointF(x,y)).manhattanLength()<12*self.handle_unit():
                     self.push_history()
                     self.group_resize = anchor,corner-anchor,[(self.items[i],dict(self.items[i])) for i in self.selection_group]
                     return

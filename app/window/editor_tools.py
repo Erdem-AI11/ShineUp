@@ -484,13 +484,15 @@ class EditorToolsMixin:
         layers = self.layer_list
         layers.blockSignals(True)
         layers.clear()
+        layers.setIconSize(QSize(74, 30))
         for index,kind,label in self.layer_rows():
-            lock = "🔒 " if self.slide_canvas.layer_locked(index) else ""
-            row = QListWidgetItem(f"{lock}{kind}   {label}")
+            row = QListWidgetItem(self.layer_row_text(index, label))
             set_caption(row, 'setToolTip', label)
             hidden = self.slide_canvas.items[index].get("hidden",False)
-            row.setIcon(self.eye_icon(hidden))
+            key = self.layer_thumbnail_key(index)
+            row.setIcon(self.layer_icon(index, hidden, key))
             row.setData(Qt.ItemDataRole.UserRole+1,hidden)
+            row.setData(Qt.ItemDataRole.UserRole+2,key)
             row.setData(Qt.ItemDataRole.UserRole, index)
             row.setFlags(row.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
             layers.addItem(row)
@@ -505,6 +507,116 @@ class EditorToolsMixin:
         if row:
             layers.scrollToItem(row)
             StudioCue.play(layers.viewport(),"lock",layers.visualItemRect(row))
+
+    def layer_row_text(self, index, label):
+        lock = "🔒 " if self.slide_canvas.layer_locked(index) else ""
+        return f"{lock}{label}"
+
+    def layer_thumbnail_key(self, index):
+        """What the layer preview depends on: the objects, relative to their own box, and the slide."""
+        canvas = self.slide_canvas
+        members = [canvas.items[i] for i in canvas.layer_members(index) if 0 <= i < len(canvas.items)]
+        if not members:
+            return ""
+        left = min(min(o["x"], o["x"] + o["w"]) for o in members)
+        top = min(min(o["y"], o["y"] + o["h"]) for o in members)
+        parts = []
+        for obj in members:
+            fields = {k: (v.name(QColor.NameFormat.HexArgb) if isinstance(v, QColor) else v)
+                      for k, v in obj.items() if not k.startswith("_") and k not in ("hidden", "locked", "poster")}
+            fields["x"], fields["y"] = round(obj["x"] - left, 1), round(obj["y"] - top, 1)
+            if obj.get("poster"):
+                fields["poster"] = len(obj["poster"])
+            parts.append(repr(sorted(fields.items(), key=lambda pair: pair[0])))
+        background = canvas.background.name() if isinstance(canvas.background, QColor) else str(canvas.background)
+        return background + str(len(canvas.background_image or "")) + "|".join(parts)
+
+    def layer_thumbnail(self, index, key):
+        """A small preview of a layer's object on the slide's own background."""
+        cache = self.__dict__.setdefault("_layer_thumb_cache", {})
+        if key in cache:
+            return cache[key]
+        canvas = self.slide_canvas
+        members = [canvas.items[i] for i in canvas.layer_members(index) if 0 <= i < len(canvas.items)]
+        width, height = 44, 28
+        ratio = max(1.0, self.devicePixelRatioF())
+        image = QImage(round(width * ratio), round(height * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(ratio)
+        image.fill(Qt.GlobalColor.transparent)
+        if members:
+            box = QRectF()
+            for obj in members:
+                rect = QRectF(obj["x"], obj["y"], obj["w"], obj["h"]).normalized()
+                if obj.get("type") in ("line", "stroke"):
+                    pad = float(obj.get("thickness", 4))
+                    rect.adjust(-pad, -pad, pad, pad)
+                box = rect if box.isNull() else box.united(rect)
+            side = max(box.width(), box.height(), 1.0)
+            box.adjust(-side * 0.08, -side * 0.08, side * 0.08, side * 0.08)
+            only = members[0] if len(members) == 1 else None
+            if only and only.get("type", "text") == "text" and only.get("text", "").strip():
+                # Text reads better large: show the start of its first line, not the whole box shrunk down.
+                try:
+                    line = canvas.text_layout(only).lineAt(0)
+                    natural = line.naturalTextRect()
+                    tall = max(8.0, line.height() * 1.45)
+                    left = only["x"] + natural.left() - tall * 0.12
+                    top = only["y"] + line.y() + line.height() / 2 - tall / 2
+                    box = QRectF(left, top, tall * width / height, tall)
+                except Exception:
+                    pass
+            visible = box.intersected(QRectF(0, 0, 960, 540))
+            if visible.width() > 1 and visible.height() > 1:
+                box = visible
+            renderer = self.page_renderer
+            saved = renderer.items, renderer.background, renderer.background_image
+            renderer.items = [{k: v for k, v in obj.items() if k != "hidden"} for obj in members]
+            renderer.background, renderer.background_image = canvas.background, canvas.background_image
+            painter = QPainter(image)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.fillRect(QRectF(0, 0, width, height), canvas.background)
+            scale = min(width / max(box.width(), 1.0), height / max(box.height(), 1.0))
+            painter.translate((width - box.width() * scale) / 2, (height - box.height() * scale) / 2)
+            painter.scale(scale, scale)
+            painter.translate(-box.x(), -box.y())
+            try:
+                renderer.draw_scene(painter, False)
+            finally:
+                painter.end()
+                renderer.items, renderer.background, renderer.background_image = saved
+        # Rounded tile with a hairline edge.
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 5, 5)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+        painter.fillPath(shape, QColor("black"))
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        painter.setPen(QPen(QColor(128, 128, 136, 150), 1))
+        painter.drawPath(shape)
+        painter.end()
+        if len(cache) > 400:
+            cache.clear()
+        cache[key] = image
+        return image
+
+    def layer_icon(self, index, hidden, key=None):
+        """Eye toggle on the left, then the object's preview."""
+        key = self.layer_thumbnail_key(index) if key is None else key
+        ratio = max(1.0, self.devicePixelRatioF())
+        pixmap = QPixmap(round(74 * ratio), round(30 * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.drawPixmap(0, 5, self.eye_icon(hidden).pixmap(22, 20))
+        if hidden:
+            painter.setOpacity(0.35)
+        painter.drawImage(QRectF(28, 1, 44, 28), self.layer_thumbnail(index, key))
+        painter.end()
+        return QIcon(pixmap)
 
     def layer_rows(self):
         labels = list(self._layer_labels())
@@ -534,7 +646,7 @@ class EditorToolsMixin:
     def sync_layer_selection(self, index):
         if not hasattr(self, "layer_list"):
             return
-        expected = [(idx,("🔒 " if self.slide_canvas.layer_locked(idx) else "")+f"{kind}   {label}") for idx,kind,label in self.layer_rows()]
+        expected = [(idx,self.layer_row_text(idx,label)) for idx,kind,label in self.layer_rows()]
         if [(self.layer_list.item(i).data(Qt.ItemDataRole.UserRole),self.layer_list.item(i).text()) for i in range(self.layer_list.count())]!=expected:
             self.refresh_layer_list()
         self.layer_list.blockSignals(True)
@@ -543,9 +655,11 @@ class EditorToolsMixin:
             item = self.layer_list.item(row)
             layer_index = item.data(Qt.ItemDataRole.UserRole)
             hidden = self.slide_canvas.items[layer_index].get("hidden",False)
-            if item.data(Qt.ItemDataRole.UserRole+1)!=hidden:
-                item.setIcon(self.eye_icon(hidden))
+            key = self.layer_thumbnail_key(layer_index)
+            if item.data(Qt.ItemDataRole.UserRole+1)!=hidden or item.data(Qt.ItemDataRole.UserRole+2)!=key:
+                item.setIcon(self.layer_icon(layer_index, hidden, key))
                 item.setData(Qt.ItemDataRole.UserRole+1,hidden)
+                item.setData(Qt.ItemDataRole.UserRole+2,key)
             if layer_index == index:
                 found_row = row
         self.layer_list.setCurrentRow(found_row)
