@@ -14,7 +14,7 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "0.1.0-alpha.4"
+VERSION = "0.1.0-alpha.5"
 
 
 def version_key(value):

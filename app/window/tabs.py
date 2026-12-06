@@ -326,12 +326,19 @@ class TabsMixin:
         self.rail_toggle.setVisible(rail is not None)
         current = self.pages.currentWidget()
         self.header_search.setVisible(current is self.home_page and not self.live_window)
+        # Editing commands only appear while a slide is open; elsewhere they would all be greyed out.
         for action in self.editor_menu_actions:
             action.setEnabled(current is self.create_page)
+            action.setVisible(current is self.create_page)
         narrow = self.width() < 940
         self.compact_menu.setVisible(narrow)
-        for button in [self.window_name, self.chrome_create, *self.presentation_menus]:
+        for button in [self.window_name, self.chrome_create]:
             button.setVisible(not narrow)
+        for button in self.presentation_menus:
+            useful = any(action.isVisible() for action in button.menu().actions() if not action.isSeparator())
+            button.menu().menuAction().setVisible(useful)
+            button.setVisible(useful and not narrow)
+        self.chrome_present.setVisible(current is not self.live_page and self.width() >= 640)
         for button in self.chrome_options:
             button.setVisible(rail is not None and current is not self.create_page and not narrow)
         for button in (self.export_button, self.project_save_button):
@@ -350,7 +357,7 @@ class TabsMixin:
             self.library_viewport.refresh_corners()
         self.tab_strip.setVisible(True)
         if self.live_window:
-            for button in [self.chrome_create, self.compact_menu, self.rail_toggle,
+            for button in [self.chrome_create, self.chrome_present, self.compact_menu, self.rail_toggle,
                            *self.presentation_menus, *self.chrome_options]:
                 button.hide()
             self.rail_stack.hide()

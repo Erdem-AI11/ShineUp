@@ -517,6 +517,80 @@ def _ui_icon_path(kind):
         path.lineTo(19, 19)
         path.quadTo(21, 19, 21, 17)
         path.lineTo(21, 9)
+    elif kind == "slide-plus":
+        rounded(3, 5, 18, 13, 2.2)
+        line((12, 8.5), (12, 14.5))
+        line((9, 11.5), (15, 11.5))
+    elif kind == "save":
+        path.moveTo(5.5, 4)
+        path.lineTo(15.5, 4)
+        path.lineTo(20, 8.5)
+        path.lineTo(20, 18)
+        path.quadTo(20, 20, 18, 20)
+        path.lineTo(6, 20)
+        path.quadTo(4, 20, 4, 18)
+        path.lineTo(4, 5.5)
+        path.quadTo(4, 4, 5.5, 4)
+        line((8, 4), (8, 8.5), (14.5, 8.5), (14.5, 4))
+        rounded(7.5, 13, 9, 7, 1)
+    elif kind == "history":
+        path.addEllipse(QPointF(12, 12), 8.5, 8.5)
+        line((12, 7.5), (12, 12), (15.5, 14))
+    elif kind == "chevron-left":
+        line((14.5, 6), (8.5, 12), (14.5, 18))
+    elif kind == "chevron-right":
+        line((9.5, 6), (15.5, 12), (9.5, 18))
+    elif kind == "close":
+        line((6.5, 6.5), (17.5, 17.5))
+        line((17.5, 6.5), (6.5, 17.5))
+    elif kind == "close-others":
+        rounded(3.5, 7.5, 13, 13, 2.2)
+        path.moveTo(7.5, 3.5)
+        path.lineTo(18.5, 3.5)
+        path.quadTo(20.5, 3.5, 20.5, 5.5)
+        path.lineTo(20.5, 16.5)
+        line((7.5, 11.5), (12.5, 16.5))
+        line((12.5, 11.5), (7.5, 16.5))
+    elif kind == "reopen":
+        path.moveTo(5.2, 9)
+        path.arcTo(QRectF(4, 4, 16, 16), 160, -300)
+        line((4.5, 4.5), (5, 9.5), (9.8, 8.6))
+    elif kind == "center":
+        rounded(3, 4.5, 18, 15, 2.2)
+        path.addEllipse(QPointF(12, 12), 2.6, 2.6)
+    elif kind == "window":
+        rounded(3, 4.5, 18, 15, 2.2)
+        line((3, 8.5), (21, 8.5))
+    elif kind == "fullscreen":
+        line((4, 9), (4, 4), (9, 4))
+        line((15, 4), (20, 4), (20, 9))
+        line((20, 15), (20, 20), (15, 20))
+        line((9, 20), (4, 20), (4, 15))
+    elif kind == "help":
+        path.addEllipse(QPointF(12, 12), 8.5, 8.5)
+        path.moveTo(9.6, 9.6)
+        path.cubicTo(9.6, 6.6, 14.6, 6.6, 14.6, 9.6)
+        path.cubicTo(14.6, 11.6, 12, 11.6, 12, 13.8)
+        fills.addEllipse(QPointF(12, 16.9), 1.15, 1.15)
+    elif kind == "refresh":
+        path.moveTo(19.4, 10)
+        path.arcTo(QRectF(4.5, 4.5, 15, 15), 15, 150)
+        line((19.8, 4.8), (19.6, 10), (14.5, 9.6))
+        path.moveTo(4.6, 14)
+        path.arcTo(QRectF(4.5, 4.5, 15, 15), 195, 150)
+        line((4.2, 19.2), (4.4, 14), (9.5, 14.4))
+    elif kind == "power":
+        line((12, 3.5), (12, 11.5))
+        path.moveTo(7.2, 6.6)
+        path.arcTo(QRectF(3.5, 4.5, 17, 17), 128, 284)
+    elif kind == "scale":
+        line((4, 12), (20, 12))
+        line((7, 9), (4, 12), (7, 15))
+        line((17, 9), (20, 12), (17, 15))
+    elif kind == "confirm":
+        rounded(3.5, 4, 17, 13, 2.2)
+        line((8.5, 10.5), (11, 13), (15.8, 8))
+        line((9, 20.5), (15, 20.5))
     return path, fills
 
 
