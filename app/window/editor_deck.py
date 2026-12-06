@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -717,7 +717,14 @@ class EditorDeckMixin:
 
     def start_blank_slide(self):
         state = {"project_path": None, "slides": []}
-        self.create_scratch_tab(state, select=True)
+        key = self.create_scratch_tab(state, select=True)
+        # Name the presentation right away: the new tab opens with its name selected.
+        def ask_name():
+            index = next((i for i in range(self.workspace_tabs.count()) if self.workspace_tabs.tabData(i) == key), -1)
+            if index > 0 and self.workspace_tabs.currentIndex() == index and self.isVisible():
+                self.rename_workspace_tab(index)
+        QTimer.singleShot(0, ask_name)
+        return key
 
     def open_create_slide(self):
         self._active_project_view = "create"

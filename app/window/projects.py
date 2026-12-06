@@ -403,12 +403,18 @@ class ProjectsMixin:
     def save_design_project(self):
         recovery_key = str(self._active_workspace_tab_data)
         self.slide_canvas.finish_inline_edit()
+        self.finish_tab_rename()
         folder = self.active_project_path
         new = folder is None
         if new:
-            name, ok = QInputDialog.getText(self, msg("Save project"), msg("Project name"))
+            tab_name = self.workspace_tabs.tabText(self.workspace_tabs.currentIndex())
+            if recovery_key in self._user_named_drafts and tab_name.strip():
+                name, ok = tab_name, True
+            else:
+                name, ok = QInputDialog.getText(self, msg("Save project"), msg("Project name"), text=tab_name)
             if not ok or not name.strip():
                 return False
+            name = " ".join(name.split())
             safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", name.strip()).strip(". ") or "Project"
             folder = self.projects_dir / safe
             count = 2
@@ -453,6 +459,8 @@ class ProjectsMixin:
             manifest["edited_at"] = time.time()
             manifest.update(design=designs[0],design_pages=designs,design_files=filenames,
                             slides=playback+extra,presentation_playlist=stored_playlist)
+            if new:
+                manifest["name"] = name
             manifest.setdefault("name", folder.name)
             from PySide6.QtCore import QSaveFile, QIODevice
             out = QSaveFile(str(folder / "project.json"))
@@ -469,10 +477,12 @@ class ProjectsMixin:
                 old_key = self._active_workspace_tab_data
                 index = self.workspace_tabs.currentIndex()
                 self.active_project_path = folder
-                self.workspace_tabs.setTabText(index, folder.name)
+                self.workspace_tabs.setTabText(index, manifest["name"])
                 self.workspace_tabs.setTabData(index, str(folder.resolve()))
                 self._active_workspace_tab_data = str(folder.resolve())
                 self._scratch_tab_states.pop(old_key, None)
+                self._user_named_drafts.discard(old_key)
+                self._draft_numbers.pop(old_key, None)
             self.remember_design_page()
             self.remember_home_project(folder)
             self.slides = [folder/"slides"/name for name in manifest["slides"]]

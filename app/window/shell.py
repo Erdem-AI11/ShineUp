@@ -434,6 +434,9 @@ class ShellMixin:
         self._scratch_tab_states = {}
         self._scratch_tab_counter = 0
         self._named_drafts = set()
+        self._user_named_drafts = set()
+        self._draft_numbers = {}
+        self._tab_rename = None
         # Tab key -> content signature at the last save/open; None means never saved.
         self.saved_signatures = {}
         self._closed_project_tabs = []
@@ -458,6 +461,7 @@ class ShellMixin:
         self.workspace_tabs.setTabVisible(0,False)
         self.workspace_tabs.tabCloseRequested.connect(self.close_workspace_tab)
         self.workspace_tabs.detachRequested.connect(self.detach_workspace_tab)
+        self.workspace_tabs.renameRequested.connect(self.rename_workspace_tab)
         self.workspace_tabs.tabMoved.connect(self.keep_home_tab_first)
 
         self.menu_button = LogoButton()
@@ -667,16 +671,16 @@ class ShellMixin:
             QWidget#documentTabStrip {background:#191a1d;border:0;}
             QWidget#documentTabStrip[sparkleLightTheme="true"] {background:#f7f8f9;}
             QTabBar#workspaceTabs {background:transparent;border:0;}
-            QTabBar#workspaceTabs::tab {background:transparent;color:#acafb7;border:0;border-radius:11px;margin:3px 3px;padding:3px 9px;height:25px;}
-            QTabBar#workspaceTabs::tab:hover {background:#25272d;color:#e2e4e9;}
-            QTabBar#workspaceTabs::tab:selected {background:#34363e;color:#f0f0f3;font-weight:600;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab {color:#565964;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:hover {background:#ededf0;color:#31333a;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:selected {background:#dedfe5;color:#22252c;}
-            QToolButton#workspaceTabClose {background:transparent;color:#aaadb5;border:0;border-radius:4px;padding:0;font-size:15px;}
-            QToolButton#workspaceTabClose:hover {background:transparent;color:white;}
+            QTabBar#workspaceTabs::tab {background:#202227;color:#c9ccd3;border:1px solid #2e3138;border-radius:8px;margin:4px 3px;padding:3px 10px;height:24px;}
+            QTabBar#workspaceTabs::tab:hover {background:#282b31;color:#eef0f3;border-color:#3d414a;}
+            QTabBar#workspaceTabs::tab:selected {background:#33303d;color:#ffffff;border:1px solid #7a63a0;font-weight:600;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab {background:#eceef1;color:#454952;border:1px solid #dadde2;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:hover {background:#e3e5e9;color:#22252b;border-color:#cdd1d7;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:selected {background:#ffffff;color:#1d2026;border:1px solid #a691c4;}
+            QToolButton#workspaceTabClose {background:transparent;color:#a3a7b0;border:0;border-radius:5px;padding:0;font-size:15px;}
+            QToolButton#workspaceTabClose:hover {background:rgba(255,255,255,24);color:white;}
             QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose {color:#555a64;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose:hover {background:transparent;color:#202228;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose:hover {background:rgba(0,0,0,18);color:#202228;}
         """)
         tab_row = QHBoxLayout(self.tab_strip)
         tab_row.setContentsMargins(8, 0, 8, 0)

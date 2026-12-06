@@ -349,8 +349,8 @@ class SettingsMixin:
                 self.workspace_tabs.setTabText(index,f"{msg('Launch Slide')} · {title}" if title else msg("Launch Slide"))
             elif key == "__home__":
                 self.workspace_tabs.setTabText(index, msg("Home"))
-            elif key in self._scratch_tab_states and key not in self._named_drafts:
-                self.workspace_tabs.setTabText(index, msg("New slide"))
+            elif key in self._draft_numbers and key not in self._named_drafts:
+                self.workspace_tabs.setTabText(index, msg("Presentation {0}", self._draft_numbers[key]))
         self.refresh_layer_list()
         self.refresh_project_list()
         self.refresh_live_project_list()

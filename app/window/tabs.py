@@ -1,12 +1,33 @@
 """Workspace tabs: switching, per-tab editor state, closing, reopening, detaching."""
+import json
 from copy import deepcopy
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtGui import QColor, QPixmap
-from PySide6.QtWidgets import QMessageBox, QTabBar
+from PySide6.QtWidgets import QLineEdit, QMessageBox, QTabBar
 
-from app.core import LIVE_TAB, menu_caption, msg, presentation_menu
+from app.core import LIVE_TAB, menu_caption, msg, presentation_menu, write_text_atomic
+
+
+class _RenameEditorKeys(QObject):
+    """Enter keeps the new tab name, Esc restores the old one."""
+
+    def __init__(self, editor, commit, cancel):
+        super().__init__(editor)
+        self.commit, self.cancel = commit, cancel
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.KeyPress:
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self.commit()
+                return True
+            if event.key() == Qt.Key.Key_Escape:
+                self.cancel()
+                return True
+        elif event.type() == QEvent.Type.FocusOut:
+            self.commit()
+        return False
 
 
 class TabsMixin:
@@ -45,13 +66,25 @@ class TabsMixin:
                 return index
         return -1
 
+    def next_draft_number(self):
+        used = {self.workspace_tabs.tabText(index) for index in range(self.workspace_tabs.count())}
+        number = 1
+        while msg("Presentation {0}", number) in used:
+            number += 1
+        return number
+
     def create_scratch_tab(self, state, select=True, title=None):
-        title = title or msg("New slide")
+        number = None
+        if not title:
+            number = self.next_draft_number()
+            title = msg("Presentation {0}", number)
         if select:
             self._save_active_project_tab_state()
         self._scratch_tab_counter += 1
         key = f"__scratch__:{self._scratch_tab_counter}"
         self._scratch_tab_states[key] = state
+        if number is not None:
+            self._draft_numbers[key] = number
         index = self.workspace_tabs.addTab(title)
         self.workspace_tabs.setTabData(index, key)
         if select:
@@ -68,6 +101,81 @@ class TabsMixin:
                 self._record_saved_signature(key)
             self.animate_page_entry(self.create_page)
         return key
+
+    def rename_workspace_tab(self, index):
+        """Edit a presentation tab's name in place, right on the tab."""
+        tabs = self.workspace_tabs
+        if not 0 < index < tabs.count() or tabs.tabData(index) in (LIVE_TAB, "__home__"):
+            return None
+        self.finish_tab_rename()
+        key = tabs.tabData(index)
+        rect = tabs.tabRect(index)
+        close = tabs.tabButton(index, QTabBar.ButtonPosition.RightSide)
+        right = close.geometry().left() - 2 if close is not None and close.isVisible() else rect.right() - 6
+        editor = QLineEdit(tabs)
+        editor.setObjectName("tabRenameEditor")
+        editor.setText(tabs.tabText(index))
+        editor.setMaxLength(80)
+        editor.selectAll()
+        light = self.settings.get("theme_mode") == "light"
+        editor.setStyleSheet(
+            "QLineEdit#tabRenameEditor {background:%s;color:%s;border:1px solid #8f78ad;border-radius:6px;"
+            "padding:0 6px;selection-background-color:#644c88;selection-color:white;font-weight:600;}"
+            % (("#ffffff", "#1d2026") if light else ("#15161a", "#f2f3f6")))
+        height = min(26, rect.height() - 6)
+        editor.setGeometry(rect.left() + 5, rect.center().y() - height // 2 + 1, max(80, right - rect.left() - 5), height)
+        self._tab_rename = (editor, key)
+        done = [False]
+        def finish(keep):
+            if done[0]:
+                return
+            done[0] = True
+            name = editor.text()
+            self._tab_rename = None
+            editor.hide()
+            editor.deleteLater()
+            if keep:
+                position = next((i for i in range(tabs.count()) if tabs.tabData(i) == key), -1)
+                if position > 0:
+                    self.apply_tab_name(position, name)
+        editor.installEventFilter(_RenameEditorKeys(editor, lambda: finish(True), lambda: finish(False)))
+        editor._finish = finish
+        editor.show()
+        editor.setFocus(Qt.FocusReason.OtherFocusReason)
+        return editor
+
+    def finish_tab_rename(self):
+        current = getattr(self, "_tab_rename", None)
+        if current:
+            current[0]._finish(True)
+
+    def apply_tab_name(self, index, name):
+        """Rename the presentation behind a tab; saved projects keep the name in project.json."""
+        tabs = self.workspace_tabs
+        name = " ".join(str(name).split())[:80]
+        key = tabs.tabData(index)
+        if not name or name == tabs.tabText(index) or key in (LIVE_TAB, "__home__"):
+            return False
+        if key in self._scratch_tab_states:
+            self._named_drafts.add(key)
+            self._user_named_drafts.add(key)
+            self._draft_numbers.pop(key, None)
+        else:
+            folder = Path(key)
+            if not (folder / "project.json").is_file():
+                return False
+            manifest = self._project_manifest(folder)
+            manifest["name"] = name
+            try:
+                write_text_atomic(folder / "project.json", json.dumps(manifest, ensure_ascii=False, indent=2),
+                                  encoding="utf-8")
+            except OSError as error:
+                QMessageBox.warning(self, msg("Rename"), str(error))
+                return False
+            self.refresh_project_list()
+            self.refresh_recent_activity()
+        tabs.setTabText(index, name)
+        return True
 
     def _capture_editor_state(self):
         return {
@@ -453,9 +561,13 @@ class TabsMixin:
         if isinstance(folder_text, str) and folder_text.startswith("__scratch__:"):
             self._save_active_project_tab_state()
             state = self._scratch_tab_states.get(folder_text, {})
+            if folder_text in self._user_named_drafts:
+                state["_tab_title"] = self.workspace_tabs.tabText(index)
             self._closed_project_tabs.append((folder_text, state))
             self.workspace_tabs.removeTab(index)
             self._scratch_tab_states.pop(folder_text, None)
+            self._user_named_drafts.discard(folder_text)
+            self._draft_numbers.pop(folder_text, None)
             self._forget_closed_tab(folder_text, state)
             return
         folder = Path(folder_text)
@@ -540,7 +652,11 @@ class TabsMixin:
                 self.open_live_control()
                 return
             if str(path_text).startswith("__scratch__:"):
-                self.create_scratch_tab(state, select=True)
+                title = state.pop("_tab_title", None)
+                key = self.create_scratch_tab(state, select=True, title=title)
+                if title:
+                    self._named_drafts.add(key)
+                    self._user_named_drafts.add(key)
                 return
             path = Path(path_text)
             if not path.is_dir() or not (path / "project.json").is_file():
@@ -588,6 +704,8 @@ class TabsMixin:
             new_key = window.create_scratch_tab(state, title=tabs.tabText(index))
             if key in self._named_drafts:
                 window._named_drafts.add(new_key)
+            if key in self._user_named_drafts:
+                window._user_named_drafts.add(new_key)
         else:
             new_key = key
             window.ensure_project_tab(Path(key))
@@ -606,5 +724,7 @@ class TabsMixin:
         self._scratch_tab_states.pop(key, None)
         self._project_tab_states.pop(key, None)
         self._named_drafts.discard(key)
+        self._user_named_drafts.discard(key)
+        self._draft_numbers.pop(key, None)
         window.raise_()
         window.activateWindow()

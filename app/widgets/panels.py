@@ -44,13 +44,15 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QStyle,
     QStyledItemDelegate,
+    QStyleOptionTab,
+    QStylePainter,
     QTabBar,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from app.core import localized_widget, msg, presentation_menu, set_caption
+from app.core import LIVE_TAB, localized_widget, msg, presentation_menu, set_caption
 from app.graphics import transition_overlay
 from app.widgets.common import StudioCue
 from app.widgets.media import SlideMotion
@@ -759,6 +761,29 @@ class LibraryViewport(QScrollArea):
 
 class WorkspaceTabBar(QTabBar):
     detachRequested = Signal(int)
+    renameRequested = Signal(int)
+
+    def paintEvent(self, event):
+        # The Home tab is hidden but stays current on the home page; Qt would still
+        # paint its selected background as a thin sliver at the left edge.
+        current = self.currentIndex()
+        if current < 0 or self.isTabVisible(current):
+            super().paintEvent(event)
+            return
+        painter = QStylePainter(self)
+        for index in range(self.count()):
+            if not self.isTabVisible(index) or not self.tabRect(index).intersects(event.rect()):
+                continue
+            option = QStyleOptionTab()
+            self.initStyleOption(option, index)
+            painter.drawControl(QStyle.ControlElement.CE_TabBarTab, option)
+
+    def mouseDoubleClickEvent(self, event):
+        index = self.tabAt(event.position().toPoint())
+        if index > 0 and event.button() == Qt.LeftButton:
+            self.renameRequested.emit(index)
+            return
+        super().mouseDoubleClickEvent(event)
 
     def mousePressEvent(self, event):
         index = self.tabAt(event.position().toPoint())
@@ -779,9 +804,14 @@ class WorkspaceTabBar(QTabBar):
         index = self.tabAt(event.pos())
         if index > 0:
             menu = presentation_menu(self)
+            rename = menu.addAction(str(msg("Rename")))
+            rename.setEnabled(self.tabData(index) != LIVE_TAB)
             action = menu.addAction(str(msg("Move to new window")))
-            if menu.exec(event.globalPos()) is action:
+            chosen = menu.exec(event.globalPos())
+            if chosen is action:
                 self.detachRequested.emit(index)
+            elif chosen is rename:
+                self.renameRequested.emit(index)
             menu.deleteLater()
 
     def addTab(self, title):
