@@ -1,0 +1,2244 @@
+"""SlideCanvas, the interactive slide editor surface."""
+import math
+import time
+import uuid
+from copy import deepcopy
+from pathlib import Path
+
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    QTimer,
+    QVariantAnimation,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QIcon,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPainterPathStroker,
+    QPen,
+    QPixmap,
+    QTextLayout,
+    QTextOption,
+    QTransform,
+)
+from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QMessageBox, QWidget
+
+from app.charts import CHART_KINDS, CHART_NAMES, draw_chart
+from app.core import LINES, PENS, SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
+from app.graphics import (
+    animated_shape,
+    append_ink_segment,
+    curve_tangents,
+    glyph_outline,
+    line_nodes,
+    line_path,
+    recolored_pixmap,
+    resolved_text_alignment,
+    store_line_nodes,
+    text_weight,
+    vector_hit,
+    vector_path,
+)
+from app.widgets.common import CanvasSurface, InlineTextEdit, StudioCue
+
+
+class SlideCanvas(QWidget):
+    def wheelEvent(self,event):
+        # Pinch zoom (Ctrl+wheel) and, once zoomed in, two-finger panning belong to the surface.
+        surface = self.parentWidget()
+        if isinstance(surface,CanvasSurface) and (event.modifiers() & Qt.ControlModifier or surface.zoom > 1):
+            surface.wheelEvent(event)
+        else:
+            super().wheelEvent(event)
+
+    def event(self,event):
+        surface = self.parentWidget()
+        if event.type() == QEvent.Type.NativeGesture and isinstance(surface,CanvasSurface):
+            return surface.event(event)
+        return super().event(event)
+
+    layerLocked = Signal(int)
+    inner_frame = QRectF(48,27,864,486)
+    selectionChanged = Signal(int)
+    previewChanged = Signal()
+    imageRequested = Signal()
+    chartRequested = Signal(int)
+    mediaDropped = Signal(object, object)
+    backgroundRequested = Signal()
+    backgroundImageRequested = Signal()
+    deleteRequested = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.shape_target = None
+        self.shape_animation = QVariantAnimation(self)
+        self.shape_animation.setStartValue(0.0)
+        self.shape_animation.setEndValue(1.0)
+        self.shape_animation.setDuration(500)
+        self.shape_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.shape_animation.valueChanged.connect(self.update_entry_frame)
+        self.entry_reveal = QVariantAnimation(self)
+        self.entry_reveal.setDuration(160)
+        self.entry_reveal.setStartValue(0.0)
+        self.entry_reveal.setEndValue(1.0)
+        self.entry_reveal.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.entry_reveal.valueChanged.connect(self.update_entry_frame)
+        self.inline_editor = None
+        self.edited_item = None
+        self.layer_target = None
+        self.drag_origin = None
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+        self.background = QColor("#172B43")
+        self.background_image = ""
+        self._background_source = None
+        self._background_pixmap = QPixmap()
+        self.items = []
+        self.selected = -1
+        self.dragging = False
+        self.resizing = False
+        self.resize_start = None
+        self.active_handle = None
+        self.handle_hover = False
+        self.drag_offset = (0, 0)
+        self.guides = []
+        self.snap_distance = 8
+        self.hovered = -1
+        self.empty_timers = {}
+        self.selectionChanged.connect(self.sync_empty_timers)
+        self.drag_frame = QTimer(self)
+        self.drag_frame.setTimerType(Qt.PreciseTimer)
+        self.drag_frame.setSingleShot(True)
+        self.drag_frame.timeout.connect(self.paint_drag_frame)
+        self.last_drag_frame = 0.
+        self.transfer = None
+        self.transfer_row = -1
+        self.hover_slide = QTimer(self)
+        self.hover_slide.setSingleShot(True)
+        self.hover_slide.setInterval(350)
+        self.hover_slide.timeout.connect(self.visit_drag_slide)
+        self.pending_text_edit = None
+        self.placing_text = False
+        self.draw_tool = None
+        self.pen_settings = {key: {"color": QColor(color), "thickness": size, "opacity": opacity}
+                             for key,color,size,opacity in (("pen","#334155",3,100),("brush","#4338ca",8,100),
+                                                           ("highlighter","#ffe028",20,40),("eraser","#ffffff",14,100))}
+        self.stroke_points = []
+        self.erasing = False
+        self.eraser_recorded = False
+        self.clipboard_item = None
+        self.motion = None
+        self.image_cache = {}
+        self.undo_stack = []
+        self.redo_stack = []
+
+    @property
+    def selected(self):
+        return self._selected
+
+    @selected.setter
+    def selected(self,index):
+        self._selected = index
+        self.selection_group = []
+        self.marquee_start = None
+        self.marquee_rect = QRectF()
+        self.group_drag = None
+        self.group_resize = None
+        self.gap_guides = []
+
+    def layer_units(self):
+        units = {}
+        for i,item in enumerate(self.items):
+            units.setdefault(item.get("group") or i,[]).append(i)
+        return sorted(units.values(),key=lambda unit:unit[-1])
+
+    def layer_members(self,index):
+        group = self.items[index].get("group")
+        return [i for i,item in enumerate(self.items) if item.get("group")==group] if group else [index]
+
+    def members(self,index):
+        if not 0<=index<len(self.items) or self.items[index].get("hidden"):
+            return []
+        group = self.items[index].get("group")
+        return [i for i,item in enumerate(self.items) if item.get("group")==group and not item.get("hidden")] if group else [index]
+
+    def set_selection(self,indices):
+        indices = sorted(set(indices))
+        self.selected = indices[-1] if indices else -1
+        if len(indices)>1:
+            self.selection_group = indices
+        self.selectionChanged.emit(self.selected)
+        self.update()
+
+    def toggle_selection(self,index):
+        self.finish_inline_edit()
+        current = set(self.selection_group or ([self.selected] if self.selected>=0 else []))
+        members = set(self.members(index))
+        self.set_selection(current-members if members<=current else current|members)
+
+    def group_selection(self,ungroup=False):
+        indices = self.selection_group or self.members(self.selected)
+        if not indices or (not ungroup and len(indices)<2):
+            return
+        self.push_history()
+        groups = {self.items[i].get("group") for i in indices} - {None}
+        indices = sorted(set(indices) | {i for i,item in enumerate(self.items) if item.get("group") in groups})
+        new_id = uuid.uuid4().hex
+        for i,item in enumerate(self.items):
+            if i in indices or item.get("group") in groups:
+                if ungroup:
+                    item.pop("group",None)
+                else:
+                    item["group"] = new_id
+        if ungroup and groups:
+            front = [i for i in range(len(self.items)) if i in indices or self.items[i].get("group") in groups]
+            front_items = [self.items[i] for i in front]
+            self.items = [obj for i,obj in enumerate(self.items) if i not in front] + front_items
+            indices = range(len(self.items)-len(front),len(self.items))
+        self.set_selection(indices)
+
+        if not ungroup:
+            box = self.selection_bounds()
+            scale = QTransform.fromScale(self.width()/960, self.height()/540)
+            StudioCue.play(self, "group", scale.mapRect(box).toAlignedRect())
+
+    def cue_center_guides(self):
+        centered = set(self.guides) & {("v",480), ("h",270)}
+        for axis, _ in centered - getattr(self, "_centered_guides", set()):
+            StudioCue.play(self, axis, self.rect())
+        self._centered_guides = centered
+
+    def toggle_item_lock(self, index):
+        self.push_history()
+        item = self.items[index]
+        members = self.layer_members(index)
+        locked = not any(self.items[i].get("locked") for i in members)
+        for i in members:
+            self.items[i]["locked"] = locked
+        if locked:
+            self.release_selection()
+        else:
+            self.selectionChanged.emit(self.selected)
+        self.update()
+        if locked:
+            self.layerLocked.emit(index)
+
+    def layer_locked(self,index):
+        item = self.items[index]
+        if not item.get("group"):
+            return bool(item.get("locked"))
+        return any(self.items[i].get("locked") for i in self.layer_members(index))
+
+    def selection_bounds(self):
+        box = QRectF()
+        for i in self.selection_group:
+            obj = self.items[i]
+            box = box.united(QRectF(obj["x"],obj["y"],obj["w"],obj["h"]))
+        return box
+
+    def arrange(self,action):
+        # One object (or one group) aligns to the slide; several align to each other.
+        indices = self.selection_group if len(self.selection_group)>=2 else self.members(self.selected)
+        if not indices:
+            return
+        if any(self.items[i].get("locked") for i in indices):
+            return
+        # Treat a persistent group as one unit when aligning it with another object.
+        units = {}
+        for i in indices:
+            obj = self.items[i]
+            units.setdefault(obj.get("group") or i,[]).append(obj)
+        if action.startswith("space") and len(units)<3:
+            return
+        axis,size = ("x","w") if action in ("left","center x","right","space x") else ("y","h")
+        spans = sorted(((min(o[axis] for o in unit),max(o[axis]+o[size] for o in unit),unit)
+                        for unit in units.values()),key=lambda v:v[0])
+        lo,hi = spans[0][0],max(v[1] for v in spans)
+        if len(spans)==1:
+            frame = self.inner_frame
+            lo,hi = (frame.left(),frame.right()) if axis=="x" else (frame.top(),frame.bottom())
+        gap = (hi-lo-sum(b-a for a,b,_ in spans))/max(1,len(spans)-1)
+        cursor = lo
+        self.push_history()
+        for a,b,unit in spans:
+            if action.startswith("space"):
+                offset = cursor-a
+                cursor += b-a+gap
+            elif action in ("left","top"):
+                offset = lo-a
+            elif action in ("right","bottom"):
+                offset = hi-b
+            else:
+                offset = (lo+hi-a-b)/2
+            for obj in unit:
+                obj[axis] += offset
+                obj["_auto_base_x"] = obj["x"]
+        self.update()
+
+    def update_marquee(self,x,y):
+        self.marquee_rect = QRectF(self.marquee_start,QPointF(x,y)).normalized()
+        self.selection_group = []
+        for index,item in enumerate(self.items):
+            if item.get("hidden") or self.layer_locked(index):
+                continue
+            if item.get("type") in ("line","stroke","shape"):
+                path = vector_path(item)
+                if item["type"]!="shape":
+                    stroker = QPainterPathStroker()
+                    stroker.setWidth(item.get("thickness",3))
+                    path = stroker.createStroke(path)
+                hit = path.intersects(self.marquee_rect)
+            else:
+                hit = self.marquee_rect.intersects(QRectF(item["x"],item["y"],item["w"],item["h"]))
+            if hit:
+                self.selection_group.append(index)
+        self.update()
+
+    def update(self,*args):
+        if getattr(self,"drag_frame",None) and (self.dragging or self.resizing or self.group_drag is not None or self.transfer):
+            if not self.drag_frame.isActive():
+                delay = max(0,round(1000*(1/120-(time.perf_counter()-self.last_drag_frame))))
+                self.drag_frame.start(delay)
+            return
+        super().update(*args)
+        self.previewChanged.emit()
+
+    def paint_drag_frame(self):
+        self.last_drag_frame = time.perf_counter()
+        super().update()
+
+    def shape_caption(self,shape):
+        # Each box fits inside the filled area of the corresponding silhouette.
+        left,top,width,height = {
+            "ellipse":(.15,.15,.70,.70),"circle":(.15,.15,.70,.70),
+            "triangle":(.27,.56,.46,.36),"star":(.33,.39,.34,.23),
+            "arrow":(.08,.34,.65,.32)
+        }.get(shape["shape"],(.05,.07,.90,.86))
+        box = {**shape,"x":shape["x"]+left*shape["w"],"y":shape["y"]+top*shape["h"],
+               "w":max(1,width*shape["w"]),"h":max(1,height*shape["h"]),
+               "color":self._auto_text_color(shape["color"]),"alignment":"center"}
+        low,high = 1,max(1,min(128,round(box["h"]*.58),round(shape.get("font",36))))
+        while low<high:
+            middle = (low+high+1)//2
+            box["font"] = middle
+            if self.text_layout(box).boundingRect().height()<=box["h"]:
+                low = middle
+            else:
+                high = middle-1
+        box["font"] = low
+        layout = self.text_layout(box)
+        offset = max(0,(box["h"]-layout.boundingRect().height())/2)
+        box["y"] += offset
+        box["h"] -= offset
+        return box,layout
+
+    def start_inline_edit(self, item, point):
+        self.finish_inline_edit()
+        editor = InlineTextEdit(self)
+        self.inline_editor, self.edited_item = editor, item
+        editor.setAcceptRichText(False)
+        editor.setFrameShape(QFrame.Shape.NoFrame)
+        editor.document().setDocumentMargin(0)
+        ink = self._auto_text_color(item["color"]) if item.get("type")=="shape" else item["color"]
+        editor.setStyleSheet("QTextEdit { background: transparent; border: none; padding: 0; color: "
+                             + ink.name() + "; }")
+        editor.ensurePolished()
+        editor.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        editor.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        editor.setPlainText(item.get("text",""))
+        self.position_inline_editor()
+        editor.setTextCursor(editor.cursorForPosition(editor.mapFrom(self, point)))
+        recorded = False
+        def update_text():
+            nonlocal recorded
+            if self.edited_item is not item:
+                return
+            if not recorded:
+                self.push_history()
+                recorded = True
+            item["text"] = editor.toPlainText()
+            if item.get("type")=="shape":
+                self.position_inline_editor()
+                self.update()
+                return
+            self.sync_empty_timers()
+            required = max(self.required_text_height(item), editor.document().size().height() * 540 / max(1, self.height()))
+            if max(50, math.ceil(required)) != item["h"]:
+                item["h"] = max(50, math.ceil(required))
+                editor.resize(editor.width(), math.ceil(item["h"] * self.height() / 540))
+            editor.verticalScrollBar().setValue(0)
+            self.update()
+        editor.textChanged.connect(update_text)
+        editor.show()
+        editor.setFocus()
+        self.update()
+
+    def position_inline_editor(self):
+        editor, item = self.inline_editor, self.edited_item
+        if editor is None:
+            return
+        if item.get("type")=="shape":
+            item,_ = self.shape_caption(item)
+        scale_x, scale = self.width() / 960, self.height() / 540
+        editor.setGeometry(round(item["x"] * scale_x), round(item["y"] * scale),
+                           max(1, round(item["w"] * scale_x)), max(1, round(item["h"] * scale)))
+        font = QFont(item.get("font_family", "Segoe UI"))
+        font.setPixelSize(max(1, round(item["font"] * scale)))
+        font.setStretch(max(1, round(100 * scale_x / scale)))
+        font.setWeight(text_weight(item))
+        font.setItalic(item.get("italic", False))
+        font.setUnderline(item.get("underline", False))
+        font.setStrikeOut(item.get("strikeout", False))
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, item.get("letter_spacing", 0) * scale_x)
+        from PySide6.QtGui import QTextCursor, QTextCharFormat, QTextBlockFormat
+        blocked = editor.blockSignals(True)
+        cursor = editor.textCursor()
+        editor.document().setDefaultFont(font)
+        fmt = QTextCharFormat()
+        fmt.setFont(font)
+        ink = QColor(item["color"])
+        ink.setAlphaF(item.get("opacity", 100) / 100.0)
+        fmt.setForeground(ink)
+        fmt.setTextOutline(glyph_outline(item,scale,ink.alphaF()))
+        all_text = QTextCursor(editor.document())
+        all_text.select(QTextCursor.SelectionType.Document)
+        all_text.mergeCharFormat(fmt)
+        block = QTextBlockFormat()
+        block.setAlignment({"left": Qt.AlignmentFlag.AlignLeft, "right": Qt.AlignmentFlag.AlignRight}
+                           .get(resolved_text_alignment(item), Qt.AlignmentFlag.AlignHCenter))
+        line_height = QFontMetricsF(font).height()
+        block.setLineHeight(max(line_height * 0.55, line_height + item.get("line_spacing", 0) * scale),
+                            QTextBlockFormat.LineHeightTypes.FixedHeight.value)
+        all_text.mergeBlockFormat(block)
+        editor.setTextCursor(cursor)
+        if not editor.toPlainText():
+            editor.setCurrentCharFormat(fmt)
+        editor.blockSignals(blocked)
+
+    def sync_empty_timers(self,*_):
+        selected = set(self.selection_group)
+        selected.add(self.selected)
+        waiting = {id(item):item for index,item in enumerate(self.items)
+                   if index not in selected and item.get("type","text")=="text"
+                   and not item.get("text","").strip()}
+        for key in self.empty_timers.keys()-waiting.keys():
+            timer = self.empty_timers.pop(key)
+            timer.stop()
+            timer.deleteLater()
+        for key in waiting.keys()-self.empty_timers.keys():
+            item = waiting[key]
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setTimerType(Qt.TimerType.PreciseTimer)
+            timer.timeout.connect(lambda obj=item,clock=timer:self.remove_empty_text(obj,clock))
+            self.empty_timers[key] = timer
+            timer.start(3000)
+
+    def saved_items(self):
+        # A pending blank editor has no content to restore in a different tab or project.
+        return [item for item in self.items if id(item) not in self.empty_timers]
+
+    def saved_selection(self):
+        if not 0 <= self.selected < len(self.items):
+            return -1
+        selected = self.items[self.selected]
+        return next((i for i,item in enumerate(self.saved_items()) if item is selected), -1)
+
+    def remove_empty_text(self, item, marker):
+        if self.empty_timers.get(id(item)) is not marker:
+            return
+        self.empty_timers.pop(id(item), None)
+        marker.deleteLater()
+        index = next((i for i, obj in enumerate(self.items) if obj is item), -1)
+        if index < 0 or index==self.selected or index in self.selection_group or item["text"].strip():
+            return
+        self.push_history()
+        if self.edited_item is item:
+            self.finish_inline_edit()
+        self.selection_group = []
+        self.group_drag = None
+        self.items.pop(index)
+        if self.selected == index:
+            self.selected = -1
+        elif self.selected > index:
+            self.selected -= 1
+        self.hovered = -1
+        self.update()
+        self.selectionChanged.emit(self.selected)
+
+    def release_selection(self):
+        self.pending_text_edit = None
+        self.placing_text = False
+        self.draw_tool = None
+        self.stroke_points.clear()
+        self.erasing = False
+        was_editing = self.inline_editor is not None
+        self.selected = self.hovered = -1
+        self.layer_target = self.active_handle = self.resize_start = self.drag_origin = None
+        self.dragging = self.resizing = self.handle_hover = False
+        self.guides.clear()
+        self.unsetCursor()
+        self.finish_inline_edit()
+        if not was_editing:
+            self.selectionChanged.emit(-1)
+        self.setFocus()
+        self.update()
+
+    def finish_inline_edit(self):
+        editor = self.inline_editor
+        if editor is None:
+            return
+        self.inline_editor = self.edited_item = None
+        editor.hide()
+        editor.deleteLater()
+        self.update()
+        self.selectionChanged.emit(self.selected)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.position_inline_editor()
+
+    def _snapshot(self):
+        return {
+            "items": [{**item, "color": QColor(item.get("color", QColor("#FFFFFF")))} for item in self.items],
+            "selected": self.selected,
+            "background": QColor(self.background),
+            "background_image": self.background_image,
+        }
+
+    def push_history(self):
+        self.undo_stack.append(self._snapshot())
+        if len(self.undo_stack) > 100:
+            self.undo_stack.pop(0)
+        self.redo_stack.clear()
+
+    def _restore_history_snapshot(self, snapshot):
+        self.items = [{**item, "color": QColor(item.get("color", QColor("#FFFFFF")))} for item in snapshot["items"]]
+        self.selected = snapshot["selected"] if 0 <= snapshot["selected"] < len(self.items) else -1
+        if self.selected>=0 and self.items[self.selected].get("group"):
+            self.selection_group = self.members(self.selected)
+        self.background = QColor(snapshot["background"])
+        self.background_image = snapshot.get("background_image","")
+        self.guides = []
+        self.update()
+        self.selectionChanged.emit(self.selected)
+
+    def undo(self):
+        if not self.undo_stack:
+            return
+        self.redo_stack.append(self._snapshot())
+        self._restore_history_snapshot(self.undo_stack.pop())
+
+    def redo(self):
+        if not self.redo_stack:
+            return
+        self.undo_stack.append(self._snapshot())
+        self._restore_history_snapshot(self.redo_stack.pop())
+
+    def _auto_text_color(self, background=None):
+        """Choose black or white for the strongest contrast with the slide background."""
+        color = QColor(self.background if background is None else background)
+        channels = [color.redF(), color.greenF(), color.blueF()]
+        linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in channels]
+        luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        white_contrast = 1.05 / (luminance + 0.05)
+        black_contrast = (luminance + 0.05) / 0.05
+        return QColor("#000000" if black_contrast >= white_contrast else "#FFFFFF")
+    def text_item(self, text, x, y, width, height, font_size, alignment="center"):
+        return {
+            "type": "text",
+            "text": text,
+            "x": x,
+            "y": y,
+            "w": max(100, int(width)),
+            "h": max(50, int(height)),
+            "font": font_size,
+            "color": self._auto_text_color(),
+            "font_family": "Segoe UI",
+            "bold": False,
+            "italic": False,
+            "alignment": alignment,
+            "underline": False,
+            "strikeout": False,
+            "opacity": 100,
+            "letter_spacing": 0.0,
+            "line_spacing": 0.0
+        }
+
+    def add_text(self, text, x, y, width, height, font_size):
+        if not text.strip():
+            return
+        self.push_history()
+        item = self.text_item(text, x, y, width, height, font_size)
+        self.items.append(item)
+
+        # Keep the requested width and grow only when wrapped text needs it.
+        item["h"] = max(
+            item["h"],
+            self.required_text_height(item)
+        )
+
+        self.selected = len(self.items) - 1
+        self.guides = []
+        self.update()
+        self.selectionChanged.emit(self.selected)
+
+    def add_shape(self, shape_name, x=320, y=180, width=320, height=180):
+        if shape_name not in SHAPES and shape_name not in LINES:
+            return
+        self.push_history()
+        if shape_name in ("circle","square"):
+            width = height
+        if shape_name in LINES:
+            height = 100
+        item = {
+            "type": "line" if shape_name in LINES else "shape",
+            "thickness": 4, "dash": "Solid",
+            "shape": shape_name,
+            "x": int(x), "y": int(y),
+            "w": int(width), "h": int(height), "font": 36,
+            "color": QColor("#438DE0"),
+            "opacity": 100,
+        }
+        self.items.append(item)
+        self.selected = len(self.items) - 1
+        self.guides = []
+        self.update()
+        self.selectionChanged.emit(self.selected)
+
+    def add_image(self, image_path):
+        video = Path(image_path).suffix.lower() in VIDEO_SUFFIXES
+        pixmap = QPixmap(480,270) if video else QPixmap(str(image_path))
+        if video:
+            pixmap.fill(QColor("#24202b"))
+        if pixmap.isNull():
+            return False
+        self.push_history()
+        scale = min(500 / pixmap.width(), 340 / pixmap.height(), 1.0)
+        width = max(40, int(round(pixmap.width() * scale)))
+        height = max(40, int(round(pixmap.height() * scale)))
+        item = {
+            "type": "image",
+            "path": str(Path(image_path)),
+            "x": int((960 - width) / 2),
+            "y": int((540 - height) / 2),
+            "w": width, "h": height, "font": 36,
+            "color": QColor("#FFFFFF"),
+            "opacity": 100,
+        }
+        if video:
+            item["fit_video"] = True
+        self.image_cache[str(Path(image_path))] = pixmap
+        self.items.append(item)
+        self.selected = len(self.items) - 1
+        self.guides = []
+        self.update()
+        self.selectionChanged.emit(self.selected)
+        return True
+
+    def move_layer(self, index, step):
+        if not 0 <= index < len(self.items):
+            return index
+        units = self.layer_units()
+        source = next(i for i,unit in enumerate(units) if index in unit)
+        target = max(0,min(len(units)-1,source+step))
+        if target == source:
+            return index
+        self.push_history()
+        moved = units.pop(source)
+        units.insert(target,moved)
+        order = [i for unit in units for i in unit]
+        self.items = [self.items[i] for i in order]
+        self.set_selection([order.index(i) for i in moved])
+        return self.selected
+
+    def delete_selected(self, record_history=True):
+        if 0 <= self.selected < len(self.items):
+            if record_history:
+                self.push_history()
+            for index in sorted(self.selection_group or [self.selected],reverse=True):
+                self.items.pop(index)
+            self.selected = -1
+            self.guides = []
+            self.update()
+            self.selectionChanged.emit(-1)
+
+    def copy_selected(self):
+        if 0 <= self.selected < len(self.items):
+            indices = self.selection_group or self.layer_members(self.selected)
+            self.clipboard_item = deepcopy([self.items[i] for i in indices])
+
+    def paste_items(self,source,x,y):
+        if not source:
+            return
+        self.push_history()
+        copies = deepcopy(source)
+        groups = {}
+        left = min(item["x"] for item in copies)
+        top = min(item["y"] for item in copies)
+        start = len(self.items)
+        for item in copies:
+            item["x"] += x-left
+            item["y"] += y-top
+            item.pop("_auto_base_x",None)
+            item.pop("layout_slot",None)
+            if item.get("group"):
+                item["group"] = groups.setdefault(item["group"],uuid.uuid4().hex)
+        self.items.extend(copies)
+        self.set_selection(range(start,len(self.items)))
+
+    def paste_clipboard(self):
+        self.paste_items(self.clipboard_item,320,200)
+
+    def duplicate_selected(self):
+        if self.selected >= 0:
+            source = [self.items[i] for i in self.selection_group or self.layer_members(self.selected)]
+            self.paste_items(source,min(o["x"] for o in source)+18,min(o["y"] for o in source)+18)
+
+    def dragEnterEvent(self, event):
+        # Pictures, videos and music dragged in from Explorer land where they are dropped.
+        if event.mimeData().hasUrls() and any(url.isLocalFile() for url in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        if paths:
+            self.mediaDropped.emit(paths, event.position().toPoint())
+            event.acceptProposedAction()
+
+    def scene_position(self, position):
+        return (
+            position.x() * 960 / self.width(),
+            position.y() * 540 / self.height()
+        )
+
+    def snap_axis(self, position, size, other_positions):
+        anchors = [
+            (0, "start"),
+            (size / 2, "center"),
+            (size, "end")
+        ]
+
+        best_distance = self.snap_distance + 1
+        best_position = position
+        best_guide = None
+
+        for target in other_positions:
+            for offset, anchor_name in anchors:
+                candidate = target - offset
+                distance = abs(candidate - position)
+
+                if distance <= self.snap_distance and distance < best_distance:
+                    best_distance = distance
+                    best_position = candidate
+                    best_guide = target
+
+        return best_position, best_guide
+
+    def near_inner_guide(self):
+        if not (self.dragging or self.resizing or self.group_drag is not None or self.group_resize is not None):
+            return False
+        indices = self.selection_group or [self.selected]
+        rect = QRectF()
+        for index in indices:
+            if 0<=index<len(self.items):
+                item = self.items[index]
+                rect = rect.united(QRectF(item["x"],item["y"],item["w"],item["h"]).normalized())
+        guide = self.inner_frame
+        if rect.isEmpty() or rect.contains(QRectF(0,0,960,540)):
+            return False
+        limit = self.snap_distance
+        for x in (guide.left(),guide.right()):
+            if rect.bottom()>=guide.top()-limit and rect.top()<=guide.bottom()+limit and min(abs(x-rect.left()),abs(x-rect.right()))<=limit:
+                return True
+        for y in (guide.top(),guide.bottom()):
+            if rect.right()>=guide.left()-limit and rect.left()<=guide.right()+limit and min(abs(y-rect.top()),abs(y-rect.bottom()))<=limit:
+                return True
+        return False
+
+    def get_snap_targets(self, index):
+        frame = self.inner_frame
+        x_targets = [0,480,960,frame.left(),frame.right()]
+        y_targets = [0,270,540,frame.top(),frame.bottom()]
+        excluded = set(self.selection_group) | {index}
+
+        for other_index, other in enumerate(self.items):
+            if other_index in excluded or other.get("hidden"):
+                continue
+
+            x_targets.extend([
+                other["x"],
+                other["x"] + other["w"] / 2,
+                other["x"] + other["w"]
+            ])
+
+            y_targets.extend([
+                other["y"],
+                other["y"] + other["h"] / 2,
+                other["y"] + other["h"]
+            ])
+
+        return x_targets, y_targets
+
+
+    def get_resize_handles(self, item):
+        if item.get("locked"):
+            return {}
+        if item.get("type")=="line":
+            return {f"node{i}":p.toTuple() for i,p in enumerate(line_nodes(item))}
+        x, y, w, h = item["x"], item["y"], item["w"], item["h"]
+        return {
+            "nw": (x, y),
+            "n": (x + w / 2, y),
+            "ne": (x + w, y),
+            "e": (x + w, y + h / 2),
+            "se": (x + w, y + h),
+            "s": (x + w / 2, y + h),
+            "sw": (x, y + h),
+            "w": (x, y + h / 2)
+        }
+
+    def hit_resize_handle(self, item, x, y):
+        for name, (hx, hy) in self.get_resize_handles(item).items():
+            half_w, half_h = (5, 9) if name in ("e", "w") else (9, 5) if name in ("n", "s") else (7, 7)
+            if abs(x - hx) <= half_w and abs(y - hy) <= half_h:
+                return name
+        return None
+
+    def resize_cursor(self, handle):
+        if handle.startswith("node"):
+            return Qt.CursorShape.CrossCursor
+        cursors = {
+            "nw": Qt.CursorShape.SizeFDiagCursor,
+            "se": Qt.CursorShape.SizeFDiagCursor,
+            "ne": Qt.CursorShape.SizeBDiagCursor,
+            "sw": Qt.CursorShape.SizeBDiagCursor,
+            "n": Qt.CursorShape.SizeVerCursor,
+            "s": Qt.CursorShape.SizeVerCursor,
+            "e": Qt.CursorShape.SizeHorCursor,
+            "w": Qt.CursorShape.SizeHorCursor
+        }
+        return cursors.get(handle, Qt.CursorShape.ArrowCursor)
+
+    def calculate_resized_geometry(
+        self, start, handle, x, y, mouse_start
+    ):
+        sx, sy, sw, sh, sf = start
+        mx, my = mouse_start
+
+        # Fare hareketini ilk tiklanan noktaya gore hesapla.
+        sensitivity = 1.0
+        dx = (x - mx) * sensitivity
+        dy = (y - my) * sensitivity
+
+        if handle in ("e", "w"):
+            new_w = sw + dx * (1 if handle == "e" else -1)
+
+            min_width = 50
+            if 0 <= self.selected < len(self.items):
+                selected_item = self.items[self.selected]
+                if selected_item.get("type", "text") == "text":
+                    min_width = self.required_min_text_width(selected_item)
+
+            is_image = (
+                0 <= self.selected < len(self.items)
+                and self.items[self.selected].get("type") == "image"
+            )
+            if is_image:
+                min_scale = max(50 / sw, 50 / sh)
+                max_scale = min(10.0, 9600 / sw, 9600 / sh)
+                scale = max(min_scale, min(max_scale, new_w / sw))
+                new_w, new_h = sw * scale, sh * scale
+                new_y = sy + (sh - new_h) / 2
+            else:
+                new_w = max(min_width, min(9600, new_w))
+                new_h = sh
+                new_y = sy
+
+            new_x = sx if handle == "e" else sx + sw - new_w
+            return new_x, new_y, new_w, new_h, sf
+
+        elif handle in ("n", "s"):
+            new_h = sh + dy * (-1 if handle == "n" else 1)
+            new_h = max(50, min(9600, new_h))
+            is_image = (
+                0 <= self.selected < len(self.items)
+                and self.items[self.selected].get("type") == "image"
+            )
+            if is_image:
+                min_scale = max(50 / sw, 50 / sh)
+                max_scale = min(10.0, 9600 / sw, 9600 / sh)
+                scale = max(min_scale, min(max_scale, new_h / sh))
+                new_w, new_h = sw * scale, sh * scale
+                new_x = sx + (sw - new_w) / 2
+            else:
+                new_w = sw
+                new_x = sx
+            new_y = sy + sh - new_h if handle == "n" else sy
+            return new_x, new_y, new_w, new_h, sf
+
+        else:
+            scale_x = (
+                sw + dx * (1 if handle in ("ne", "se") else -1)
+            ) / sw
+
+            scale_y = (
+                sh + dy * (1 if handle in ("se", "sw") else -1)
+            ) / sh
+
+            scale = (scale_x + scale_y) / 2
+
+        min_scale = max(100 / sw, 50 / sh, 8 / max(1, sf))
+        scale = max(min_scale, min(10.0, scale))
+
+        def geometry_for(value):
+            nw, nh = sw * value, sh * value
+
+            if handle in ("nw", "w", "sw"):
+                nx = sx + sw - nw
+            else:
+                nx = sx
+
+            if handle in ("nw", "n", "ne"):
+                ny = sy + sh - nh
+            else:
+                ny = sy
+
+            if handle in ("e", "w"):
+                ny = sy + (sh - nh) / 2
+            elif handle in ("n", "s"):
+                nx = sx + (sw - nw) / 2
+
+            return nx, ny, nw, nh
+
+        nx, ny, nw, nh = geometry_for(scale)
+
+        return (
+            nx, ny, nw, nh,
+            max(8, min(1000, int(round(sf * scale))))
+        )
+
+    def _resize_axis_candidates(self, current_pos, current_size, start_pos,
+                                start_size, side, targets, min_size):
+        reverse = side in ("w", "n")
+        fixed_edge = start_pos + start_size if reverse else start_pos
+        active_now = current_pos if reverse else current_pos + current_size
+        center_now = current_pos + current_size / 2
+        candidates = []
+        for target in targets:
+            for anchor, current_anchor in (("edge", active_now), ("center", center_now)):
+                distance = abs(current_anchor - target)
+                if distance > self.snap_distance:
+                    continue
+                if reverse:
+                    size = fixed_edge - target if anchor == "edge" else 2 * (fixed_edge - target)
+                    position = target if anchor == "edge" else fixed_edge - size
+                else:
+                    size = target - fixed_edge if anchor == "edge" else 2 * (target - fixed_edge)
+                    position = fixed_edge
+                if min_size <= size <= 9600:
+                    candidates.append({
+                        "distance": distance, "size": size, "position": position,
+                        "target": target, "scale": size / max(1, start_size),
+                        "orientation": "v" if side in ("e", "w") else "h",
+                    })
+        return candidates
+
+    def snap_resized_geometry(self, start, handle, geometry):
+        sx, sy, sw, sh, sf = start
+        nx, ny, nw, nh, nf = geometry
+        x_targets, y_targets = self.get_snap_targets(self.selected)
+        guides = []
+
+        if handle in ("e", "w"):
+            item = self.items[self.selected]
+            min_width = 50
+            if item.get("type", "text") == "text":
+                min_width = self.required_min_text_width(item)
+            elif item.get("type") == "image":
+                min_width = max(50, 50 * sw / max(1, sh))
+            choices = self._resize_axis_candidates(
+                nx, nw, sx, sw, handle, x_targets, min_width
+            )
+            if choices:
+                chosen = min(choices, key=lambda value: value["distance"])
+                if item.get("type") == "image":
+                    scale = max(50 / sw, 50 / sh, chosen["scale"])
+                    scale = min(10.0, 9600 / sw, 9600 / sh, scale)
+                    nw, nh = sw * scale, sh * scale
+                    nx = chosen["position"]
+                    ny = sy + (sh - nh) / 2
+                else:
+                    nx, nw = chosen["position"], chosen["size"]
+                guides.append(("v", chosen["target"]))
+            center_y = ny + nh / 2
+            close_y = min(y_targets, key=lambda target: abs(target-center_y))
+            if abs(close_y-center_y) <= self.snap_distance:
+                guides.append(("h", close_y))
+            return nx, ny, nw, nh, nf, guides
+
+        if handle in ("n", "s"):
+            item = self.items[self.selected]
+            min_height = 50
+            if item.get("type") == "image":
+                min_height = max(50, 50 * sh / max(1, sw))
+            choices = self._resize_axis_candidates(
+                ny, nh, sy, sh, handle, y_targets, min_height
+            )
+            if choices:
+                chosen = min(choices, key=lambda value: value["distance"])
+                if item.get("type") == "image":
+                    scale = max(50 / sw, 50 / sh, chosen["scale"])
+                    scale = min(10.0, 9600 / sw, 9600 / sh, scale)
+                    nw, nh = sw * scale, sh * scale
+                    nx = sx + (sw - nw) / 2
+                    ny = chosen["position"]
+                else:
+                    ny, nh = chosen["position"], chosen["size"]
+                guides.append(("h", chosen["target"]))
+            center_x = nx + nw / 2
+            close_x = min(x_targets, key=lambda target: abs(target-center_x))
+            if abs(close_x-center_x) <= self.snap_distance:
+                guides.append(("v", close_x))
+            return nx, ny, nw, nh, nf, guides
+
+        horizontal_side = "w" if handle in ("nw", "sw") else "e"
+        vertical_side = "n" if handle in ("nw", "ne") else "s"
+        min_scale = max(100 / sw, 50 / sh, 8 / max(1, sf))
+        choices = self._resize_axis_candidates(
+            nx, nw, sx, sw, horizontal_side, x_targets, sw * min_scale
+        )
+        choices += self._resize_axis_candidates(
+            ny, nh, sy, sh, vertical_side, y_targets, sh * min_scale
+        )
+        if not choices:
+            return nx, ny, nw, nh, nf, guides
+
+        chosen = min(choices, key=lambda value: value["distance"])
+        scale = max(min_scale, min(10.0, chosen["scale"]))
+        nw, nh = sw * scale, sh * scale
+        nx = sx + sw - nw if horizontal_side == "w" else sx
+        ny = sy + sh - nh if vertical_side == "n" else sy
+        nf = max(8, min(1000, int(round(sf * scale))))
+        guides.append((chosen["orientation"], chosen["target"]))
+
+        for candidate in choices:
+            if candidate is chosen or abs(candidate["scale"] - scale) > 0.01:
+                continue
+            guide = (candidate["orientation"], candidate["target"])
+            if guide not in guides:
+                guides.append(guide)
+        return nx, ny, nw, nh, nf, guides
+
+    def required_text_width(self, item):
+        font = QFont(item.get("font_family", "Segoe UI"))
+        font.setPixelSize(item["font"])
+        font.setWeight(text_weight(item))
+        font.setItalic(item.get("italic", False))
+        font.setUnderline(item.get("underline", False))
+        font.setStrikeOut(item.get("strikeout", False))
+        font.setLetterSpacing(
+            QFont.SpacingType.AbsoluteSpacing,
+            float(item.get("letter_spacing", 0.0))
+        )
+
+        metrics = QFontMetricsF(font)
+        lines = item["text"].splitlines() or [item["text"]]
+        natural_width = max(
+            (metrics.horizontalAdvance(line) for line in lines),
+            default=0.0
+        )
+
+        return max(100, min(9600, int(natural_width + 19)))
+
+    def required_min_text_width(self, item):
+        font = QFont(item.get("font_family", "Segoe UI"))
+        font.setPixelSize(item["font"])
+        font.setWeight(text_weight(item))
+        font.setItalic(item.get("italic", False))
+        font.setUnderline(item.get("underline", False))
+        font.setStrikeOut(item.get("strikeout", False))
+        font.setLetterSpacing(
+            QFont.SpacingType.AbsoluteSpacing,
+            float(item.get("letter_spacing", 0.0))
+        )
+
+        metrics = QFontMetricsF(font)
+        words = item["text"].split() or [item["text"]]
+        longest_word = max(
+            (metrics.horizontalAdvance(word) for word in words),
+            default=0.0
+        )
+
+        return max(100, min(9600, int(longest_word + 19)))
+
+    def required_text_height(self, item, width=None):
+        text_width = max(
+            1.0, float(item["w"] if width is None else width)
+        )
+
+        font = QFont(item.get("font_family", "Segoe UI"))
+        font.setPixelSize(item["font"])
+        font.setWeight(text_weight(item))
+        font.setItalic(item.get("italic", False))
+        font.setUnderline(item.get("underline", False))
+        font.setStrikeOut(item.get("strikeout", False))
+        font.setLetterSpacing(
+            QFont.SpacingType.AbsoluteSpacing,
+            float(item.get("letter_spacing", 0.0))
+        )
+
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+
+        layout = QTextLayout(item["text"].replace("\n", "\u2028"), font)
+        layout.setTextOption(option)
+
+        spacing = float(item.get("line_spacing", 0.0))
+        layout.beginLayout()
+        line_heights = []
+
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+
+            line.setLineWidth(text_width)
+            line_heights.append(line.height())
+
+        layout.endLayout()
+
+        if not line_heights:
+            return 50.0
+
+        total = sum(line_heights)
+
+        for height in line_heights[:-1]:
+            advance = max(
+                height * 0.55,
+                height + spacing
+            )
+            total += advance - height
+
+        return max(50.0, total + 18.0)
+    def text_layout(self, item):
+        font = QFont(item.get("font_family", "Segoe UI"))
+        font.setPixelSize(item.get("font", 36))
+        font.setWeight(text_weight(item))
+        font.setItalic(item.get("italic", False))
+        font.setUnderline(item.get("underline", False))
+        font.setStrikeOut(item.get("strikeout", False))
+        font.setLetterSpacing(
+            QFont.SpacingType.AbsoluteSpacing,
+            float(item.get("letter_spacing", 0.0))
+        )
+
+        alignment_name = resolved_text_alignment(item)
+        if alignment_name == "center":
+            text_alignment = Qt.AlignmentFlag.AlignHCenter
+        elif alignment_name == "right":
+            text_alignment = Qt.AlignmentFlag.AlignRight
+        else:
+            text_alignment = Qt.AlignmentFlag.AlignLeft
+
+        option = QTextOption()
+        option.setAlignment(text_alignment)
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        layout = QTextLayout(item.get("text", "").replace("\n", "\u2028"), font)
+        layout.setTextOption(option)
+        if item.get("outline_width",0)>0:
+            from PySide6.QtGui import QTextCharFormat
+            run = QTextLayout.FormatRange()
+            run.start = 0
+            run.length = len(layout.text().encode("utf-16-le"))//2
+            fmt = QTextCharFormat()
+            fmt.setForeground(QColor(item["color"]))
+            fmt.setTextOutline(glyph_outline(item))
+            run.format = fmt
+            layout.setFormats([run])
+
+        line_spacing = float(item.get("line_spacing", 0.0))
+        layout.beginLayout()
+        y_offset = 0.0
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(max(1.0, item["w"]))
+            line.setPosition(QPointF(0.0, y_offset))
+            y_offset += max(
+                line.height() * 0.55,
+                line.height() + line_spacing
+            )
+        layout.endLayout()
+        return layout
+
+    def item_at_point(self, x, y):
+        fallback = -1
+        for index in range(len(self.items) - 1, -1, -1):
+            item = self.items[index]
+            if item.get("hidden") or self.layer_locked(index):
+                continue
+            rect = QRectF(item["x"], item["y"], item["w"], item["h"])
+            if item.get("type") in ("shape","line","stroke"):
+                if vector_hit(item,x,y):
+                    return index
+                continue
+            if not rect.contains(x, y):
+                continue
+            if item.get("type") == "text":
+                layout = self.text_layout(item)
+                local = QPointF(x - rect.x(), y - rect.y())
+                if any(layout.lineAt(i).naturalTextRect().contains(local) for i in range(layout.lineCount())):
+                    return index
+                if fallback < 0:
+                    fallback = index
+                continue
+            return index
+        return fallback
+
+    def draw_scene(self, painter, show_selection=False):
+        painter.save()
+        painter.setClipRect(QRectF(0, 0, 960, 540))
+        paper = QRectF(0,0,960,540)
+        painter.fillRect(paper,self.background)
+        if self._background_source != self.background_image:
+            from PySide6.QtCore import QByteArray
+            self._background_pixmap = QPixmap()
+            if self.background_image:
+                self._background_pixmap.loadFromData(QByteArray.fromBase64(self.background_image.encode("ascii")))
+            self._background_sample = self._background_pixmap.scaled(48,27).toImage() if not self._background_pixmap.isNull() else QImage()
+            self._background_source = self.background_image
+        if not self._background_pixmap.isNull():
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawPixmap(paper,self._background_pixmap,QRectF(self._background_pixmap.rect()))
+            painter.restore()
+
+        for index, item in enumerate(self.items):
+            rect = QRectF(item["x"], item["y"], item["w"], item["h"])
+            if show_selection and item.get("hidden"):
+                continue
+            item_type = item.get("type", "text")
+            painter.save()
+            painter.setOpacity(
+                max(0, min(80 if item.get("tool")=="highlighter" else 100, int(item.get("opacity", 100)))) / 100.0
+            )
+
+            if (animated_shape(item) and self.shape_animation.state() == QVariantAnimation.State.Running
+                    and (self.shape_target is None or (show_selection and item is self.shape_target))):
+                progress = self.shape_animation.currentValue()
+                painter.setOpacity(painter.opacity() * progress)
+                if item["entry_effect"] == "rise":
+                    painter.translate(0, 28 * (1 - progress))
+                elif item["entry_effect"] == "grow":
+                    center = rect.center()
+                    scale = 0.76 + 0.24 * progress
+                    painter.translate(center)
+                    painter.scale(scale, scale)
+                    painter.translate(-center)
+                elif item["entry_effect"] == "slide":
+                    painter.translate(-64 * (1 - progress), 0)
+                elif item["entry_effect"] == "typewriter" and item_type == "text":
+                    content = item.get("text", "")
+                    # Keep the full text layout so centered lines stay in place.
+                    layout = self.text_layout(item)
+                    visible = round(len(content) * progress)
+                    units = len(content[:visible].encode("utf-16-le")) // 2
+                    region = QPainterPath()
+                    for row in range(layout.lineCount()):
+                        line = layout.lineAt(row)
+                        count = min(line.textLength(), units - line.textStart())
+                        if count <= 0:
+                            break
+                        x1 = line.cursorToX(line.textStart())[0]
+                        x2 = line.cursorToX(line.textStart() + count)[0]
+                        region.addRect(QRectF(rect.x() + min(x1,x2), rect.y() + line.y(),
+                                              abs(x2-x1)+1, line.height()))
+                    painter.setClipPath(region, Qt.IntersectClip)
+
+            if item_type == "image":
+                image_path = item.get("path", "")
+                clip = self.motion.clips.get(image_path) if self.motion else None
+                pixmap = clip.frame if clip and not clip.frame.isNull() else self.image_cache.get(image_path)
+                if pixmap is None:
+                    pixmap = QPixmap()
+                    if item.get("poster"):
+                        from PySide6.QtCore import QByteArray
+                        pixmap.loadFromData(QByteArray.fromBase64(item["poster"].encode("ascii")))
+                    else:
+                        pixmap.load(image_path)
+                    self.image_cache[image_path] = pixmap
+                if not pixmap.isNull() and item.get("image_colors"):
+                    pixmap = recolored_pixmap(pixmap,tuple(sorted(item["image_colors"].items())),pixmap.cacheKey())
+                if not pixmap.isNull():
+                    painter.setRenderHint(
+                        QPainter.RenderHint.SmoothPixmapTransform, True
+                    )
+                    if show_selection and self.dragging and self.motion and image_path not in self.motion.clips and index!=self.selected:
+                        from PySide6.QtGui import QPixmapCache
+                        size = painter.deviceTransform().mapRect(rect).size().toSize()
+                        if 0<size.width()<=4096 and 0<size.height()<=4096:
+                            key = f"slide-drag-{pixmap.cacheKey()}-{size.width()}-{size.height()}"
+                            scaled = QPixmapCache.find(key)
+                            if scaled is None:
+                                scaled = pixmap.scaled(size,Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
+                                QPixmapCache.insert(key,scaled)
+                            pixmap = scaled
+                    painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
+
+            elif item_type == "chart":
+                draw_chart(painter, item, rect)
+
+            elif item_type in ("shape","line","stroke"):
+                path = vector_path(item)
+                if item_type == "shape":
+                    painter.fillPath(path,item["color"])
+                    if item.get("text") and not (show_selection and self.edited_item is item):
+                        caption,layout = self.shape_caption(item)
+                        painter.setClipPath(path,Qt.ClipOperation.IntersectClip)
+                        painter.setPen(caption["color"])
+                        layout.draw(painter,QPointF(caption["x"],caption["y"]))
+                else:
+                    pen = QPen(item["color"],item.get("thickness",3),Qt.PenStyle.SolidLine,
+                               Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)
+                    pattern = {"Dotted":[.05,2.8],"Dashed":[4,2.8]}.get(item.get("dash"))
+                    if pattern:
+                        pen.setDashPattern(pattern)
+                    painter.strokePath(path,pen)
+
+            elif not (show_selection and self.edited_item is item):
+                layout = self.text_layout(item)
+                painter.setPen(item.get("color", QColor("#FFFFFF")))
+                layout.draw(painter, QPointF(rect.left(), rect.top()))
+
+            painter.restore()
+
+        if show_selection and self.stroke_points and self.draw_tool in PENS:
+            settings = self.pen_settings[self.draw_tool]
+            painter.save()
+            painter.setOpacity(settings["opacity"]/100)
+            path = QPainterPath(self.ink_preview)
+            path.lineTo(*self.stroke_points[-1])
+            painter.strokePath(path,QPen(settings["color"],settings["thickness"],Qt.PenStyle.SolidLine,
+                                        Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+            painter.restore()
+
+        if show_selection and self.selection_group:
+            painter.setPen(QPen(QColor("#48A5FF"),1.5))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            for index in self.selection_group:
+                item = self.items[index]
+                painter.drawRect(QRectF(item["x"],item["y"],item["w"],item["h"]))
+            if not any(self.items[i].get("locked") for i in self.selection_group):
+                box = self.selection_bounds()
+                painter.drawRect(box)
+                painter.setBrush(QColor("white"))
+                for corner in (box.topLeft(),box.topRight(),box.bottomLeft(),box.bottomRight()):
+                    painter.drawEllipse(corner,5,5)
+        if show_selection and self.marquee_start is not None:
+            light = getattr(self.window(),"_theme_is_light",True)
+            painter.setPen(QPen(QColor("#754495" if light else "#d7a6f1"),1.5))
+            painter.setBrush(QColor(144,79,178,48 if light else 64))
+            painter.drawRect(self.marquee_rect)
+        if show_selection and not self.selection_group and 0 <= self.selected < len(self.items):
+            item = self.items[self.selected]
+            rect = QRectF(item["x"], item["y"], item["w"], item["h"])
+            painter.setPen(QPen(QColor("#48A5FF"), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            if item.get("type")!="line":
+                painter.drawRect(rect)
+            for handle_name, (hx, hy) in self.get_resize_handles(item).items():
+                painter.setPen(QPen(QColor("#286BC5"), 1.2))
+                painter.setBrush(QColor("#FFFFFF"))
+                if handle_name in ("e", "w"):
+                    handle_rect = QRectF(hx - 4, hy - 8, 8, 16)
+                    painter.drawRoundedRect(handle_rect, 4, 4)
+                elif handle_name in ("n", "s"):
+                    handle_rect = QRectF(hx - 8, hy - 4, 16, 8)
+                    painter.drawRoundedRect(handle_rect, 4, 4)
+                else:
+                    handle_rect = QRectF(hx - 6, hy - 6, 12, 12)
+                    painter.drawEllipse(handle_rect)
+
+        if show_selection:
+            if self.near_inner_guide():
+                painter.save()
+                painter.setPen(QPen(QColor("#9985b9"),1,Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(self.inner_frame)
+                painter.restore()
+            painter.setPen(QPen(QColor("#dd55d4"),2))
+            gaps = self.gap_guides if self.dragging or self.group_drag is not None else ()
+            for axis,lo,hi,center in gaps:
+                def point(v,tick=0):
+                    return QPointF(v,center+tick) if axis=="x" else QPointF(center+tick,v)
+                painter.drawLine(point(lo),point(hi))
+                for v in (lo,hi):
+                    painter.drawLine(point(v,-4),point(v,4))
+            # Equal spacing shows its size, as in other presentation apps.
+            for axis,lo,hi,center in gaps:
+                mid = (lo+hi)/2
+                self.draw_measure(painter, QPointF(mid,center-14) if axis=="x" else QPointF(center+22,mid), round(hi-lo))
+            painter.setPen(QPen(QColor("#d946ef"),1.4))
+            for orientation, coordinate in self.guides:
+                lo, hi = self.guide_extent(orientation, coordinate)
+                if orientation == "v":
+                    painter.drawLine(QPointF(coordinate, lo), QPointF(coordinate, hi))
+                else:
+                    painter.drawLine(QPointF(lo, coordinate), QPointF(hi, coordinate))
+        painter.restore()
+
+    def editor_media_frame(self):
+        for item in self.items:
+            if not item.get("fit_video"):
+                continue
+            clip = self.motion.clips.get(item["path"])
+            if clip and not clip.frame.isNull():
+                from PySide6.QtCore import QBuffer,QIODevice
+                item.pop("fit_video")
+                frame = clip.frame
+                if (item["w"],item["h"])==(480,270):
+                    size = frame.size().scaled(480,340,Qt.KeepAspectRatio)
+                    item["w"],item["h"] = size.width(),size.height()
+                buffer = QBuffer()
+                buffer.open(QIODevice.WriteOnly)
+                poster = frame.scaled(640,480,Qt.KeepAspectRatio,Qt.SmoothTransformation)
+                poster.save(buffer,"JPEG",82)
+                item["poster"] = bytes(buffer.data().toBase64()).decode("ascii")
+                self.image_cache[item["path"]] = poster
+        self.update()
+
+    def play_shape_entrance(self, target=None):
+        self.shape_animation.stop()
+        self.shape_target = target
+        if any(animated_shape(item) for item in ([target] if target is not None else self.items)):
+            self.shape_animation.start()
+
+    def update_entry_frame(self, progress):
+        QWidget.update(self)
+
+    def stop_entry_reveal(self):
+        if self.entry_reveal.state() == QVariantAnimation.State.Running:
+            self.entry_reveal.stop()
+            self.update()
+
+    def paintEvent(self, event):
+        if self.motion and not getattr(self,"media_suspended",False):
+            self.motion.sync(self.items)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+
+        painter.scale(
+            self.width() / 960,
+            self.height() / 540
+        )
+
+        revealing = self.entry_reveal.state() == QVariantAnimation.State.Running
+        if revealing:
+            remaining = 1.0 - self.entry_reveal.currentValue()
+            scale = 1.0 - 0.01 * remaining
+            painter.translate(480 * (1.0 - scale), 270 * (1.0 - scale))
+            painter.scale(scale, scale)
+        self.draw_scene(painter, True)
+        if revealing:
+            veil = QColor("#e4e5e8" if getattr(self.window(), "_theme_is_light", False) else "#18191c")
+            veil.setAlphaF(0.16 * remaining)
+            painter.fillRect(QRectF(0, 0, 960, 540), veil)
+        if self.transfer and self.transfer["point"]:
+            item = self.transfer["item"]
+            painter.setOpacity(.78)
+            painter.setPen(item["color"])
+            self.text_layout(item).draw(painter,QPointF(*self.transfer["point"]))
+            painter.setOpacity(1.)
+        if self.resizing and 0 <= self.selected < len(self.items):
+            painter.resetTransform()
+            self.draw_resize_indicator(painter,self.items[self.selected])
+        elif self.moving_objects():
+            painter.resetTransform()
+            box = self.moving_bounds()
+            self.draw_badge(painter, f"X {round(box.left())}   Y {round(box.top())}")
+        painter.end()
+
+    def resize_measure(self,item):
+        if item.get("type")=="line":
+            return line_path(item).length()
+        if self.active_handle in ("n","s"):
+            return item["h"]
+        if self.active_handle in ("w","e"):
+            return item["w"]
+        return math.hypot(item["w"],item["h"])
+
+    def draw_resize_indicator(self,painter,item):
+        percent = round(100*self.resize_measure(item)/max(.001,self.resize_reference))
+        self.draw_badge(painter, f"{percent}%")
+
+    def draw_badge(self,painter,label):
+        font = painter.font()
+        font.setPixelSize(15)
+        font.setBold(True)
+        painter.setFont(font)
+        width = painter.fontMetrics().horizontalAdvance(label)+20
+        badge = QRectF(self.width()-width-8,8,width,28)
+        backdrop = self.background
+        if self.background_image and not self._background_sample.isNull():
+            sample = self._background_sample
+            px = min(sample.width()-1,max(0,int(badge.center().x()*sample.width()/self.width())))
+            py = min(sample.height()-1,max(0,int(badge.center().y()*sample.height()/self.height())))
+            pixel = sample.pixelColor(px,py)
+            alpha = pixel.alphaF()
+            backdrop = QColor.fromRgbF(*(alpha*a+(1-alpha)*b for a,b in zip(pixel.getRgbF()[:3],backdrop.getRgbF()[:3])))
+        ink = self._auto_text_color(backdrop)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(27,29,35,235) if ink.red() else QColor(249,249,251,235))
+        painter.drawRoundedRect(badge,7,7)
+        painter.setPen(ink)
+        painter.drawText(badge,Qt.AlignmentFlag.AlignCenter,label)
+
+
+    def drag_rules(self, event, dx, dy):
+        """Shift keeps a drag on one axis; Alt moves freely, without snapping."""
+        modifiers = event.modifiers() if hasattr(event, "modifiers") else Qt.KeyboardModifier.NoModifier
+        lock_x = lock_y = False
+        if modifiers & Qt.KeyboardModifier.ShiftModifier:
+            if abs(dx) >= abs(dy):
+                lock_y = True
+            else:
+                lock_x = True
+        return lock_x, lock_y, bool(modifiers & Qt.KeyboardModifier.AltModifier)
+
+    def moving_objects(self):
+        if self.dragging and self.drag_origin is None and 0 <= self.selected < len(self.items):
+            return [self.items[self.selected]]
+        if self.group_drag is not None and self.group_history:
+            return [item for item, _, _ in self.group_drag[1]]
+        return []
+
+    def moving_bounds(self):
+        box = QRectF()
+        for item in self.moving_objects():
+            box = box.united(QRectF(item["x"], item["y"], item["w"], item["h"]).normalized())
+        return box
+
+    def guide_extent(self, orientation, coordinate):
+        """Smart guides run between the objects that line up, not across the whole slide."""
+        moving = self.moving_objects() or ([self.items[self.selected]] if 0 <= self.selected < len(self.items) else [])
+        rects = [QRectF(o["x"], o["y"], o["w"], o["h"]).normalized() for o in moving]
+        lined_up = False
+        for item in self.items:
+            if item in moving or item.get("hidden"):
+                continue
+            rect = QRectF(item["x"], item["y"], item["w"], item["h"]).normalized()
+            edges = ((rect.left(), rect.center().x(), rect.right()) if orientation == "v"
+                     else (rect.top(), rect.center().y(), rect.bottom()))
+            if any(abs(edge - coordinate) < 0.75 for edge in edges):
+                rects.append(rect)
+                lined_up = True
+        if not lined_up or not rects:
+            return 0, 960 if orientation == "h" else 540
+        if orientation == "v":
+            return min(r.top() for r in rects) - 10, max(r.bottom() for r in rects) + 10
+        return min(r.left() for r in rects) - 10, max(r.right() for r in rects) + 10
+
+    def draw_measure(self, painter, center, value):
+        """A small pill with a distance in slide pixels, drawn in slide coordinates."""
+        painter.save()
+        unit = 960 / max(1, self.width())
+        font = painter.font()
+        font.setPixelSize(max(1, round(11 * unit)))
+        font.setBold(True)
+        painter.setFont(font)
+        text = str(value)
+        width = painter.fontMetrics().horizontalAdvance(text) + 12 * unit
+        pill = QRectF(center.x() - width / 2, center.y() - 9 * unit, width, 18 * unit)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#dd55d4"))
+        painter.drawRoundedRect(pill, 9 * unit, 9 * unit)
+        painter.setPen(QColor("white"))
+        painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+        painter.restore()
+
+    def nudge_selection(self, dx, dy):
+        indices = self.selection_group or self.members(self.selected)
+        objects = [self.items[i] for i in indices if 0 <= i < len(self.items)]
+        if not objects or any(o.get("locked") for o in objects):
+            return False
+        # A run of arrow presses is one undo step.
+        now = time.monotonic()
+        if now - getattr(self, "_last_nudge", 0) > 1.0:
+            self.push_history()
+        self._last_nudge = now
+        for o in objects:
+            o["x"] += dx
+            o["y"] += dy
+            o["_auto_base_x"] = o["x"]
+        self.update()
+        self.selectionChanged.emit(self.selected)
+        return True
+
+    def equal_gaps(self,item,x,y):
+        excluded = set(self.selection_group)
+        self.gap_guides = []
+        result = []
+        for axis,size,cross,depth,pos,perp in (("x","w","y","h",x,y),("y","h","x","w",y,x)):
+            spans = [(o[axis],o[axis]+o[size],False) for i,o in enumerate(self.items)
+                     if i not in excluded and o is not item and not o.get("hidden")
+                     and o[cross]<perp+item[depth] and o[cross]+o[depth]>perp]
+            spans.append((pos,pos+item[size],True))
+            spans.sort()
+            best = None
+            for a,b,c in zip(spans,spans[1:],spans[2:]):
+                if not (a[2] or b[2] or c[2]):
+                    continue
+                left,right = b[0]-a[1],c[0]-b[1]
+                if min(left,right)<0:
+                    continue
+                delta = left-right if a[2] or c[2] else (right-left)/2
+                if abs(delta)<=4 and (best is None or abs(delta)<abs(best[0])):
+                    best = delta,(a,b,c)
+            if best:
+                delta,(a,b,c) = best
+                pos += delta
+                center = perp+item[depth]/2
+                for first,second in ((a,b),(b,c)):
+                    lo = first[1]+(delta if first[2] else 0)
+                    hi = second[0]+(delta if second[2] else 0)
+                    if hi>lo:
+                        self.gap_guides.append((axis,lo,hi,center))
+            result.append(pos)
+        return result
+
+    def add_layer_actions(self,menu,index):
+        units = self.layer_units()
+        index = next(i for i,unit in enumerate(units) if index in unit)
+        last = len(units)-1
+        for name,step in (("Bring to front",last-index),("Forward",1),("Backward",-1),("Send to back",-index)):
+            if not step or not 0<=index+step<=last or (abs(step)==1 and name in ("Bring to front","Send to back")):
+                continue
+            action = menu.addAction(msg(name))
+            action.triggered.connect(lambda checked=False,delta=step:self.move_layer(self.selected,delta))
+
+    def open_item_menu(self,x,y,global_pos,index):
+        menu = presentation_menu(self)
+        menu.aboutToHide.connect(menu.deleteLater)
+        if index < 0:
+            paste_here = menu.addAction(msg("Paste")) if self.clipboard_item is not None else None
+            create = menu.addAction(msg("Create text"))
+            background = menu.addAction(msg("Background color"))
+            picture = menu.addAction(msg("Change background image" if self.background_image else "Background image"))
+            remove_bg = menu.addAction(msg("Remove background image")) if self.background_image else None
+            choice = menu.exec(global_pos)
+            if paste_here is not None and choice==paste_here:
+                self.paste_items(self.clipboard_item,x,y)
+                self.setFocus()
+                return
+            if remove_bg is not None and choice==remove_bg:
+                self.push_history()
+                self.background_image = ""
+                self.update()
+            if choice == picture:
+                self.backgroundImageRequested.emit()
+            if choice == background:
+                self.backgroundRequested.emit()
+            if choice == create:
+                self.place_text(x,y)
+            return
+        item = self.items[index]
+        self.draw_tool = None
+        if index not in self.selection_group:
+            self.set_selection(self.members(index))
+        if not self.selection_group and item.get("type") == "chart":
+            menu.addAction(msg("Edit chart data"), lambda: self.chartRequested.emit(index))
+            kinds = menu.addMenu(msg("Chart type"))
+            for kind in CHART_KINDS:
+                action = kinds.addAction(msg(CHART_NAMES[kind]))
+                action.setCheckable(True)
+                action.setChecked(item.get("chart") == kind)
+                action.triggered.connect(lambda checked=False, name=kind: self.set_chart_kind(item, name))
+        if item.get("type") in ("text","shape","line","image","stroke","chart"):
+            locked = self.layer_locked(index)
+            lock = menu.addAction(("🔓 " if locked else "🔒 ") +
+                                  str(msg("Unlock position" if locked else "Lock position")))
+            lock.triggered.connect(lambda: self.toggle_item_lock(index))
+        if not self.selection_group and item.get("type") in ("shape","line"):
+            submenu = menu.addMenu(msg("Change shape"))
+            for kind in (SHAPES if item["type"]=="shape" else LINES):
+                action = submenu.addAction(msg(kind.title()))
+                def change(checked=False, name=kind):
+                    self.push_history()
+                    if item["type"]=="line":
+                        nodes = line_nodes(item)
+                        first,last = nodes[0],nodes[-1]
+                        item.pop("nodes",None)
+                        item.pop("tangents",None)
+                        item.update(shape=name,x=first.x(),y=last.y(),w=last.x()-first.x(),h=first.y()-last.y())
+                        store_line_nodes(item,line_nodes(item))
+                    item["shape"] = name
+                    if name in ("circle","square"):
+                        item["w"] = item["h"] = min(item["w"],item["h"])
+                action.triggered.connect(change)
+        if item.get("group"):
+            menu.addAction(msg("Ungroup"),lambda:self.group_selection(True))
+        if not self.selection_group and item.get("type")=="image":
+            def replace_image():
+                path,_ = QFileDialog.getOpenFileName(self,msg("Replace image"),str(Path.home()),
+                                                     msg("{0} (*.png *.jpg *.jpeg *.webp *.bmp)",msg("Images")))
+                if path:
+                    pix = QPixmap(path)
+                    if pix.isNull():
+                        QMessageBox.warning(self,msg("Replace image"),msg("This image could not be opened."))
+                        return
+                    self.push_history()
+                    self.image_cache[path] = pix
+                    item["path"] = path
+                    item.pop("image_colors",None)
+            menu.addAction(msg("Replace image"),replace_image)
+        if not self.selection_group and item.get("type","text")=="text":
+            keys = ("font","font_family","color","bold","italic","underline","strikeout","alignment",
+                    "opacity","letter_spacing","line_spacing")
+            def copy_style():
+                self.copied_style = {k:item[k] for k in keys if k in item}
+                self.copied_style.update(font_weight=item.get("font_weight",400),outline_width=item.get("outline_width",0),outline_color=item.get("outline_color","#59356c"))
+            def paste_style():
+                self.push_history()
+                item.update(self.copied_style)
+                item["h"] = max(item["h"],self.required_text_height(item))
+            menu.addAction(msg("Copy formatting"),copy_style)
+            if getattr(self,"copied_style",None):
+                menu.addAction(msg("Paste formatting"),paste_style)
+        if len(self.items)>1:
+            self.add_layer_actions(menu.addMenu(msg("Layers")),index)
+        menu.addAction(msg("Copy"),self.copy_selected)
+        paste = menu.addAction(msg("Paste"),lambda: self.paste_items(self.clipboard_item,x+18,y+18))
+        paste.setEnabled(self.clipboard_item is not None)
+        menu.addAction(msg("Duplicate"),self.duplicate_selected)
+        menu.addAction(msg("Delete"),lambda: self.delete_selected())
+        menu.exec(global_pos)
+        self.selectionChanged.emit(self.selected)
+        self.update()
+
+    def erase_at(self,x,y):
+        radius = self.pen_settings["eraser"]["thickness"]
+        for index in range(len(self.items)-1,-1,-1):
+            item = self.items[index]
+            if not item.get("hidden") and item.get("type")=="stroke" and vector_hit(item,x,y,radius):
+                if not self.eraser_recorded:
+                    self.push_history()
+                    self.eraser_recorded = True
+                self.items.pop(index)
+                self.selectionChanged.emit(-1)
+                self.update()
+                return
+
+    def place_text(self,x,y):
+        self.placing_text = False
+        self.unsetCursor()
+        x,y = max(0,min(740,x)),max(0,min(480,y))
+        point = QPoint(round(x*self.width()/960),round(y*self.height()/540))
+        sample = self.grab(QRect(point,QSize(1,1))).toImage()
+        self.add_text(str(msg("New text")),x,y,220,60,36)
+        item = self.items[self.selected]
+        if not sample.isNull():
+            item["color"] = self._auto_text_color(sample.pixelColor(0,0))
+        self.start_inline_edit(item,point)
+        self.inline_editor.selectAll()
+
+    def mousePressEvent(self, event):
+        self.stop_entry_reveal()
+        self.pending_text_edit = None
+        self.finish_inline_edit()
+        if 0<=self.selected<len(self.items) and self.layer_locked(self.selected):
+            self.release_selection()
+        self.drag_origin = None
+        x, y = self.scene_position(event.position())
+        if self.placing_text and event.button()==Qt.LeftButton:
+            self.place_text(x,y)
+            return
+        if event.button() == Qt.MouseButton.RightButton:
+            self.placing_text = False
+            self.open_item_menu(x,y,event.globalPosition().toPoint(),self.item_at_point(x,y))
+            return
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        if self.draw_tool:
+            if self.draw_tool == "eraser":
+                self.erasing = True
+                self.eraser_recorded = False
+                self.erase_at(x,y)
+            else:
+                self.stroke_points = [(x,y)]
+                self.ink_preview = QPainterPath(QPointF(x,y))
+            return
+
+        hit = self.item_at_point(x,y)
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.toggle_selection(hit)
+            return
+        if self.selection_group and not any(self.items[i].get("locked") for i in self.selection_group):
+            box = self.selection_bounds()
+            for corner,anchor in ((box.topLeft(),box.bottomRight()),(box.bottomLeft(),box.topRight()),
+                                  (box.topRight(),box.bottomLeft()),(box.bottomRight(),box.topLeft())):
+                if (corner-QPointF(x,y)).manhattanLength()<12:
+                    self.push_history()
+                    self.group_resize = anchor,corner-anchor,[(self.items[i],dict(self.items[i])) for i in self.selection_group]
+                    return
+        if hit>=0 and self.items[hit].get("group") and hit not in self.selection_group:
+            self.set_selection(self.members(hit))
+        if len(self.selection_group)>1 and hit in self.selection_group:
+            if any(self.items[i].get("locked") for i in self.selection_group):
+                return
+            self.group_bounds_start = self.selection_bounds()
+            self.group_drag = (QPointF(x,y),[(self.items[i],self.items[i]["x"],self.items[i]["y"])
+                                              for i in self.selection_group if not self.items[i].get("locked")])
+            self.group_history = False
+            return
+        if not self.selection_group and 0 <= self.selected < len(self.items):
+            item = self.items[self.selected]
+            handle = self.hit_resize_handle(item, x, y)
+
+            if handle:
+                self.push_history()
+                self.resizing = True
+                self.active_handle = handle
+                self.resize_reference = self.resize_measure(item)
+                self.update()
+                if item.get("type")=="line":
+                    self.drag_nodes = line_nodes(item)
+                    if item["shape"]=="curve":
+                        saved = item.get("tangents")
+                        self.drag_tangents = ([QPointF(x*item["w"],y*item["h"]) for x,y in saved]
+                                              if saved else curve_tangents(self.drag_nodes))
+                self.resize_start = (
+                    item["x"], item["y"], item["w"],
+                    item["h"], item["font"]
+                )
+                self.resize_mouse_start = (x, y)
+                self.setCursor(self.resize_cursor(handle))
+                return
+
+        target = self.items[self.selected] if 0 <= self.selected < len(self.items) else None
+        if (target is None or target is not self.layer_target or
+                not QRectF(target["x"], target["y"], target["w"], target["h"]).contains(x, y)):
+            self.layer_target = None
+            self.selected = self.item_at_point(x, y)
+        self.guides = []
+        if self.selected < 0:
+            self.marquee_start = QPointF(x,y)
+            self.marquee_rect = QRectF(self.marquee_start,self.marquee_start)
+            self.setFocus()
+        if self.selected >= 0:
+            item = self.items[self.selected]
+            self.drag_origin = event.position().toPoint()
+            self.dragging = True
+            self.drag_offset = (x - item["x"], y - item["y"])
+            self.drag_source_pos = (item["x"],item["y"])
+
+        self.update()
+        self.selectionChanged.emit(self.selected)
+
+    def track_slide_hover(self,event):
+        host = self.window()
+        if not hasattr(host,"slide_strip"):
+            return False
+        strip = host.slide_strip
+        point = strip.viewport().mapFromGlobal(event.globalPosition().toPoint())
+        row = strip.indexAt(point).row() if strip.viewport().rect().contains(point) else -1
+        if row!=self.transfer_row:
+            self.hover_slide.stop()
+            self.transfer_row = row
+            if row>=0 and row!=host.design_index:
+                self.hover_slide.start()
+        if self.transfer:
+            x,y = self.scene_position(event.position())
+            self.transfer["point"] = (x-self.drag_offset[0],y-self.drag_offset[1])
+            self.update()
+        return row>=0 or bool(self.transfer)
+
+    def visit_drag_slide(self):
+        host = self.window()
+        row = self.transfer_row
+        if row<0 or row==host.design_index or not (self.dragging or self.transfer):
+            return
+        if not self.transfer:
+            item = self.items[self.selected]
+            item["x"],item["y"] = self.drag_source_pos
+            index = next(i for i,obj in enumerate(self.saved_items()) if obj is item)
+            self.transfer = {"source":host.design_index,"index":index,"item":dict(item),"point":None}
+        self.transfer["point"] = None
+        host.slide_strip.setCurrentRow(row)
+        StudioCue.play(host.slide_strip.viewport(),"slide",host.slide_strip.visualItemRect(host.slide_strip.item(row)))
+
+    def finish_slide_drag(self,point=None):
+        transfer,self.transfer = self.transfer,None
+        self.hover_slide.stop()
+        self.transfer_row = -1
+        host = self.window()
+        source,index = transfer["source"],transfer["index"]
+        if point is None or not self.rect().contains(point):
+            host.slide_strip.setCurrentRow(source)
+            self.update()
+            return
+        x,y = self.scene_position(QPointF(point))
+        if source==host.design_index:
+            self.push_history()
+            item = self.items[index]
+        else:
+            original = host.design_pages[source]
+            host.record_page_edit(original)
+            item = original["items"].pop(index)
+            original["selection"] = -1
+            self.push_history()
+            self.items.append(item)
+            index = len(self.items)-1
+            thumb = host.render_design_page(original,128,72)
+            host.slide_strip.item(source).setIcon(QIcon(QPixmap.fromImage(thumb)))
+        item["x"],item["y"] = x-self.drag_offset[0],y-self.drag_offset[1]
+        item["_auto_base_x"] = item["x"]
+        self.set_selection([index])
+        host.capture_design_page()
+        host.update_current_thumbnail()
+        area = QRect(round(item["x"]*self.width()/960),round(item["y"]*self.height()/540),
+                     round(item["w"]*self.width()/960),round(item["h"]*self.height()/540))
+        StudioCue.play(self,"save",area.intersected(self.rect()))
+
+    def mouseMoveEvent(self, event):
+        if (self.transfer or (self.dragging and self.selected>=0 and not self.items[self.selected].get("group")
+                              and self.items[self.selected].get("type")=="text")) and self.track_slide_hover(event):
+            return
+        if self.pending_text_edit:
+            _,_,origin,_ = self.pending_text_edit
+            if (event.position().toPoint()-origin).manhattanLength()>=QApplication.startDragDistance():
+                self.pending_text_edit = None
+        x, y = self.scene_position(event.position())
+
+        if self.marquee_start is not None:
+            self.update_marquee(x,y)
+            return
+        if self.group_resize is not None:
+            anchor,vector,objects = self.group_resize
+            ratio = max(.03,QPointF.dotProduct(QPointF(x,y)-anchor,vector)/max(1,QPointF.dotProduct(vector,vector)))
+            for obj,base in objects:
+                obj.update(x=anchor.x()+(base["x"]-anchor.x())*ratio,y=anchor.y()+(base["y"]-anchor.y())*ratio,
+                           w=base["w"]*ratio,h=base["h"]*ratio,font=max(1,round(base.get("font",36)*ratio)))
+                if "thickness" in base:
+                    obj["thickness"] = base["thickness"]*ratio
+                obj["_auto_base_x"],obj["_auto_base_w"] = obj["x"],obj["w"]
+            self.update()
+            return
+        if self.group_drag is not None:
+            origin, members = self.group_drag
+            delta = QPointF(x,y)-origin
+            if not self.group_history:
+                if delta.manhattanLength()<3 or not members:
+                    return
+                self.push_history()
+                self.group_history = True
+            box = self.group_bounds_start
+            lock_x, lock_y, free = self.drag_rules(event, delta.x(), delta.y())
+            delta = QPointF(0 if lock_x else delta.x(), 0 if lock_y else delta.y())
+            self.gap_guides = []
+            if free:
+                self.guides = []
+            else:
+                xs,ys = self.get_snap_targets(self.selected)
+                sx,gx = (box.left(),None) if lock_x else self.snap_axis(box.left()+delta.x(),box.width(),xs)
+                sy,gy = (box.top(),None) if lock_y else self.snap_axis(box.top()+delta.y(),box.height(),ys)
+                ex,ey = self.equal_gaps({"w":box.width(),"h":box.height()},sx,sy)
+                sx,sy = (sx if lock_x else ex),(sy if lock_y else ey)
+                delta = QPointF(sx-box.left(),sy-box.top())
+                self.guides = [(axis,value) for axis,value in (("v",gx),("h",gy)) if value is not None]
+            self.cue_center_guides()
+            for item,px,py in members:
+                item["x"],item["y"] = px+delta.x(),py+delta.y()
+                item["_auto_base_x"] = item["x"]
+            self.update()
+            return
+        if self.stroke_points:
+            append_ink_segment(self.ink_preview,QPointF(*self.stroke_points[-1]),QPointF(x,y))
+            self.stroke_points.append((x,y))
+            self.update()
+            return
+        if self.erasing:
+            self.erase_at(x,y)
+            return
+        if self.placing_text:
+            self.setCursor(Qt.IBeamCursor)
+            return
+        if self.draw_tool:
+            self.setCursor(Qt.CursorShape.CrossCursor)
+            return
+        if self.dragging and 0 <= self.selected < len(self.items):
+            item = self.items[self.selected]
+
+            if item.get("locked"):
+                return
+            if self.drag_origin is not None:
+                if (event.position().toPoint() - self.drag_origin).manhattanLength() < QApplication.startDragDistance():
+                    return
+                self.push_history()
+                self.drag_origin = None
+            proposed_x = x - self.drag_offset[0]
+            proposed_y = y - self.drag_offset[1]
+            start_x, start_y = getattr(self, "drag_source_pos", (item["x"], item["y"]))
+            lock_x, lock_y, free = self.drag_rules(event, proposed_x - start_x, proposed_y - start_y)
+            if lock_x:
+                proposed_x = start_x
+            if lock_y:
+                proposed_y = start_y
+
+            self.guides = []
+            self.gap_guides = []
+            if free:
+                item["x"], item["y"] = proposed_x, proposed_y
+                self.update()
+                return
+            x_targets, y_targets = self.get_snap_targets(self.selected)
+            snapped_x, vertical_guide = (proposed_x, None) if lock_x else self.snap_axis(
+                proposed_x, item["w"], x_targets
+            )
+            snapped_y, horizontal_guide = (proposed_y, None) if lock_y else self.snap_axis(
+                proposed_y, item["h"], y_targets
+            )
+
+            gap_x, gap_y = self.equal_gaps(item,snapped_x,snapped_y)
+            item["x"] = snapped_x if lock_x else gap_x
+            item["y"] = snapped_y if lock_y else gap_y
+
+            if vertical_guide is not None:
+                self.guides.append(("v", vertical_guide))
+            if horizontal_guide is not None:
+                self.guides.append(("h", horizontal_guide))
+            self.cue_center_guides()
+            self.update()
+
+        elif (
+            self.resizing
+            and self.resize_start is not None
+            and 0 <= self.selected < len(self.items)
+        ):
+            item = self.items[self.selected]
+
+            if item.get("type")=="line":
+                points = self.drag_nodes.copy()
+                i = int(self.active_handle[4:])
+                dx,dy = x-self.resize_mouse_start[0],y-self.resize_mouse_start[1]
+                points[i] = points[i] + QPointF(dx,dy)
+                if item["shape"]=="elbow":
+                    # Keep the end segments horizontal and the middle segment vertical.
+                    if i in (0,3):
+                        points[1 if i==0 else 2] = QPointF(points[1 if i==0 else 2].x(),points[i].y())
+                    else:
+                        points[3-i] = QPointF(points[i].x(),points[3-i].y())
+                        end = 0 if i==1 else 3
+                        points[end] = QPointF(points[end].x(),points[i].y())
+                store_line_nodes(item,points)
+                if item["shape"]=="curve":
+                    item["tangents"] = [(t.x()/item["w"],t.y()/item["h"]) for t in self.drag_tangents]
+                self.update()
+                self.selectionChanged.emit(self.selected)
+                return
+            geometry = self.calculate_resized_geometry(
+                self.resize_start,
+                self.active_handle,
+                x, y,
+                self.resize_mouse_start
+            )
+            nx, ny, nw, nh, nf, resize_guides = self.snap_resized_geometry(
+                self.resize_start, self.active_handle, geometry
+            )
+
+            if item.get("shape") in ("square","circle"):
+                side = nh if self.active_handle in ("n","s") else nw
+                if "n" in self.active_handle:
+                    ny = self.resize_start[1] + self.resize_start[3] - side
+                if "w" in self.active_handle:
+                    nx = self.resize_start[0] + self.resize_start[2] - side
+                nw = nh = side
+            item["x"] = nx
+            item["y"] = ny
+            item["w"] = nw
+            item["h"] = nh
+            item["font"] = nf
+
+            if item.get("type", "text") == "text" and self.active_handle in ("e", "w"):
+                needed_height = self.required_text_height(item, nw)
+                if needed_height > item["h"]:
+                    item["h"] = needed_height
+
+            self.guides = resize_guides
+            self.cue_center_guides()
+            self.update()
+
+        else:
+            handle = None
+
+            if 0 <= self.selected < len(self.items):
+                handle = self.hit_resize_handle(
+                    self.items[self.selected], x, y
+                )
+
+            if handle:
+                self.setCursor(self.resize_cursor(handle))
+            else:
+                self.setCursor(Qt.CursorShape.ArrowCursor)
+
+
+    def mouseReleaseEvent(self, event):
+        if event.button()==Qt.LeftButton:
+            if self.transfer:
+                self.finish_slide_drag(event.position().toPoint())
+                return
+            if self.transfer_row>=0 and self.dragging and self.selected>=0:
+                self.items[self.selected]["x"],self.items[self.selected]["y"] = self.drag_source_pos
+            self.hover_slide.stop()
+            self.transfer_row = -1
+        if event.button()==Qt.LeftButton and self.pending_text_edit:
+            index,item,origin,started = self.pending_text_edit
+            self.pending_text_edit = None
+            if (0<=index<len(self.items) and self.items[index] is item
+                    and (event.position().toPoint()-origin).manhattanLength()<QApplication.startDragDistance()
+                    and (time.monotonic()-started)*1000<=QApplication.doubleClickInterval()):
+                self.dragging = False
+                self.drag_origin = None
+                self.group_drag = None
+                self.set_selection([index])
+                self.start_inline_edit(item,origin)
+                if item.get("type","text")=="text":
+                    from PySide6.QtGui import QTextCursor
+                    self.inline_editor.moveCursor(QTextCursor.End)
+                event.accept()
+                return
+        self._centered_guides = set()
+        if event.button()==Qt.MouseButton.LeftButton and self.marquee_start is not None:
+            self.update_marquee(*self.scene_position(event.position()))
+            group = {j for i in self.selection_group for j in self.members(i)}
+            self.set_selection(group)
+            self.selectionChanged.emit(self.selected)
+            self.update()
+            return
+        if self.group_resize is not None:
+            self.mouseMoveEvent(event)
+            self.group_resize = None
+            self.update()
+            return
+        if self.group_drag is not None:
+            self.mouseMoveEvent(event)
+            self.group_drag = None
+            self.guides.clear()
+            self.selectionChanged.emit(self.selected)
+            return
+        if event.button()==Qt.MouseButton.LeftButton and self.erasing:
+            self.erasing = False
+            return
+        if event.button()==Qt.MouseButton.LeftButton and self.stroke_points:
+            points, self.stroke_points = self.stroke_points, []
+            points.append(self.scene_position(event.position()))
+            if all(p==points[0] for p in points):
+                points.append((points[0][0]+.01,points[0][1]+.01))
+            xs,ys = zip(*points)
+            x,y = min(xs),min(ys)
+            w,h = max(1,max(xs)-x),max(1,max(ys)-y)
+            self.push_history()
+            self.items.append({"type":"stroke","tool":self.draw_tool,"font":36,"smooth":True,
+                               "x":x,"y":y,"w":w,"h":h,
+                               "points":[((px-x)/w,(py-y)/h) for px,py in points],
+                               **self.pen_settings[self.draw_tool]})
+            self.selectionChanged.emit(-1)
+            self.update()
+            return
+        if (self.resizing and self.active_handle and self.active_handle.startswith("node")
+                and 0 <= self.selected < len(self.items)):
+            # The release may carry a newer pointer position than the last move.
+            self.mouseMoveEvent(event)
+        self.drag_origin = None
+        was_interacting = self.dragging or self.resizing
+
+        self.dragging = False
+        self.resizing = False
+        self.resize_start = None
+        self.resize_mouse_start = None
+        self.active_handle = None
+        self.guides = []
+
+        if was_interacting and 0 <= self.selected < len(self.items):
+            item = self.items[self.selected]
+            item["_auto_base_w"] = item["w"]
+            item["_auto_base_x"] = item["x"]
+
+            slide_rect = QRectF(0, 0, 960, 540)
+            object_rect = QRectF(
+                item["x"], item["y"], item["w"], item["h"]
+            )
+
+            if not slide_rect.intersects(object_rect):
+                self.delete_selected(record_history=False)
+                return
+
+            self.selectionChanged.emit(self.selected)
+
+        self.update()
+
+    def set_chart_kind(self, item, kind):
+        self.push_history()
+        item["chart"] = kind
+        self.update()
+
+    def mouseDoubleClickEvent(self,event):
+        if event.button()==Qt.LeftButton and not event.modifiers() and not self.draw_tool:
+            index = self.item_at_point(*self.scene_position(event.position()))
+            if index>=0 and self.items[index].get("type")=="chart" and not self.layer_locked(index):
+                # Double-clicking a chart opens its data, as in other presentation apps.
+                self.chartRequested.emit(index)
+                return
+            if index>=0 and self.items[index].get("type","text") in ("text","shape"):
+                self.mousePressEvent(event)
+                if (self.selected==index and self.dragging) or index in self.selection_group:
+                    self.pending_text_edit = (index,self.items[index],event.position().toPoint(),time.monotonic())
+                return
+        super().mouseDoubleClickEvent(event)
+
+    def leaveEvent(self, event):
+        if self.hovered != -1:
+            self.hovered = -1
+            self.update()
+
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        super().leaveEvent(event)
+
+    def keyPressEvent(self, event):
+        if (event.key()==Qt.Key.Key_G and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+                and getattr(self.window(),"settings",{}).get("shortcuts_enabled",True)):
+            self.group_selection(bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
+            return
+        steps = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0), Qt.Key.Key_Up: (0, -1), Qt.Key.Key_Down: (0, 1)}
+        if event.key() in steps and self.selected >= 0:
+            # Arrow keys move the selection 1 px; with Shift, 10 px.
+            step = 10 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+            dx, dy = steps[event.key()]
+            if self.nudge_selection(dx * step, dy * step):
+                return
+        if event.key() in (
+            Qt.Key.Key_Delete,
+            Qt.Key.Key_Backspace
+        ):
+            self.delete_selected()
+        else:
+            super().keyPressEvent(event)

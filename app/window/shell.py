@@ -1,0 +1,1290 @@
+"""Window chrome: build_interface, title bar events, command panel, help, loading overlay."""
+import sys
+import time
+
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPoint,
+    QPropertyAnimation,
+    QRect,
+    QSize,
+    QTimer,
+    QVariantAnimation,
+    Qt,
+)
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QCheckBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSlider,
+    QStackedWidget,
+    QTabBar,
+    QTabWidget,
+    QTextEdit,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.core import (
+    LIVE_TAB,
+    RELEASE,
+    brand_wordmark,
+    localized_widget,
+    menu_caption,
+    msg,
+    presentation_menu,
+    set_caption,
+)
+from app.widgets.common import (
+    GlassCommands,
+    ImageView,
+    LiveIconButton,
+    LiveSlideDelegate,
+    LoadingScene,
+    LogoButton,
+    SlideListWidget,
+)
+from app.widgets.media import OperatorNote, SlideMotion, SlideMusic, StageAudio, VideoTransport
+from app.widgets.canvas import SlideCanvas
+from app.widgets.panels import (
+    LibraryViewport,
+    PresentationSearch,
+    SidebarToggle,
+    WorkspacePages,
+    WorkspaceTabBar,
+)
+
+
+class ShellMixin:
+    def build_command_panel(self):
+        panel = GlassCommands()
+        panel.hide()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(6, 6, 6, 6)
+        scroll = QScrollArea(panel)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        scroll.setWidget(body)
+        scroll.viewport().setAutoFillBackground(False)
+        body.setAutoFillBackground(False)
+        layout.addWidget(scroll)
+        column = QVBoxLayout(body)
+        column.setContentsMargins(7, 6, 8, 8)
+        column.setSpacing(2)
+        panel.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background:transparent; }"
+                            "QLabel,QCheckBox,QPushButton {background:transparent;color:white;}"
+                            "QPushButton {text-align:left;border:0;padding:5px 8px;border-radius:5px;}"
+                            "QPushButton:hover,QPushButton:focus {background:rgba(255,255,255,37);}")
+        symbols = {"New presentation":"▤", "New slide":"⊞", "Save":"▣", "Home":"⌂",
+                   "All slides":"▦", "Launch Slide":"▷", "Previous tab":"◁", "Next tab":"▹",
+                   "Close tab":"×", "Close other tabs":"⊠", "Reopen closed tab":"↶",
+                   "Center window":"⊙", "Default size":"▭", "Toggle full screen":"⛶",
+                   "Help":"?", "Quit Shine Up":"⏻"}
+        def group(title, commands):
+            heading = localized_widget(QLabel, msg(title))
+            heading.setObjectName("commandHeading")
+            column.addWidget(heading)
+            row = QVBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(0)
+            column.addLayout(row)
+            for caption, callback in commands:
+                button = localized_widget(QPushButton, msg("{0}    {1}", symbols[caption], msg(caption)))
+                button.clicked.connect(lambda checked=False, fn=callback: self.run_panel_command(fn))
+                row.addWidget(button)
+            return row
+
+        group("File", [("New presentation", lambda: self.create_project(copy_current_slides=False)),
+                       ("New slide", self.start_blank_slide), ("Save", self.save_project_from_page)])
+        edit = group("Edit", [])
+        self.confirm_tab_close_action = localized_widget(QCheckBox, msg("☑    {0}", msg("Confirm before closing a tab")))
+        self.confirm_tab_close_action.setChecked(self.settings.get("confirm_close_tab", True))
+        self.confirm_tab_close_action.toggled.connect(self.set_confirm_tab_close)
+        edit.insertWidget(0, self.confirm_tab_close_action)
+        group("View", [("Home", self.go_home), ("All slides", self.open_projects),
+                       ("Launch Slide", self.open_live_control)])
+        group("Tab", [("Previous tab", self.previous_workspace_tab), ("Next tab", self.next_workspace_tab),
+                      ("Close tab", lambda: self.close_workspace_tab(self.workspace_tabs.currentIndex())),
+                      ("Close other tabs", self.close_other_workspace_tabs),
+                      ("Reopen closed tab", self.reopen_last_workspace_tab)])
+        group("Window", [("Center window", self.center_window), ("Default size", self.restore_window_size),
+                         ("Toggle full screen", self.toggle_window_fullscreen)])
+        interface = group("Interface", [])
+        scale_panel = QWidget()
+        scale_layout = QVBoxLayout(scale_panel)
+        scale_layout.setContentsMargins(14, 10, 14, 10)
+        scale_layout.setSpacing(6)
+        scale_heading = localized_widget(QLabel, msg("↔    {0}", msg("Interface scale")))
+        scale_layout.addWidget(scale_heading)
+        scale_row = QHBoxLayout()
+        self.menu_scale_slider = QSlider(Qt.Orientation.Horizontal)
+        self.menu_scale_slider.setRange(50, 100)
+        self.menu_scale_slider.setSingleStep(1)
+        self.menu_scale_slider.setPageStep(5)
+        self.menu_scale_slider.setMinimumWidth(180)
+        self.menu_scale_slider.setValue(int(self.settings.get("ui_scale", 100)))
+        self.menu_scale_value = localized_widget(QLabel, f"{self.menu_scale_slider.value()}%")
+        scale_row.addWidget(self.menu_scale_slider, 1)
+        scale_row.addWidget(self.menu_scale_value)
+        scale_layout.addLayout(scale_row)
+        interface.insertWidget(0, scale_panel)
+        self.menu_scale_slider.valueChanged.connect(self.on_interface_scale_changed)
+        symbols["Check for updates"] = "↻"
+        group("Help", [("Help", self.open_help), ("Check for updates", lambda: self.updater.check())])
+        group("Shine Up", [("Quit Shine Up", QApplication.quit)])
+        column.addSpacing(8)
+        column.addWidget(QLabel("Credits · Berkay Erdem"))
+        column.addWidget(QLabel(RELEASE))
+        return panel
+
+    def run_panel_command(self, command):
+        self.menu_button.setChecked(False)
+        command()
+
+    def toggle_command_panel(self, opened):
+        self.command_animation.stop()
+        if opened:
+            self.place_command_panel()
+        self.command_panel.show()
+        self.command_panel.raise_()
+        target = 1.0 if opened else 0.0
+        if not self.settings.get("animations_enabled", True):
+            self.set_command_progress(target)
+            self.command_panel.setVisible(opened)
+            return
+        self.command_animation.setStartValue(self.menu_button.progress)
+        self.command_animation.setEndValue(target)
+        self.command_animation.start()
+
+    def set_command_progress(self, value):
+        self.menu_button.progress = float(value)
+        self.menu_button.update()
+        self.place_command_panel()
+
+    def place_command_panel(self):
+        host = self.centralWidget()
+        if host is None:
+            return
+        point = self.menu_button.mapTo(host, self.menu_button.rect().bottomLeft())
+        width = min(310, host.width())
+        x = min(point.x(), host.width() - width)
+        y = point.y() + 1
+        height = max(1, min(730, host.height() - y - 6))
+        self.command_panel.setGeometry(x, y, width, round(height * self.menu_button.progress))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "chrome_options") and hasattr(self, "rail_stack"):
+            self.sync_navigation_rail()
+        if getattr(self, "command_panel", None) and self.command_panel.isVisible():
+            QTimer.singleShot(0, lambda: self.place_command_panel())
+
+
+    def build_help_page(self):
+        page = QWidget()
+        page.setObjectName("helpPage")
+        page.setStyleSheet("""
+            QWidget#helpPage { background: #121316; color: #e2e8f0; }
+            QLabel#helpTitle { font-size: 24px; font-weight: 600; }
+            QToolButton#helpTopic { background: transparent; color: #e2e8f0; border: none; padding: 8px; text-align: left; }
+            QToolButton#helpTopic:hover, QToolButton#helpTopic:focus { background: #292b30; }
+            QLabel#helpBody { color: #c6cbd3; padding: 2px 12px 10px 22px; }
+        """)
+        layout = QVBoxLayout(page)
+        heading = QHBoxLayout()
+        title = localized_widget(QLabel, msg("Help"))
+        title.setObjectName("helpTitle")
+        heading.addWidget(title)
+        heading.addStretch()
+        back = localized_widget(QPushButton, msg("Back"))
+        back.clicked.connect(lambda: self.pages.setCurrentWidget(self.help_origin))
+        heading.addWidget(back)
+        layout.addLayout(heading)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        content = QWidget()
+        guide = QVBoxLayout(content)
+        guide.setSpacing(2)
+        topics = (
+            ("New slide", "Start a blank slide with Ctrl+Shift+N. Use the slide strip to add another page or switch pages. Press Ctrl+S and name the project the first time you save."),
+            ("Text", "Click once to select an object. Double-click text or a shape to type inside it. Enter starts a new line. Esc ends editing and releases the selection."),
+            ("Layers", "Ctrl-click objects to select several. Ctrl+G groups them and Ctrl+Shift+G ungroups them. Use the layer menu to change stacking order or unlock an object you cannot select on the slide."),
+            ("Import media", "Import an image, GIF or video into the current slide. A background image must be 16:9, for example 1920 × 1080. For other proportions, import the picture as an object and resize it on the slide."),
+            ("Slide music", "Add or remove tracks in the slide playlist. Play, pause or seek in Live Control."),
+            ("Preview", "Preview starts at the first slide included in the presentation. Use the slide card menu to skip a draft. Export saves the current slide as a 1920 × 1080 PNG. Save the project to keep editing later."),
+            ("Launch Slide", "Open Live Control and choose a saved presentation. Choose your monitor for the controls and the audience display for the slides. With one screen, choose the preview in Live Control. Use ← and → to change slides, H to freeze the output and B to switch blackout on or off."),
+            ("Timers", "Open the timer tools to add another stopwatch. Pause keeps the elapsed time. Lap records the current reading while the clock runs. Reset clears the time and laps for that stopwatch."),
+            ("Recycle bin", "Double-click a project in All presentations to open it. To remove it, select it, press Delete and confirm. Restore it from the recycle bin if needed. Emptying the bin permanently deletes its contents."),
+            ("Settings", "Open Settings with Ctrl+, to change language, theme or shortcuts. On the canvas, Ctrl+Z undoes an edit and Ctrl+D duplicates the selection. While typing, Ctrl+Z undoes typing. Ctrl+H opens this guide when shortcuts are enabled."),
+        )
+        for index, (subject, instructions) in enumerate(topics):
+            button = QToolButton()
+            set_caption(button, "setText", msg(subject))
+            button.setObjectName("helpTopic")
+            button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            button.setCheckable(True)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            body = localized_widget(QLabel, msg(instructions))
+            body.setObjectName("helpBody")
+            body.setWordWrap(True)
+            body.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            body.setMaximumWidth(850)
+            guide.addWidget(button)
+            guide.addWidget(body)
+            button.toggled.connect(body.setVisible)
+            button.toggled.connect(lambda opened, b=button: b.setArrowType(Qt.DownArrow if opened else Qt.RightArrow))
+            button.setArrowType(Qt.RightArrow)
+            body.hide()
+            button.setChecked(index == 0)
+        guide.addStretch()
+        scroll.setWidget(content)
+        layout.addWidget(scroll)
+        return page
+
+    def open_help(self):
+        if self.pages.currentWidget() is not self.help_page:
+            self.help_origin = self.pages.currentWidget()
+            self.pages.setCurrentWidget(self.help_page)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if sys.platform == "win32" and not self.isFullScreen():
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            hwnd = wintypes.HWND(int(self.winId()))
+            style = user32.GetWindowLongW(hwnd, -16)
+            resize_flags = 0x00040000 | 0x00010000  # WS_THICKFRAME | WS_MAXIMIZEBOX
+            if style & resize_flags != resize_flags:
+                user32.SetWindowLongW(hwnd, -16, style | resize_flags)
+                user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0037)
+        if not getattr(self, "_initial_placement_done", False):
+            self._initial_placement_done = True
+            QTimer.singleShot(0, self.center_window)
+
+    def center_window(self):
+        if self.isMaximized() or self.isFullScreen():
+            return
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        frame_extra = self.frameGeometry().size() - self.size()
+        usable = area.size() - frame_extra
+        if self.minimumSizeHint().width() > usable.width() or self.minimumSizeHint().height() > usable.height():
+            self.showMaximized()
+            return
+        self.resize(self.size().boundedTo(usable))
+        frame = self.frameGeometry()
+        frame.moveCenter(area.center())
+        self.move(frame.topLeft())
+
+    def restore_window_size(self):
+        self.showNormal()
+        self.resize(1450, 850)
+        self.center_window()
+
+    def toggle_maximized(self):
+        if self.isFullScreen():
+            self.toggle_window_fullscreen()
+        elif self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.WindowStateChange and getattr(self, "window_controls", []):
+            restore = self.isMaximized() or self.isFullScreen()
+            button = self.window_controls[1]
+            button.setText(chr(0xe923 if restore else 0xe922))
+            label = msg("Restore window" if restore else "Maximize")
+            set_caption(button, "setToolTip", label)
+            set_caption(button, "setAccessibleName", label)
+
+    def is_title_background(self, point):
+        """Empty parts of the title bar and the tab row, where a drag moves the window."""
+        strips = [self.title_strip, getattr(self, "tab_strip", None)]
+        if not any(strip is not None and strip.isVisible() and strip.rect().contains(strip.mapFrom(self, point))
+                   for strip in strips):
+            return False
+        target = self.childAt(point)
+        if target in strips or target is self.search_slot:
+            return True
+        if target is self.workspace_tabs:
+            return self.workspace_tabs.tabAt(self.workspace_tabs.mapFrom(self, point)) < 0
+        return False
+
+    def nativeEvent(self, event_type, message):
+        if sys.platform == "win32" and hasattr(self, "title_strip"):
+            import ctypes
+            from ctypes import wintypes
+            packet = wintypes.MSG.from_address(int(message))
+            if packet.message == 0x0084:  # WM_NCHITTEST, physical screen coordinates.
+                x = ctypes.c_short(packet.lParam & 0xffff).value
+                y = ctypes.c_short((packet.lParam >> 16) & 0xffff).value
+                pt = wintypes.POINT(x, y)
+                if ctypes.windll.user32.ScreenToClient(wintypes.HWND(packet.hWnd), ctypes.byref(pt)):
+                    scale = self.devicePixelRatioF()
+                    point = QPoint(round(pt.x / scale), round(pt.y / scale))
+                    if self.rect().contains(point):
+                        # These are Qt-painted buttons inside a custom title
+                        # bar, not native Windows caption buttons. Returning
+                        # HTMAXBUTTON here intercepts their mouse clicks.
+                        if not self.isMaximized() and not self.isFullScreen():
+                            col = -1 if point.x() < 5 else int(point.x() >= self.width()-5)
+                            row = -1 if point.y() < 5 else int(point.y() >= self.height()-5)
+                            hits = {(-1,-1):13,(0,-1):12,(1,-1):14,(-1,0):10,
+                                    (1,0):11,(-1,1):16,(0,1):15,(1,1):17}
+                            if (col,row) in hits:
+                                return True, hits[col,row]
+                        if not self.isFullScreen() and self.is_title_background(point):
+                            # Maximized drags restore explicitly before handing the move to Windows.
+                            return True, 2  # HTCAPTION
+        return super().nativeEvent(event_type, message)
+
+    def closeEvent(self, event):
+        # During an update install, the backups written by prepare_update_install must survive.
+        if not QApplication.instance().property("shineup_installing"):
+            self._save_active_project_tab_state()
+            tabs = self.workspace_tabs
+            dirty = [tabs.tabData(i) for i in range(1, tabs.count())
+                     if tabs.tabData(i) != LIVE_TAB and self._tab_is_dirty(tabs.tabData(i))]
+            if dirty:
+                choice = self.ask_save_changes(dirty)
+                if choice is None or (choice and not self.save_workspace_tabs(dirty)):
+                    event.ignore()
+                    return
+            self.recovery_timer.stop()
+            for key in list(self.recovery_paths):
+                self.discard_recovery_copy(key)
+        self.projector_timer.stop()
+        self.projector.close()
+        self.end_live_session()
+        self.live_music.clear()
+        super().closeEvent(event)
+
+    def toggle_window_fullscreen(self):
+        if self.isFullScreen():
+            if getattr(self, "_maximized_before_fullscreen", False):
+                self.showMaximized()
+            else:
+                self.showNormal()
+        else:
+            self._maximized_before_fullscreen = self.isMaximized()
+            self.showFullScreen()
+
+    def build_interface(self, startup_progress=None):
+        self._tab_switching = False
+        self._project_tab_states = {}
+        self._scratch_tab_states = {}
+        self._scratch_tab_counter = 0
+        self._named_drafts = set()
+        # Tab key -> content signature at the last save/open; None means never saved.
+        self.saved_signatures = {}
+        self._closed_project_tabs = []
+        self._live_tab_state = None
+        self._live_screens = None
+        self._active_project_view = "create"
+        self.workspace_tabs = WorkspaceTabBar()
+        self.workspace_tabs.setObjectName("workspaceTabs")
+        self.workspace_tabs.setDocumentMode(True)
+        self.workspace_tabs.setMovable(True)
+        self.workspace_tabs.setDrawBase(False)
+        self.workspace_tabs.setTabsClosable(True)
+        self.workspace_tabs.setAutoHide(True)
+        self.workspace_tabs.setExpanding(False)
+        self.workspace_tabs.setElideMode(Qt.TextElideMode.ElideRight)
+        self.home_tab_index = self.workspace_tabs.addTab(msg('Home'))
+        self.workspace_tabs.setTabData(self.home_tab_index, "__home__")
+        self._active_workspace_tab_data = "__home__"
+        self.workspace_tabs.setTabButton(
+            self.home_tab_index, QTabBar.ButtonPosition.RightSide, None
+        )
+        self.workspace_tabs.setTabVisible(0,False)
+        self.workspace_tabs.tabCloseRequested.connect(self.close_workspace_tab)
+        self.workspace_tabs.detachRequested.connect(self.detach_workspace_tab)
+        self.workspace_tabs.tabMoved.connect(self.keep_home_tab_first)
+
+        self.menu_button = LogoButton()
+        set_caption(self.menu_button, 'setAccessibleName', msg('Shine Up menu'))
+        set_caption(self.menu_button, 'setToolTip', msg('Shine Up menu'))
+        self.command_panel = self.build_command_panel()
+        self.command_animation = QVariantAnimation(self)
+        self.command_animation.setDuration(350)
+        self.command_animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.command_animation.valueChanged.connect(self.set_command_progress)
+        self.command_animation.finished.connect(
+            lambda: self.command_panel.setVisible(self.menu_button.isChecked()))
+        self.menu_button.toggled.connect(self.toggle_command_panel)
+
+        chrome = self.title_strip = QWidget()
+        chrome.setObjectName("workspaceChrome")
+        chrome.setStyleSheet("""
+            QToolButton#presentationMenu {background:transparent;color:#dce0e6;border:0;padding:5px 7px;border-radius:4px;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#presentationMenu {color:#353940;}
+            QToolButton#presentationMenu::menu-indicator {image:none;width:0;}
+            QToolButton#presentationMenu:hover,QToolButton#presentationMenu:focus {border:1px solid #777b82;}
+            QPushButton#captionName {background:transparent;color:#d9dce1;font-size:11px;font-weight:650;padding-right:8px;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QPushButton#captionName {color:#353940;}
+            QToolButton#windowControl,QToolButton#windowClose {border:0;border-radius:0;background:transparent;color:#d9dce1;font-family:"Segoe MDL2 Assets";font-size:11px;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowControl,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose {color:#353940;}
+            QToolButton#windowControl:hover {background:rgba(128,128,128,55);}
+            QToolButton#windowClose:hover {background:#bb3441;color:white;}
+            QToolButton#dashboardIcon {background:transparent;color:#c6cbd2;border:0;border-radius:6px;font-size:15px;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#dashboardIcon {color:#363b42;}
+            QToolButton#dashboardIcon:hover {border:1px solid #777b82;}
+            QToolButton#dashboardIcon::menu-indicator {width:0px;image:none;}
+            QPushButton#chromeCreate,QToolButton#railToggle {background:transparent;color:#dce0e6;border:1px solid transparent;border-radius:5px;padding:3px 8px;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QPushButton#chromeCreate,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#railToggle {color:#353940;}
+            QPushButton#chromeCreate:hover,QToolButton#railToggle:hover {border-color:#83868d;}
+            QWidget#workspaceChrome {background:#191a1d;border:0;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] {background:#f7f8f9;}
+            QTabBar#workspaceTabs {background:transparent;border:0;}
+            QTabBar#workspaceTabs::tab {color:#aeb5bf;background:transparent;border:1px solid transparent;border-radius:7px;margin:4px 3px;padding:6px 13px;}
+            QTabBar#workspaceTabs::tab:hover:!selected {color:#e2e8f0;background:#202328;border-color:#30353d;}
+            QTabBar#workspaceTabs::tab:selected {color:#f1f3f6;background:#24282e;border:1px solid #39404a;border-bottom:2px solid #9b87b5;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QTabBar#workspaceTabs::tab {color:#5c626c;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QTabBar#workspaceTabs::tab:hover:!selected {color:#272b32;background:#f0f1f3;border-color:#e2e4e8;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QTabBar#workspaceTabs::tab:selected {color:#22262d;background:#ffffff;border-color:#d9dce2;border-bottom:2px solid #857397;}
+        """)
+        chrome_row = QHBoxLayout(chrome)
+        chrome_row.setContentsMargins(6, 2, 8, 2)
+        chrome_row.setSpacing(5)
+        self.window_name = QPushButton()
+        self.window_name.setIcon(QIcon(brand_wordmark().copy(345, 85, 685, 140)))
+        self.window_name.setIconSize(QSize(90, 24))
+        self.window_name.setFixedWidth(94)
+        self.window_name.setFlat(True)
+        self.window_name.setCursor(Qt.PointingHandCursor)
+        set_caption(self.window_name, "setToolTip", msg("Home"))
+        self.window_name.clicked.connect(self.open_workspace_home)
+        self.window_name.setObjectName("captionName")
+        self.menu_button.setFixedSize(34,32)
+        chrome_row.addWidget(self.menu_button)
+        chrome_row.addWidget(self.window_name)
+        self.chrome_create = self.make_button(msg("Create slide"), "chromeCreate", self.create_from_command_strip)
+        self.chrome_create.setFocusPolicy(Qt.StrongFocus)
+        self.chrome_create.setMinimumHeight(30)
+        chrome_row.addWidget(self.chrome_create)
+        self.presentation_menus = []
+        self.editor_menu_actions = []
+        def add_menu(title, entries):
+            button = QToolButton()
+            button.setObjectName("presentationMenu")
+            set_caption(button, "setText", msg(title))
+            menu = presentation_menu(button)
+            for label, callback, editor_only in entries:
+                action = menu_caption(menu, "addAction", msg(label))
+                action.triggered.connect(lambda checked=False, fn=callback: fn())
+                if editor_only:
+                    self.editor_menu_actions.append(action)
+            button.setMenu(menu)
+            button.setPopupMode(QToolButton.InstantPopup)
+            button.setFocusPolicy(Qt.StrongFocus)
+            chrome_row.addWidget(button)
+            self.presentation_menus.append(button)
+
+        add_menu("File", [
+            ("Import presentation", self.import_presentation, False),
+            ("Recover draft", self.recover_drafts, False),
+            ("Presentation history", self.show_presentation_history, False),
+            ("New presentation", lambda: self.create_project(copy_current_slides=False), False),
+            ("Open presentation", self.open_projects, False),
+            ("Presentation music", self.edit_playlist, True),
+            ("Save project", self.save_design_project, True),
+            ("Export to PowerPoint", lambda: self.export_presentation(False), True),
+            ("Export to Google Slides", lambda: self.export_presentation(True), True),
+            ("This slide as image (PNG)", self.export_slide, True),
+        ])
+        add_menu("Slide", [
+            ("Add answer choices", self.add_answer_choices, True),
+            ("Add question", self.add_question, True),
+            ("Slide music", self.edit_slide_music, True),
+            ("Slide settings", self.slide_options, True),
+            ("Presentation theme", self.choose_deck_palette, True),
+            ("New slide", self.insert_design_page, True),
+            ("Duplicate", lambda: self.duplicate_design_page(self.design_index), True),
+            ("Preview", self.preview_design, True),
+            *((title, action, True) for title, action in self.deck_tool_entries()
+              if title and title != "Import presentation"),
+        ])
+        add_menu("View", [
+            ("Home", self.open_workspace_home, False),
+            ("All presentations", self.open_projects, False),
+            ("Toggle full screen", self.toggle_window_fullscreen, False),
+        ])
+        add_menu("Help", [("Help", self.open_help, False)])
+        self.compact_menu = QToolButton(chrome)
+        self.compact_menu.setText("☰")
+        self.compact_menu.setAccessibleName(str(msg("Shine Up menu")))
+        compact = presentation_menu(self.compact_menu)
+        compact.addAction(str(msg("Create slide")), self.create_from_command_strip)
+        for button in self.presentation_menus:
+            button.menu().setTitle(button.text())
+            compact.addMenu(button.menu())
+        compact.addAction(str(msg("Save project")), self.save_project_from_page)
+        compact.addAction(str(msg("Export to PowerPoint")), lambda: self.export_presentation(False))
+        compact.addAction(str(msg("Export to Google Slides")), lambda: self.export_presentation(True))
+        self.compact_menu.setMenu(compact)
+        self.compact_menu.setPopupMode(QToolButton.InstantPopup)
+        chrome_row.addWidget(self.compact_menu)
+        self.search_slot = QWidget()
+        self.search_slot.setStyleSheet("background:transparent;")
+        search_row = QHBoxLayout(self.search_slot)
+        search_row.setContentsMargins(4,0,4,0)
+        search_row.addStretch(1)
+        self.header_search = PresentationSearch()
+        self.header_search.setMaximumWidth(480)
+        self.header_search.field.setStyleSheet('QLineEdit {background:transparent;border:0;padding:0;font-size:13px;color:#dce0e5;} QLineEdit[sparkleLightTheme="true"] {color:#30343a;}')
+        search_row.addWidget(self.header_search,5)
+        search_row.addStretch(1)
+        chrome_row.addWidget(self.search_slot,1)
+        self.rail_toggle = SidebarToggle()
+        self.rail_toggle.setObjectName("railToggle")
+        set_caption(self.rail_toggle, "setToolTip", msg("Toggle sidebar"))
+        set_caption(self.rail_toggle, "setAccessibleName", msg("Toggle sidebar"))
+        self.rail_toggle.setCheckable(True)
+        self.rail_toggle.setChecked(True)
+        self.rail_toggle.setFixedSize(34,32)
+        self.rail_toggle.toggled.connect(self.sync_navigation_rail)
+        chrome_row.addWidget(self.rail_toggle)
+        self.export_button = self.make_button(msg("Export"), "studioExport", lambda: self.show_export_menu())
+        self.project_save_button = self.make_button(msg("Save project"), "studioSave", self.save_design_project)
+        for button in (self.project_save_button, self.export_button):
+            button.setFixedHeight(30)
+            button.setMinimumHeight(30)
+            button.setIconSize(QSize(16, 16))
+        self.save_feedback_timer = QTimer(self)
+        self.save_feedback_timer.setSingleShot(True)
+        self.save_feedback_timer.timeout.connect(lambda: self.style_header_actions())
+        self.style_header_actions(False)
+        self.project_save_button.hide()
+        chrome_row.addWidget(self.project_save_button)
+        self.export_button.hide()
+        chrome_row.addWidget(self.export_button)
+
+        self.window_controls = []
+        if sys.platform == "win32":
+            for caption, glyph, callback in (
+                ("Minimize", 0xe921, self.showMinimized),
+                ("Maximize", 0xe922, self.toggle_maximized),
+                ("Close", 0xe8bb, self.close),
+            ):
+                button = QToolButton(chrome)
+                button.setObjectName("windowClose" if caption == "Close" else "windowControl")
+                button.setFixedSize(40,32)
+                button.setText(chr(glyph))
+                set_caption(button, "setToolTip", msg(caption))
+                set_caption(button, "setAccessibleName", msg(caption))
+                button.clicked.connect(callback)
+                self.window_controls.append(button)
+                chrome_row.addWidget(button)
+
+        for drag_surface in (chrome, self.workspace_tabs):
+            drag_surface.installEventFilter(self)
+        shell = QWidget()
+        shell.setObjectName("workspaceShell")
+        shell.setStyleSheet('QWidget#workspaceShell {background:rgb(25,26,29);} QWidget#workspaceShell[sparkleLightTheme="true"] {background:rgb(246,247,248);}')
+        shell_layout = QGridLayout(shell)
+        self.rail_stack = QStackedWidget()
+        self.rail_stack.setStyleSheet("QStackedWidget {background:transparent;border:none;}")
+        self.rail_stack.setFixedWidth(58)
+        shell_layout.addWidget(self.rail_stack, 2, 0)
+        shell_layout.setColumnStretch(1, 1)
+        shell_layout.setRowStretch(2, 1)
+        shell_layout.setContentsMargins(0, 0, 0, 0)
+        shell_layout.setSpacing(0)
+        shell_layout.addWidget(chrome, 0, 0, 1, 2)
+        self.tab_strip = QWidget(shell)
+        self.tab_strip.setObjectName("documentTabStrip")
+        self.tab_strip.setStyleSheet("""
+            QWidget#documentTabStrip {background:#191a1d;border:0;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] {background:#f7f8f9;}
+            QTabBar#workspaceTabs {background:transparent;border:0;}
+            QTabBar#workspaceTabs::tab {background:transparent;color:#acafb7;border:0;border-radius:11px;margin:3px 3px;padding:3px 9px;height:25px;}
+            QTabBar#workspaceTabs::tab:hover {background:#25272d;color:#e2e4e9;}
+            QTabBar#workspaceTabs::tab:selected {background:#34363e;color:#f0f0f3;font-weight:600;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab {color:#565964;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:hover {background:#ededf0;color:#31333a;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:selected {background:#dedfe5;color:#22252c;}
+            QToolButton#workspaceTabClose {background:transparent;color:#aaadb5;border:0;border-radius:4px;padding:0;font-size:15px;}
+            QToolButton#workspaceTabClose:hover {background:transparent;color:white;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose {color:#555a64;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose:hover {background:transparent;color:#202228;}
+        """)
+        tab_row = QHBoxLayout(self.tab_strip)
+        tab_row.setContentsMargins(8, 0, 8, 0)
+        tab_row.addWidget(self.workspace_tabs, 1)
+        self.workspace_tabs.setUsesScrollButtons(True)
+        shell_layout.addWidget(self.tab_strip, 1, 0, 1, 2)
+        self.command_panel.setParent(shell)
+        self.pages = WorkspacePages()
+        self.pages.currentChanged.connect(lambda _: self.pages.updateGeometry())
+        page_scroll = self.library_viewport = LibraryViewport()
+        page_scroll.setFrameShape(QFrame.NoFrame)
+        page_scroll.setWidgetResizable(True)
+        page_scroll.setWidget(self.pages)
+        self.library_frame = QFrame(shell)
+        self.library_frame.setObjectName("libraryOutline")
+        self.library_frame.setStyleSheet("""
+            QFrame#libraryOutline[libraryCorners="true"] {border:1px solid #303236;border-radius:11px;}
+            QFrame#libraryOutline[libraryCorners="true"][sparkleLightTheme="true"] {border-color:#d9dce0;}
+        """)
+        self.library_inset = QVBoxLayout(self.library_frame)
+        self.library_inset.addWidget(page_scroll)
+        page_scroll.installEventFilter(self)
+        shell_layout.addWidget(self.library_frame, 2, 1)
+        self.library_footer = QWidget(shell)
+        self.library_footer.setFixedHeight(18)
+        shell_layout.addWidget(self.library_footer, 3, 0, 1, 2)
+        self.setCentralWidget(shell)
+
+        self.home_page = self.build_home_page()
+        self.pages.addWidget(self.home_page)
+        if startup_progress:
+            startup_progress(2)
+        self.projects_page = self.build_projects_page()
+        self.pages.addWidget(self.projects_page)
+        self.bin_page = self.build_bin_page()
+        self.pages.addWidget(self.bin_page)
+        self.live_project_picker_page = self.build_live_project_picker_page()
+        self.pages.addWidget(self.live_project_picker_page)
+        self.media_page = self.build_media_page()
+        self.pages.addWidget(self.media_page)
+        self.settings_page = self.build_settings_page()
+        self.pages.addWidget(self.settings_page)
+        self.help_page = self.build_help_page()
+        self.pages.addWidget(self.help_page)
+        self.create_hub_page = self.build_create_hub_page()
+        self.pages.addWidget(self.create_hub_page)
+
+        # The slide editor has no navigation rail; it belongs to the library screens only.
+        self.create_page = self.build_create_slide_page()
+        self.pages.addWidget(self.create_page)
+        if startup_progress:
+            startup_progress(3)
+        for widget in [self.create_page, *self.create_page.findChildren(QWidget)]:
+            widget.installEventFilter(self)
+
+        central = QWidget()
+        central.setObjectName("liveDesk")
+        self.live_page = central
+        self.pages.addWidget(central)
+        self.pages.setCurrentWidget(self.home_page)
+        self.sync_navigation_rail()
+        self.workspace_tabs.currentChanged.connect(self.on_workspace_tab_changed)
+
+        root = QVBoxLayout(central)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(14)
+        self.live_root = root
+
+        # TOP BAR
+        header = QFrame()
+        header.setObjectName("header")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(0, 2, 0, 6)
+        self.live_header_layout = header_layout
+
+        self.hold_button = LiveIconButton("hold",msg("Hold: off"),self.toggle_hold)
+        self.black_button = LiveIconButton("blackout",msg("Blackout: off"),self.toggle_blackout)
+
+        self.clock_summary = QPushButton()
+        self.clock_summary.setObjectName("clockSummary")
+        self.clock_summary.setFixedSize(148,34)
+        set_caption(self.clock_summary,"setToolTip",msg("Timers"))
+        header_layout.addWidget(self.clock_summary)
+        self.clock_switch = QToolButton()
+        self.clock_switch.setFixedSize(34,34)
+        self.clock_switch.clicked.connect(lambda: self.toggle_live_stopwatch(self.stopwatches[0]))
+        header_layout.addWidget(self.clock_switch)
+        header_layout.addStretch()
+        self.blackout_status = localized_widget(QLabel, msg("Blackout: active"))
+        self.blackout_status.hide()
+        header_layout.addWidget(self.blackout_status)
+        header_layout.addWidget(self.hold_button)
+        header_layout.addWidget(self.black_button)
+        self.playlist_launcher = QToolButton()
+        self.playlist_launcher.setObjectName("playlistLauncher")
+        self.playlist_launcher.setText("♫")
+        self.playlist_launcher.setFixedSize(34,34)
+        set_caption(self.playlist_launcher,"setToolTip",msg("Presentation music"))
+        self.playlist_launcher.clicked.connect(self.show_live_playlist)
+        self.playlist_launcher.hide()
+        header_layout.addWidget(self.playlist_launcher)
+        # Where the audience sees the slides; can change during the talk (a TV connected late, a cable pulled).
+        self.live_screen_offer = QPushButton()
+        self.live_screen_offer.setObjectName("primary")
+        self.live_screen_offer.setMinimumHeight(34)
+        self.live_screen_offer.clicked.connect(self.accept_live_screen_offer)
+        self.live_screen_offer.hide()
+        header_layout.addWidget(self.live_screen_offer)
+        self.live_screen_button = QToolButton()
+        self.live_screen_button.setObjectName("liveScreenButton")
+        self.live_screen_button.setProperty("uiIcon", "screens")
+        self.live_screen_button.setIconSize(QSize(18,18))
+        self.live_screen_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.live_screen_button.setMinimumHeight(34)
+        self.live_screen_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        screen_menu = presentation_menu(self.live_screen_button)
+        screen_menu.aboutToShow.connect(self.fill_live_screen_menu)
+        self.live_screen_button.setMenu(screen_menu)
+        header_layout.addWidget(self.live_screen_button)
+        root.addWidget(header)
+
+        # MAIN WORKSPACE
+        workspace = self.live_workspace = QHBoxLayout()
+        workspace.setSpacing(14)
+
+        # LEFT: SLIDE LIBRARY
+        sidebar = self.live_shelf = QFrame()
+        sidebar.setObjectName("slideShelf")
+        deck_column = QVBoxLayout()
+        deck_column.setSpacing(8)
+
+        side_layout = QVBoxLayout(sidebar)
+        side_layout.setContentsMargins(14, 16, 14, 14)
+        side_layout.setSpacing(10)
+
+        library_title = localized_widget(QLabel, msg('All slides'))
+        library_title.setObjectName("sectionTitle")
+
+        queue_heading = QHBoxLayout()
+        queue_heading.addWidget(library_title)
+        queue_heading.addStretch()
+
+        self.slide_count_label = localized_widget(QLabel, msg("Slides: {0}", 0))
+        self.slide_count_label.setObjectName("smallTag")
+        queue_heading.addWidget(self.slide_count_label)
+        side_layout.addLayout(queue_heading)
+
+        self.slide_list = SlideListWidget()
+        self.slide_list.setItemDelegate(LiveSlideDelegate(self.slide_list))
+        self.slide_list.setViewMode(QListWidget.IconMode)
+        self.slide_list.setMovement(QListWidget.Snap)
+        self.slide_list.setResizeMode(QListWidget.Adjust)
+        self.slide_list.setWrapping(False)
+        self.slide_list.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.slide_list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.slide_list.setGridSize(QSize(150, 106))
+        self.slide_list.setIconSize(QSize(134, 76))
+        self.slide_list.setMinimumHeight(112)
+        self.slide_list.setSpacing(5)
+        self.slide_list.setObjectName("liveQueue")
+
+        self.slide_list.currentRowChanged.connect(self.select_slide)
+        self.slide_list.itemClicked.connect(lambda item: self.navigate_live(self.slide_list.row(item)))
+        self.slide_list.orderChanged.connect(self.reorder_slides)
+        self.slide_list.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+        self.slide_list.customContextMenuRequested.connect(
+            self.show_slide_context_menu
+        )
+
+        side_layout.addWidget(self.slide_list, 1)
+
+        self.add_button = self.make_button(
+            msg('Add slides'), "primary", self.add_slides
+        )
+        queue_heading.addWidget(self.add_button)
+
+        # CENTER: PROGRAM OUTPUT
+        program_panel = QFrame()
+        program_panel.setObjectName("panel")
+
+        program_layout = self.live_program_layout = QVBoxLayout(program_panel)
+        program_layout.setContentsMargins(16, 16, 16, 16)
+        program_layout.setSpacing(12)
+
+        program_header = QHBoxLayout()
+
+        program_title_box = QVBoxLayout()
+        program_title_box.setSpacing(2)
+
+        program_title = localized_widget(QLabel, msg('Live output'))
+        program_title.setObjectName("sectionTitle")
+
+        program_title_box.addWidget(program_title)
+        program_header.addLayout(program_title_box)
+        program_header.addStretch()
+
+        program_layout.addLayout(program_header)
+
+        self.current_view = ImageView(msg('No slide selected'))
+        self.current_view.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
+        program_layout.addWidget(self.current_view, 1)
+
+        navigation = QHBoxLayout()
+        navigation.setSpacing(10)
+        navigation.addStretch()
+        self.previous_button = LiveIconButton("previous",msg("Previous"),self.previous_slide)
+        self.next_button = LiveIconButton("next",msg("Next >"),self.next_slide)
+        navigation.addWidget(self.previous_button)
+        navigation.addWidget(self.next_button)
+        navigation.addStretch()
+        program_layout.addLayout(navigation)
+
+
+
+        self.counter = localized_widget(QLabel, msg("Slide {0} / {1}", 0, 0))
+        self.counter.setObjectName("counterLabel")
+
+        self.output_file_label = localized_widget(QLabel, msg('No active output'))
+        self.output_file_label.setObjectName("mutedText")
+        self.output_file_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+
+        navigation.insertWidget(2, self.counter)
+
+
+        self.output_file_label.hide()
+
+
+        deck_column.addWidget(program_panel, 1)
+        sidebar.setFixedHeight(188)
+        deck_column.addWidget(sidebar)
+        workspace.addLayout(deck_column, 1)
+
+        # RIGHT: NEXT SLIDE
+        next_panel = self.live_next_panel = QFrame()
+        next_panel.setObjectName("panel")
+        next_panel.setFixedWidth(282)
+
+        next_layout = self.live_next_layout = QVBoxLayout(next_panel)
+        next_layout.setContentsMargins(14, 16, 14, 14)
+        next_layout.setSpacing(12)
+
+        next_title = localized_widget(QLabel, msg('Next up'))
+        next_title.setObjectName("sectionTitle")
+
+        next_layout.addWidget(next_title)
+        self.live_titles = (program_title, next_title)
+
+        self.next_view = ImageView(msg('End of presentation'))
+        self.next_view.setFixedHeight(112)
+        self.next_view.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        next_layout.addWidget(self.next_view)
+
+        self.next_slide_label = localized_widget(QLabel, msg('No upcoming slide'))
+        self.next_slide_label.setObjectName("nextSlideName")
+        self.next_slide_label.setWordWrap(True)
+        next_layout.addWidget(self.next_slide_label)
+        self.prepared_path = self.previous_output = None
+        self.take_button = self.make_button(msg("Take to air"),"primary",self.take_prepared)
+        next_layout.addWidget(self.take_button)
+        self.return_button = self.make_button(msg("Last shown slide"),"secondary",self.return_to_output)
+        next_layout.addWidget(self.return_button)
+        utilities = self.live_utilities = QTabWidget()
+        utilities.setDocumentMode(True)
+        timers_page = QWidget()
+        notes_page = QWidget()
+        timers_layout = QVBoxLayout(timers_page)
+        notes_layout = QVBoxLayout(notes_page)
+        for column in (timers_layout, notes_layout):
+            column.setContentsMargins(0, 8, 0, 0)
+        utilities.addTab(timers_page, msg("Timers"))
+        utilities.addTab(notes_page, msg("Operator note"))
+        self.clock_summary.clicked.connect(lambda: utilities.setCurrentWidget(timers_page))
+        utilities.setFixedHeight(230)
+        next_layout.addWidget(utilities)
+        next_layout.addStretch()
+        self.operator_note = OperatorNote()
+        self.operator_note.setAcceptRichText(False)
+        self.operator_note.setMinimumHeight(48)
+        self.operator_note.setMaximumHeight(105)
+        self.note_store = self.note_key = None
+        self.operator_note.textChanged.connect(self.store_operator_note)
+        self.operator_note.setMaximumHeight(16777215)
+        self.speaker_display = QTextEdit()
+        self.speaker_display.setReadOnly(True)
+        self.speaker_display.setAccessibleName(msg("Speaker notes"))
+        notes_layout.addWidget(self.speaker_display)
+        notes_layout.addWidget(self.operator_note)
+        timer_heading = QHBoxLayout()
+        timer_heading.addStretch()
+        add_timer_button = QToolButton()
+        add_timer_button.setText("+  " + str(msg("Add timer")))
+        add_timer_button.setMinimumHeight(28)
+        set_caption(add_timer_button, "setToolTip", msg("Add timer"))
+        add_timer_button.clicked.connect(self.add_live_stopwatch)
+        timer_heading.addWidget(add_timer_button)
+        timers_layout.addLayout(timer_heading)
+        timer_scroll = QScrollArea()
+        timer_scroll.setWidgetResizable(True)
+        timer_scroll.setFrameShape(QFrame.NoFrame)
+        timer_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        timer_body = QWidget()
+        self.stopwatch_list = QVBoxLayout(timer_body)
+        self.stopwatch_list.setAlignment(Qt.AlignTop)
+        timer_scroll.setWidget(timer_body)
+        timers_layout.addWidget(timer_scroll)
+        self.stopwatch_list.setContentsMargins(0, 0, 0, 0)
+        self.stopwatch_list.setSpacing(6)
+        self.stopwatches = []
+        self.add_live_stopwatch()
+        self.clock_timer = QTimer(self)
+        self.clock_timer.setInterval(100)
+        self.clock_timer.timeout.connect(self.tick_session)
+        self.session_started = None
+        self.take_shortcuts = []
+        for key in ("Return","Enter"):
+            shortcut = QShortcut(QKeySequence(key),central)
+            shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(self.take_prepared)
+            self.take_shortcuts.append(shortcut)
+
+        workspace.addWidget(next_panel)
+
+        root.addLayout(workspace, 1)
+
+        self.live_renderer = SlideCanvas()
+        self.live_renderer.setParent(central)
+        self.live_renderer.hide()
+        self.live_renderer.motion = SlideMotion(self.live_renderer)
+        self.live_renderer.motion.changed.connect(self.draw_live_motion)
+        self.live_renderer.shape_animation.valueChanged.connect(lambda _: self.draw_live_motion())
+        self.live_renderer.motion.failed.connect(lambda message:self.statusBar().showMessage(message,8000))
+        self.live_motion_key = None
+        self.live_transport = VideoTransport(self.live_renderer.motion)
+        root.addWidget(self.live_transport)
+        self.live_music = SlideMusic(self)
+        self.live_music.failed.connect(lambda error:self.statusBar().showMessage(error,8000))
+        self.music_button = self.make_button(msg("Play / pause music"),"secondary",self.live_music.toggle)
+        self.live_music_bar = QFrame()
+        self.live_music_bar.setObjectName("controlDeck")
+        music_row = QHBoxLayout(self.live_music_bar)
+        music_row.addWidget(self.music_button)
+        music_row.addWidget(localized_widget(QLabel,msg("Volume")))
+        self.live_volume = QSlider(Qt.Horizontal)
+        self.live_volume.setRange(0,100)
+        self.live_volume.setMinimumWidth(150)
+        set_caption(self.live_volume,"setAccessibleName",msg("Volume"))
+        self.live_volume_value = QLabel()
+        music_row.addWidget(self.live_volume,1)
+        music_row.addWidget(self.live_volume_value)
+        self.live_volume.valueChanged.connect(self.set_live_volume)
+        self.live_music_bar.hide()
+        root.addWidget(self.live_music_bar)
+        self.stage_audio = StageAudio(self)
+        music_tools = QWidget()
+        music_layout = QVBoxLayout(music_tools)
+        self.stage_audio.layout().setDirection(QHBoxLayout.TopToBottom)
+        music_layout.addWidget(self.stage_audio)
+        music_layout.addStretch()
+        utilities.addTab(music_tools, msg("Stage music"))
+        self.setStyleSheet("""
+            QMainWindow, QWidget {
+                background: #121214;
+                color: #E2E8F0;
+                font-family: "Segoe UI";
+            }
+
+            QLabel {
+                background: transparent;
+            }
+
+            QFrame#header {
+                background: #1b1d20;
+                border: 1px solid #36393e;
+                border-radius: 10px;
+            }
+
+            QFrame#panel {
+                background: #1b1d20;
+                border: 1px solid #36393e;
+                border-radius: 10px;
+            }
+
+            QFrame#controlDeck {
+                background: #1b1d20;
+                border: 1px solid #36393e;
+                border-radius: 10px;
+            }
+
+            QLabel#brandTitle {
+                color: #F4F7FC;
+                font-size: 23px;
+                font-weight: 600;
+                letter-spacing: 3px;
+                background: transparent;
+            }
+
+            QLabel#brandSubtitle {
+                color: #8495AB;
+                font-size: 12px;
+                font-weight: bold;
+                letter-spacing: 2px;
+                background: transparent;
+            }
+
+            QLabel#sectionTitle {
+                color: #EAF0F8;
+                font-size: 14px;
+                font-weight: 600;
+                letter-spacing: 1px;
+                background: transparent;
+            }
+
+            QLabel#mutedText {
+                color: #8494A9;
+                font-size: 12px;
+                background: transparent;
+            }
+
+            QLabel#smallTag {
+                color: #8DA4C0;
+                font-size: 12px;
+                font-weight: bold;
+                letter-spacing: 1px;
+                background: transparent;
+                padding-top: 4px;
+                padding-bottom: 4px;
+            }
+
+            QLabel#screenStatus {
+                color: #A9C5E8;
+                background: #1A2B40;
+                border: 1px solid #304B6A;
+                border-radius: 6px;
+                padding: 8px 12px;
+                font-size: 12px;
+                font-weight: bold;
+            }
+
+            QLabel#systemStatus {
+                color: #83DDB0;
+                background: #173126;
+                border: 1px solid #285940;
+                border-radius: 6px;
+                padding: 8px 12px;
+                font-size: 12px;
+                font-weight: bold;
+            }
+
+            QLabel#liveTag {
+                color: #FFB8B8;
+                background: #40232A;
+                border: 1px solid #713B46;
+                border-radius: 5px;
+                padding: 6px 10px;
+                font-size: 12px;
+                font-weight: bold;
+                letter-spacing: 1px;
+            }
+
+            QLabel#counterLabel {
+                color: #C5D3E5;
+                font-size: 14px;
+                font-weight: bold;
+                background: transparent;
+            }
+
+            QLabel#nextSlideName {
+                color: #DCE6F3;
+                font-size: 14px;
+                font-weight: bold;
+                background: transparent;
+            }
+
+            QLabel#infoText {
+                color: #AAB9CC;
+                font-size: 12px;
+                background: transparent;
+                padding: 4px 0;
+            }
+
+            QFrame#line {
+                background: #29394E;
+                border: none;
+            }
+
+            QToolButton {
+                border: 0;
+                outline: 0;
+            }
+
+            QPushButton {
+                border-radius: 7px;
+                font-size: 14px;
+                font-weight: bold;
+                padding: 10px 14px;
+                min-height: 34px;
+                border: 1px solid transparent;
+            }
+
+            QPushButton#primary {
+                background: #286BC5;
+                color: #FFFFFF;
+            }
+
+            QPushButton#primary:hover {
+                background: #347EDC;
+            }
+
+            QPushButton#primary:pressed {
+                background: #1E559B;
+            }
+
+            QPushButton#secondary {
+                background: #202D3E;
+                color: #E4ECF7;
+                border: 1px solid #3A4C64;
+            }
+
+            QPushButton#secondary:hover {
+                background: #2C3D53;
+                border: 1px solid #58718F;
+            }
+
+            QPushButton#danger {
+                background: #48272E;
+                color: #FFC5C9;
+                border: 1px solid #78434B;
+            }
+
+            QPushButton#danger:hover {
+                background: #62333C;
+            }
+
+            QPushButton:disabled {
+                color: #657387;
+                background: #18212D;
+                border: 1px solid #293648;
+            }
+
+            QMenu {
+                background: #172231;
+                color: #E2E8F0;
+                border: 1px solid #34465D;
+                padding: 5px;
+            }
+
+            QMenu::item {
+                padding: 7px 22px;
+                border-radius: 4px;
+            }
+
+            QMenu::item:selected {
+                background: #284B72;
+            }
+        """)
+
+    def animate_page_entry(self, page):
+        previous = getattr(self, "_page_entry_animation", None)
+        if previous is not None:
+            previous.stop()
+            self._entry_page.setGeometry(self.pages.contentsRect())
+            previous.deleteLater()
+            self._page_entry_animation = None
+        self.pages.setCurrentWidget(page)
+        final_rect = self.pages.contentsRect()
+        if page is self.create_page:
+            page.setGeometry(final_rect)
+            self.slide_canvas.stop_entry_reveal()
+            if self.settings.get("animations_enabled", True):
+                self.slide_canvas.entry_reveal.start()
+            return
+        if not self.settings.get("animations_enabled", True):
+            page.setGeometry(final_rect)
+            return
+        start_rect = QRect(final_rect)
+        start_rect.translate(0, 16)
+        page.setGeometry(start_rect)
+        animation = QPropertyAnimation(page, b"geometry", self)
+        animation.setDuration(260)
+        animation.setStartValue(start_rect)
+        animation.setEndValue(final_rect)
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        animation.finished.connect(lambda: page.setGeometry(self.pages.contentsRect()))
+        self._entry_page = page
+        self._page_entry_animation = animation
+        animation.start()
+
+    def eventFilter(self, watched, event):
+        if event.type()==QEvent.Type.Resize and watched is getattr(self,"preview_panel",None):
+            self.fit_dock_tools()
+        if event.type()==QEvent.Type.Resize and watched is getattr(self,"library_viewport",None):
+            self.fit_live_layout()
+        if watched is getattr(self,"pages",None) and event.type()==QEvent.Type.Resize and hasattr(self,"loading_overlay"):
+            self.loading_overlay.setGeometry(watched.rect())
+        if (event.type() == QEvent.Type.MouseButtonPress
+                and event.button() == Qt.MouseButton.LeftButton
+                and hasattr(self, "create_page")
+                and self.pages.currentWidget() is self.create_page
+                and isinstance(watched, QWidget)
+                and watched is not self.slide_canvas):
+            # Mouse events can propagate from disabled spin arrows or combo popups.
+            # Only a press directly on the unused workspace releases the selection.
+            pos = event.globalPosition().toPoint()
+            surface = self.create_page.childAt(self.create_page.mapFromGlobal(pos))
+            if (watched in (self.preview_panel,self.create_page,self.studio_header)
+                    and surface in (None,self.preview_panel,self.create_page,self.studio_header)
+                    and QApplication.activePopupWidget() is None
+                    and (self.slide_canvas.selected != -1 or self.slide_canvas.selection_group)):
+                self.slide_canvas.release_selection()
+        return super().eventFilter(watched, event)
+
+    def setup_loading_overlay(self):
+        self.loading_overlay = LoadingScene(self.pages)
+        self.loading_overlay.hide()
+        self.loading_timeout = QTimer(self)
+        self.loading_timeout.setSingleShot(True)
+        self.loading_timeout.timeout.connect(self.present_pending_loading)
+        self.loading_since = None
+        self.pages.installEventFilter(self)
+
+    def show_menu_loading(self, caption="Preparing your workspace"):
+        self.loading_since = time.monotonic()
+        self.loading_caption = caption
+        self.loading_timeout.start(350)
+
+    def present_pending_loading(self):
+        if self.loading_since is not None and self.isVisible():
+            self.loading_overlay.setGeometry(self.pages.rect())
+            self.loading_overlay.present(self.loading_caption, self.settings.get("animations_enabled", True))
+
+    def loading_checkpoint(self):
+        if getattr(self, "loading_since", None) is None or time.monotonic()-self.loading_since < .35:
+            return
+        if self.loading_overlay.isHidden():
+            self.present_pending_loading()
+        from PySide6.QtCore import QEventLoop
+        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+
+    def hide_menu_loading(self):
+        self.loading_since = None
+        self.loading_timeout.stop()
+        self.loading_overlay.hide()
+
+    def go_home(self):
+        self.projector_timer.stop()
+        self.projector.hide()
+        self.pages.setCurrentWidget(self.home_page)
+
+
+    def make_button(self, text, style, callback):
+        button = localized_widget(QPushButton, text)
+        button.setObjectName(style)
+        button.setMinimumHeight(44)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.clicked.connect(callback)
+        return button

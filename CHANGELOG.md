@@ -1,5 +1,46 @@
 # Version history
 
+## 0.1.0 Alpha 4
+
+### Added
+- Export to PowerPoint (.pptx) and Google Slides, with editable text, pictures, shapes and charts.
+- Import of PowerPoint and Google Slides files from the home screen, the File menu or Ctrl + Shift + O.
+- Charts (column, bar, line, pie, donut) with a data editor, live preview, theme colours, and native PowerPoint export and import.
+- Presentation themes, a Create page with templates and slide layouts, and a chart layout.
+- Smart alignment.
+  - Guides for edges and centres.
+  - Position readout while dragging.
+  - Shift axis lock and Alt to turn snapping off.
+  - Arrow-key nudging.
+  - Aligning a single object to the slide.
+- Touchpad pinch zoom, two-finger pan and swipe paging.
+- Slide in and Typewriter text animations.
+- Live Control audience screen picker.
+  - Detects screens connected or removed during a talk.
+  - Shows real screen names.
+  - Helps with mirrored and wireless displays.
+- Single running copy: launching again brings the open window forward.
+- Unsaved-changes prompt when closing tabs and windows.
+
+### Changed
+- Editor layout: slide list on the left, Properties / Layers inspector on the right, labelled insert bar and status bar with zoom.
+- Live Control fits half or a quarter of the screen and can be moved from any empty part of its title bar or tab row.
+- Redesigned Settings page.
+- Source code split from one `main.py` into the `app` package; `python-pptx` added to the requirements.
+
+### Fixed
+- Unused generated slide images are removed on save.
+- Settings and project files are written atomically.
+- The Shortcuts setting covers arrow keys, B, H and Esc.
+
+## 0.1.0 Alpha 3
+
+In-app updates: **Check for updates** under Help, a background check at startup, and SHA-256-verified installer downloads. Also shape entrance effects, reorganised shape tools and faster tab switching. See the [release page](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-alpha.3).
+
+## 0.1.0 Alpha 2
+
+Live slide navigation and audio controls. See the [release page](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-alpha.2).
+
 ## 0.1.0 Alpha 1
 
 First public alpha release. See the [release page](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-alpha.1) for included features and setup notes.

@@ -24,3 +24,8 @@ SparklePortable/
 assets/images/
 assets/media/
 library/
+assets/audio/
+assets/videos/
+*.spec
+build/
+dist/

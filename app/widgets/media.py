@@ -1,0 +1,497 @@
+"""Video playback, slide music and the presentation playlist."""
+from copy import deepcopy
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QObject, QTimer, QVariantAnimation, Qt, Signal
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QMessageBox,
+    QPushButton,
+    QSizePolicy,
+    QSlider,
+    QStyle,
+    QTextEdit,
+    QToolButton,
+    QVBoxLayout,
+)
+
+from app.core import localized_widget, msg, set_caption
+from app.graphics import motion_item, playback_mode
+from app.widgets.common import LiveIconButton
+
+
+class MotionClip(QObject):
+    frameChanged = Signal()
+    def __init__(self,path,parent,autoplay):
+        super().__init__(parent)
+        self._frame = QPixmap()
+        self.pending_frame = None
+        self.player = self.movie = None
+        if Path(path).suffix.lower()==".gif":
+            from PySide6.QtGui import QMovie
+            self.movie = QMovie(path,parent=self)
+            self.movie.frameChanged.connect(self.gif_frame)
+            self.movie.start()
+        else:
+            from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput,QVideoSink
+            from PySide6.QtCore import QUrl
+            self.player = QMediaPlayer(self)
+            self.audio = QAudioOutput(self)
+            self.sink = QVideoSink(self)
+            self.player.setAudioOutput(self.audio)
+            self.player.setVideoSink(self.sink)
+            self.sink.videoFrameChanged.connect(self.video_frame)
+            self.player.errorOccurred.connect(lambda _,message:parent.failed.emit(message))
+            self.player.setSource(QUrl.fromLocalFile(path))
+            if autoplay:
+                self.player.play()
+
+    def gif_frame(self,*_):
+        self._frame = self.movie.currentPixmap()
+        self.frameChanged.emit()
+
+    def video_frame(self,frame):
+        if frame.isValid():
+            self.pending_frame = frame
+            self.frameChanged.emit()
+
+    @property
+    def frame(self):
+        if self.pending_frame is not None:
+            image = self.pending_frame.toImage()
+            self.pending_frame = None
+            if not image.isNull():
+                self._frame = QPixmap.fromImage(image)
+        return self._frame
+
+    def dispose(self):
+        if self.player:
+            self.player.stop()
+            self.player.setVideoSink(None)
+        if self.movie:
+            self.movie.stop()
+        self.deleteLater()
+
+
+class SlideMotion(QObject):
+    changed = Signal()
+    tracksChanged = Signal()
+    failed = Signal(str)
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.clips = {}
+        self.redraw = QTimer(self)
+        self.redraw.setSingleShot(True)
+        self.redraw.setInterval(33)
+        self.redraw.timeout.connect(self.changed)
+
+    def request_frame(self):
+        if not self.redraw.isActive():
+            self.redraw.start()
+
+    def sync(self,items):
+        paths = {i["path"]:i for i in items if motion_item(i) and not i.get("hidden")}
+        if paths.keys()==self.clips.keys():
+            return
+        for path in list(self.clips):
+            if path not in paths:
+                self.clips.pop(path).dispose()
+        for path in paths:
+            if path not in self.clips:
+                clip = self.clips[path] = MotionClip(path,self,paths[path].get("video_autoplay",True))
+                clip.name = paths[path].get("media_name") or Path(path).stem
+                clip.frameChanged.connect(self.request_frame)
+        self.tracksChanged.emit()
+        self.request_frame()
+
+
+class VideoTransport(QFrame):
+    def __init__(self,motion,canvas=None):
+        super().__init__()
+        self.motion = motion
+        row = QHBoxLayout(self)
+        row.setContentsMargins(8,3,8,3)
+        self.tracks = QComboBox()
+        self.tracks.setMaximumWidth(200)
+        self.play = LiveIconButton("playback",msg("Play / pause video"),self.toggle)
+        self.canvas = canvas
+        self.mode = playback_mode() if canvas else None
+        self.slider = QSlider(Qt.Horizontal)
+        self.clock = QLabel()
+        for control in (self.tracks,self.play,self.slider,self.clock):
+            row.addWidget(control,1 if control is self.slider else 0)
+        if self.mode:
+            row.addWidget(self.mode)
+            self.mode.activated.connect(self.set_start_mode)
+            self.tracks.currentIndexChanged.connect(self.sync_start_mode)
+        self.slider.valueChanged.connect(self.seek)
+        self.tracks.currentIndexChanged.connect(self.refresh)
+        motion.tracksChanged.connect(self.populate)
+        self.poll = QTimer(self)
+        self.poll.setInterval(150)
+        self.poll.timeout.connect(self.refresh)
+        set_caption(self.slider,"setAccessibleName",msg("Video position"))
+        set_caption(self.play,"setAccessibleName",msg("Play / pause video"))
+        set_caption(self.play,"setToolTip",msg("Play / pause video"))
+        self.hide()
+
+    def populate(self):
+        last = self.tracks.currentData()
+        self.tracks.blockSignals(True)
+        self.tracks.clear()
+        for path,clip in self.motion.clips.items():
+            if clip.player:
+                self.tracks.addItem(clip.name,path)
+        self.tracks.setCurrentIndex(max(0,self.tracks.findData(last)))
+        self.tracks.blockSignals(False)
+        self.setVisible(bool(self.tracks.count()))
+        if self.tracks.count():
+            self.poll.start()
+        else:
+            self.poll.stop()
+        self.refresh()
+        self.sync_start_mode()
+
+    def sync_start_mode(self,*_):
+        if self.mode:
+            item = next((i for i in self.canvas.items if i.get("path")==self.tracks.currentData()),{})
+            self.mode.setCurrentIndex(0 if item.get("video_autoplay",True) else 1)
+
+    def set_start_mode(self,index):
+        self.canvas.push_history()
+        for item in self.canvas.items:
+            if item.get("path")==self.tracks.currentData():
+                item["video_autoplay"] = index==0
+
+    def player(self):
+        clip = self.motion.clips.get(self.tracks.currentData())
+        return clip.player if clip else None
+
+    def toggle(self):
+        player = self.player()
+        if player:
+            if player.isPlaying():
+                player.pause()
+            else:
+                if player.duration() and player.position()>=player.duration():
+                    player.setPosition(0)
+                player.play()
+            self.refresh()
+
+    def seek(self,position):
+        player = self.player()
+        if player and player.isSeekable():
+            player.setPosition(position)
+
+    def refresh(self,*_):
+        player = self.player()
+        if not player:
+            return
+        duration,position = player.duration(),player.position()
+        self.slider.blockSignals(True)
+        self.slider.setRange(0,duration)
+        if not self.slider.isSliderDown():
+            self.slider.setValue(position)
+        self.slider.blockSignals(False)
+        self.slider.setEnabled(player.isSeekable())
+        self.play.setChecked(player.isPlaying())
+        def timestamp(ms):
+            seconds = ms//1000
+            return f"{seconds//60}:{seconds%60:02d}"
+        self.clock.setText(f"{timestamp(position)} / {timestamp(duration)}")
+
+
+def music_path(track,folder):
+    source = Path(track["path"])
+    if source.is_absolute():
+        return source
+    if folder is None or len(source.parts)!=2 or source.parts[0]!="audio":
+        raise ValueError("Invalid audio path")
+    return folder/source
+
+
+class SlideMusic(QObject):
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.player = None
+        self.key = None
+
+    def clear(self):
+        from PySide6.QtCore import QUrl
+        if self.player:
+            self.player.stop()
+            self.player.setSource(QUrl())
+        self.key = None
+
+    def enter(self,key,track,folder):
+        if key==self.key:
+            return
+        self.clear()
+        self.key = key
+        if not track or not track.get("path"):
+            return
+        from PySide6.QtCore import QUrl
+        from PySide6.QtMultimedia import QAudioOutput,QMediaPlayer
+        if self.player is None:
+            self.player = QMediaPlayer(self)
+            self.player.playingChanged.connect(self.playingChanged)
+            self.output = QAudioOutput(self)
+            self.player.setAudioOutput(self.output)
+            self.player.errorOccurred.connect(lambda error,message: self.failed.emit(message))
+        self.output.setVolume(max(0,min(100,track.get("volume",70)))/100)
+        self.player.setLoops(-1 if track.get("loop") else 1)
+        self.player.setSource(QUrl.fromLocalFile(str(music_path(track,folder))))
+        if track.get("autoplay",True):
+            self.player.play()
+
+    failed = Signal(str)
+    playingChanged = Signal(bool)
+
+    def toggle(self):
+        if self.player and not self.player.source().isEmpty():
+            if self.player.isPlaying():
+                self.player.pause()
+            else:
+                self.player.play()
+
+
+class SlidePlaylist(QDialog):
+    extensions = {".mp3",".wav",".m4a",".aac",".ogg",".flac",".opus",".wma",".aif",".aiff",".mp4",".webm"}
+
+    def __init__(self, owner, tracks, editable=False, single_track=False):
+        super().__init__(owner, Qt.Window)
+        self.setWindowTitle(msg("Slide music" if single_track else "Presentation music"))
+        self.single_track = single_track
+        self.resize(348,268)
+        self.tracks = deepcopy(tracks)
+        self.owner = owner
+        self.editable = editable
+        layout = QVBoxLayout(self)
+        self.rows = QListWidget()
+        self.rows.addItems([t.get("name",Path(t["path"]).name) for t in self.tracks])
+        layout.addWidget(self.rows)
+        controls = QHBoxLayout()
+        layout.addLayout(controls)
+        def button(label, callback):
+            b = QPushButton(label)
+            b.clicked.connect(callback)
+            controls.addWidget(b)
+            return b
+        if editable:
+            button("+",self.browse).setToolTip(msg("Choose music"))
+            button("−",self.remove).setToolTip(msg("Remove"))
+            button(str(msg("Apply")),self.accept)
+            self.setAcceptDrops(True)
+            self.rows.viewport().setAcceptDrops(False)
+        self.rows.setSelectionMode(QListWidget.SingleSelection)
+        if not editable:
+            self.audio = SlideMusic(self)
+            self.slider = QSlider(Qt.Horizontal)
+            self.slider.setAccessibleName(msg("Seek"))
+            self.slider.setEnabled(False)
+            layout.insertWidget(1,self.slider)
+            self.slider.sliderMoved.connect(self.seek)
+            self.slider.sliderReleased.connect(lambda:self.seek(self.slider.value()))
+            self.play = button("▶",self.toggle)
+            self.play.setAccessibleName(msg("Play / pause"))
+            button("−10 s",lambda:self.seek(max(0,self.slider.value()-10000)))
+            self.time = QLabel("0:00 / 0:00")
+            controls.addWidget(self.time)
+            controls.addStretch()
+            self.rows.itemClicked.connect(lambda item:self.start(self.rows.row(item)))
+            self.rows.itemActivated.connect(lambda item:self.start(self.rows.row(item)))
+            self.audio.failed.connect(lambda error:QMessageBox.warning(self,msg("Slide playlist"),error))
+            self.audio.playingChanged.connect(lambda playing:self.play.setText("Ⅱ" if playing else "▶"))
+            self.finished.connect(lambda _:self.audio.clear())
+        light = owner._theme_is_light
+        bg,card,ink,edge = ("#f6f7f8","#ffffff","#252830","#d9dce1") if light else ("#191b1f","#23262b","#e2e5eb","#373b42")
+        self.setStyleSheet(owner.borderless_buttons(f"QDialog {{background:{bg};}} QListWidget,QPushButton {{background:{card};color:{ink};border:1px solid {edge};border-radius:6px;padding:4px;}} QListWidget::item {{padding:5px;}} QLabel {{color:{ink};}}"))
+
+    def closeEvent(self,event):
+        if not self.editable:
+            self.audio.clear()
+        super().closeEvent(event)
+
+    def seek(self,position):
+        if self.audio.player and self.audio.player.isSeekable():
+            self.audio.player.setPosition(position)
+
+    def refresh_time(self,*_):
+        player = self.audio.player
+        position,duration = player.position(),max(0,player.duration())
+        self.slider.setRange(0,duration)
+        self.slider.setEnabled(player.isSeekable() and duration>0)
+        if not self.slider.isSliderDown():
+            self.slider.setValue(position)
+        def stamp(ms):
+            minutes,seconds = divmod(ms//1000,60)
+            return f"{minutes}:{seconds:02d}"
+        self.time.setText(f"{stamp(position)} / {stamp(duration)}")
+
+    def start(self,index):
+        if not 0 <= index < len(self.tracks):
+            return
+        track = self.tracks[index]
+        key = track["path"]
+        first = self.audio.player is None
+        self.audio.enter(key,{**track,"autoplay":True,"loop":False},self.owner.active_project_path)
+        if first:
+            self.audio.player.positionChanged.connect(self.refresh_time)
+            self.audio.player.durationChanged.connect(self.refresh_time)
+            self.audio.player.seekableChanged.connect(self.refresh_time)
+        self.audio.player.play()
+        self.refresh_time()
+
+    def toggle(self):
+        if self.audio.key is None and self.tracks:
+            index = max(0,self.rows.currentRow())
+            self.rows.setCurrentRow(index)
+            self.start(index)
+        else:
+            self.audio.toggle()
+
+    def append_paths(self,paths):
+        eligible = [p for p in map(Path,paths) if p.is_file() and p.suffix.lower() in self.extensions]
+        if self.single_track and eligible:
+            self.tracks.clear()
+            self.rows.clear()
+            eligible = eligible[:1]
+        for path in eligible:
+            self.tracks.append({"name":path.name,"path":str(path)})
+            self.rows.addItem(path.name)
+
+    def browse(self):
+        pattern = " ".join("*"+s for s in sorted(self.extensions))
+        filters = f"{msg('Audio files')} ({pattern});;{msg('All files')} (*)"
+        if self.single_track:
+            path,_ = QFileDialog.getOpenFileName(self,msg("Choose music"),str(Path.home()/"Downloads"),filters)
+            self.append_paths([path] if path else [])
+        else:
+            paths,_ = QFileDialog.getOpenFileNames(self,msg("Choose music"),str(Path.home()/"Downloads"),filters)
+            self.append_paths(paths)
+
+    def dragEnterEvent(self,event):
+        if self.editable and event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self,event):
+        if self.editable:
+            self.append_paths(url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile())
+            event.acceptProposedAction()
+
+    def remove(self):
+        index = self.rows.currentRow()
+        if index >= 0:
+            del self.tracks[index]
+            self.rows.takeItem(index)
+
+
+class OperatorNote(QTextEdit):
+    def event(self,event):
+        if event.type()==QEvent.ShortcutOverride and (event.text() or event.key() in (Qt.Key_Left,Qt.Key_Right,Qt.Key_PageUp,Qt.Key_PageDown)):
+            event.accept()
+            return True
+        return super().event(event)
+
+
+class StageAudio(QFrame):
+    def __init__(self,window):
+        super().__init__()
+        self.setObjectName("controlDeck")
+        self.audio = SlideMusic(self)
+        self.audio.failed.connect(lambda error:window.statusBar().showMessage(error,8000))
+        self.fade = QVariantAnimation(self)
+        self.fade.valueChanged.connect(lambda value:self.audio.output.setVolume(float(value)))
+        self.fade.finished.connect(self.finish_fade)
+        self.stop_after_fade = False
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12,5,12,5)
+        row.addWidget(localized_widget(QLabel,msg("Stage music")))
+        choose = localized_widget(QPushButton,msg("Choose music"))
+        choose.clicked.connect(self.choose)
+        row.addWidget(choose)
+        self.name = QLabel()
+        self.name.setTextFormat(Qt.PlainText)
+        self.name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        row.addWidget(self.name,1)
+        self.play = QToolButton()
+        self.play.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay))
+        set_caption(self.play,"setToolTip",msg("Play / pause music"))
+        set_caption(self.play,"setAccessibleName",msg("Play / pause music"))
+        self.play.clicked.connect(self.toggle)
+        self.audio.playingChanged.connect(self.reflect_playback,Qt.QueuedConnection)
+        row.addWidget(self.play)
+        self.volume = QSlider(Qt.Horizontal)
+        self.volume.setRange(0,100)
+        self.volume.setValue(70)
+        self.volume.setMaximumWidth(130)
+        set_caption(self.volume,"setAccessibleName",msg("Volume"))
+        self.volume.valueChanged.connect(self.adjust)
+        row.addWidget(self.volume)
+        self.duck = localized_widget(QPushButton,msg("Lower music"))
+        self.duck.setCheckable(True)
+        self.duck.toggled.connect(lambda _:self.ramp(self.level(),650))
+        row.addWidget(self.duck)
+        self.end = localized_widget(QPushButton,msg("Fade out"))
+        self.end.clicked.connect(lambda:self.ramp(0,1500,True))
+        row.addWidget(self.end)
+        self.clear()
+
+    def reflect_playback(self,playing):
+        self.play.setIcon(self.style().standardIcon(QStyle.SP_MediaPause if playing else QStyle.SP_MediaPlay))
+
+    def choose(self):
+        from PySide6.QtCore import QStandardPaths
+        name,_ = QFileDialog.getOpenFileName(self,msg("Choose music"),QStandardPaths.writableLocation(QStandardPaths.DownloadLocation),
+                                              f"{msg('Audio files')} (*.mp3 *.wav *.m4a *.aac *.ogg *.flac *.opus *.wma);;{msg('All files')} (*)")
+        if name:
+            self.load_track(name)
+
+    def load_track(self,path):
+        self.clear()
+        self.audio.enter(path,{"path":str(path),"autoplay":False,"volume":self.volume.value()},None)
+        self.name.setText(Path(path).stem)
+        for control in (self.play,self.volume,self.duck,self.end):
+            control.setEnabled(True)
+
+    def level(self):
+        return self.volume.value()/100 * (0.25 if self.duck.isChecked() else 1)
+
+    def adjust(self,*_):
+        self.fade.stop()
+        if self.audio.player:
+            self.audio.output.setVolume(self.level())
+
+    def toggle(self):
+        self.adjust()
+        self.audio.toggle()
+
+    def ramp(self,target,duration,stop=False):
+        if not self.audio.key:
+            return
+        self.fade.stop()
+        self.stop_after_fade = stop
+        self.fade.setDuration(duration)
+        self.fade.setStartValue(self.audio.output.volume())
+        self.fade.setEndValue(float(target))
+        self.fade.start()
+
+    def finish_fade(self):
+        if self.stop_after_fade:
+            self.audio.player.pause()
+            self.audio.player.setPosition(0)
+
+    def clear(self):
+        self.fade.stop()
+        self.audio.clear()
+        self.duck.setChecked(False)
+        self.name.clear()
+        for control in (self.play,self.volume,self.duck,self.end):
+            control.setEnabled(False)

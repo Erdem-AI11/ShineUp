@@ -1,0 +1,188 @@
+"""Paths, constants, UI language tables and small shared helpers."""
+import os
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QLibraryInfo, QLocale, QRect, QTranslator, Qt
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import QApplication, QMenu
+
+from updater import VERSION
+
+
+# The installed app reads its bundled files (assets) from the PyInstaller folder and keeps
+# the user's settings and presentations in their own app-data folder, since Program Files
+# is read-only. Run from source, everything stays beside main.py.
+APP_DIR = (
+    Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent.parent
+)
+USER_DATA_DIR = (
+    Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ShineUp"
+    if getattr(sys, "frozen", False)
+    else APP_DIR
+)
+IMAGE_DIR = USER_DATA_DIR / "assets" / "images"
+PROJECTS_DIR = USER_DATA_DIR / "projects"
+MEDIA_DIR = USER_DATA_DIR / "assets" / "media"
+SETTINGS_FILE = USER_DATA_DIR / "settings.json"
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".bmp"}
+
+
+LANGUAGE_NAMES = {
+    "tr": "Türkçe", "en": "English", "de": "Deutsch", "fr": "Français",
+    "es": "Español", "it": "Italiano", "pt_BR": "Português (Brasil)", "nl": "Nederlands",
+}
+LANGUAGE_COLUMNS = ("en", "tr", "de", "fr", "es", "it", "pt_BR", "nl")
+LANGUAGE_TABLE = {}
+for _line in (APP_DIR / "assets" / "ui_languages.tsv").read_text(encoding="utf-8-sig").splitlines():
+    if _line:
+        _key, *_translations = _line.split("\t")
+        LANGUAGE_TABLE[_key] = (_key, *_translations)
+
+_language_column = 0
+_qt_translator = None
+
+
+def set_ui_language(code):
+    global _language_column, _qt_translator
+    code = code if code in LANGUAGE_NAMES else "tr"
+    column = LANGUAGE_COLUMNS.index(code)
+    app = QApplication.instance()
+    if getattr(app, "_shine_language", None) == code:
+        return
+    app._shine_language = code
+    _language_column = column
+    QLocale.setDefault(QLocale(code))
+    if _qt_translator:
+        app.removeTranslator(_qt_translator)
+        _qt_translator.deleteLater()
+    _qt_translator = QTranslator(app)
+    folder = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if _qt_translator.load("qtbase_" + code, folder):
+        app.installTranslator(_qt_translator)
+
+
+class UiMessage(str):
+    def __new__(cls, key, values):
+        text = cls.format_message(key, values)
+        obj = super().__new__(cls, text)
+        obj.key, obj.values = key, values
+        return obj
+
+    @staticmethod
+    def format_message(key, values):
+        row = LANGUAGE_TABLE.get(key)
+        pattern = row[_language_column] if row else key
+        if not values:
+            return pattern
+        return pattern.format(*(v.render() if isinstance(v, UiMessage) else v for v in values))
+
+    def render(self):
+        return self.format_message(self.key, self.values)
+
+
+def msg(key, *values):
+    return UiMessage(key, values)
+
+
+def write_text_atomic(path, text, encoding="utf-8"):
+    """Write a whole file so a crash mid-write never leaves it truncated."""
+    from PySide6.QtCore import QSaveFile, QIODevice
+    data = text.encode(encoding)
+    output = QSaveFile(str(path))
+    if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
+        raise OSError(f"{path}: {output.errorString()}")
+
+
+def set_caption(widget, setter, value):
+    bindings = getattr(widget, "_ui_captions", None)
+    if isinstance(value, UiMessage):
+        if bindings is None:
+            bindings = widget._ui_captions = {}
+        bindings[setter] = value
+        value = value.render()
+    elif bindings:
+        bindings.pop(setter, None)
+    getattr(widget, setter)(value)
+
+
+def localized_widget(factory, value, *args):
+    widget = factory(value, *args)
+    if isinstance(value, UiMessage):
+        set_caption(widget, "setText", value)
+    return widget
+
+
+def menu_caption(menu, method, value, *args):
+    item = getattr(menu, method)(value, *args)
+    set_caption(item, "setTitle" if method == "addMenu" else "setText", value)
+    return item
+
+
+def presentation_menu(parent):
+    menu = QMenu(parent)
+    def match_surface():
+        light = getattr(parent.window(), "_theme_is_light", False)
+        surface, ink, edge, hover, muted = (
+            ("#fafafa","#30343a","#d3d6da","#e9ebee","#777c83") if light else
+            ("#202124","#e2e8ee","#3b3e43","#303236","#959aa1")
+        )
+        menu.setStyleSheet(f"QMenu {{background:{surface};color:{ink};border:1px solid {edge};padding:4px;}}"
+                           "QMenu::item {padding:6px 20px;border-radius:4px;}"
+                           f"QMenu::item:selected {{background:{hover};}} QMenu::item:disabled {{color:{muted};}}")
+    menu.aboutToShow.connect(match_surface)
+    return menu
+
+
+def add_choice(combo, key, value):
+    combo.addItem(msg(key), value)
+    combo.setItemData(combo.count() - 1, key, Qt.ItemDataRole.UserRole + 1)
+
+
+RELEASE = VERSION
+BRAND_DIR = APP_DIR / "assets" / "brand"
+
+
+def transparent_brand_region(region):
+    source = QImage(str(BRAND_DIR / "shineup-new.jpg")).copy(region)
+    source = source.convertToFormat(QImage.Format.Format_ARGB32)
+    # The supplied JPEG has a near-black matte. Remove it when drawing
+    # the brand over application surfaces, including antialiased edges.
+    for y in range(source.height()):
+        for x in range(source.width()):
+            color = source.pixelColor(x, y)
+            brightness = max(color.red(), color.green(), color.blue())
+            color.setAlpha(max(0, min(255, round((brightness - 28) * 255 / 42))))
+            source.setPixelColor(x, y, color)
+    return QPixmap.fromImage(source)
+
+
+def brand_logo():
+    app = QApplication.instance()
+    if not hasattr(app, "_brand_logo"):
+        app._brand_logo = transparent_brand_region(QRect(160, 285, 320, 300))
+    return app._brand_logo
+
+def brand_wordmark():
+    app = QApplication.instance()
+    if not hasattr(app, "_brand_wordmark"):
+        app._brand_wordmark = transparent_brand_region(QRect(690, 285, 1030, 300))
+    return app._brand_wordmark
+
+
+SHAPE_EFFECTS = {"fade": "Fade", "rise": "Rise", "grow": "Grow", "slide": "Slide in", "typewriter": "Typewriter"}
+
+
+SHAPES = {"rectangle":"▭", "square":"□", "ellipse":"⬭", "circle":"○", "triangle":"△", "arrow":"➜", "star":"☆"}
+LINES = {"straight":"╱", "elbow":"┐", "curve":"∿", "arrow line":"↗", "double arrow":"↔"}
+PENS = {"pen":"✎", "brush":"✒", "highlighter":"▰", "eraser":"◇"}
+DASHES = {"Solid":Qt.PenStyle.SolidLine, "Dashed":Qt.PenStyle.DashLine, "Dotted":Qt.PenStyle.DotLine}
+
+
+VIDEO_SUFFIXES = {".mp4",".m4v",".mov",".webm",".mkv",".avi",".wmv"}
+MOTION_SUFFIXES = VIDEO_SUFFIXES | {".gif"}
+
+
+LIVE_TAB = "__live_control__"

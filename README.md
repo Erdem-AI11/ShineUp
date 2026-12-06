@@ -8,15 +8,21 @@ Shine Up is a desktop presentation editor and live presentation controller built
 - Add text, shapes, images, GIFs, and video
 - Arrange and group slide objects with layers
 - Add per-slide music and choose playback behavior
+- Charts: column, bar, line, pie and donut
+- Presentation themes, templates and slide layouts
+- Smart alignment guides and touchpad gestures
+- Export to PowerPoint and Google Slides, and import PowerPoint files
 - Preview slides and export a slide as a 1920 × 1080 PNG
-- Control a live presentation across one or more displays
+- Control a live presentation across one or more displays, including TVs and wireless displays
 - Use the interface in eight languages
 
 ## Releases
 
-Download `ShineUp-Setup-0.1.0-alpha.3-x64.exe` from the [Alpha 3 release](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-alpha.3) and follow the setup steps. The installer can add a Start menu shortcut and, if selected, a desktop shortcut.
+Download `ShineUp-Setup-0.1.0-alpha.4-x64.exe` from the [Alpha 4 release](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-alpha.4) and follow the setup steps. The installer can add a Start menu shortcut and, if selected, a desktop shortcut.
 
-Alpha 3 adds **Check for updates** to the Shine Up logo menu under Help. Installed builds also check in the background at startup. Updates download after confirmation, verify the installer checksum, back up open presentation tabs, and request permission before closing the app for installation. Earlier builds need this installer once to gain the updater.
+Alpha 4 adds PowerPoint and Google Slides export and import, charts, themes, smart alignment and a more flexible Live Control. See [CHANGELOG.md](CHANGELOG.md) for details.
+
+Since Alpha 3, Shine Up has **Check for updates** in the Shine Up logo menu under Help. Installed builds also check in the background at startup. Updates download after confirmation, verify the installer checksum, back up open presentation tabs, and request permission before closing the app for installation. Earlier builds need this installer once to gain the updater.
 
 The project is in alpha. GitHub also provides source-code ZIP files for each release. The installer keeps user settings and presentations in the current Windows user's local app data folder.
 
@@ -24,16 +30,16 @@ The project is in alpha. GitHub also provides source-code ZIP files for each rel
 
 - Windows 10 or later
 - Python 3.11 or later
-- PySide6
+- PySide6 and python-pptx (see `requirements.txt`)
 
 ## Run from source
 
 1. Install Python 3.11 or later.
 2. Open a terminal in the project folder.
-3. Install the application dependency:
+3. Install the application dependencies:
 
    ```powershell
-   py -m pip install PySide6
+   py -m pip install -r requirements.txt
    ```
 
 4. Start Shine Up:

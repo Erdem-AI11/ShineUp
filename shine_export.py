@@ -1,0 +1,252 @@
+"""Write Shine Up editor pages to a PowerPoint (.pptx) file.
+
+Google Slides opens .pptx files directly, so the same file serves both.
+The editor canvas is 960x540 units and the slide is 960x540 pt, so one
+canvas unit maps to one point (12700 EMU) and font pixel sizes map to points.
+"""
+import base64
+import io
+from pathlib import Path
+
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QColor, QImage
+
+EMU = 12700  # one canvas unit
+NATIVE_SHAPES = {"rectangle": "RECTANGLE", "square": "RECTANGLE", "ellipse": "OVAL", "circle": "OVAL",
+                 "triangle": "ISOSCELES_TRIANGLE", "arrow": "RIGHT_ARROW", "star": "STAR_5_POINT"}
+PPTX_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp"}
+VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".gif"}
+
+
+def _emu(value):
+    return int(round(float(value) * EMU))
+
+
+def _rgb(color):
+    from pptx.dml.color import RGBColor
+    color = QColor(color)
+    return RGBColor(color.red(), color.green(), color.blue())
+
+
+def _png_bytes(image):
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not image.save(buffer, "PNG"):
+        raise OSError("PNG")
+    return bytes(buffer.data())
+
+
+def _image_stream(item):
+    """Bytes of a plain image item in a format PowerPoint accepts, or None."""
+    path = Path(item.get("path", ""))
+    if item.get("fit_video") or path.suffix.lower() in VIDEO_SUFFIXES:
+        poster = item.get("poster")
+        return base64.b64decode(poster) if poster else None
+    if item.get("poster"):
+        return base64.b64decode(item["poster"])
+    if not path.is_file():
+        return None
+    if path.suffix.lower() in PPTX_IMAGE_SUFFIXES:
+        return path.read_bytes()
+    image = QImage(str(path))
+    return None if image.isNull() else _png_bytes(image)
+
+
+def _style_run(run, item, size):
+    from pptx.oxml.ns import qn
+    from pptx.util import Pt
+    font = run.font
+    font.name = item.get("font_family") or "Segoe UI"
+    font.size = Pt(max(1, size))
+    font.bold = int(item.get("font_weight", 400)) + (300 if item.get("bold") else 0) >= 600
+    font.italic = bool(item.get("italic"))
+    font.underline = bool(item.get("underline"))
+    font.color.rgb = _rgb(item.get("color", "#ffffff"))
+    props = run._r.get_or_add_rPr()
+    if item.get("strikeout"):
+        props.set("strike", "sngStrike")
+    if item.get("letter_spacing"):
+        props.set("spc", str(int(round(float(item["letter_spacing"]) * 100))))
+    width = float(item.get("outline_width", 0) or 0)
+    if width > 0:
+        outline = props.makeelement(qn("a:ln"), {"w": str(_emu(width))})
+        fill = outline.makeelement(qn("a:solidFill"), {})
+        color = QColor(item.get("outline_color", "#59356c"))
+        fill.append(fill.makeelement(qn("a:srgbClr"), {"val": color.name()[1:].upper()}))
+        outline.append(fill)
+        props.insert(0, outline)
+
+
+def _fill_text(frame, item, size, alignment):
+    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    frame.word_wrap = True
+    frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+    frame.vertical_anchor = MSO_ANCHOR.TOP
+    align = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}.get(alignment, PP_ALIGN.LEFT)
+    for number, line in enumerate(str(item.get("text", "")).split("\n")):
+        paragraph = frame.paragraphs[0] if number == 0 else frame.add_paragraph()
+        paragraph.alignment = align
+        run = paragraph.add_run()
+        run.text = line
+        _style_run(run, item, size)
+
+
+def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
+    """A native, editable PowerPoint chart with the item's data, colours and text style."""
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
+    from pptx.util import Pt
+    from app.charts import chart_colors, clean_values
+
+    labels, series = clean_values(item)
+    kind = item.get("chart", "column")
+    pie = kind in ("pie", "donut")
+    if pie:
+        series = series[:1]
+    if not labels or not series:
+        return False
+    data = CategoryChartData()
+    data.categories = labels
+    for entry in series:
+        data.add_series(entry["name"] or " ", entry["values"])
+    chart_type = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+                  "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE,
+                  "donut": XL_CHART_TYPE.DOUGHNUT}[kind]
+    chart = slide.shapes.add_chart(chart_type, _emu(x), _emu(y), _emu(w), _emu(h), data).chart
+    ink = _rgb(item.get("color", "#4A515B"))
+    colors = chart_colors(item)
+    size = float(item.get("font", 16))
+    chart.font.size = Pt(max(6, size * 0.86))
+    chart.font.name = item.get("font_family") or "Segoe UI"
+    chart.font.color.rgb = ink
+    chart.has_title = False
+    chart.has_legend = bool(item.get("show_legend", True)) and (pie or len(series) > 1)
+    if chart.has_legend:
+        chart.legend.position = XL_LEGEND_POSITION.RIGHT if pie and w > h * 1.25 else XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+    plot = chart.plots[0]
+    if kind == "bar":
+        # PowerPoint lists bar categories bottom-up; Shine Up draws them top-down.
+        chart.category_axis.reverse_order = True
+        # Keep the number axis labels at the bottom once the categories are reversed.
+        chart.value_axis.tick_label_position = XL_TICK_LABEL_POSITION.HIGH
+    if pie:
+        plot.vary_by_categories = True
+        for index, point in enumerate(plot.series[0].points):
+            point.format.fill.solid()
+            point.format.fill.fore_color.rgb = _rgb(colors[index % len(colors)])
+    else:
+        if kind != "line":
+            plot.gap_width = 40
+            plot.overlap = -6
+        for index, entry in enumerate(plot.series):
+            color = _rgb(colors[index % len(colors)])
+            if kind == "line":
+                entry.smooth = False
+                entry.format.line.color.rgb = color
+                entry.format.line.width = Pt(max(2.0, size * 0.19))
+                entry.marker.style = XL_MARKER_STYLE.CIRCLE
+                entry.marker.format.fill.solid()
+                entry.marker.format.fill.fore_color.rgb = _rgb("#FFFFFF")
+                entry.marker.format.line.color.rgb = color
+            else:
+                entry.invert_if_negative = False
+                entry.format.fill.solid()
+                entry.format.fill.fore_color.rgb = color
+        # Faint grid: the text colour mixed into the slide background, as on the canvas.
+        text, back = QColor(item.get("color", "#4A515B")), QColor(background)
+        mix = QColor(*(round(a * 0.18 + b * 0.82) for a, b in zip(text.getRgb()[:3], back.getRgb()[:3])))
+        grid = chart.value_axis.major_gridlines.format.line
+        grid.color.rgb = _rgb(mix)
+        chart.value_axis.format.line.fill.background()
+        chart.category_axis.format.line.color.rgb = ink
+    if item.get("show_values", True):
+        plot.has_data_labels = True
+        labels_format = plot.data_labels
+        labels_format.font.size = Pt(max(6, size * 0.8))
+        if pie:
+            labels_format.show_percentage = True
+            labels_format.show_value = False
+            labels_format.number_format = "0%"
+            labels_format.number_format_is_linked = False
+            labels_format.font.color.rgb = _rgb("#FFFFFF")
+            labels_format.font.bold = True
+    return True
+
+
+def write_presentation(path, pages, render_item, shape_caption):
+    """Save pages as .pptx.
+
+    render_item(item) -> (png_bytes, x, y, w, h) draws one item on a transparent
+    background; used for anything PowerPoint cannot hold as an editable object.
+    shape_caption(item) -> (font_size, color) for text inside a shape.
+    Returns the number of items that were exported as pictures.
+    """
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import MSO_ANCHOR
+
+    deck = Presentation()
+    deck.slide_width, deck.slide_height = _emu(960), _emu(540)
+    blank = deck.slide_layouts[6]
+    pictures = 0
+
+    def add_picture(slide, data, x, y, w, h):
+        slide.shapes.add_picture(io.BytesIO(data), _emu(x), _emu(y), _emu(w), _emu(h))
+
+    def add_raster(slide, item):
+        nonlocal pictures
+        data, x, y, w, h = render_item(item)
+        if data:
+            add_picture(slide, data, x, y, w, h)
+            pictures += 1
+
+    for page in pages:
+        slide = deck.slides.add_slide(blank)
+        fill = slide.background.fill
+        fill.solid()
+        fill.fore_color.rgb = _rgb(page.get("background", "#ffffff"))
+        if page.get("background_image"):
+            add_picture(slide, base64.b64decode(page["background_image"]), 0, 0, 960, 540)
+        if page.get("skipped"):
+            slide._element.set("show", "0")
+        if page.get("speaker_notes"):
+            slide.notes_slide.notes_text_frame.text = str(page["speaker_notes"])
+
+        for item in page.get("items", []):
+            kind = item.get("type", "text")
+            x, y, w, h = (float(item.get(k, 0)) for k in ("x", "y", "w", "h"))
+            w, h = max(1.0, w), max(1.0, h)
+            translucent = int(item.get("opacity", 100)) < 100
+            if kind == "text" and not translucent:
+                box = slide.shapes.add_textbox(_emu(x), _emu(y), _emu(w), _emu(h))
+                alignment = item.get("alignment", "center")
+                _fill_text(box.text_frame, item, item.get("font", 36), "center" if alignment == "auto" else alignment)
+            elif kind == "image" and not translucent and not item.get("image_colors"):
+                data = _image_stream(item)
+                if data:
+                    add_picture(slide, data, x, y, w, h)
+                else:
+                    add_raster(slide, item)
+            elif kind == "chart" and not translucent:
+                try:
+                    exported = _add_chart(slide, item, x, y, w, h, page.get("background", "#FFFFFF"))
+                except Exception:
+                    exported = False
+                if not exported:
+                    add_raster(slide, item)
+            elif kind == "shape" and not translucent and item.get("shape") in NATIVE_SHAPES:
+                shape = slide.shapes.add_shape(getattr(MSO_SHAPE, NATIVE_SHAPES[item["shape"]]),
+                                               _emu(x), _emu(y), _emu(w), _emu(h))
+                shape.fill.solid()
+                shape.fill.fore_color.rgb = _rgb(item.get("color", "#438de0"))
+                shape.line.fill.background()
+                shape.shadow.inherit = False
+                if item.get("text"):
+                    size, color = shape_caption(item)
+                    _fill_text(shape.text_frame, {**item, "color": color}, size, "center")
+                    shape.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+            else:
+                add_raster(slide, item)
+    deck.save(str(path))
+    return pictures

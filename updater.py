@@ -14,7 +14,7 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "0.1.0-alpha.3"
+VERSION = "0.1.0-alpha.4"
 
 
 def version_key(value):
@@ -207,6 +207,8 @@ class UpdateController:
             arguments = subprocess.list2cmdline([
                 "/DIR=" + str(Path(sys.executable).parent), "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
             os.startfile(str(self.installer), operation="runas", arguments=arguments)
+            # Windows skip their unsaved-changes prompt; the backups above cover open work.
+            QApplication.instance().setProperty("shineup_installing", True)
             QApplication.quit()
         except Exception:
             self.error()

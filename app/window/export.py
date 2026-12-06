@@ -1,0 +1,138 @@
+"""PowerPoint / Google Slides / PNG export and the editor header actions."""
+import re
+from pathlib import Path
+
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QCursor, QImage, QPainter
+from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+from app.core import menu_caption, msg, presentation_menu
+from app.graphics import studio_action_icon
+
+
+class ExportMixin:
+    def export_slide(self):
+        self.slide_canvas.finish_inline_edit()
+        name, _ = QFileDialog.getSaveFileName(self, msg("Export"), str(Path.home() / "slide.png"),
+                                                msg("{0} (*.png)", msg("PNG image")))
+        if name:
+            from PySide6.QtCore import QSaveFile, QIODevice
+            path = Path(name)
+            output = QSaveFile(str(path if path.suffix.lower() == ".png" else path.with_suffix(".png")))
+            if (not output.open(QIODevice.OpenModeFlag.WriteOnly)
+                    or not self.create_slide_image(1920, 1080).save(output, "PNG")
+                    or not output.commit()):
+                QMessageBox.warning(self, msg("Save error"), output.errorString())
+
+    def export_item_png(self, item, scale=2.0):
+        """Draw one slide item alone on a transparent image for PowerPoint."""
+        pad = float(item.get("thickness", 3)) + float(item.get("outline_width", 0) or 0) + 4
+        if item.get("type") == "text":
+            pad = max(pad, 8)
+        rect = QRectF(item["x"], item["y"], item["w"], item["h"]).adjusted(-pad, -pad, pad, pad)
+        rect = rect.intersected(QRectF(0, 0, 960, 540))
+        if rect.isEmpty():
+            return None, 0, 0, 0, 0
+        image = QImage(max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale)),
+                       QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        renderer = self.page_renderer
+        saved = renderer.items, renderer.background, renderer.background_image
+        try:
+            renderer.items, renderer.background, renderer.background_image = [item], QColor(0, 0, 0, 0), ""
+            painter = QPainter(image)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+            painter.scale(scale, scale)
+            painter.translate(-rect.x(), -rect.y())
+            renderer.draw_scene(painter, False)
+            painter.end()
+        finally:
+            renderer.items, renderer.background, renderer.background_image = saved
+        from PySide6.QtCore import QBuffer, QIODevice
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        return bytes(buffer.data()), rect.x(), rect.y(), rect.width(), rect.height()
+
+    def export_shape_caption(self, item):
+        caption, _layout = self.page_renderer.shape_caption(item)
+        return caption["font"], caption["color"]
+
+    def export_presentation(self, google=False):
+        import os
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        self.slide_canvas.finish_inline_edit()
+        title = self.workspace_tabs.tabText(self.workspace_tabs.currentIndex()) or "Shine Up"
+        safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title).strip(". ") or "Shine Up"
+        caption = msg("Export to Google Slides") if google else msg("Export to PowerPoint")
+        name, _ = QFileDialog.getSaveFileName(self, caption, str(Path.home() / "Documents" / f"{safe}.pptx"),
+                                              "PowerPoint (*.pptx)")
+        if not name:
+            return
+        path = Path(name) if name.lower().endswith(".pptx") else Path(name + ".pptx")
+        self.show_menu_loading("Exporting presentation")
+        try:
+            from shine_export import write_presentation
+            pages = self.capture_design_page()
+            temporary = path.with_name(path.name + ".part")
+            write_presentation(temporary, pages, self.export_item_png, self.export_shape_caption)
+            os.replace(temporary, path)
+        except Exception as error:
+            self.hide_menu_loading()
+            QMessageBox.warning(self, msg("Save error"), str(error))
+            return
+        self.hide_menu_loading()
+        box = QMessageBox(QMessageBox.Icon.Information, caption, msg("Presentation exported."), QMessageBox.StandardButton.Ok, self)
+        box.setInformativeText(str(path))
+        reveal = box.addButton(msg("Show in folder"), QMessageBox.ButtonRole.ActionRole)
+        google_button = None
+        if google:
+            box.setInformativeText(str(path) + "\n\n" + str(msg(
+                "In Google Slides, choose File > Import slides, or upload the file to Google Drive and open it with Google Slides.")))
+            google_button = box.addButton(msg("Open Google Slides"), QMessageBox.ButtonRole.ActionRole)
+        box.exec()
+        clicked = box.clickedButton()
+        box.deleteLater()
+        if clicked is reveal:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+        elif google_button is not None and clicked is google_button:
+            QDesktopServices.openUrl(QUrl("https://docs.google.com/presentation/"))
+
+    def style_header_actions(self, light=None):
+        """Theme the editor's Save and Export buttons to match the window chrome."""
+        if light is None:
+            light = getattr(self, "_theme_is_light", False)
+        ink = "#2b2e34" if light else "#e4e6eb"
+        chip, chip_hover, chip_down = (("#eceef1", "#e1e4e8", "#d5d8dd") if light
+                                       else ("#26282e", "#30323a", "#393b44"))
+        self.project_save_button.setStyleSheet(f"""
+            QPushButton {{background:{chip};color:{ink};border:0;border-radius:8px;padding:0 13px;
+                          font:600 13px "Segoe UI";}}
+            QPushButton:hover {{background:{chip_hover};}}
+            QPushButton:pressed {{background:{chip_down};}}
+        """)
+        self.export_button.setStyleSheet("""
+            QPushButton {background:rgb(100,76,136);color:#f4f1f8;border:0;border-radius:8px;padding:0 13px;
+                         font:600 13px "Segoe UI";}
+            QPushButton:hover {background:rgb(113,85,151);}
+            QPushButton:pressed {background:rgb(86,65,117);}
+        """)
+        for button in (self.project_save_button, self.export_button):
+            button.setProperty("_sparkleAppliedStyleSheet", button.styleSheet())
+            button.setProperty("_sparkleBaseStyleSheet", button.styleSheet())
+        if not self.save_feedback_timer.isActive():
+            self.project_save_button.setIcon(studio_action_icon("save", ink))
+        self.export_button.setIcon(studio_action_icon("export", "#f4f1f8"))
+
+    def show_export_menu(self, anchor=None):
+        menu = presentation_menu(self)
+        menu_caption(menu, "addAction", msg("Export to PowerPoint")).triggered.connect(lambda: self.export_presentation(False))
+        menu_caption(menu, "addAction", msg("Export to Google Slides")).triggered.connect(lambda: self.export_presentation(True))
+        menu_caption(menu, "addAction", msg("This slide as image (PNG)")).triggered.connect(self.export_slide)
+        menu.addSeparator()
+        menu_caption(menu, "addAction", msg("Import PowerPoint or Google Slides")).triggered.connect(self.import_presentation)
+        anchor = anchor or self.export_button
+        menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()) if anchor.isVisible() else QCursor.pos())
+        menu.deleteLater()

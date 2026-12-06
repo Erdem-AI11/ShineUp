@@ -1,0 +1,548 @@
+"""Drawing helpers: vector shapes, ink paths, icons and text styling."""
+import math
+from functools import lru_cache
+from pathlib import Path
+
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, Qt
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPainterPathStroker,
+    QPen,
+    QPixmap,
+    QRadialGradient,
+    QTransform,
+)
+from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QLabel
+
+from app.core import LINES, MOTION_SUFFIXES, PENS, SHAPE_EFFECTS, msg, set_caption
+
+
+def paint_flat_logo(painter, pixmap, rect):
+    if pixmap.isNull():
+        return
+    shadow_rect = QRectF(
+        rect.left() + rect.width() * 0.16,
+        rect.bottom() + rect.height() * 0.035,
+        rect.width() * 0.68,
+        rect.height() * 0.14,
+    )
+    shadow = QRadialGradient(shadow_rect.center(), shadow_rect.width() * 0.5)
+    shadow.setColorAt(0.0, QColor(0, 0, 0, 48))
+    shadow.setColorAt(0.65, QColor(0, 0, 0, 18))
+    shadow.setColorAt(1.0, QColor(0, 0, 0, 0))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(shadow)
+    painter.drawEllipse(shadow_rect)
+    painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
+
+
+def animated_shape(item):
+    return item.get("entry_effect") in SHAPE_EFFECTS
+
+def line_nodes(item):
+    kind = item["shape"]
+    nodes = item.get("nodes")
+    if nodes is None:
+        if kind == "curve":
+            original = QPainterPath(QPointF(0,1))
+            original.cubicTo(.25,-.2,.75,1.2,1,0)
+            nodes = [original.pointAtPercent(t).toTuple() for t in (0,.25,.5,.75,1)]
+        elif kind == "elbow":
+            nodes = [(0,1),(.5,1),(.5,0),(1,0)]
+        else:
+            nodes = [(0,1),(1,0)]
+    return [QPointF(item["x"]+x*item["w"],item["y"]+y*item["h"]) for x,y in nodes]
+
+
+def store_line_nodes(item, points):
+    xs,ys = zip(*(p.toTuple() for p in points))
+    x,y = min(xs),min(ys)
+    w,h = max(1,max(xs)-x),max(1,max(ys)-y)
+    item.update(x=x,y=y,w=w,h=h,nodes=[((px-x)/w,(py-y)/h) for px,py in zip(xs,ys)])
+
+
+def curve_tangents(points):
+    tangents = []
+    for i in range(5):
+        if i==0:
+            tangent = (-11*points[0]+18*points[1]-9*points[2]+2*points[3])/6
+        elif i==4:
+            tangent = (11*points[4]-18*points[3]+9*points[2]-2*points[1])/6
+        else:
+            tangent = (points[i+1]-points[i-1])/2
+            tangent -= (points[3]-3*points[2]+3*points[1]-points[0])/6 if i<3 else (points[4]-3*points[3]+3*points[2]-points[1])/6
+        tangents.append(tangent)
+    return tangents
+
+
+def line_path(item):
+    points = line_nodes(item)
+    kind = item["shape"]
+    path = QPainterPath(points[0])
+    if kind == "curve":
+        if len(points)==5:
+            saved = item.get("tangents")
+            tangents = ([QPointF(x*item["w"],y*item["h"]) for x,y in saved]
+                        if saved else curve_tangents(points))
+            for i,(a,b) in enumerate(zip(points,points[1:])):
+                path.cubicTo(a+tangents[i]/3,b-tangents[i+1]/3,b)
+    else:
+        for point in points[1:]:
+            path.lineTo(point)
+    if kind in ("arrow line","double arrow"):
+        tips = [(points[-1],points[-2])]
+        if kind=="double arrow":
+            tips.append((points[0],points[1]))
+        for tip,base in tips:
+            angle = math.atan2(base.y()-tip.y(),base.x()-tip.x())
+            for offset in (-.5,.5):
+                path.moveTo(tip)
+                path.lineTo(tip+QPointF(14*math.cos(angle+offset),14*math.sin(angle+offset)))
+    return path
+
+
+def append_ink_segment(path, previous, current):
+    path.quadTo(previous,(previous+current)/2)
+
+
+def ink_path(points):
+    previous = QPointF(*points[0])
+    path = QPainterPath(previous)
+    for point in points[1:]:
+        current = QPointF(*point)
+        append_ink_segment(path,previous,current)
+        previous = current
+    path.lineTo(previous)
+    return path
+
+
+def vector_path(item):
+    if item.get("type")=="line":
+        return line_path(item)
+
+    kind = item.get("shape", "rectangle")
+    path = QPainterPath()
+    if item.get("type") == "stroke":
+        points = item["points"]
+        if item.get("smooth"):
+            path = ink_path(points)
+            points = []
+    elif kind in ("circle", "ellipse"):
+        path.addEllipse(QRectF(0, 0, 1, 1))
+        points = []
+    elif kind in ("rectangle", "square"):
+        path.addRect(QRectF(0, 0, 1, 1))
+        points = []
+    elif kind == "curve":
+        path.moveTo(0, 1)
+        path.cubicTo(.25, -.2, .75, 1.2, 1, 0)
+        points = []
+    elif kind == "star":
+        points = [(.5 + (.5 if i%2==0 else .22)*math.sin(i*math.pi/5),
+                   .5 - (.5 if i%2==0 else .22)*math.cos(i*math.pi/5)) for i in range(10)]
+    else:
+        points = {"triangle":[(.5,0),(1,1),(0,1)],
+                  "arrow":[(0,.3),(.6,.3),(.6,0),(1,.5),(.6,1),(.6,.7),(0,.7)],
+                  "elbow":[(0,1),(.5,1),(.5,0),(1,0)]}.get(kind, [(0,1),(1,0)])
+    if points:
+        path.moveTo(*points[0])
+        for point in points[1:]:
+            path.lineTo(*point)
+        if item.get("type") == "shape":
+            path.closeSubpath()
+    transform = QTransform()
+    transform.translate(item["x"], item["y"])
+    transform.scale(item["w"], item["h"])
+    path = transform.map(path)
+    return path
+
+@lru_cache(maxsize=6)
+def recolored_pixmap(pixmap,changes,source_key):
+    from array import array
+    img = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    lookup = {int(src[1:],16):int(dst[1:],16) for src,dst in changes}
+    pixels = memoryview(img.bits()).cast("I")
+    pixels[:] = memoryview(array("I",((v & 0xff000000) | lookup.get(v & 0xffffff,v & 0xffffff) for v in pixels)))
+    return QPixmap.fromImage(img)
+
+
+@lru_cache(maxsize=20)
+def artwork_palette(pixmap,source_key):
+    from collections import Counter
+    img = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    colors = Counter()
+    for v in memoryview(img.constBits()).cast("I"):
+        if v>>24:
+            colors[v & 0xffffff] += 1
+            if len(colors)>512:
+                sample = img.scaled(160,160,Qt.KeepAspectRatio,Qt.FastTransformation)
+                colors = Counter(v & 0xffffff for v in memoryview(sample.constBits()).cast("I") if v>>24)
+                break
+    return tuple(f"#{rgb:06x}" for rgb,_ in colors.most_common(512))
+
+
+def studio_action_icon(kind, color):
+    """Thin line icons for the editor's Save / Export buttons."""
+    from PySide6.QtGui import QPolygonF
+    ratio = 2
+    pixmap = QPixmap(16 * ratio, 16 * ratio)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor(color), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    if kind == "save":
+        painter.drawRoundedRect(QRectF(2.5, 2.5, 11, 11), 2, 2)
+        painter.drawRect(QRectF(5, 2.5, 6, 3.5))
+        painter.drawRoundedRect(QRectF(5, 9, 6, 4.5), 1, 1)
+    elif kind == "check":
+        painter.drawPolyline(QPolygonF([QPointF(3, 8.5), QPointF(6.5, 12), QPointF(13, 4.5)]))
+    else:
+        painter.drawLine(QPointF(8, 10), QPointF(8, 2.5))
+        painter.drawPolyline(QPolygonF([QPointF(5, 5.5), QPointF(8, 2.5), QPointF(11, 5.5)]))
+        painter.drawPolyline(QPolygonF([QPointF(2.5, 9.5), QPointF(2.5, 13.5), QPointF(13.5, 13.5), QPointF(13.5, 9.5)]))
+    painter.end()
+    return QIcon(pixmap)
+
+
+def page_tool_icon(index, color="#f6efff"):
+    pix = QPixmap(48,48)
+    pix.fill(Qt.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(2,2)
+    p.setPen(QPen(QColor(color),1.65,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+    if index==0:
+        p.drawRoundedRect(QRectF(3,4,18,16),2,2)
+        p.drawLine(3,9,21,9)
+        p.drawLine(10,9,10,20)
+    elif index==1:
+        for x in (2,13): p.drawRoundedRect(QRectF(x,5,9,14),1.5,1.5)
+    elif index==2:
+        p.drawArc(QRectF(4,4,16,16),98*16,-315*16)
+        p.drawLine(3,4,3,9)
+        p.drawLine(3,9,8,8)
+        p.drawLine(12,7,12,12)
+        p.drawLine(12,12,15,14)
+    elif index==3:
+        p.drawEllipse(QRectF(3,3,11,11))
+        p.drawLine(13,13,20,20)
+        p.drawLine(3,19,10,19)
+        p.drawLine(8,17,10,19)
+    elif index==6:
+        p.drawRoundedRect(QRectF(2.5,4,19,16),2,2)
+        p.drawLine(7,8,17,8)
+        p.drawLine(12,8,12,16)
+        p.drawLine(9,16,15,16)
+    elif index==5:
+        p.drawLine(9,17,9,6)
+        p.drawLine(9,6,19,4)
+        p.drawLine(19,4,19,15)
+        p.setBrush(p.pen().color())
+        p.drawEllipse(QRectF(4,15,5,4))
+        p.drawEllipse(QRectF(14,13,5,4))
+    else:
+        p.drawRoundedRect(QRectF(4,3,16,18),2,2)
+        p.drawLine(7,12,11,16)
+        p.drawLine(11,16,17,8)
+    p.end()
+    return QIcon(pix)
+
+
+def music_action_icon(kind,color="#dce0e6"):
+    pix = QPixmap(48,48)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.scale(2,2)
+    painter.setPen(QPen(QColor(color),1.7,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+    if kind=="playlist":
+        for y in (5,10,15):
+            painter.drawLine(3,y,12,y)
+        painter.drawLine(18,7,18,18)
+        painter.drawLine(18,7,22,6)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(QRectF(14,17,4,3))
+    else:
+        painter.drawRoundedRect(QRectF(2,3,20,17),2,2)
+        painter.drawLine(14,7,14,15)
+        painter.drawLine(14,7,18,6)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(QRectF(10,14,4,3))
+    painter.end()
+    return QIcon(pix)
+
+
+def workshop_icon(kind, color="#f6f5fc"):
+    pix = QPixmap(64,64)
+    pix.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(2,2)
+    outline = QColor(color)
+    painter.setPen(QPen(outline,1.6,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+    if kind in PENS:
+        profiles = {
+            "pen": [(5,26),(7,19),(21,5),(27,11),(13,25),(5,26)],
+            "brush":[(7,23),(12,16),(24,4),(27,6),(18,20),(13,24),(7,23)],
+            "highlighter":[(4,25),(9,19),(10,16),(20,5),(27,12),(17,23),(14,23),(10,27)],
+            "eraser":[(5,19),(17,6),(21,6),(28,13),(16,26),(12,26),(5,20)]}
+        points = profiles[kind]
+        path = QPainterPath(QPointF(*points[0]))
+        for point in points[1:]:
+            path.lineTo(*point)
+        path.closeSubpath()
+        painter.setBrush(QColor({"pen":"#80afdf","brush":"#b798e2","highlighter":"#f2d75d","eraser":"#ec9cb2"}[kind]))
+        painter.drawPath(path)
+        if kind=="eraser":
+            painter.drawLine(12,13,21,21)
+            painter.drawLine(18,27,28,27)
+        elif kind=="brush":
+            tip = QPainterPath(QPointF(13,21))
+            tip.cubicTo(14,29,6,29,3,28)
+            tip.cubicTo(8,27,5,20,13,21)
+            painter.fillPath(tip,outline)
+        elif kind=="pen":
+            painter.drawLine(8,19,13,24)
+        else:
+            painter.setPen(QPen(QColor("#ffe050"),2.5))
+            painter.drawLine(3,29,19,29)
+    else:
+        item = {"type":"line" if kind in LINES else "shape","shape":kind,
+                "x":5,"y":6,"w":22,"h":22 if kind in ("circle","square","star") else 19}
+        painter.drawPath(vector_path(item))
+    painter.end()
+    return QIcon(pix)
+
+
+def vector_hit(item, x, y, tolerance=8):
+    path = vector_path(item)
+    if item["type"] == "shape":
+        return path.contains(QPointF(x,y))
+    stroker = QPainterPathStroker()
+    stroker.setWidth(item.get("thickness", 3) + tolerance)
+    return stroker.createStroke(path).contains(QPointF(x,y))
+
+
+def motion_item(item):
+    return item.get("type")=="image" and Path(item.get("path","")).suffix.lower() in MOTION_SUFFIXES
+
+
+def playback_mode():
+    combo = QComboBox()
+    for key in ("Start automatically","Start manually"):
+        combo.addItem(msg(key))
+        combo.setItemData(combo.count()-1,key,Qt.UserRole+1)
+    set_caption(combo,"setAccessibleName",msg("Playback start"))
+    set_caption(combo,"setToolTip",msg("Playback start"))
+    return combo
+
+
+def text_weight(item):
+    base = int(item.get("font_weight",400))
+    return QFont.Weight(max(1,min(1000,base+(300 if item.get("bold") else 0))))
+
+
+def glyph_outline(item,scale=1.0,alpha=1.0):
+    width = item.get("outline_width",0)*scale
+    if width<=0:
+        return QPen(Qt.NoPen)
+    color = QColor(item.get("outline_color","#59356c"))
+    color.setAlphaF(alpha)
+    return QPen(color,width,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin)
+
+
+def resolved_text_alignment(item):
+    alignment = item.get("alignment", "center")
+    if alignment == "auto":
+        return "center"
+    return alignment
+
+
+def transition_overlay(widget, style):
+    previous = getattr(widget,"_transition_layer",None)
+    if previous:
+        previous.hide()
+        previous.deleteLater()
+        widget._transition_layer = None
+    if style not in ("fade","slide") or not widget.isVisible():
+        return
+    old = widget.grab()
+    layer = QLabel(widget)
+    layer.setAttribute(Qt.WA_TransparentForMouseEvents)
+    layer.setPixmap(old)
+    layer.setGeometry(widget.rect())
+    widget._transition_layer = layer
+    layer.show()
+    if style == "fade":
+        effect = QGraphicsOpacityEffect(layer)
+        layer.setGraphicsEffect(effect)
+        animation = QPropertyAnimation(effect,b"opacity",layer)
+        animation.setStartValue(1.0)
+        animation.setEndValue(0.0)
+    else:
+        animation = QPropertyAnimation(layer,b"pos",layer)
+        animation.setStartValue(QPoint())
+        animation.setEndValue(QPoint(-widget.width(),0))
+    animation.setDuration(320)
+    animation.setEasingCurve(QEasingCurve.OutCubic)
+    def finish():
+        if widget._transition_layer is layer:
+            widget._transition_layer = None
+        layer.deleteLater()
+    animation.finished.connect(finish)
+    animation.start()
+
+
+# ---------------------------------------------------------------------------
+# Interface icons: one outline family drawn on a 24-unit grid, so every
+# navigation and header symbol shares the same stroke, corners and weight.
+
+def _ui_icon_path(kind):
+    path = QPainterPath()
+    fills = QPainterPath()
+
+    def rounded(x, y, w, h, r):
+        path.addRoundedRect(QRectF(x, y, w, h), r, r)
+
+    def line(*points):
+        path.moveTo(*points[0])
+        for point in points[1:]:
+            path.lineTo(*point)
+
+    if kind == "home":
+        line((3.5, 11), (12, 4), (20.5, 11))
+        path.moveTo(5.5, 9.5)
+        path.lineTo(5.5, 18.5)
+        path.quadTo(5.5, 20.5, 7.5, 20.5)
+        path.lineTo(16.5, 20.5)
+        path.quadTo(18.5, 20.5, 18.5, 18.5)
+        path.lineTo(18.5, 9.5)
+        path.moveTo(10, 20.5)
+        path.lineTo(10, 15.5)
+        path.quadTo(10, 14.5, 11, 14.5)
+        path.lineTo(13, 14.5)
+        path.quadTo(14, 14.5, 14, 15.5)
+        path.lineTo(14, 20.5)
+    elif kind == "presentations":
+        for x, y in ((3.5, 3.5), (13.5, 3.5), (3.5, 13.5), (13.5, 13.5)):
+            rounded(x, y, 7, 7, 2)
+    elif kind == "launch":
+        rounded(3, 4, 18, 12, 2.2)
+        line((12, 16), (12, 19.5))
+        line((8, 20.5), (16, 20.5))
+        triangle = QPainterPath(QPointF(10.6, 7.6))
+        triangle.lineTo(14.6, 10)
+        triangle.lineTo(10.6, 12.4)
+        triangle.closeSubpath()
+        fills.addPath(triangle)
+    elif kind == "files":
+        path.moveTo(3.5, 8)
+        path.lineTo(3.5, 6.5)
+        path.quadTo(3.5, 4.5, 5.5, 4.5)
+        path.lineTo(9.2, 4.5)
+        path.lineTo(11.4, 7)
+        path.lineTo(18.5, 7)
+        path.quadTo(20.5, 7, 20.5, 9)
+        path.lineTo(20.5, 17.5)
+        path.quadTo(20.5, 19.5, 18.5, 19.5)
+        path.lineTo(5.5, 19.5)
+        path.quadTo(3.5, 19.5, 3.5, 17.5)
+        path.closeSubpath()
+        line((3.5, 10), (20.5, 10))
+    elif kind == "bin":
+        line((4, 7), (20, 7))
+        path.moveTo(9.5, 7)
+        path.lineTo(9.5, 5)
+        path.quadTo(9.5, 4, 10.5, 4)
+        path.lineTo(13.5, 4)
+        path.quadTo(14.5, 4, 14.5, 5)
+        path.lineTo(14.5, 7)
+        path.moveTo(6, 7)
+        path.lineTo(7, 18.8)
+        path.quadTo(7.15, 20.5, 8.8, 20.5)
+        path.lineTo(15.2, 20.5)
+        path.quadTo(16.85, 20.5, 17, 18.8)
+        path.lineTo(18, 7)
+        line((10, 11), (10, 16.5))
+        line((14, 11), (14, 16.5))
+    elif kind == "settings":
+        teeth, inner, outer = 8, 7.0, 9.4
+        points = []
+        for tooth in range(teeth):
+            centre = tooth * 360 / teeth
+            for angle, radius in ((centre - 22.5, inner), (centre - 12, inner), (centre - 7, outer),
+                                  (centre + 7, outer), (centre + 12, inner)):
+                rad = math.radians(angle)
+                points.append(QPointF(12 + radius * math.cos(rad), 12 + radius * math.sin(rad)))
+        path.moveTo(points[0])
+        for point in points[1:]:
+            path.lineTo(point)
+        path.closeSubpath()
+        path.addEllipse(QPointF(12, 12), 3, 3)
+    elif kind == "more":
+        for x in (6, 12, 18):
+            fills.addEllipse(QPointF(x, 12), 1.6, 1.6)
+    elif kind == "import":
+        # A tray with an arrow coming down into it.
+        line((12, 3.5), (12, 14.5))
+        line((7.5, 10), (12, 14.5), (16.5, 10))
+        line((4, 14), (4, 19.5), (20, 19.5), (20, 14))
+    elif kind == "back":
+        line((19, 12), (5, 12))
+        line((11, 6), (5, 12), (11, 18))
+    elif kind == "play":
+        triangle = QPainterPath(QPointF(7, 4.5))
+        triangle.lineTo(19.5, 12)
+        triangle.lineTo(7, 19.5)
+        triangle.closeSubpath()
+        fills.addPath(triangle)
+    elif kind == "plus":
+        line((12, 5), (12, 19))
+        line((5, 12), (19, 12))
+    elif kind == "search":
+        path.addEllipse(QPointF(10.5, 10.5), 6, 6)
+        line((15, 15), (20, 20))
+    elif kind == "screens":
+        rounded(2.5, 5, 13, 9, 1.8)
+        rounded(9.5, 10, 12, 8.5, 1.8)
+    elif kind == "slides":
+        rounded(3, 5.5, 14, 10, 2)
+        path.moveTo(7, 19)
+        path.lineTo(19, 19)
+        path.quadTo(21, 19, 21, 17)
+        path.lineTo(21, 9)
+    return path, fills
+
+
+def ui_icon_pixmap(kind, color, size=20, ratio=1.0, weight=1.7):
+    """Paint one interface icon at `size` logical pixels for a screen with this pixel ratio."""
+    ratio = max(1.0, float(ratio))
+    pixmap = QPixmap(round(size * ratio), round(size * ratio))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    stroke, fills = _ui_icon_path(kind)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size / 24, size / 24)
+    pen = QPen(QColor(color), weight)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(stroke)
+    if not fills.isEmpty():
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawPath(fills)
+    painter.end()
+    return pixmap
+
+
+def ui_icon(kind, color, size=20, ratio=1.0):
+    return QIcon(ui_icon_pixmap(kind, color, size, ratio))

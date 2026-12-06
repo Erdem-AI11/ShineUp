@@ -1,0 +1,815 @@
+"""Window-level widgets: splash, loading scene, projector, canvas surface."""
+import math
+import time
+
+from PySide6.QtCore import (
+    QEvent,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    QTimer,
+    QVariantAnimation,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractItemView,
+    QFrame,
+    QLabel,
+    QListWidget,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStyledItemDelegate,
+    QTextEdit,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.core import BRAND_DIR, RELEASE, brand_logo, brand_wordmark, msg, set_caption
+from app.graphics import paint_flat_logo
+from app.touchpad import scroll_pixels, zoom_factor
+
+
+class StartupSplash(QWidget):
+    def __init__(self, screen):
+        flags = (Qt.WindowType.SplashScreen | Qt.WindowType.FramelessWindowHint
+                 | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.WindowTransparentForInput)
+        super().__init__(None, flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.cover = QPixmap(str(BRAND_DIR / "cover.jpg"))
+        self.wordmark = brand_wordmark()
+        self.step = 0
+        area = screen.availableGeometry()
+        scale = min(1, area.width() / 520, area.height() / 300)
+        self.setFixedSize(round(520 * scale), round(300 * scale))
+        self.move(area.center() - self.rect().center())
+
+    def closeEvent(self, event):
+        event.ignore()
+
+    def advance(self, step):
+        self.step = step
+        self.repaint()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.scale(self.width() / 520, self.height() / 300)
+        painter.drawPixmap(QRect(0, 0, 520, 300), self.cover)
+        painter.drawPixmap(QRect(29, 97, 170, 55), self.wordmark)
+        font = QFont("Segoe UI")
+        font.setPixelSize(12)
+        painter.setFont(font)
+        painter.setPen(QColor("#d1c3e8"))
+        painter.drawText(QPoint(104, 164), RELEASE)
+        painter.setPen(QColor("#f7f2ff"))
+        painter.drawText(QPoint(25, 269), str(msg("Preparing your workspace")))
+        painter.fillRect(QRect(25, 278, 470, 2), QColor("#554762"))
+        painter.fillRect(QRect(25, 278, round(470 * self.step / 4), 2), QColor("#c3a0ff"))
+        painter.end()
+
+class SphereLogo(QLabel):
+    def __init__(self, diameter=36, parent=None):
+        super().__init__(parent)
+        self.logo = brand_logo()
+        self.diameter = diameter
+        self.setFixedSize(diameter + 10, diameter + 14)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        rect = QRectF(5, 1, self.diameter, self.diameter)
+        paint_flat_logo(painter, self.logo, rect)
+
+
+class LoadingScene(QWidget):
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.mark = brand_logo()
+        self.caption = "Preparing your workspace"
+        self.started = time.monotonic()
+        self.motion = QTimer(self)
+        self.motion.setInterval(32)
+        self.motion.timeout.connect(self.update)
+        self.animated = True
+
+    def present(self,caption,animated):
+        self.caption = caption
+        self.setAccessibleName(str(msg(caption)))
+        self.animated = animated
+        self.started = time.monotonic()
+        self.show()
+        self.raise_()
+        if animated:
+            self.motion.start()
+        else:
+            self.motion.stop()
+        self.update()
+
+    def hideEvent(self,event):
+        self.motion.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self,event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        w,h = self.width(),self.height()
+        light = getattr(self.window(),"_theme_is_light",False)
+        p.fillRect(self.rect(), QColor("#f6f7f8" if light else "#191a1d"))
+        center = QPointF(w / 2, h / 2)
+        p.drawPixmap(QRectF(center.x()-16, center.y()-63, 32, 32), self.mark, QRectF(self.mark.rect()))
+        p.setPen(QPen(QColor("#77638d" if light else "#b7a7c7"), 2.5, Qt.SolidLine, Qt.RoundCap))
+        angle = int((time.monotonic()-self.started)*240) if self.animated else 0
+        p.drawArc(QRectF(center.x()-9, center.y()-9, 18, 18), -16*angle, 16*230)
+        p.setPen(QColor("#444850" if light else "#d1d4db"))
+        p.drawText(QRectF(0, center.y()+18, w, 30), Qt.AlignCenter, str(msg(self.caption)))
+
+
+class LiveSlideDelegate(QStyledItemDelegate):
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if index.data(Qt.UserRole + 1):
+            rect = option.rect.adjusted(3, 0, -3, -2)
+            painter.save()
+            painter.setPen(QPen(QColor("#a688c4"), 2))
+            painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+            painter.restore()
+
+
+class SlideListWidget(QListWidget):
+    orderChanged = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+
+    def dropEvent(self, event):
+        super().dropEvent(event)
+        self.orderChanged.emit()
+
+
+class ImageView(QLabel):
+    def __init__(self, message):
+        super().__init__()
+        self.original = QPixmap()
+        self.message = message
+        self.is_black = False
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setMinimumHeight(220)
+        self.setStyleSheet("""
+            QLabel {
+                background: #080D15;
+                color: #718096;
+                border: 1px solid #263449;
+                border-radius: 8px;
+            }
+        """)
+        set_caption(self, 'setText', message)
+
+    def set_image(self, path):
+        self.original = QPixmap(str(path)) if path else QPixmap()
+        self.is_black = False
+        self.refresh()
+
+    def set_blackout(self, enabled):
+        self.is_black = enabled
+        if enabled:
+            self.setPixmap(QPixmap())
+            set_caption(self, 'setText', "")
+            self.setStyleSheet("background: #000000; border: 0;")
+        else:
+            self.setStyleSheet("""
+                QLabel {
+                    background: #080D15;
+                    color: #718096;
+                    border: 1px solid #263449;
+                    border-radius: 8px;
+                }
+            """)
+            self.refresh()
+
+    def refresh(self):
+        if self.is_black:
+            return
+        if self.original.isNull():
+            self.setPixmap(QPixmap())
+            set_caption(self, 'setText', self.message)
+            return
+        set_caption(self, 'setText', "")
+        self.setPixmap(self.original.scaled(
+            self.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        ))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.refresh()
+
+
+class ProjectorWindow(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowFlags(
+            Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+        )
+        set_caption(self, 'setWindowTitle', msg("Shine Up · {0}", msg("Projector")))
+        self.setWindowIcon(QIcon(brand_logo()))
+        self.pixmap = QPixmap()
+        self.is_black = False
+        self.loading = False
+
+        self.label = QLabel()
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.label.setStyleSheet("background: #000000;")
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.label)
+        self.setStyleSheet("background: #000000;")
+
+        self.loading_scene = LoadingScene(self)
+        self.loading_scene.hide()
+
+    def set_image(self, path):
+        self.loading_scene.hide()
+        self.loading = False
+        self.pixmap = QPixmap(str(path)) if path else QPixmap()
+        self.is_black = False
+        set_caption(self.label, 'setText', "")
+        self.label.setStyleSheet("background: #000000;")
+        self.refresh()
+
+    def set_blackout(self, enabled):
+        self.is_black = enabled
+        self.refresh()
+
+    def refresh(self):
+        if self.loading:
+            return
+
+        if self.is_black or self.pixmap.isNull():
+            self.label.setPixmap(QPixmap())
+            set_caption(self.label, 'setText', "")
+            self.label.setStyleSheet("background: #000000;")
+            return
+
+        set_caption(self.label, 'setText', "")
+        self.label.setStyleSheet("background: #000000;")
+        self.label.setPixmap(self.pixmap.scaled(
+            self.label.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        ))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.loading_scene.setGeometry(self.rect())
+        self.refresh()
+
+
+
+class FormattingScrollArea(QScrollArea):
+    def wheelEvent(self, event):
+        bar = self.horizontalScrollBar()
+        delta = event.pixelDelta().y() or event.angleDelta().y()
+        if delta and bar.maximum() > 0:
+            bar.setValue(bar.value() - delta)
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
+
+class GlassCommands(QFrame):
+    def resizeEvent(self,event):
+        from PySide6.QtGui import QRegion
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()),13,13)
+        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
+        super().resizeEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        bounds = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        clip = QPainterPath()
+        clip.addRoundedRect(bounds, 13, 13)
+        painter.setClipPath(clip)
+        from PySide6.QtGui import QLinearGradient
+        tint = QLinearGradient(bounds.topLeft(), bounds.bottomRight())
+        light = getattr(self.window(),"_theme_is_light",False)
+        tint.setColorAt(0,QColor("#fafafa" if light else "#27292d"))
+        tint.setColorAt(1,QColor("#ebecee" if light else "#1b1c20"))
+        painter.fillPath(clip, tint)
+        painter.setPen(QColor(210, 218, 231, 110))
+        painter.drawPath(clip)
+
+
+class LogoButton(QToolButton):
+    def __init__(self):
+        super().__init__()
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAutoFillBackground(False)
+        self.progress = 0.0
+        symbol = brand_wordmark().copy(0, 0, 310, 300)
+        self.marks = {}
+        for light, ink in ((True, "#363b42"), (False, "#dce1e7")):
+            self.marks[light] = symbol
+        self.setFixedSize(42, 48)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.translate(self.width() / 2, self.height() / 2)
+        painter.rotate(360 * self.progress)
+        light = getattr(self.window(), "_theme_is_light", False)
+        painter.drawPixmap(QRect(-16, -16, 32, 32), self.marks[light])
+
+
+class StudioBackdrop(QWidget):
+    def paint_field(self, painter, origin):
+        light = getattr(self.window(), "_theme_is_light", False)
+        painter.fillRect(QRect(-origin.x(), -origin.y(), self.width(), self.height()),
+                         QColor("#e9ebee" if light else "#121315"))
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        self.paint_field(painter, QPoint())
+
+
+class FrostedSidebar(QFrame):
+    def __init__(self, studio):
+        super().__init__(studio)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        light = getattr(self.window(), "_theme_is_light", False)
+        painter.fillRect(self.rect(), QColor("#f7f8f9" if light else "#1b1d20"))
+        painter.setPen(QColor("#daddE2" if light else "#2d3035"))
+        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+
+
+def studio_tool(parent, key, caption, callback):
+    button = QToolButton(parent)
+    set_caption(button, "setToolTip", msg(caption))
+    set_caption(button, "setAccessibleName", msg(caption))
+    icon = QPixmap(24, 24)
+    icon.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(icon)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor(135, 142, 154) if key == "home" else QColor(244, 244, 253), 1.8))
+    if key == "pencil":
+        painter.drawLine(5, 18, 17, 6)
+        painter.drawLine(8, 20, 20, 8)
+        painter.drawLine(17, 6, 20, 8)
+        painter.drawLine(5, 18, 4, 21)
+        painter.drawLine(4, 21, 8, 20)
+    elif key == "rectangle":
+        painter.drawRoundedRect(QRectF(3, 5, 18, 14), 2, 2)
+    elif key == "ellipse":
+        painter.drawEllipse(QRectF(3, 4, 18, 16))
+    elif key == "home":
+        for x, y, u, v in ((3,11,12,3),(12,3,21,11),(5,10,5,20),(5,20,19,20),(19,20,19,10)):
+            painter.drawLine(x,y,u,v)
+    else:
+        painter.drawEllipse(QRectF(3, 3, 18, 18))
+        painter.setBrush(QColor(235, 229, 249))
+        painter.drawPie(QRectF(5, 5, 14, 14), 90*16, 180*16)
+    painter.end()
+    button.setIcon(QIcon(icon))
+    button.setFixedSize(40, 32)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setStyleSheet("QToolButton {background:rgb(48,51,63);border:1px solid rgb(91,94,111);border-radius:15px;}"
+                         "QToolButton:hover {background:rgb(84,74,105);border-color:rgb(190,166,232);}")
+    button.clicked.connect(callback)
+    return button
+
+
+class CanvasSurface(QFrame):
+    zoomChanged = Signal(float)
+    zoom = 1.
+    pan = QPointF()            # slide offset from the centred position while zoomed in
+    MIN_ZOOM, MAX_ZOOM = .5, 3.
+
+    def wheelEvent(self,event):
+        # Ctrl+wheel is also what Windows sends for a touchpad pinch.
+        if event.modifiers() & Qt.ControlModifier:
+            anchor = self.mapFromGlobal(event.globalPosition().toPoint())
+            self.zoom_at(self.zoom*zoom_factor(event), anchor)
+        elif self.zoom > 1:
+            move = scroll_pixels(event)
+            if event.modifiers() & Qt.ShiftModifier and not move.x():
+                move = QPointF(move.y(), 0)
+            self.pan += move
+            self.fit_slide()
+        else:
+            return super().wheelEvent(event)
+        event.accept()
+
+    def event(self,event):
+        if event.type() == QEvent.Type.NativeGesture:
+            gesture = event.gestureType()
+            anchor = self.mapFromGlobal(event.globalPosition().toPoint())
+            if gesture == Qt.NativeGestureType.ZoomNativeGesture:
+                event.accept()
+                self.zoom_at(self.zoom*(1+event.value()), anchor)
+                return True
+            if gesture == Qt.NativeGestureType.SmartZoomNativeGesture:
+                event.accept()
+                self.zoom_at(1 if self.zoom != 1 else 2, anchor)
+                return True
+            if gesture == Qt.NativeGestureType.PanNativeGesture:
+                self.pan += event.delta()
+                event.accept()
+                self.fit_slide()
+                return True
+        return super().event(event)
+
+    def zoom_at(self, zoom, anchor=None):
+        """Zoom to `zoom`, keeping the slide point under `anchor` in place."""
+        if not hasattr(self, "canvas"):
+            return
+        zoom = max(self.MIN_ZOOM, min(self.MAX_ZOOM, round(zoom, 4)))
+        if abs(zoom-1) < .04 or (self.zoom-1)*(zoom-1) < 0:
+            zoom = 1.   # pause at the fitted size when a pinch passes through it
+        if zoom == self.zoom:
+            return
+        box = QRectF(self.canvas.geometry())
+        anchor = QPointF(anchor if anchor is not None else self.rect().center())
+        fx = (anchor.x()-box.x())/max(1., box.width())
+        fy = (anchor.y()-box.y())/max(1., box.height())
+        self.zoom = zoom
+        size = self.fitted_size()*zoom
+        centred = QRectF(self.rect()).center()-QPointF(size.width()/2, size.height()/2)
+        wanted = anchor-QPointF(fx*size.width(), fy*size.height())
+        self.pan = wanted-centred
+        self.fit_slide()
+        self.zoomChanged.emit(self.zoom)
+
+    def reset_zoom(self):
+        self.zoom, self.pan = 1., QPointF()
+        self.fit_slide()
+        self.zoomChanged.emit(self.zoom)
+
+    def fitted_size(self):
+        w = max(1, self.width() - 48)
+        h = max(1, self.height() - 48)
+        return QSize(960, 540).scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_slide()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.fit_slide()
+
+    def fit_slide(self):
+        if not hasattr(self, "canvas"):
+            return
+        center = self.rect().center()
+        box = QRect(QPoint(), self.fitted_size()*self.zoom)
+        box.moveCenter(center)
+        # While the slide is bigger than the view it can be panned, but never past its own edges.
+        pan_x = pan_y = 0.
+        if box.width() > self.width():
+            pan_x = max(self.width()-box.width()-box.x(), min(-box.x(), self.pan.x()))
+        if box.height() > self.height():
+            pan_y = max(self.height()-box.height()-box.y(), min(-box.y(), self.pan.y()))
+        self.pan = QPointF(pan_x, pan_y)
+        box.translate(round(pan_x), round(pan_y))
+        self.canvas.setGeometry(box)
+        self.place_music_badge()
+        self.update()
+
+    def moveEvent(self,event):
+        super().moveEvent(event)
+        self.place_music_badge()
+
+    def place_music_badge(self):
+        badge = getattr(self,"music_badge",None)
+        if not badge or badge.isHidden() or not hasattr(self,"canvas"):
+            return
+        visible = self.canvas.geometry().intersected(self.rect())
+        pos = self.mapTo(badge.parentWidget(),visible.bottomLeft())
+        badge.setGeometry(pos.x(),pos.y()+5,visible.width(),badge.height())
+        badge.raise_()
+
+    def paintEvent(self, event):
+        if not hasattr(self, "canvas"):
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        rect = QRectF(self.canvas.geometry()).translated(0, 4)
+        for spread in range(17, 0, -1):
+            light = getattr(self.window(), "_theme_is_light", False)
+            alpha = (1 if spread > 7 else 3) if light else (3 if spread > 7 else 9)
+            painter.setBrush(QColor(0, 0, 0, alpha))
+            painter.drawRoundedRect(rect.adjusted(-spread, -spread, spread, spread), spread, spread)
+
+
+class InlineTextEdit(QTextEdit):
+    def wheelEvent(self,event):
+        if event.modifiers() & Qt.ControlModifier:
+            self.parentWidget().wheelEvent(event)
+        else:
+            super().wheelEvent(event)
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ShortcutOverride:
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.parentWidget().release_selection()
+            return
+        super().keyPressEvent(event)
+        event.accept()  # Keep unhandled editing keys from reaching canvas actions.
+
+    def contextMenuEvent(self, event):
+        canvas = self.parentWidget()
+        point = self.mapTo(canvas, event.pos())
+        canvas.finish_inline_edit()
+        canvas.open_item_menu(*canvas.scene_position(point), event.globalPos(), canvas.selected)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        if (event.reason() != Qt.FocusReason.PopupFocusReason
+                and getattr(self.parentWidget(), 'inline_editor', None) is self):
+            self.parentWidget().finish_inline_edit()
+
+class LiveIconButton(QPushButton):
+    def __init__(self,kind,caption,action):
+        super().__init__()
+        from PySide6.QtCore import QVariantAnimation
+        self.kind = kind
+        self.navigation = kind in ("previous","next")
+        diameter = 44 if self.navigation or kind=="playback" else 34
+        self.setFixedSize(diameter,diameter)
+        self.setCheckable(not self.navigation)
+        self.setCursor(Qt.PointingHandCursor)
+        set_caption(self,"setToolTip",caption)
+        set_caption(self,"setAccessibleName",caption)
+        self.pulse = QVariantAnimation(self)
+        self.pulse.setDuration(240)
+        self.pulse.setStartValue(0.0)
+        self.pulse.setKeyValueAt(0.32,1.0)
+        self.pulse.setEndValue(0.0)
+        self.pulse.valueChanged.connect(lambda _:self.update())
+        self.clicked.connect(self.animate_press)
+        self.clicked.connect(action)
+
+    def animate_press(self):
+        if self.window().settings.get("animations_enabled",True):
+            self.pulse.stop()
+            self.pulse.start()
+
+    def paintEvent(self,event):
+        light = getattr(self.window(),"_theme_is_light",True)
+        fill,ink,edge = ("#e9eaed","#33363d","#cdd0d6") if light else ("#2b2d32","#dce0e6","#45484f")
+        if self.isChecked() or self.kind=="next":
+            fill,ink,edge = "#685276","#f4f1f6","#685276"
+        if not self.isEnabled():
+            fill,ink,edge = ("#f0f1f2","#989ca5","#e2e3e6") if light else ("#25272a","#7d828b","#34363b")
+        elif self.underMouse():
+            fill = QColor(fill).lighter(108).name()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.translate(self.width()/2,self.height()/2)
+        pulse = self.pulse.currentValue() or 0
+        scale = 0.93 if self.isDown() else 1-0.09*pulse
+        painter.scale(scale,scale)
+        radius = self.width()/2-2
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(fill))
+        painter.drawEllipse(QPointF(0,0),radius,radius)
+        painter.setPen(QPen(QColor(ink),2.2,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+        painter.setBrush(Qt.NoBrush)
+        if self.navigation:
+            direction = 1 if self.kind=="next" else -1
+            painter.translate(direction*pulse*2,0)
+            painter.drawLine(-8*direction,0,8*direction,0)
+            path = QPainterPath(QPointF(2*direction,-6))
+            path.lineTo(8*direction,0)
+            path.lineTo(2*direction,6)
+            painter.drawPath(path)
+        elif self.kind=="playback" and not self.isChecked():
+            triangle = QPainterPath(QPointF(-4.5,-7))
+            triangle.lineTo(7,0)
+            triangle.lineTo(-4.5,7)
+            triangle.closeSubpath()
+            painter.fillPath(triangle,QColor(ink))
+        elif self.kind in ("hold","playback"):
+            painter.drawLine(-3,-6,-3,6)
+            painter.drawLine(3,-6,3,6)
+        else:
+            painter.drawRoundedRect(QRectF(-8,-6,16,11),2,2)
+            painter.drawLine(-3,8,3,8)
+            painter.drawLine(-7,6,7,-7)
+        painter.end()
+
+
+class StudioCue(QWidget):
+    @classmethod
+    def play(cls, parent, kind, area):
+        if not parent.isVisible() or not getattr(parent.window(),"settings",{}).get("animations_enabled",True):
+            return
+        if area.isEmpty():
+            return
+        for old in parent.findChildren(cls, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            if old.kind == kind:
+                old.hide()
+                old.deleteLater()
+        cls(parent, kind, area)
+
+    def __init__(self, parent, kind, area):
+        super().__init__(parent)
+        self.kind = kind
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setGeometry(area)
+        self.snapshot = parent.grab(area) if kind in ("slide","remove") else None
+        self.motion = QVariantAnimation(self)
+        self.motion.setDuration(650 if kind == "save" else 490)
+        self.motion.setStartValue(0.0)
+        self.motion.setEndValue(1.0)
+        self.motion.valueChanged.connect(lambda _: self.update())
+        self.motion.finished.connect(self.hide)
+        self.motion.finished.connect(self.deleteLater)
+        self.show()
+        self.raise_()
+        self.motion.start()
+
+    def paintEvent(self, event):
+        t = self.motion.currentValue()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1,1,-1,-1)
+        p.setPen(QPen(QColor(161,93,221,round(215*(1-t))),2.6))
+        if self.kind == "remove":
+            center = r.center()
+            p.fillRect(r,QColor(46,32,55,round(65*math.sin(math.pi*t))))
+            p.setOpacity((1-t)**.8)
+            scale = 1-.45*t*t
+            target = QRectF(0,0,r.width()*scale,r.height()*scale)
+            target.moveCenter(center)
+            p.drawPixmap(target,self.snapshot,QRectF(self.snapshot.rect()))
+            p.setOpacity(1)
+            glow = QRadialGradient(center,18+55*t)
+            glow.setColorAt(0,QColor(234,193,255,round(100*math.sin(math.pi*t))))
+            glow.setColorAt(.58,QColor(168,94,218,round(67*(1-t))))
+            glow.setColorAt(1,QColor(168,94,218,0))
+            p.fillRect(r,glow)
+            p.setPen(QPen(QColor(209,151,248,round(150*(1-t))),1.6))
+            p.drawEllipse(center,12+55*t,7+18*t)
+            for i in range(28):
+                angle = i*2.39996
+                radius = (12+i%7*6)*math.sin(t*math.pi*.65)
+                point = center+QPointF(math.cos(angle)*radius*2.6,math.sin(angle)*radius*.55)
+                p.setPen(QPen(QColor(194,123+i%4*15,241,round(215*(1-t))),1.8))
+                p.drawLine(point,point+QPointF(3*math.cos(angle),2*math.sin(angle)))
+        elif self.kind == "slide":
+            inset = 3*(1-t)**2
+            card = r.adjusted(inset,inset,-inset,-inset)
+            p.fillRect(self.rect(),self.parentWidget().palette().base())
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            p.drawPixmap(card,self.snapshot,QRectF(self.snapshot.rect()))
+            p.drawRoundedRect(card,5,5)
+        elif self.kind == "group":
+            inset = min(4,r.width()/6,r.height()/6)*(1-t)
+            length = min(13,r.width()/3,r.height()/3)
+            for x,dx in ((r.left(),1),(r.right(),-1)):
+                for y,dy in ((r.top(),1),(r.bottom(),-1)):
+                    corner = QPointF(x+dx*inset,y+dy*inset)
+                    p.drawLine(corner,corner+QPointF(dx*length,0))
+                    p.drawLine(corner,corner+QPointF(0,dy*length))
+        elif self.kind in ("v","h"):
+            vertical = self.kind == "v"
+            length = r.height() if vertical else r.width()
+            start = (length+38)*t-38
+            point = lambda d: QPointF(self.width()/2,d) if vertical else QPointF(d,self.height()/2)
+            p.drawLine(point(start),point(start+38))
+        elif self.kind == "lock":
+            x,y = r.right()-16,r.center().y()
+            p.drawEllipse(QPointF(x,y),6+7*t,6+7*t)
+            p.drawArc(QRectF(x-3,y-6-2*(1-t),6,8),0,180*16)
+            p.drawRoundedRect(QRectF(x-5,y-1,10,7),2,2)
+        elif self.kind == "save":
+            p.fillRect(r,QColor(150,99,190,round(47*(1-t))))
+        p.end()
+
+
+class ToggleSwitch(QAbstractButton):
+    """A pill-shaped on/off switch that looks the same in both themes."""
+
+    def __init__(self, caption=None, parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFixedSize(40, 22)
+        if caption is not None:
+            set_caption(self, "setAccessibleName", caption)
+        self._position = 0.0
+        self.slide = QVariantAnimation(self)
+        self.slide.setDuration(140)
+        self.slide.valueChanged.connect(self._move_knob)
+        self.toggled.connect(self._animate)
+
+    def _move_knob(self, value):
+        self._position = float(value)
+        self.update()
+
+    def _animate(self, checked):
+        target = 1.0 if checked else 0.0
+        settings = getattr(self.window(), "settings", {})
+        self.slide.stop()
+        if self.isVisible() and settings.get("animations_enabled", True):
+            self.slide.setStartValue(self._position)
+            self.slide.setEndValue(target)
+            self.slide.start()
+        else:
+            self._move_knob(target)
+
+    def setChecked(self, checked):
+        super().setChecked(checked)
+        if self.slide.state() != QVariantAnimation.State.Running:
+            self._position = 1.0 if self.isChecked() else 0.0
+            self.update()
+
+    def sizeHint(self):
+        return QSize(40, 22)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def paintEvent(self, event):
+        light = getattr(self.window(), "_theme_is_light", True)
+        off_track, off_edge, knob_off = (("#d5d7dc", "#c3c6cc", "#ffffff") if light
+                                         else ("#3a3d42", "#4a4e55", "#c9ccd2"))
+        on_track = QColor("#7a5a93")
+        track = QColor(off_track)
+        mix = self._position
+        track = QColor.fromRgbF(track.redF() + (on_track.redF() - track.redF()) * mix,
+                                track.greenF() + (on_track.greenF() - track.greenF()) * mix,
+                                track.blueF() + (on_track.blueF() - track.blueF()) * mix)
+        if self.underMouse() and self.isEnabled():
+            track = track.lighter(108) if not light else track.darker(104)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            painter.setOpacity(0.45)
+        body = QRectF(1, 1, self.width() - 2, self.height() - 2)
+        radius = body.height() / 2
+        painter.setPen(QPen(QColor(off_edge), 1) if mix < 0.5 else Qt.PenStyle.NoPen)
+        painter.setBrush(track)
+        painter.drawRoundedRect(body, radius, radius)
+        if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and event is not None:
+            painter.setPen(QPen(QColor("#9785aa"), 1.4))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(body.adjusted(-0.5, -0.5, 0.5, 0.5), radius, radius)
+        diameter = body.height() - 6
+        x = body.left() + 3 + (body.width() - 6 - diameter) * mix
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#ffffff") if mix >= 0.5 else QColor(knob_off))
+        painter.drawEllipse(QRectF(x, body.top() + 3, diameter, diameter))
+        painter.end()
+
+
+class ElidedLabel(QLabel):
+    """A one-line label that shortens its text with "…" instead of growing its parent."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.setFont(self.font())
+        text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width())
+        painter.drawText(self.rect(), int(self.alignment() | Qt.AlignmentFlag.AlignVCenter), text)
+        painter.end()

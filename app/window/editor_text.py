@@ -1,0 +1,335 @@
+"""Text toolbar: typography, alignment, colours and outlines."""
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QColorDialog
+
+from app.core import SHAPES, msg, set_caption
+from app.graphics import resolved_text_alignment
+
+
+class EditorTextMixin:
+    def position_typography_toolbar(self, index):
+        toolbar = getattr(self, "typography_toolbar", None)
+        if toolbar is None:
+            return
+        if not (0 <= index < len(self.slide_canvas.items)):
+            toolbar.hide()
+            return
+        toolbar.show()
+
+    def fit_dock_tools(self):
+        """Insert bar: labelled buttons when there is room, icons only on narrow windows."""
+        if not hasattr(self, "insert_buttons"):
+            return
+        labelled = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        first = next(iter(self.insert_buttons.values()))
+        if first.toolButtonStyle() == labelled:
+            self._insert_bar_width = self.bottom_dock.sizeHint().width()
+        needed = getattr(self, "_insert_bar_width", 600) + self.editor_status.sizeHint().width() + 32
+        style = labelled if self.preview_panel.width() >= needed else Qt.ToolButtonStyle.ToolButtonIconOnly
+        for button in self.insert_buttons.values():
+            if button.toolButtonStyle() != style:
+                button.setToolButtonStyle(style)
+                if style == labelled:
+                    button.setMinimumWidth(0)
+                    button.setMaximumWidth(16777215)
+                else:
+                    button.setFixedWidth(42)
+        self.slide_position_label.setVisible(self.preview_panel.width() >= 420)
+
+    def finish_workshop_motion(self):
+        if self.workshop_motion.state() == self.workshop_motion.State.Running:
+            self.workshop_motion.stop()
+            self.shape_workshop(self.workshop_width)
+
+    def shape_workshop(self,width):
+        from PySide6.QtGui import QRegion
+        width = round(width)
+        self.workshop_clip.setFixedWidth(width)
+        height = self.toolbar_slot.height() if not self.toolbar_slot.isHidden() else self.context_bar.height()
+        outline = QPainterPath()
+        radius = 8
+        outline.addRoundedRect(QRectF(0,0,width,height),radius,radius)
+        self.workshop_clip.setMask(QRegion(outline.toFillPolygon().toPolygon()))
+
+    def refresh_text_properties(self, index):
+        valid = not self.slide_canvas.selection_group and 0 <= index < len(self.slide_canvas.items)
+        item = self.slide_canvas.items[index] if valid else None
+        is_text = valid and item.get("type", "text") == "text"
+        self.toolbar_slot.setVisible(is_text)
+        self.refresh_tool_context(item)
+        compact = not valid and not self.slide_canvas.selection_group and not self.slide_canvas.draw_tool
+        # Nothing selected: the inspector shows the slide's settings instead of object controls.
+        self.context_bar.setVisible(not compact)
+        self.slide_section.setVisible(compact)
+
+        for widget in self.property_widgets:
+            widget.setEnabled(is_text)
+        if not valid:
+            self.typography_toolbar.hide()
+            return
+
+        if not is_text:
+            self.typography_toolbar.hide()
+            return
+
+
+        controls = [
+            self.property_font,
+            self.property_size,
+            self.property_bold,
+            self.property_italic,
+            self.property_underline,
+            self.property_strikeout,
+            self.property_opacity,
+            self.property_letter_spacing,
+            self.property_line_spacing,
+            self.property_alignment_button
+        ]
+
+        for control in controls:
+            control.blockSignals(True)
+
+        family = item.get("font_family", "Segoe UI")
+        self.property_font.setCurrentIndex(self.property_font.findText(family))
+        self.property_font.setPlaceholderText(family)
+        for slider,value in ((self.weight_slider,item.get("font_weight",400)//100),
+                             (self.outline_width,round(item.get("outline_width",0)*2))):
+            slider.blockSignals(True)
+            slider.setValue(value)
+            slider.blockSignals(False)
+        self.refresh_glyph_controls(item)
+        self.property_size.setValue(item.get("font", 36))
+
+        self.property_bold.setChecked(item.get("bold", False))
+        self.property_italic.setChecked(item.get("italic", False))
+        self.property_underline.setChecked(item.get("underline", False))
+        self.property_strikeout.setChecked(item.get("strikeout", False))
+
+        opacity = max(0, min(100, int(item.get("opacity", 100))))
+        self.property_opacity.setValue(opacity)
+        set_caption(self.property_opacity_value, 'setText', f"{opacity}%")
+
+        self.property_letter_spacing.setValue(
+            round(float(item.get("letter_spacing", 0.0)) * 10)
+        )
+        self.property_line_spacing.setValue(
+            round(float(item.get("line_spacing", 0.0)) * 10)
+        )
+
+        set_caption(self.property_letter_spacing_value, 'setText', 
+            f"{self.property_letter_spacing.value() / 10:.1f} px"
+        )
+        set_caption(self.property_line_spacing_value, 'setText', 
+            f"{self.property_line_spacing.value() / 10:.1f} px"
+        )
+
+        alignment = resolved_text_alignment(item)
+        if alignment not in ("left", "center", "right"):
+            alignment = "left"
+        self.property_alignment = alignment
+        self.property_alignment_button.setIcon(
+            self.make_alignment_icon(alignment)
+        )
+        set_caption(self.property_alignment_button, 'setToolTip', 
+            msg("{0}: {1}", msg("Alignment"), msg(alignment.title()))
+        )
+
+        for control in controls:
+            control.blockSignals(False)
+
+        color = item.get("color", QColor("#FFFFFF"))
+        self.update_text_color_swatch(color)
+        self.position_typography_toolbar(index)
+
+    def make_alignment_icon(self, alignment_name):
+        pixmap = QPixmap(30, 30)
+        pixmap.fill(Qt.GlobalColor.transparent)
+
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor("#49355c" if getattr(self,"_theme_is_light",False) else "#e2e8f0"), 2.2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+
+        for row_index, length in enumerate([19, 13, 17]):
+            if alignment_name == "left":
+                x1 = 5
+            elif alignment_name == "center":
+                x1 = (30 - length) / 2
+            else:
+                x1 = 25 - length
+
+            y = 7 + row_index * 8
+            painter.drawLine(
+                int(x1), y, int(x1 + length), y
+            )
+
+        painter.end()
+        return QIcon(pixmap)
+
+    def cycle_text_alignment(self):
+        index = self.slide_canvas.selected
+        if not 0 <= index < len(self.slide_canvas.items):
+            return
+
+        order = ("left", "center", "right")
+        current = resolved_text_alignment(self.slide_canvas.items[index])
+        if current not in order:
+            current = "left"
+
+        next_index = (order.index(current) + 1) % len(order)
+        self.property_alignment = order[next_index]
+
+        self.property_alignment_button.setIcon(
+            self.make_alignment_icon(self.property_alignment)
+        )
+        set_caption(self.property_alignment_button, 'setToolTip', 
+            msg("{0}: {1}", msg("Alignment"), msg(self.property_alignment.title()))
+        )
+        self.apply_text_properties()
+
+    def apply_type_preset(self,size,bold,italic):
+        for widget,setter,value in ((self.property_size,"setValue",size),(self.property_bold,"setChecked",bold),
+                                    (self.property_italic,"setChecked",italic)):
+            before = widget.blockSignals(True)
+            getattr(widget,setter)(value)
+            widget.blockSignals(before)
+        self.apply_text_properties()
+
+    def apply_text_properties(self, font_family=None):
+        index = self.slide_canvas.selected
+        if not 0 <= index < len(self.slide_canvas.items):
+            return
+
+        item = self.slide_canvas.items[index]
+        canvas = self.slide_canvas
+        canvas.push_history()
+
+        old_width_signature = (
+            item.get("font_family", "Segoe UI"),
+            item.get("font", 64),
+            item.get("font_weight",400),
+            item.get("bold", False),
+            item.get("italic", False),
+            item.get("underline", False),
+            item.get("strikeout", False),
+            float(item.get("letter_spacing", 0.0))
+        )
+
+        old_height_signature = (
+            old_width_signature,
+            float(item.get("line_spacing", 0.0))
+        )
+
+        old_required_width = canvas.required_text_width(dict(item))
+        old_required_height = canvas.required_text_height(dict(item))
+
+        item["font_family"] = font_family or item.get("font_family", "Segoe UI")
+        item["font"] = self.property_size.value()
+        item["font_weight"] = self.weight_slider.value()*100
+        item["outline_width"] = self.outline_width.value()/2
+        self.refresh_glyph_controls(item)
+        item["bold"] = self.property_bold.isChecked()
+        item["italic"] = self.property_italic.isChecked()
+        item["underline"] = self.property_underline.isChecked()
+        item["strikeout"] = self.property_strikeout.isChecked()
+        item["opacity"] = self.property_opacity.value()
+        item["letter_spacing"] = (
+            self.property_letter_spacing.value() / 10.0
+        )
+        item["line_spacing"] = (
+            self.property_line_spacing.value() / 10.0
+        )
+        if self.sender() is self.property_alignment_button or item.get("alignment") != "auto":
+            item["alignment"] = self.property_alignment
+
+        new_width_signature = (
+            item["font_family"],
+            item["font"],
+            item["font_weight"],
+            item["bold"],
+            item["italic"],
+            item["underline"],
+            item["strikeout"],
+            item["letter_spacing"]
+        )
+
+        new_height_signature = (
+            new_width_signature,
+            item["line_spacing"]
+        )
+
+        if new_width_signature != old_width_signature:
+            item.setdefault("_auto_base_w", item["w"])
+            item.setdefault("_auto_base_x", item["x"])
+
+            base_width = item["_auto_base_w"]
+            base_center = item["_auto_base_x"] + base_width / 2
+
+            new_required_width = canvas.required_text_width(item)
+            new_width = max(base_width, new_required_width)
+
+            item["w"] = new_width
+            if not item.get("locked"):
+                item["x"] = base_center - new_width / 2
+
+        if new_height_signature != old_height_signature:
+            new_required_height = canvas.required_text_height(item)
+            item["h"] = max(
+                50,
+                item["h"] + new_required_height - old_required_height
+            )
+
+        canvas.position_inline_editor()
+        canvas.update()
+
+    def refresh_glyph_controls(self,item):
+        self.weight_value.setText(str(item.get("font_weight",400)))
+        self.outline_value.setText(f"{item.get('outline_width',0):g} px")
+        color = QColor(item.get("outline_color","#59356c"))
+        swatch = QPixmap(16,16)
+        swatch.fill(color)
+        self.outline_button.setIcon(QIcon(swatch))
+        set_caption(self.outline_button,"setToolTip",msg("{0}: {1}",msg("Outline color"),color.name()))
+
+    def choose_outline_color(self):
+        canvas = self.slide_canvas
+        if not 0<=canvas.selected<len(canvas.items):
+            return
+        item = canvas.items[canvas.selected]
+        color = QColorDialog.getColor(QColor(item.get("outline_color","#59356c")),self,msg("Outline color"))
+        if color.isValid():
+            canvas.push_history()
+            item["outline_color"] = color.name()
+            if not item.get("outline_width"):
+                item["outline_width"] = 1
+            self.refresh_text_properties(canvas.selected)
+            canvas.position_inline_editor()
+            canvas.update()
+
+    def update_text_color_swatch(self,color):
+        swatch = QPixmap(14,14)
+        swatch.fill(color)
+        self.property_color_button.setIcon(QIcon(swatch))
+        set_caption(self.property_color_button,"setToolTip",msg("{0}: {1}",msg("Text color"),color.name().upper()))
+
+    def choose_text_color(self):
+        index = self.slide_canvas.selected
+        if not 0 <= index < len(self.slide_canvas.items):
+            return
+
+        current_color = self.slide_canvas.items[index].get(
+            "color", QColor("#FFFFFF")
+        )
+
+        color = QColorDialog.getColor(
+            current_color, self, msg('Text color')
+        )
+
+        if color.isValid():
+            self.slide_canvas.push_history()
+            self.slide_canvas.items[index]["color"] = color
+            self.update_text_color_swatch(color)
+            self.slide_canvas.position_inline_editor()
+            self.slide_canvas.update()
