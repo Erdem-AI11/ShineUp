@@ -397,3 +397,152 @@ def transition_overlay(widget, style):
         layer.deleteLater()
     animation.finished.connect(finish)
     animation.start()
+
+
+# ---------------------------------------------------------------------------
+# Interface icons: one outline family drawn on a 24-unit grid, so every
+# navigation and header symbol shares the same stroke, corners and weight.
+
+def _ui_icon_path(kind):
+    path = QPainterPath()
+    fills = QPainterPath()
+
+    def rounded(x, y, w, h, r):
+        path.addRoundedRect(QRectF(x, y, w, h), r, r)
+
+    def line(*points):
+        path.moveTo(*points[0])
+        for point in points[1:]:
+            path.lineTo(*point)
+
+    if kind == "home":
+        line((3.5, 11), (12, 4), (20.5, 11))
+        path.moveTo(5.5, 9.5)
+        path.lineTo(5.5, 18.5)
+        path.quadTo(5.5, 20.5, 7.5, 20.5)
+        path.lineTo(16.5, 20.5)
+        path.quadTo(18.5, 20.5, 18.5, 18.5)
+        path.lineTo(18.5, 9.5)
+        path.moveTo(10, 20.5)
+        path.lineTo(10, 15.5)
+        path.quadTo(10, 14.5, 11, 14.5)
+        path.lineTo(13, 14.5)
+        path.quadTo(14, 14.5, 14, 15.5)
+        path.lineTo(14, 20.5)
+    elif kind == "presentations":
+        for x, y in ((3.5, 3.5), (13.5, 3.5), (3.5, 13.5), (13.5, 13.5)):
+            rounded(x, y, 7, 7, 2)
+    elif kind == "launch":
+        rounded(3, 4, 18, 12, 2.2)
+        line((12, 16), (12, 19.5))
+        line((8, 20.5), (16, 20.5))
+        triangle = QPainterPath(QPointF(10.6, 7.6))
+        triangle.lineTo(14.6, 10)
+        triangle.lineTo(10.6, 12.4)
+        triangle.closeSubpath()
+        fills.addPath(triangle)
+    elif kind == "files":
+        path.moveTo(3.5, 8)
+        path.lineTo(3.5, 6.5)
+        path.quadTo(3.5, 4.5, 5.5, 4.5)
+        path.lineTo(9.2, 4.5)
+        path.lineTo(11.4, 7)
+        path.lineTo(18.5, 7)
+        path.quadTo(20.5, 7, 20.5, 9)
+        path.lineTo(20.5, 17.5)
+        path.quadTo(20.5, 19.5, 18.5, 19.5)
+        path.lineTo(5.5, 19.5)
+        path.quadTo(3.5, 19.5, 3.5, 17.5)
+        path.closeSubpath()
+        line((3.5, 10), (20.5, 10))
+    elif kind == "bin":
+        line((4, 7), (20, 7))
+        path.moveTo(9.5, 7)
+        path.lineTo(9.5, 5)
+        path.quadTo(9.5, 4, 10.5, 4)
+        path.lineTo(13.5, 4)
+        path.quadTo(14.5, 4, 14.5, 5)
+        path.lineTo(14.5, 7)
+        path.moveTo(6, 7)
+        path.lineTo(7, 18.8)
+        path.quadTo(7.15, 20.5, 8.8, 20.5)
+        path.lineTo(15.2, 20.5)
+        path.quadTo(16.85, 20.5, 17, 18.8)
+        path.lineTo(18, 7)
+        line((10, 11), (10, 16.5))
+        line((14, 11), (14, 16.5))
+    elif kind == "settings":
+        teeth, inner, outer = 8, 7.0, 9.4
+        points = []
+        for tooth in range(teeth):
+            centre = tooth * 360 / teeth
+            for angle, radius in ((centre - 22.5, inner), (centre - 12, inner), (centre - 7, outer),
+                                  (centre + 7, outer), (centre + 12, inner)):
+                rad = math.radians(angle)
+                points.append(QPointF(12 + radius * math.cos(rad), 12 + radius * math.sin(rad)))
+        path.moveTo(points[0])
+        for point in points[1:]:
+            path.lineTo(point)
+        path.closeSubpath()
+        path.addEllipse(QPointF(12, 12), 3, 3)
+    elif kind == "more":
+        for x in (6, 12, 18):
+            fills.addEllipse(QPointF(x, 12), 1.6, 1.6)
+    elif kind == "import":
+        # A tray with an arrow coming down into it.
+        line((12, 3.5), (12, 14.5))
+        line((7.5, 10), (12, 14.5), (16.5, 10))
+        line((4, 14), (4, 19.5), (20, 19.5), (20, 14))
+    elif kind == "back":
+        line((19, 12), (5, 12))
+        line((11, 6), (5, 12), (11, 18))
+    elif kind == "play":
+        triangle = QPainterPath(QPointF(7, 4.5))
+        triangle.lineTo(19.5, 12)
+        triangle.lineTo(7, 19.5)
+        triangle.closeSubpath()
+        fills.addPath(triangle)
+    elif kind == "plus":
+        line((12, 5), (12, 19))
+        line((5, 12), (19, 12))
+    elif kind == "search":
+        path.addEllipse(QPointF(10.5, 10.5), 6, 6)
+        line((15, 15), (20, 20))
+    elif kind == "screens":
+        rounded(2.5, 5, 13, 9, 1.8)
+        rounded(9.5, 10, 12, 8.5, 1.8)
+    elif kind == "slides":
+        rounded(3, 5.5, 14, 10, 2)
+        path.moveTo(7, 19)
+        path.lineTo(19, 19)
+        path.quadTo(21, 19, 21, 17)
+        path.lineTo(21, 9)
+    return path, fills
+
+
+def ui_icon_pixmap(kind, color, size=20, ratio=1.0, weight=1.7):
+    """Paint one interface icon at `size` logical pixels for a screen with this pixel ratio."""
+    ratio = max(1.0, float(ratio))
+    pixmap = QPixmap(round(size * ratio), round(size * ratio))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    stroke, fills = _ui_icon_path(kind)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size / 24, size / 24)
+    pen = QPen(QColor(color), weight)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(stroke)
+    if not fills.isEmpty():
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawPath(fills)
+    painter.end()
+    return pixmap
+
+
+def ui_icon(kind, color, size=20, ratio=1.0):
+    return QIcon(ui_icon_pixmap(kind, color, size, ratio))

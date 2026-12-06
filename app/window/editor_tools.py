@@ -266,7 +266,7 @@ class EditorToolsMixin:
     def open_arrange_menu(self):
         c = self.slide_canvas
         menu = presentation_menu(self.arrange_button)
-        units = {c.items[i].get("group") or i for i in c.selection_group}
+        units = {c.items[i].get("group") or i for i in c.selection_group or c.members(c.selected)}
         for key,title in (("left","Left"),("center x","Center horizontally"),("right","Right"),
                           ("top","Top"),("center y","Center vertically"),("bottom","Bottom"),
                           ("space x","Distribute horizontally"),("space y","Distribute vertically")):
@@ -373,8 +373,10 @@ class EditorToolsMixin:
         groups = {canvas.items[i].get("group") for i in canvas.selection_group}
         self.group_button.setVisible(bool(groups))
         set_caption(self.group_button,"setText",msg("Ungroup" if len(groups)==1 and None not in groups else "Group"))
-        self.arrange_button.setVisible(bool(groups))
-        self.arrange_button.setEnabled(not any(canvas.items[i].get("locked") for i in canvas.selection_group))
+        chosen = canvas.selection_group or canvas.members(canvas.selected)
+        # One object can be aligned to the slide, so "Align" shows for any selection.
+        self.arrange_button.setVisible(bool(chosen) and canvas.items[chosen[0]].get("type") != "stroke" or bool(groups))
+        self.arrange_button.setEnabled(not any(canvas.items[i].get("locked") for i in chosen))
         pen = canvas.draw_tool
         self.swap_button.setVisible(len(canvas.selection_group)==2 and all(canvas.items[i].get("type")=="image" for i in canvas.selection_group))
         for name,button in self.pen_buttons.items():
@@ -399,6 +401,8 @@ class EditorToolsMixin:
         opacity_layout.setSpacing(6 if is_shape else 0)
         self.shape_effect_button.setEnabled(bool(item and not item.get("locked")))
         self.context_color.setVisible(bool(ink))
+        self.chart_data_button.setVisible(kind == "chart" and not pen)
+        self.chart_data_button.setEnabled(bool(item and not item.get("locked")))
         if ink:
             swatch = QPixmap(26,20)
             swatch.fill(Qt.GlobalColor.transparent)
@@ -413,7 +417,7 @@ class EditorToolsMixin:
             set_caption(self.context_color,"setText",msg("Color"))
             self.context_color.setToolTip(target["color"].name().upper())
         for field,(group,control) in self.context_controls.items():
-            show = {"opacity":bool(ink or kind=="image"), "thickness":bool(pen or kind in ("line","stroke")),
+            show = {"opacity":bool(ink or kind in ("image","chart")), "thickness":bool(pen or kind in ("line","stroke")),
                     "dash":kind=="line"}[field]
             group.setVisible(show)
             if show:

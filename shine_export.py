@@ -91,6 +91,89 @@ def _fill_text(frame, item, size, alignment):
         _style_run(run, item, size)
 
 
+def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
+    """A native, editable PowerPoint chart with the item's data, colours and text style."""
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
+    from pptx.util import Pt
+    from app.charts import chart_colors, clean_values
+
+    labels, series = clean_values(item)
+    kind = item.get("chart", "column")
+    pie = kind in ("pie", "donut")
+    if pie:
+        series = series[:1]
+    if not labels or not series:
+        return False
+    data = CategoryChartData()
+    data.categories = labels
+    for entry in series:
+        data.add_series(entry["name"] or " ", entry["values"])
+    chart_type = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+                  "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE,
+                  "donut": XL_CHART_TYPE.DOUGHNUT}[kind]
+    chart = slide.shapes.add_chart(chart_type, _emu(x), _emu(y), _emu(w), _emu(h), data).chart
+    ink = _rgb(item.get("color", "#4A515B"))
+    colors = chart_colors(item)
+    size = float(item.get("font", 16))
+    chart.font.size = Pt(max(6, size * 0.86))
+    chart.font.name = item.get("font_family") or "Segoe UI"
+    chart.font.color.rgb = ink
+    chart.has_title = False
+    chart.has_legend = bool(item.get("show_legend", True)) and (pie or len(series) > 1)
+    if chart.has_legend:
+        chart.legend.position = XL_LEGEND_POSITION.RIGHT if pie and w > h * 1.25 else XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+    plot = chart.plots[0]
+    if kind == "bar":
+        # PowerPoint lists bar categories bottom-up; Shine Up draws them top-down.
+        chart.category_axis.reverse_order = True
+        # Keep the number axis labels at the bottom once the categories are reversed.
+        chart.value_axis.tick_label_position = XL_TICK_LABEL_POSITION.HIGH
+    if pie:
+        plot.vary_by_categories = True
+        for index, point in enumerate(plot.series[0].points):
+            point.format.fill.solid()
+            point.format.fill.fore_color.rgb = _rgb(colors[index % len(colors)])
+    else:
+        if kind != "line":
+            plot.gap_width = 40
+            plot.overlap = -6
+        for index, entry in enumerate(plot.series):
+            color = _rgb(colors[index % len(colors)])
+            if kind == "line":
+                entry.smooth = False
+                entry.format.line.color.rgb = color
+                entry.format.line.width = Pt(max(2.0, size * 0.19))
+                entry.marker.style = XL_MARKER_STYLE.CIRCLE
+                entry.marker.format.fill.solid()
+                entry.marker.format.fill.fore_color.rgb = _rgb("#FFFFFF")
+                entry.marker.format.line.color.rgb = color
+            else:
+                entry.invert_if_negative = False
+                entry.format.fill.solid()
+                entry.format.fill.fore_color.rgb = color
+        # Faint grid: the text colour mixed into the slide background, as on the canvas.
+        text, back = QColor(item.get("color", "#4A515B")), QColor(background)
+        mix = QColor(*(round(a * 0.18 + b * 0.82) for a, b in zip(text.getRgb()[:3], back.getRgb()[:3])))
+        grid = chart.value_axis.major_gridlines.format.line
+        grid.color.rgb = _rgb(mix)
+        chart.value_axis.format.line.fill.background()
+        chart.category_axis.format.line.color.rgb = ink
+    if item.get("show_values", True):
+        plot.has_data_labels = True
+        labels_format = plot.data_labels
+        labels_format.font.size = Pt(max(6, size * 0.8))
+        if pie:
+            labels_format.show_percentage = True
+            labels_format.show_value = False
+            labels_format.number_format = "0%"
+            labels_format.number_format_is_linked = False
+            labels_format.font.color.rgb = _rgb("#FFFFFF")
+            labels_format.font.bold = True
+    return True
+
+
 def write_presentation(path, pages, render_item, shape_caption):
     """Save pages as .pptx.
 
@@ -144,6 +227,13 @@ def write_presentation(path, pages, render_item, shape_caption):
                 if data:
                     add_picture(slide, data, x, y, w, h)
                 else:
+                    add_raster(slide, item)
+            elif kind == "chart" and not translucent:
+                try:
+                    exported = _add_chart(slide, item, x, y, w, h, page.get("background", "#FFFFFF"))
+                except Exception:
+                    exported = False
+                if not exported:
                     add_raster(slide, item)
             elif kind == "shape" and not translucent and item.get("shape") in NATIVE_SHAPES:
                 shape = slide.shapes.add_shape(getattr(MSO_SHAPE, NATIVE_SHAPES[item["shape"]]),

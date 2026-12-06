@@ -28,6 +28,7 @@ from app.window.settings import SettingsMixin
 from app.window.editor_page import EditorPageMixin
 from app.window.editor_text import EditorTextMixin
 from app.window.editor_deck import EditorDeckMixin
+from app.window.editor_charts import EditorChartsMixin
 from app.window.editor_tools import EditorToolsMixin
 from app.window.export import ExportMixin
 from app.window.projects import ProjectsMixin
@@ -36,7 +37,7 @@ from app.window.home import HomeMixin
 from app.window.live import LiveMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, EditorChartsMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
@@ -70,7 +71,9 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         self.settings_file = SETTINGS_FILE
         self.settings = self.load_settings()
         set_ui_language(self.settings.get("language", "tr"))
-        self.settings_default_color = QColor("#FFFFFF")
+        self.settings_default_color = QColor(str(self.settings.get("default_slide_color", "#FFFFFF")))
+        if not self.settings_default_color.isValid():
+            self.settings_default_color = QColor("#FFFFFF")
         self.active_project_path = None
         self.project_playlist = []
 
@@ -172,7 +175,8 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
             ("PageDown", self.next_slide), ("PageUp", self.previous_slide),
             ("B", self.toggle_blackout), ("H", self.toggle_hold), ("Escape", self.restore_output),
             ("Ctrl+N", self.open_create_hub), ("Ctrl+Shift+N", self.start_blank_slide),
-            ("Ctrl+O", self.open_projects), ("Ctrl+S", self.save_project_from_page),
+            ("Ctrl+O", self.open_projects), ("Ctrl+Shift+O", self.import_presentation),
+            ("Ctrl+S", self.save_project_from_page),
             ("Ctrl+Shift+S", self.save_created_slide),
             ("Ctrl+1", lambda: self.workspace_tabs.setCurrentIndex(0)),
             ("Ctrl+2", self.open_projects), ("Ctrl+3", self.open_live_control),
@@ -217,6 +221,9 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         self.apply_shortcut_preference()
 
         self.projector = ProjectorWindow(self)
+        app = QApplication.instance()
+        app.screenRemoved.connect(self.live_screen_removed)
+        app.screenAdded.connect(lambda _screen: QTimer.singleShot(500, self.live_screens_changed))
         self.has_projector = False
         # Two-finger swipe (or wheel) over the live preview or the projector turns the slide.
         self.swipe_pager = SwipePager(self.next_slide, self.previous_slide, parent=self).watch(

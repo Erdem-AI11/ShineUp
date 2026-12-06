@@ -51,6 +51,30 @@ from app.widgets.panels import FontPicker, LayerList, SlideStrip, SlideThumbDele
 
 
 class EditorPageMixin:
+    def import_dropped_media(self, paths, position):
+        """Files dropped on the slide: pictures and videos where they land, music for the slide."""
+        from pathlib import Path
+        from app.core import IMAGE_EXTENSIONS, MOTION_SUFFIXES, VIDEO_SUFFIXES
+        from app.widgets.media import SlidePlaylist
+        x, y = self.slide_canvas.scene_position(position)
+        audio_extensions = SlidePlaylist.extensions - VIDEO_SUFFIXES - MOTION_SUFFIXES
+        for filename in paths:
+            path = Path(filename)
+            if not path.is_file():
+                continue
+            if path.suffix.lower() in audio_extensions:
+                self.design_pages[self.design_index]["slide_audio"] = {"name": path.name, "path": str(path)}
+                self.refresh_music_badge()
+                self.save_recovery_copy()
+            elif path.suffix.lower() in IMAGE_EXTENSIONS | MOTION_SUFFIXES:
+                if self.slide_canvas.add_image(str(path)):
+                    item = self.slide_canvas.items[self.slide_canvas.selected]
+                    item["x"] = max(0, min(960 - item["w"], int(x - item["w"] / 2)))
+                    item["y"] = max(0, min(540 - item["h"], int(y - item["h"] / 2)))
+                    self.slide_canvas.update()
+                    self.queue_thumbnail()
+        self.refresh_layer_list()
+
     def build_create_slide_page(self):
         page = StudioBackdrop()
         page.setObjectName("createSlidePage")
@@ -113,6 +137,10 @@ class EditorPageMixin:
         self.swap_button.hide()
         self.context_color = self.make_button(msg("Color"),"secondary",self.pick_tool_color)
         header.addWidget(self.context_color)
+        self.chart_data_button = self.make_button(msg("Edit chart data"),"secondary",self.edit_selected_chart)
+        self.chart_data_button.setFixedHeight(34)
+        header.addWidget(self.chart_data_button)
+        self.chart_data_button.hide()
         self.shape_effect_button = self.make_button(msg("Animation"), "secondary", self.choose_shape_animation)
         self.shape_effect_button.setObjectName("shapeAnimationButton")
         self.shape_effect_button.setFixedHeight(34)
@@ -252,6 +280,9 @@ class EditorPageMixin:
         self.draw_menu_button.setCheckable(True)
         tool_menu(self.draw_menu_button,PENS,pens=True)
         tool_menu(insert_button("line","Lines"),LINES)
+        chart_button = insert_button("chart","Chart")
+        chart_button.setMenu(self.chart_menu(chart_button))
+        chart_button.setPopupMode(QToolButton.InstantPopup)
         self.import_image_button = insert_button("media","Media",self.add_canvas_image)
         set_caption(self.import_image_button,"setToolTip",msg("Import media"))
         self.slide_music_button = insert_button("music","Music")
@@ -378,6 +409,9 @@ class EditorPageMixin:
         audio_row.addWidget(self.editor_track_label,1)
         bar.hide()
         self.slide_canvas.imageRequested.connect(self.add_canvas_image)
+        self.slide_canvas.chartRequested.connect(self.edit_chart)
+        self.slide_canvas.setAcceptDrops(True)
+        self.slide_canvas.mediaDropped.connect(self.import_dropped_media)
         self.slide_canvas.backgroundRequested.connect(self.choose_slide_background)
         self.slide_canvas.backgroundImageRequested.connect(self.choose_background_image)
         self.slide_canvas.deleteRequested.connect(self.delete_canvas_object)
@@ -457,8 +491,13 @@ class EditorPageMixin:
         add_page.setText("+")
         set_caption(add_page,"setToolTip",msg("New slide"))
         set_caption(add_page,"setAccessibleName",msg("New slide"))
-        add_page.setFixedSize(36,36)
+        add_page.setFixedSize(48,36)
         add_page.clicked.connect(self.insert_design_page)
+        # The arrow beside "+" offers ready-made layouts in the presentation's theme.
+        add_page.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        add_page.setMenu(self.layout_menu(add_page))
+        self.add_page_button = add_page
+        self.style_add_page_button(getattr(self, "_theme_is_light", False))
 
         center_column.addLayout(footer)
         self.thumb_timer = QTimer(self)
@@ -719,7 +758,7 @@ class EditorPageMixin:
                                   ("Background image", self.choose_background_image),
                                   ("Slide settings", self.slide_options),
                                   ("Slide music", self.edit_slide_music),
-                                  ("Presentation palette", self.choose_deck_palette)):
+                                  ("Presentation theme", self.choose_deck_palette)):
             button = self.make_button(msg(caption), "secondary", callback)
             button.setObjectName("inspectorAction")
             button.setFixedHeight(34)
@@ -1236,6 +1275,11 @@ class EditorPageMixin:
             p.drawEllipse(QRectF(2.5, 18.5, 3, 3))
             p.drawEllipse(QRectF(18.5, 2.5, 3, 3))
 
+        def chart(p):
+            p.drawLine(4, 20, 20, 20)
+            for x, top in ((6, 12), (11, 6), (16, 9)):
+                p.drawRoundedRect(QRectF(x - 1.5, top, 3, 20 - top - 3), 1, 1)
+
         def media(p):
             p.drawRoundedRect(QRectF(3, 5, 18, 14), 2.5, 2.5)
             path = QPainterPath(QPointF(4, 17))
@@ -1247,7 +1291,7 @@ class EditorPageMixin:
             p.drawEllipse(QRectF(14.5, 7.5, 3, 3))
 
         return {"text": draw(text), "shape": draw(shape), "draw": draw(draw_tool), "line": draw(line),
-                "media": draw(media), "music": music_action_icon("slide", ink)}
+                "chart": draw(chart), "media": draw(media), "music": music_action_icon("slide", ink)}
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""

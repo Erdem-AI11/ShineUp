@@ -2,12 +2,14 @@
 import re
 import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtCore import QPoint, QPointF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -20,39 +22,226 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QVBoxLayout,
+    QWidget,
 )
 
-from app.core import LIVE_TAB, brand_wordmark, localized_widget, menu_caption, msg, set_caption
-from app.graphics import animated_shape, motion_item, transition_overlay
+from app.core import LIVE_TAB, brand_wordmark, localized_widget, menu_caption, msg, presentation_menu, set_caption
+from app.displays import (displays_mirrored, extend_displays, open_cast_panel, open_display_settings,
+                          screen_label, screen_name)
+from app.graphics import animated_shape, motion_item, transition_overlay, ui_icon_pixmap
+from app.widgets.panels import LaunchCardDelegate
 
 
 class LiveMixin:
+    def fit_live_layout(self):
+        """Arrange the live desk for the room it has: full screen, half, a quarter or narrower.
+
+        The desk never scrolls: as space shrinks, secondary parts step aside (slide shelf,
+        timers, headings), the next-slide panel narrows, and in a tall narrow window it moves
+        under the live output.
+        """
+        if not hasattr(self, "live_next_panel") or getattr(self, "_fitting_live", False):
+            return
+        self._fitting_live = True
+        try:
+            view = self.library_viewport.size()
+            width, height = view.width(), view.height()
+            compact = width < 760 or height < 560
+            stacked = width < 600 and height >= 520
+            margin_x, margin_y = (10, 8) if compact else (18, 16)
+            self.live_root.setContentsMargins(margin_x, margin_y, margin_x, margin_y)
+            self.live_root.setSpacing(8 if compact else 14)
+            self.live_header_layout.setContentsMargins(0, 0 if compact else 2, 0, 0 if compact else 6)
+            self.live_workspace.setSpacing(8 if compact else 14)
+            self.live_workspace.setDirection(QBoxLayout.Direction.TopToBottom if stacked
+                                             else QBoxLayout.Direction.LeftToRight)
+            pad = 8 if compact else 16
+            self.live_program_layout.setContentsMargins(pad, pad, pad, pad)
+            self.live_program_layout.setSpacing(6 if compact else 12)
+            for title in self.live_titles:
+                title.setVisible(height >= 520)
+            self.live_shelf.setVisible(height >= (900 if stacked else 600))
+            self.current_view.setMinimumHeight(220 if height >= 560 else 72)
+
+            panel = self.live_next_panel
+            panel.setVisible(stacked or width >= 440)
+            inner = 10 if compact else 14
+            self.live_next_layout.setContentsMargins(inner, 10 if compact else 16, inner, inner)
+            self.live_next_layout.setSpacing(8 if compact else 12)
+            if stacked:
+                panel.setMinimumWidth(0)
+                panel.setMaximumWidth(16777215)
+                preview = 112
+            else:
+                panel_width = 282 if width >= 1000 else max(180, min(282, int(width * 0.31)))
+                panel.setFixedWidth(panel_width)
+                preview = min(112, round((panel_width - 2 * inner) * 9 / 16))
+            self.next_view.setFixedHeight(preview if height >= 300 else min(preview, 64))
+            self.live_utilities.setVisible(not stacked and height >= 600)
+            self.live_utilities.setFixedHeight(230 if height >= 760 else 170)
+            self.return_button.setVisible(height >= 440)
+            self.next_slide_label.setVisible(height >= 360)
+
+            # The screen picker keeps only its icon when the header gets tight.
+            button = self.live_screen_button
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if width >= 820
+                                      else Qt.ToolButtonStyle.ToolButtonIconOnly)
+            self.clock_summary.setFixedWidth(148 if width >= 420 else 104)
+        finally:
+            self._fitting_live = False
+
     def build_live_project_picker_page(self):
         page,root = self.library_page("Launch Slide", with_rail=True)
-        title = localized_widget(QLabel,msg("Choose a presentation"))
-        title.setObjectName("homeSection")
-        root.addWidget(title)
+        body = QWidget()
+        body.setObjectName("launchBody")
+        self.launch_body = body
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(16)
+        root.addWidget(body, 1)
+        intro = localized_widget(QLabel, msg("Choose a presentation to present. You will pick the screens in the next step."))
+        intro.setObjectName("launchIntro")
+        intro.setWordWrap(True)
+        column.addWidget(intro)
+
+        grid = QListWidget()
+        grid.setObjectName("launchGrid")
+        grid.setViewMode(QListWidget.ViewMode.IconMode)
+        grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        grid.setMovement(QListWidget.Movement.Static)
+        grid.setWrapping(True)
+        grid.setUniformItemSizes(True)
+        grid.setSpacing(0)
+        grid.setGridSize(LaunchCardDelegate.CARD)
+        grid.setMouseTracking(True)
+        grid.setFrameShape(QFrame.Shape.NoFrame)
+        grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        grid.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        grid.verticalScrollBar().setSingleStep(24)
+        set_caption(grid, "setAccessibleName", msg("Choose a presentation"))
+        self.launch_delegate = LaunchCardDelegate(grid)
+        grid.setItemDelegate(self.launch_delegate)
+        grid.itemActivated.connect(self.open_live_project_item)
+        grid.itemClicked.connect(self.launch_card_clicked)
+        grid.currentItemChanged.connect(lambda *_: self.refresh_launch_actions())
+        self.live_project_list = grid
+        column.addWidget(grid, 1)
+
+        empty = QFrame()
+        empty.setObjectName("launchEmpty")
+        empty_column = QVBoxLayout(empty)
+        empty_column.setSpacing(10)
+        empty_column.addStretch(2)
+        self.launch_empty_icon = QLabel()
+        self.launch_empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_column.addWidget(self.launch_empty_icon)
+        title = localized_widget(QLabel, msg("No presentations yet"))
+        title.setObjectName("launchEmptyTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_column.addWidget(title)
+        note = localized_widget(QLabel, msg("Create a presentation first, then come back here to present it."))
+        note.setObjectName("launchEmptyNote")
+        note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        note.setWordWrap(True)
+        empty_column.addWidget(note)
+        create = localized_widget(QPushButton, msg("Create presentation"))
+        create.setObjectName("launchPrimary")
+        create.setCursor(Qt.CursorShape.PointingHandCursor)
+        create.clicked.connect(self.start_blank_slide)
+        empty_column.addSpacing(6)
+        empty_column.addWidget(create, 0, Qt.AlignmentFlag.AlignHCenter)
+        empty_column.addStretch(3)
+        self.launch_empty = empty
+        empty.hide()
+        column.addWidget(empty, 1)
+
+        footer = QHBoxLayout()
+        footer.setSpacing(10)
         self.live_project_status = localized_widget(QLabel, "")
-        self.live_project_status.setObjectName("screenStatus")
-        root.addWidget(self.live_project_status)
-
-        self.live_project_list = QListWidget()
-        self.live_project_list.setObjectName("libraryRows")
-        self.live_project_list.setMinimumHeight(240)
-        self.live_project_list.setSpacing(4)
-        self.live_project_list.itemClicked.connect(self.open_live_project_item)
-        root.addWidget(self.live_project_list, 1)
-
-        actions = QHBoxLayout()
-        actions.addWidget(self.make_button(
-            msg('Open selected presentation'), "primary",
-            self.open_selected_project_in_live_control,
-        ))
-        actions.addWidget(self.make_button(
-            msg('Manage all slides'), "secondary", self.open_projects
-        ))
-        root.addLayout(actions)
+        self.live_project_status.setObjectName("launchStatus")
+        footer.addWidget(self.live_project_status)
+        footer.addStretch()
+        self.launch_manage_button = localized_widget(QPushButton, msg("Manage presentations"))
+        self.launch_manage_button.setObjectName("launchSecondary")
+        self.launch_manage_button.clicked.connect(self.open_projects)
+        self.launch_start_button = localized_widget(QPushButton, msg("Start presentation"))
+        self.launch_start_button.setObjectName("launchPrimary")
+        self.launch_start_button.clicked.connect(self.open_selected_project_in_live_control)
+        for button in (self.launch_manage_button, self.launch_start_button):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setIconSize(QSize(16, 16))
+            footer.addWidget(button)
+        column.addLayout(footer)
         return page
+
+    def launch_thumbnail(self, folder, manifest):
+        """The first slide, cropped to 16:9 for a Launch Slide card."""
+        size = QSize(472, 266)
+        for name in manifest.get("slides", [])[:1]:
+            pixmap = QPixmap(str(folder / "slides" / name))
+            if not pixmap.isNull():
+                pixmap = pixmap.scaled(size, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                       Qt.TransformationMode.SmoothTransformation)
+                return pixmap.copy((pixmap.width() - size.width()) // 2, (pixmap.height() - size.height()) // 2,
+                                   size.width(), size.height())
+        color = QColor(str(manifest.get("design", {}).get("background", "")))
+        if color.isValid():
+            pixmap = QPixmap(size)
+            pixmap.fill(color)
+            return pixmap
+        return None
+
+    def launch_card_clicked(self, item):
+        """A click on a card's play button starts it; anywhere else on the card just selects it."""
+        grid = self.live_project_list
+        point = grid.viewport().mapFromGlobal(QCursor.pos())
+        if self.launch_delegate.badge_rect(grid.visualItemRect(item)).contains(QPointF(point)):
+            self.open_live_project_item(item)
+
+    def refresh_launch_actions(self):
+        if hasattr(self, "launch_start_button"):
+            self.launch_start_button.setEnabled(self.live_project_list.currentItem() is not None)
+
+    def style_launch_page(self, light):
+        body = getattr(self, "launch_body", None)
+        if body is None:
+            return
+        if light:
+            ink, muted, card, hover, edge, control, placeholder = (
+                "#26282c", "#6b6f76", "#ffffff", "#f6f4f9", "#dfe0e3", "#eceef1", "#eef0f3")
+        else:
+            ink, muted, card, hover, edge, control, placeholder = (
+                "#e7e8ea", "#9a9da3", "#1d1f22", "#25272b", "#303338", "#2a2c30", "#2a2c30")
+        accent = "#7a5a93"
+        sheet = f"""
+            QWidget#launchBody,QFrame#launchEmpty {{background:transparent;border:0;}}
+            QWidget#launchBody QLabel {{background:transparent;color:{ink};}}
+            QWidget#launchBody QLabel#launchIntro,QWidget#launchBody QLabel#launchStatus {{color:{muted};font-size:13px;}}
+            QWidget#launchBody QLabel#launchEmptyTitle {{font-size:19px;font-weight:650;}}
+            QWidget#launchBody QLabel#launchEmptyNote {{color:{muted};font-size:13px;}}
+            QListWidget#launchGrid {{background:transparent;border:0;outline:0;}}
+            QListWidget#launchGrid::item,QListWidget#launchGrid::item:hover,QListWidget#launchGrid::item:selected
+                {{background:transparent;border:0;}}
+            QPushButton#launchPrimary {{background:{accent};color:white;border-radius:9px;padding:0 18px;font-size:13px;
+                font-weight:600;min-height:38px;max-height:38px;}}
+            QPushButton#launchPrimary:hover {{background:#8a69a4;}}
+            QPushButton#launchPrimary:disabled {{background:{control};color:{muted};}}
+            QPushButton#launchSecondary {{background:{control};color:{ink};border-radius:9px;padding:0 16px;font-size:13px;
+                font-weight:600;min-height:38px;max-height:38px;}}
+            QPushButton#launchSecondary:hover {{background:{edge};}}
+            QScrollBar:vertical {{background:transparent;width:8px;margin:2px;}}
+            QScrollBar::handle:vertical {{background:{edge};border-radius:3px;min-height:30px;}}
+            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
+            QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
+        """
+        body.setStyleSheet(self._scaled_stylesheet(sheet))
+        self.launch_delegate.set_colors(card=card, hover=hover, edge=edge, ink=ink, muted=muted,
+                                        accent="#7a5a93" if light else "#9785aa", placeholder=placeholder)
+        ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])
+        self.launch_start_button.setIcon(QIcon(ui_icon_pixmap("play", "#ffffff", 16, ratio)))
+        self.launch_manage_button.setIcon(QIcon(ui_icon_pixmap("presentations", ink, 16, ratio)))
+        self.launch_empty_icon.setPixmap(ui_icon_pixmap("launch", muted, 48, ratio, 1.4))
+        self.live_project_list.viewport().update()
 
     def refresh_live_project_list(self):
         self.live_project_list.clear()
@@ -69,18 +258,31 @@ class LiveMixin:
             self.loading_checkpoint()
             manifest = self._project_manifest(folder)
             count = len(manifest.get("slides", []))
-            item = QListWidgetItem(
-                f"{manifest.get('name', folder.name)}    ·    {msg('Slides: {0}', count)}"
-            )
+            name = str(manifest.get("name", folder.name))
+            try:
+                edited = manifest.get("edited_at") or (folder / "project.json").stat().st_mtime
+                stamp = datetime.fromtimestamp(float(edited)).strftime("%d.%m.%Y")
+            except (OSError, ValueError, TypeError, OverflowError):
+                stamp = ""
+            item = QListWidgetItem(name)
             item.setData(Qt.ItemDataRole.UserRole, str(folder))
-            item.setSizeHint(QSize(0,52))
+            item.setData(LaunchCardDelegate.META,
+                         "  ·  ".join(part for part in (str(msg("{0} slides", count)), stamp) if part))
+            item.setData(LaunchCardDelegate.THUMB, self.launch_thumbnail(folder, manifest))
+            item.setToolTip(f"{name}\n{msg('Double-click to start')}")
+            item.setSizeHint(LaunchCardDelegate.CARD)
             self.live_project_list.addItem(item)
             if active_path == folder.resolve():
                 self.live_project_list.setCurrentItem(item)
-        set_caption(self.live_project_status, 'setText', 
-            msg("Presentations: {0}", len(folders))
-            if folders else msg('No presentations yet. Create one from All Slides.')
-        )
+        if folders and self.live_project_list.currentItem() is None:
+            self.live_project_list.setCurrentRow(0)
+        self.live_project_list.setVisible(bool(folders))
+        if hasattr(self, "launch_empty"):
+            self.launch_empty.setVisible(not folders)
+            self.launch_start_button.setVisible(bool(folders))
+        set_caption(self.live_project_status, 'setText',
+            msg("Presentations: {0}", len(folders)) if folders else "")
+        self.refresh_launch_actions()
 
     def open_live_project_item(self,item):
         if item is None:
@@ -89,7 +291,7 @@ class LiveMixin:
         name = self._project_manifest(folder).get("name",folder.name)
         dialog = QDialog(self)
         dialog.setWindowTitle(msg("Presentation screens"))
-        dialog.setMinimumWidth(450)
+        dialog.setMinimumWidth(660)
         light = self._theme_is_light
         bg,card,ink,edge,accent = (("#f7f8f9","#ffffff","#2a2d31","#dbdde0","#704b85") if light else
                                     ("#191a1d","#24262a","#e2e8f0","#414449","#78558d"))
@@ -110,9 +312,46 @@ class LiveMixin:
             layout.addWidget(label)
             layout.addWidget(combo)
         screens = []
-        def display_name(i,screen):
-            size = screen.geometry().size()
-            return f"{msg('Screen {0}',i+1)} · {screen.name() or msg('Display')} · {size.width()} × {size.height()}"
+        display_name = screen_label
+        # With one screen, explain how to reach a TV or projector and offer the fix in one click.
+        help_box = QFrame()
+        help_box.setObjectName("screenHelp")
+        help_box.setStyleSheet(f"QFrame#screenHelp {{background:{card};border:1px solid {edge};border-radius:10px;}}"
+                               f" QFrame#screenHelp QLabel {{color:{ink};}}")
+        help_layout = QVBoxLayout(help_box)
+        help_layout.setContentsMargins(14,12,14,12)
+        help_layout.setSpacing(8)
+        help_title = QLabel()
+        help_title.setStyleSheet("font-weight:700;")
+        help_title.setWordWrap(True)
+        help_text = QLabel()
+        help_text.setWordWrap(True)
+        help_layout.addWidget(help_title)
+        help_layout.addWidget(help_text)
+        help_actions = QHBoxLayout()
+        extend_button = self.make_button(msg("Extend screens"),"primary",lambda: extend_screens())
+        cast_button = self.make_button(msg("Connect to a wireless display"),"secondary",open_cast_panel)
+        settings_button = self.make_button(msg("Display settings"),"secondary",open_display_settings)
+        for button in (extend_button,cast_button,settings_button):
+            button.setMinimumHeight(34)
+            help_actions.addWidget(button)
+        help_actions.addStretch()
+        help_layout.addLayout(help_actions)
+        def refresh_help():
+            mirrored = displays_mirrored()
+            single = len(screens) < 2
+            help_box.setVisible(single)
+            extend_button.setVisible(mirrored)
+            if mirrored:
+                help_title.setText(msg("The TV or projector is mirroring this screen"))
+                help_text.setText(msg("Windows shows the same picture on both (\"Duplicate\"), so the presentation cannot open there on its own. Choose Extend screens and the TV becomes a separate presentation screen."))
+            else:
+                help_title.setText(msg("Only this screen was found"))
+                help_text.setText(msg("Connect the TV or projector with a cable, or wirelessly through Windows Cast (Win+K). Bluetooth cannot carry the picture; wireless displays use Wi-Fi. The list updates on its own."))
+            dialog.adjustSize()
+        def extend_screens():
+            if not extend_displays():
+                open_display_settings()
         def refresh_output(*_):
             previous = output.currentData()
             output.clear()
@@ -120,7 +359,8 @@ class LiveMixin:
                 if i!=control.currentData():
                     output.addItem(display_name(i,screen),i)
             output.addItem(msg("Preview in Live Control"),-1)
-            match = output.findData(previous) if previous is not None else -1
+            match = output.findData(previous) if previous is not None and previous >= 0 else -1
+            # A screen that was just connected is the one people want to present on.
             output.setCurrentIndex(max(0,match))
         def refresh_screens(*_):
             screens[:] = QApplication.screens()
@@ -131,11 +371,19 @@ class LiveMixin:
             control.setCurrentIndex(screens.index(self.screen()) if self.screen() in screens else 0)
             control.blockSignals(False)
             refresh_output()
+            refresh_help()
         control.currentIndexChanged.connect(refresh_output)
+        layout.addWidget(help_box)
         refresh_screens()
         app = QApplication.instance()
         app.screenAdded.connect(refresh_screens)
         app.screenRemoved.connect(refresh_screens)
+        # Switching Duplicate/Extend in Windows does not always reach Qt as a screen change; look again.
+        watch = QTimer(dialog)
+        watch.setInterval(1500)
+        watch.timeout.connect(lambda: refresh_help() if help_box.isVisible() or displays_mirrored() else None)
+        watch.start()
+        self._screen_dialog = dialog
         actions = QHBoxLayout()
         actions.addStretch()
         actions.addWidget(self.make_button(msg("Cancel"),"secondary",dialog.reject))
@@ -148,6 +396,8 @@ class LiveMixin:
                 audience = screens[output.currentData()] if output.currentData()>=0 else None
                 self.open_project(folder,destination="live",screens=(operator,audience))
         finally:
+            watch.stop()
+            self._screen_dialog = None
             app.screenAdded.disconnect(refresh_screens)
             app.screenRemoved.disconnect(refresh_screens)
             dialog.deleteLater()
@@ -337,6 +587,7 @@ class LiveMixin:
         from PySide6.QtCore import QSettings
         self.end_live_session()
         self.session_started = time.monotonic()
+        self.session_wall_start = time.time()
         first = self.stopwatches[0]
         first["elapsed"] = 0.0
         first["started"] = time.monotonic()
@@ -362,6 +613,8 @@ class LiveMixin:
             self.note_ids = {name:p.get("cue_id",name) for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))}
 
     def end_live_session(self):
+        if self.session_started is not None and self.active_project_path:
+            self.record_presentation_session()
         self.close_live_playlist()
         if self.note_store:
             self.note_store.sync()
@@ -375,6 +628,49 @@ class LiveMixin:
                 timer["started"] = None
                 set_caption(timer["toggle"], "setText", msg("Resume"))
         self.stage_audio.clear()
+
+    @staticmethod
+    def presentation_history_file():
+        from PySide6.QtCore import QStandardPaths
+        return (Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation))
+                / "ShineUp" / "presentation_history.json")
+
+    def record_presentation_session(self):
+        """Note which presentation was given, when, and for how long."""
+        import json
+        from PySide6.QtCore import QIODevice, QSaveFile
+        path = self.presentation_history_file()
+        try:
+            records = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+            records.append({"project": self.active_project_path.name,
+                            "started": getattr(self, "session_wall_start", time.time()),
+                            "duration": max(0, round(time.monotonic() - self.session_started))})
+            path.parent.mkdir(parents=True, exist_ok=True)
+            output = QSaveFile(str(path))
+            data = json.dumps(records, ensure_ascii=False).encode("utf-8")
+            if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
+                raise OSError(output.errorString())
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            self.statusBar().showMessage(str(error), 8000)
+
+    def show_presentation_history(self):
+        import json
+        try:
+            path = self.presentation_history_file()
+            records = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+        except (OSError, ValueError):
+            records = []
+        lines = []
+        for record in reversed(records):
+            minutes, seconds = divmod(int(record.get("duration", 0)), 60)
+            date = time.strftime("%d.%m.%Y %H:%M", time.localtime(record.get("started", 0)))
+            lines.append(f"{record.get('project', '')}  ·  {date}  ·  {minutes:02d}:{seconds:02d}")
+        dialog, layout = self.tool_dialog("Presentation history")
+        entries = QListWidget()
+        entries.addItems(lines or [str(msg("No presentation history yet"))])
+        layout.addWidget(entries)
+        dialog.resize(480, 360)
+        dialog.exec()
 
     def tick_session(self):
         first = self.stopwatches[0]
@@ -441,6 +737,106 @@ class LiveMixin:
             self.slide_list.blockSignals(blocked)
             self.update_interface()
 
+    def live_output_screen(self):
+        screens = getattr(self, "_live_screens", None)
+        return screens[1] if self.has_projector and screens and screens[1] in QApplication.screens() else None
+
+    def refresh_live_screen_button(self):
+        button = getattr(self, "live_screen_button", None)
+        if button is None:
+            return
+        output = self.live_output_screen()
+        target = screen_name(output) if output is not None else msg("Preview only")
+        text = msg("{0}: {1}", msg("Audience screen"), target)
+        set_caption(button, "setText", text)
+        # The tooltip names the screen too: in a narrow window the button shows only its icon.
+        set_caption(button, "setToolTip", msg("{0} — {1}", text, msg("Choose where the audience sees the slides")))
+
+    def fill_live_screen_menu(self):
+        menu = self.live_screen_button.menu()
+        menu.clear()
+        operator, output = self.screen(), self.live_output_screen()
+        for index, screen in enumerate(QApplication.screens()):
+            if screen is operator:
+                continue
+            action = menu.addAction(screen_label(index, screen))
+            action.setCheckable(True)
+            action.setChecked(screen is output)
+            action.triggered.connect(lambda checked=False, chosen=screen: self.set_live_output_screen(chosen))
+        preview = menu.addAction(msg("Preview in Live Control"))
+        preview.setCheckable(True)
+        preview.setChecked(output is None)
+        preview.triggered.connect(lambda checked=False: self.set_live_output_screen(None))
+        menu.addSeparator()
+        if displays_mirrored():
+            menu.addAction(msg("Extend screens"), lambda: extend_displays() or open_display_settings())
+        menu.addAction(msg("Connect to a wireless display"), open_cast_panel)
+        menu.addAction(msg("Display settings"), open_display_settings)
+
+    def set_live_output_screen(self, screen):
+        """Show the audience view on `screen`, or only in Live Control's own preview (None)."""
+        operator = self.screen()
+        self.live_screen_offer.hide()
+        self._offered_screen = None
+        if screen is None or screen is operator or screen not in QApplication.screens():
+            self.projector_timer.stop()
+            self.projector.hide()
+            self.has_projector = False
+            self._live_screens = (operator, None)
+        else:
+            self._live_screens = (operator, screen)
+            self.has_projector = True
+            self.projector.setScreen(screen)
+            self.projector.setGeometry(screen.geometry())
+            self.projector.set_image(None)
+            self.projector.showFullScreen()
+            self.finish_projector_loading()
+        self.refresh_live_screen_button()
+        self.update_interface()
+
+    def live_screen_removed(self, screen):
+        """A cable pulled or a cast ended: never leave the audience window over the presenter's screen."""
+        screens = getattr(self, "_live_screens", None)
+        if self.has_projector and screens and screens[1] is screen:
+            self.projector_timer.stop()
+            self.projector.hide()
+            self.has_projector = False
+            self._live_screens = (screens[0], None)
+            self.refresh_live_screen_button()
+            if self.pages.currentWidget() is self.live_page:
+                set_caption(self.live_screen_offer, "setText", msg("Presentation screen disconnected"))
+                self.live_screen_offer.setEnabled(False)
+                self.live_screen_offer.show()
+                QTimer.singleShot(6000, self.live_screens_changed)
+        if getattr(self, "_offered_screen", None) is screen:
+            self._offered_screen = None
+            self.live_screen_offer.hide()
+
+    def live_screens_changed(self):
+        """A new screen while presenting without one: offer it instead of guessing."""
+        if not hasattr(self, "live_screen_offer"):
+            return
+        self.refresh_live_screen_button()
+        if self.has_projector or self.pages.currentWidget() is not self.live_page:
+            if not self.has_projector:
+                self.live_screen_offer.hide()
+            return
+        others = [screen for screen in QApplication.screens() if screen is not self.screen()]
+        if not others:
+            self.live_screen_offer.hide()
+            return
+        self._offered_screen = others[-1]
+        self.live_screen_offer.setEnabled(True)
+        set_caption(self.live_screen_offer, "setText", msg("Show on {0}", screen_name(others[-1])))
+        self.live_screen_offer.show()
+
+    def accept_live_screen_offer(self):
+        screen = getattr(self, "_offered_screen", None)
+        if screen in QApplication.screens():
+            self.set_live_output_screen(screen)
+        else:
+            self.live_screen_offer.hide()
+
     def enter_live_control(self,screens=None,restart=True):
         self.select_live_tab()
         operator,audience_screen = screens or (self.screen(),None)
@@ -476,6 +872,10 @@ class LiveMixin:
             self.projector.set_image(None)
             self.projector.showFullScreen()
             self.finish_projector_loading()
+        self.live_screen_offer.hide()
+        self.refresh_live_screen_button()
+        if not self.has_projector:
+            self.live_screens_changed()
 
     def finish_projector_loading(self):
         if self.pages.currentWidget() != self.live_page:

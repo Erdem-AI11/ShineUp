@@ -2,16 +2,17 @@
 import json
 import re
 
-from PySide6.QtCore import QObject, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QObject, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
+    QColorDialog,
     QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QSlider,
     QToolButton,
     QVBoxLayout,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import (
+    APP_DIR,
     LANGUAGE_NAMES,
     LIVE_TAB,
     add_choice,
@@ -28,19 +30,26 @@ from app.core import (
     set_ui_language,
     write_text_atomic,
 )
-from app.widgets.common import FrostedSidebar, ImageView, InlineTextEdit, ProjectorWindow
+from app.widgets.common import FrostedSidebar, ImageView, InlineTextEdit, ProjectorWindow, ToggleSwitch
 from app.widgets.canvas import SlideCanvas
 
 
 class SettingsMixin:
     def set_confirm_tab_close(self, enabled):
         self.settings["confirm_close_tab"] = bool(enabled)
+        # The Edit menu and the settings page both offer this switch; keep them in step.
+        for widget in (getattr(self, "confirm_tab_close_action", None), getattr(self, "confirm_tab_close_check", None)):
+            if widget is not None and widget.isChecked() != bool(enabled):
+                widget.blockSignals(True)
+                widget.setChecked(bool(enabled))
+                widget.blockSignals(False)
         self.save_settings()
 
     def on_interface_scale_changed(self, value):
         value = max(50, min(100, int(value)))
         self.settings["ui_scale"] = value
         set_caption(self.menu_scale_value, 'setText', f"{value}%")
+        self.refresh_scale_controls(value)
         for slider in (getattr(self, "scale_slider", None), self.menu_scale_slider):
             if slider is not None and slider.value() != value:
                 slider.blockSignals(True)
@@ -54,6 +63,7 @@ class SettingsMixin:
             "reopen_last_project": True, "theme_mode": "light", "language": "tr",
             "ui_scale": 100, "startup_page": "home", "animations_enabled": True,
             "shortcuts_enabled": True, "confirm_before_delete": True, "confirm_close_tab": True,
+            "default_slide_color": "#FFFFFF",
         }
         try:
             stored = json.loads(self.settings_file.read_text(encoding="utf-8"))
@@ -198,6 +208,7 @@ class SettingsMixin:
         for widget in [self,*self.findChildren(QWidget)]:
             widget.setProperty("sparkleLightTheme",light)
             if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): continue
+            if widget.objectName() in ("settingsScroll","launchBody","createHubPage"): continue  # styled by style_*_page
             base=widget.property("_sparkleBaseStyleSheet")
             applied=widget.property("_sparkleAppliedStyleSheet")
             current=widget.styleSheet()
@@ -312,6 +323,13 @@ class SettingsMixin:
             set_caption(self.settings_status, 'setText', msg('Settings saved'))
         if hasattr(self, "project_save_button"):
             self.style_header_actions(light)
+        self.style_settings_page(light)
+        self.style_launch_page(light)
+        self.style_create_hub(light)
+        if hasattr(self, "style_add_page_button"):
+            self.style_add_page_button(light)
+        if hasattr(self, "rail_stack"):
+            self.refresh_rail_icons()
 
     def apply_language(self):
         code = self.settings.get("language", "tr")
@@ -370,7 +388,7 @@ class SettingsMixin:
                 "animations_enabled":self.animations_check.isChecked(),
                 "shortcuts_enabled":self.shortcuts_check.isChecked(),
                 "confirm_before_delete":self.confirm_delete_check.isChecked(),
-                "confirm_close_tab":bool(self.confirm_tab_close_action.isChecked()) if hasattr(self,"confirm_tab_close_action") else bool(self.settings.get("confirm_close_tab",True)),
+                "confirm_close_tab":bool(self.confirm_tab_close_check.isChecked()),
             })
         self.settings.pop("default_slide_background",None)
         try:
@@ -398,55 +416,251 @@ class SettingsMixin:
         self.save_settings()
 
     def build_settings_page(self):
-        page,root = self.library_page("Settings")
-        page.setStyleSheet(page.styleSheet()+"""
-            QFrame#settingsCard {background:#222427;border:1px solid #393c40;border-radius:14px;}
-            QWidget#presentationHome[sparkleLightTheme="true"] QFrame#settingsCard {background:white;border-color:#dbdcde;}
-            QFrame#settingsCard QCheckBox,QFrame#settingsCard QLabel,QFrame#settingsCard QSlider {background:transparent;}
-        """)
-        def card(title_text):
-            frame=QFrame(); frame.setObjectName("settingsCard"); layout=QVBoxLayout(frame); layout.setContentsMargins(20,14,20,14); layout.setSpacing(9)
-            head=localized_widget(QLabel, title_text); head.setStyleSheet("font-size:14px; font-weight:700;"); layout.addWidget(head); return frame,layout
-        def row(layout,label,combo):
-            line=QHBoxLayout(); name=localized_widget(QLabel, label); name.setMinimumWidth(185); line.addWidget(name); line.addStretch(); combo.setMinimumWidth(215); combo.setMinimumHeight(34); line.addWidget(combo); layout.addLayout(line)
-        c,l=card(msg('Appearance'))
-        self.theme_selector=QComboBox()
-        for label,value in [("Dark","dark"),("Light","light"),("Use device setting","system")]: add_choice(self.theme_selector, label, value)
-        self.theme_selector.setCurrentIndex(max(0,self.theme_selector.findData(self.settings.get("theme_mode","light")))); row(l,msg('App theme'),self.theme_selector)
+        page, root = self.library_page("Settings")
+        scroll = QScrollArea()
+        scroll.setObjectName("settingsScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.viewport().setObjectName("settingsViewport")
+        body = QWidget()
+        body.setObjectName("settingsBody")
+        body.setMaximumWidth(780)
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 14, 16)
+        column.setSpacing(8)
+        scroll.setWidget(body)
+        self.settings_scroll = scroll
+        root.addWidget(scroll, 1)
+
+        def section(title):
+            if column.count():
+                column.addSpacing(14)
+            heading = localized_widget(QLabel, msg(title))
+            heading.setObjectName("settingsSectionTitle")
+            column.addWidget(heading)
+            card = QFrame()
+            card.setObjectName("settingsCard")
+            layout = QVBoxLayout(card)
+            layout.setContentsMargins(20, 2, 20, 2)
+            layout.setSpacing(0)
+            column.addWidget(card)
+            return layout
+
+        def row(layout, title, hint, control):
+            """One setting: name and a short explanation on the left, its control on the right."""
+            if layout.count():
+                divider = QFrame()
+                divider.setObjectName("settingsDivider")
+                divider.setFixedHeight(1)
+                layout.addWidget(divider)
+            line = QWidget()
+            line.setObjectName("settingsRow")
+            box = QHBoxLayout(line)
+            box.setContentsMargins(0, 13, 0, 13)
+            box.setSpacing(28)
+            text = QVBoxLayout()
+            text.setSpacing(3)
+            name = localized_widget(QLabel, msg(title))
+            name.setObjectName("settingsLabel")
+            text.addWidget(name)
+            if hint:
+                note = localized_widget(QLabel, msg(hint))
+                note.setObjectName("settingsHint")
+                note.setWordWrap(True)
+                text.addWidget(note)
+            box.addLayout(text, 1)
+            box.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
+            if isinstance(control, ToggleSwitch):
+                set_caption(control, "setAccessibleName", msg(title))
+            layout.addWidget(line)
+            return line
+
+        def choice(combo, options, key, default):
+            for label, value in options:
+                add_choice(combo, label, value)
+            combo.setCurrentIndex(max(0, combo.findData(self.settings.get(key, default))))
+            combo.setFixedWidth(220)
+            combo.setMinimumHeight(34)
+            combo.setCursor(Qt.CursorShape.PointingHandCursor)
+            return combo
+
+        def switch(key, default=True):
+            toggle = ToggleSwitch()
+            toggle.setChecked(bool(self.settings.get(key, default)))
+            return toggle
+
+        group = section("Appearance")
+        self.theme_selector = choice(QComboBox(), [("Dark", "dark"), ("Light", "light"), ("Use device setting", "system")],
+                                     "theme_mode", "light")
+        row(group, "App theme", "Choose how Shine Up looks.", self.theme_selector)
         self.language_selector = QComboBox()
         for code, name in LANGUAGE_NAMES.items():
             self.language_selector.addItem(name, code)
-        self.language_selector.setCurrentIndex(max(0,self.language_selector.findData(self.settings.get("language","tr")))); row(l,msg('Language'),self.language_selector)
-        scale_line=QHBoxLayout()
-        scale_name=localized_widget(QLabel, msg('Interface size'))
-        scale_name.setMinimumWidth(185)
-        scale_line.addWidget(scale_name)
-        self.scale_slider=QSlider(Qt.Orientation.Horizontal)
-        self.scale_slider.setRange(50,100)
+        self.language_selector.setCurrentIndex(max(0, self.language_selector.findData(self.settings.get("language", "tr"))))
+        self.language_selector.setFixedWidth(220)
+        self.language_selector.setMinimumHeight(34)
+        self.language_selector.setCursor(Qt.CursorShape.PointingHandCursor)
+        row(group, "Language", "Used in menus, dialogs and messages.", self.language_selector)
+
+        scale = QWidget()
+        scale.setObjectName("settingsInline")
+        scale_line = QHBoxLayout(scale)
+        scale_line.setContentsMargins(0, 0, 0, 0)
+        scale_line.setSpacing(6)
+        self.scale_presets = {}
+        for value in (75, 90, 100):
+            preset = QPushButton(f"{value}%")
+            preset.setObjectName("scalePreset")
+            preset.setCheckable(True)
+            preset.setFixedWidth(50)
+            preset.setCursor(Qt.CursorShape.PointingHandCursor)
+            preset.clicked.connect(lambda checked=False, v=value: self.scale_slider.setValue(v))
+            scale_line.addWidget(preset)
+            self.scale_presets[value] = preset
+        scale_line.addSpacing(8)
+        self.scale_slider = QSlider(Qt.Orientation.Horizontal)
+        self.scale_slider.setRange(50, 100)
         self.scale_slider.setSingleStep(1)
         self.scale_slider.setPageStep(5)
-        self.scale_slider.setValue(max(50,min(100,int(self.settings.get("ui_scale",100)))))
-        self.scale_value_label=localized_widget(QLabel, f"{self.scale_slider.value()}%")
-        scale_line.addWidget(self.scale_slider,1)
+        self.scale_slider.setFixedWidth(150)
+        self.scale_slider.setTracking(False)
+        self.scale_slider.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scale_slider.setValue(max(50, min(100, int(self.settings.get("ui_scale", 100)))))
+        set_caption(self.scale_slider, "setAccessibleName", msg("Interface size"))
+        self.scale_value_label = QLabel()
+        self.scale_value_label.setObjectName("settingsValue")
+        self.scale_value_label.setFixedWidth(40)
+        self.scale_value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        scale_line.addWidget(self.scale_slider)
         scale_line.addWidget(self.scale_value_label)
-        l.addLayout(scale_line)
-        root.addWidget(c)
-        c,l=card(msg('Startup')); self.startup_selector=QComboBox()
-        for label,value in [("Home","home"),("All slides","all_slides"),("Launch Slide","live_control")]: add_choice(self.startup_selector, label, value)
-        self.startup_selector.setCurrentIndex(max(0,self.startup_selector.findData(self.settings.get("startup_page","home")))); row(l,msg('Startup page'),self.startup_selector)
-        self.reopen_last_project_check=localized_widget(QCheckBox, msg('Open last presentation at startup')); self.reopen_last_project_check.setChecked(bool(self.settings.get("reopen_last_project",True))); l.addWidget(self.reopen_last_project_check)
-        hint=localized_widget(QLabel, msg('Reopen the most recently used presentation when Shine Up starts.')); hint.setStyleSheet("font-size:10px; color:#7e7f81;"); l.addWidget(hint); root.addWidget(c)
-        c,l=card(msg('Behavior'))
-        self.animations_check=localized_widget(QCheckBox, msg('Use animations')); self.animations_check.setChecked(bool(self.settings.get("animations_enabled",True)))
-        self.shortcuts_check=localized_widget(QCheckBox, msg('Enable keyboard shortcuts')); self.shortcuts_check.setChecked(bool(self.settings.get("shortcuts_enabled",True)))
-        self.confirm_delete_check=localized_widget(QCheckBox, msg('Confirm before deleting')); self.confirm_delete_check.setChecked(bool(self.settings.get("confirm_before_delete",True)))
-        for check in (self.animations_check,self.shortcuts_check,self.confirm_delete_check): l.addWidget(check)
-        root.addWidget(c); self.settings_status=localized_widget(QLabel, msg('Changes save automatically.')); self.settings_status.setStyleSheet("color:#7e7f81; font-size:10px;"); root.addWidget(self.settings_status); root.addStretch()
+        row(group, "Interface size", "Make text and controls smaller to fit more on screen.", scale)
+        self.refresh_scale_controls(self.scale_slider.value())
+
+        group = section("Startup")
+        self.startup_selector = choice(QComboBox(), [("Home", "home"), ("All slides", "all_slides"), ("Launch Slide", "live_control")],
+                                       "startup_page", "home")
+        row(group, "Startup page", "The page shown when Shine Up opens.", self.startup_selector)
+        self.reopen_last_project_check = switch("reopen_last_project")
+        row(group, "Open last presentation at startup",
+            "Reopen the most recently used presentation when Shine Up starts.", self.reopen_last_project_check)
+
+        group = section("Slides")
+        self.default_color_button = QToolButton()
+        self.default_color_button.setObjectName("colorSwatch")
+        self.default_color_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.default_color_button.setIconSize(QSize(18, 18))
+        self.default_color_button.setFixedSize(120, 34)
+        self.default_color_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        set_caption(self.default_color_button, "setAccessibleName", msg("Default slide color"))
+        self.default_color_button.clicked.connect(self.choose_default_slide_color)
+        row(group, "Default slide color", "Background color for new slides.", self.default_color_button)
+        self.refresh_default_color_button()
+
+        group = section("Behavior")
+        self.animations_check = switch("animations_enabled")
+        row(group, "Use animations", "Smooth transitions in menus and pages.", self.animations_check)
+        self.shortcuts_check = switch("shortcuts_enabled")
+        row(group, "Enable keyboard shortcuts", "Use shortcuts such as Ctrl+S and the arrow keys.", self.shortcuts_check)
+        self.confirm_delete_check = switch("confirm_before_delete")
+        row(group, "Confirm before deleting", "Ask for confirmation before something is deleted.", self.confirm_delete_check)
+        self.confirm_tab_close_check = switch("confirm_close_tab")
+        row(group, "Confirm before closing a tab", "Ask before a workspace tab is closed.", self.confirm_tab_close_check)
+
+        column.addSpacing(6)
+        self.settings_status = localized_widget(QLabel, msg('Changes save automatically.'))
+        self.settings_status.setObjectName("settingsFooter")
+        column.addWidget(self.settings_status)
+        column.addStretch()
+
         self.theme_selector.currentIndexChanged.connect(self.on_theme_changed)
-        self.language_selector.currentIndexChanged.connect(self.on_language_changed); self.scale_slider.valueChanged.connect(self.on_interface_scale_changed)
-        self.startup_selector.currentIndexChanged.connect(self.save_settings); self.reopen_last_project_check.toggled.connect(self.save_settings)
-        self.animations_check.toggled.connect(self.on_animation_changed); self.shortcuts_check.toggled.connect(self.on_shortcuts_changed); self.confirm_delete_check.toggled.connect(self.save_settings)
+        self.language_selector.currentIndexChanged.connect(self.on_language_changed)
+        self.scale_slider.valueChanged.connect(self.on_interface_scale_changed)
+        self.scale_slider.sliderMoved.connect(self.refresh_scale_controls)
+        self.startup_selector.currentIndexChanged.connect(self.save_settings)
+        self.reopen_last_project_check.toggled.connect(self.save_settings)
+        self.animations_check.toggled.connect(self.on_animation_changed)
+        self.shortcuts_check.toggled.connect(self.on_shortcuts_changed)
+        self.confirm_delete_check.toggled.connect(self.save_settings)
+        self.confirm_tab_close_check.toggled.connect(self.set_confirm_tab_close)
         return page
+
+    def refresh_scale_controls(self, value):
+        value = int(value)
+        if hasattr(self, "scale_value_label"):
+            self.scale_value_label.setText(f"{value}%")
+        for preset, button in getattr(self, "scale_presets", {}).items():
+            button.setChecked(preset == value)
+
+    def refresh_default_color_button(self):
+        color = QColor(self.settings_default_color)
+        swatch = QPixmap(18, 18)
+        swatch.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(swatch)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(0, 0, 0, 70), 1))
+        painter.setBrush(color)
+        painter.drawRoundedRect(QRectF(0.5, 0.5, 17, 17), 4, 4)
+        painter.end()
+        self.default_color_button.setIcon(QIcon(swatch))
+        self.default_color_button.setText(color.name().upper())
+
+    def choose_default_slide_color(self):
+        color = QColorDialog.getColor(QColor(self.settings_default_color), self, msg("Default slide color"))
+        if not color.isValid():
+            return
+        self.settings_default_color = QColor(color)
+        self.settings["default_slide_color"] = color.name().upper()
+        self.refresh_default_color_button()
+        self.save_settings()
+
+    def style_settings_page(self, light):
+        scroll = getattr(self, "settings_scroll", None)
+        if scroll is None:
+            return
+        if light:
+            ink, muted, card, edge, divider, control, hover = (
+                "#26282c", "#6b6f76", "#ffffff", "#dfe0e3", "#ecedef", "#f2f2f4", "#e6e6ea")
+        else:
+            ink, muted, card, edge, divider, control, hover = (
+                "#e7e8ea", "#9a9da3", "#222427", "#34373b", "#2e3135", "#2c2e32", "#35383d")
+        accent = "#7a5a93"
+        chevron = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if light else 'dark'}.svg").as_posix()
+        sheet = f"""
+            QScrollArea#settingsScroll,QWidget#settingsViewport,QWidget#settingsBody {{background:transparent;border:0;}}
+            QWidget#settingsBody QLabel {{background:transparent;color:{ink};}}
+            QLabel#settingsSectionTitle {{font-size:13px;font-weight:700;padding:0 2px;}}
+            QFrame#settingsCard {{background:{card};border:1px solid {edge};border-radius:12px;}}
+            QWidget#settingsRow,QWidget#settingsInline {{background:transparent;}}
+            QFrame#settingsDivider {{background:{divider};border:0;}}
+            QLabel#settingsLabel {{font-size:13px;font-weight:600;}}
+            QWidget#settingsBody QLabel#settingsHint,QWidget#settingsBody QLabel#settingsValue,
+            QWidget#settingsBody QLabel#settingsFooter {{color:{muted};font-size:11px;}}
+            QComboBox {{background:{control};color:{ink};border:1px solid {edge};border-radius:8px;padding:4px 10px;font-size:12px;}}
+            QComboBox:hover,QComboBox:focus {{border-color:#9785aa;}}
+            QComboBox::drop-down {{border:0;width:26px;background:transparent;}}
+            QComboBox::down-arrow {{image:url({chevron});width:12px;height:12px;margin-right:8px;}}
+            QComboBox QAbstractItemView {{background:{card};color:{ink};border:1px solid {edge};outline:0;
+                selection-background-color:{accent};selection-color:white;}}
+            QPushButton#scalePreset {{background:{control};color:{ink};border-radius:7px;font-size:11px;font-weight:600;
+                padding:0;min-height:28px;max-height:28px;}}
+            QPushButton#scalePreset:hover {{background:{hover};}}
+            QPushButton#scalePreset:checked {{background:{accent};color:white;}}
+            QToolButton#colorSwatch {{background:{control};color:{ink};border-radius:8px;padding:4px 10px;font-size:12px;}}
+            QToolButton#colorSwatch:hover {{background:{hover};}}
+            QSlider {{background:transparent;}}
+            QSlider::groove:horizontal {{height:4px;background:{edge};border:0;border-radius:2px;}}
+            QSlider::sub-page:horizontal {{background:{accent};border-radius:2px;}}
+            QSlider::add-page:horizontal {{background:{edge};border-radius:2px;}}
+            QSlider::handle:horizontal {{width:14px;margin:-5px 0;background:#ffffff;border:1px solid {accent};border-radius:7px;}}
+            QScrollBar:vertical {{background:transparent;width:8px;margin:2px;}}
+            QScrollBar::handle:vertical {{background:{edge};border-radius:3px;min-height:30px;}}
+            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
+            QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
+        """
+        scroll.setStyleSheet(self._scaled_stylesheet(sheet))
+        for toggle in scroll.findChildren(ToggleSwitch):
+            toggle.update()
 
     def open_settings(self):
         self.pages.setCurrentWidget(self.settings_page)

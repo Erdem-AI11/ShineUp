@@ -317,12 +317,17 @@ class ShellMixin:
             set_caption(button, "setAccessibleName", label)
 
     def is_title_background(self, point):
-        if not self.title_strip.rect().contains(self.title_strip.mapFrom(self, point)):
+        """Empty parts of the title bar and the tab row, where a drag moves the window."""
+        strips = [self.title_strip, getattr(self, "tab_strip", None)]
+        if not any(strip is not None and strip.isVisible() and strip.rect().contains(strip.mapFrom(self, point))
+                   for strip in strips):
             return False
         target = self.childAt(point)
-        return (target is self.title_strip or
-                (target is self.workspace_tabs and self.workspace_tabs.tabAt(
-                    self.workspace_tabs.mapFrom(self, point)) < 0))
+        if target in strips or target is self.search_slot:
+            return True
+        if target is self.workspace_tabs:
+            return self.workspace_tabs.tabAt(self.workspace_tabs.mapFrom(self, point)) < 0
+        return False
 
     def nativeEvent(self, event_type, message):
         if sys.platform == "win32" and hasattr(self, "title_strip"):
@@ -497,6 +502,7 @@ class ShellMixin:
         add_menu("File", [
             ("Import presentation", self.import_presentation, False),
             ("Recover draft", self.recover_drafts, False),
+            ("Presentation history", self.show_presentation_history, False),
             ("New presentation", lambda: self.create_project(copy_current_slides=False), False),
             ("Open presentation", self.open_projects, False),
             ("Presentation music", self.edit_playlist, True),
@@ -510,7 +516,7 @@ class ShellMixin:
             ("Add question", self.add_question, True),
             ("Slide music", self.edit_slide_music, True),
             ("Slide settings", self.slide_options, True),
-            ("Presentation palette", self.choose_deck_palette, True),
+            ("Presentation theme", self.choose_deck_palette, True),
             ("New slide", self.insert_design_page, True),
             ("Duplicate", lambda: self.duplicate_design_page(self.design_index), True),
             ("Preview", self.preview_design, True),
@@ -641,6 +647,7 @@ class ShellMixin:
         """)
         self.library_inset = QVBoxLayout(self.library_frame)
         self.library_inset.addWidget(page_scroll)
+        page_scroll.installEventFilter(self)
         shell_layout.addWidget(self.library_frame, 2, 1)
         self.library_footer = QWidget(shell)
         self.library_footer.setFixedHeight(18)
@@ -685,12 +692,14 @@ class ShellMixin:
         root = QVBoxLayout(central)
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(14)
+        self.live_root = root
 
         # TOP BAR
         header = QFrame()
         header.setObjectName("header")
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(0, 2, 0, 6)
+        self.live_header_layout = header_layout
 
         self.hold_button = LiveIconButton("hold",msg("Hold: off"),self.toggle_hold)
         self.black_button = LiveIconButton("blackout",msg("Blackout: off"),self.toggle_blackout)
@@ -718,14 +727,32 @@ class ShellMixin:
         self.playlist_launcher.clicked.connect(self.show_live_playlist)
         self.playlist_launcher.hide()
         header_layout.addWidget(self.playlist_launcher)
+        # Where the audience sees the slides; can change during the talk (a TV connected late, a cable pulled).
+        self.live_screen_offer = QPushButton()
+        self.live_screen_offer.setObjectName("primary")
+        self.live_screen_offer.setMinimumHeight(34)
+        self.live_screen_offer.clicked.connect(self.accept_live_screen_offer)
+        self.live_screen_offer.hide()
+        header_layout.addWidget(self.live_screen_offer)
+        self.live_screen_button = QToolButton()
+        self.live_screen_button.setObjectName("liveScreenButton")
+        self.live_screen_button.setProperty("uiIcon", "screens")
+        self.live_screen_button.setIconSize(QSize(18,18))
+        self.live_screen_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.live_screen_button.setMinimumHeight(34)
+        self.live_screen_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        screen_menu = presentation_menu(self.live_screen_button)
+        screen_menu.aboutToShow.connect(self.fill_live_screen_menu)
+        self.live_screen_button.setMenu(screen_menu)
+        header_layout.addWidget(self.live_screen_button)
         root.addWidget(header)
 
         # MAIN WORKSPACE
-        workspace = QHBoxLayout()
+        workspace = self.live_workspace = QHBoxLayout()
         workspace.setSpacing(14)
 
         # LEFT: SLIDE LIBRARY
-        sidebar = QFrame()
+        sidebar = self.live_shelf = QFrame()
         sidebar.setObjectName("slideShelf")
         deck_column = QVBoxLayout()
         deck_column.setSpacing(8)
@@ -781,7 +808,7 @@ class ShellMixin:
         program_panel = QFrame()
         program_panel.setObjectName("panel")
 
-        program_layout = QVBoxLayout(program_panel)
+        program_layout = self.live_program_layout = QVBoxLayout(program_panel)
         program_layout.setContentsMargins(16, 16, 16, 16)
         program_layout.setSpacing(12)
 
@@ -836,11 +863,11 @@ class ShellMixin:
         workspace.addLayout(deck_column, 1)
 
         # RIGHT: NEXT SLIDE
-        next_panel = QFrame()
+        next_panel = self.live_next_panel = QFrame()
         next_panel.setObjectName("panel")
         next_panel.setFixedWidth(282)
 
-        next_layout = QVBoxLayout(next_panel)
+        next_layout = self.live_next_layout = QVBoxLayout(next_panel)
         next_layout.setContentsMargins(14, 16, 14, 14)
         next_layout.setSpacing(12)
 
@@ -848,6 +875,7 @@ class ShellMixin:
         next_title.setObjectName("sectionTitle")
 
         next_layout.addWidget(next_title)
+        self.live_titles = (program_title, next_title)
 
         self.next_view = ImageView(msg('End of presentation'))
         self.next_view.setFixedHeight(112)
@@ -863,7 +891,7 @@ class ShellMixin:
         next_layout.addWidget(self.take_button)
         self.return_button = self.make_button(msg("Last shown slide"),"secondary",self.return_to_output)
         next_layout.addWidget(self.return_button)
-        utilities = QTabWidget()
+        utilities = self.live_utilities = QTabWidget()
         utilities.setDocumentMode(True)
         timers_page = QWidget()
         notes_page = QWidget()
@@ -1193,6 +1221,8 @@ class ShellMixin:
     def eventFilter(self, watched, event):
         if event.type()==QEvent.Type.Resize and watched is getattr(self,"preview_panel",None):
             self.fit_dock_tools()
+        if event.type()==QEvent.Type.Resize and watched is getattr(self,"library_viewport",None):
+            self.fit_live_layout()
         if watched is getattr(self,"pages",None) and event.type()==QEvent.Type.Resize and hasattr(self,"loading_overlay"):
             self.loading_overlay.setGeometry(watched.rect())
         if (event.type() == QEvent.Type.MouseButtonPress

@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -18,11 +18,13 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QTextEdit,
+    QToolButton,
     QVBoxLayout,
 )
 
-from app.core import add_choice, localized_widget, msg, presentation_menu, set_caption
+from app.core import APP_DIR, add_choice, localized_widget, menu_caption, msg, presentation_menu, set_caption
 from app.graphics import motion_item
+from app.themes import LAYOUT_NAMES, LAYOUTS, THEMES, build_layout, derived_theme, restyle_page
 from app.widgets.common import StudioCue
 from app.widgets.media import SlidePlaylist
 from app.widgets.panels import DesignPreview
@@ -31,7 +33,7 @@ from app.widgets.panels import DesignPreview
 class EditorDeckMixin:
     @staticmethod
     def page_metadata(page):
-        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition") if k in page}
+        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout") if k in page}
 
     @staticmethod
     def snapshot_page(page):
@@ -401,6 +403,10 @@ class EditorDeckMixin:
             self.slide_canvas.set_selection(self.slide_canvas.members(j))
 
     def blank_design_page(self):
+        theme_id = self.current_theme_id()
+        if theme_id in THEMES:
+            # A new slide in a themed presentation starts in that theme.
+            return {"background":QColor(THEMES[theme_id]["background"]),"items":[],"theme":theme_id}
         return {"background":QColor(self.settings_default_color),"items":[]}
 
     def capture_design_page(self):
@@ -508,31 +514,101 @@ class EditorDeckMixin:
             self.design_pages[self.design_index].update(speaker_notes=notes.toPlainText(),transition=transition.currentData())
             self.save_recovery_copy()
 
+    def current_theme_id(self):
+        pages = getattr(self, "design_pages", None) or []
+        index = getattr(self, "design_index", 0)
+        return pages[index].get("theme") if 0 <= index < len(pages) else None
+
+    def insert_layout_page(self, layout):
+        """Add a slide built from `layout`, in the theme of the slide that is open."""
+        if layout == "blank":
+            self.insert_design_page()
+            return
+        self.slide_canvas.finish_inline_edit()
+        self.capture_design_page()
+        current = self.design_pages[self.design_index]
+        theme_id = current.get("theme")
+        palette = THEMES.get(theme_id) or derived_theme(current["background"])
+        new_page = build_layout(theme_id, layout, t=palette)
+        new_page.pop("transition", None)
+        if theme_id not in THEMES:
+            new_page.pop("theme", None)
+        index = self.design_index + 1
+        self.design_pages.insert(index, new_page)
+        self.show_design_page(index)
+        self.rebuild_slide_strip()
+        self.cue_new_slide()
+
+    def style_add_page_button(self, light):
+        button = getattr(self, "add_page_button", None)
+        if button is None:
+            return
+        surface, hover, ink, line = (("#ffffff", "#ebecee", "#2b3036", "#d7dade") if light else
+                                     ("#24262a", "#303236", "#e2e8f0", "#3a3c41"))
+        chevron = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if light else 'dark'}.svg").as_posix()
+        # "+" and its layout arrow read as one rounded control with a thin divider.
+        button.setStyleSheet(f"""
+            QToolButton {{background:{surface};color:{ink};border:0;border-radius:8px;
+                padding:0 18px 0 0;font-size:18px;min-height:32px;max-height:32px;}}
+            QToolButton:hover {{background:{hover};}}
+            QToolButton::menu-button {{width:18px;border:0;border-left:1px solid {line};
+                border-top-right-radius:8px;border-bottom-right-radius:8px;background:transparent;}}
+            QToolButton::menu-button:hover {{background:{hover};}}
+            QToolButton::menu-arrow {{image:url({chevron});width:10px;height:10px;}}
+        """)
+
+    def layout_menu(self, parent):
+        menu = presentation_menu(parent)
+        for layout in LAYOUTS:
+            action = menu_caption(menu, "addAction", msg(LAYOUT_NAMES[layout]))
+            action.triggered.connect(lambda checked=False, name=layout: self.insert_layout_page(name))
+        return menu
+
     def choose_deck_palette(self):
-        dialog, layout = self.tool_dialog("Presentation palette")
-        palettes = (("Graphite","#191d24","#f4f5f7","#9aaee2"),("Paper","#faf7f1","#262923","#ae503d"),
-                    ("Ocean","#0d3040","#f1f8f6","#61c9bb"),("Lavender","#f4effa","#30233e","#8158a1"))
-        for title,bg,ink,accent in palettes:
-            icon = QPixmap(78,22)
-            painter = QPainter(icon)
-            for i,color in enumerate((bg,ink,accent)):
-                painter.fillRect(i*26,0,26,22,QColor(color))
-            painter.end()
-            button = self.make_button(msg(title),"secondary",lambda checked=False, palette=(bg,ink,accent): (dialog.setProperty("paletteChoice",list(palette)),dialog.accept()))
-            button.setIcon(QIcon(icon))
-            button.setIconSize(icon.size())
-            layout.addWidget(button)
-        if dialog.exec():
-            bg,ink,accent = dialog.property("paletteChoice")
-            for page in self.design_pages:
-                page["background"] = QColor(bg)
-                for item in page["items"]:
-                    kind = item.get("type","text")
-                    if kind in ("text","shape","line"):
-                        item["color"] = QColor(ink if kind=="text" else accent)
-            self.show_design_page(self.design_index)
-            self.rebuild_slide_strip()
-            self.save_recovery_copy()
+        """Pick a presentation theme; it recolours every slide and sets the fonts."""
+        dialog, layout = self.tool_dialog("Presentation theme")
+        dialog.setMinimumWidth(760)
+        note = localized_widget(QLabel, msg("The theme sets colours and fonts on every slide. Photos and pictures stay as they are."))
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        light = self._theme_is_light
+        card, ink, edge, accent = (("#ffffff", "#2b3036", "#d7dade", "#7a5a93") if light else
+                                   ("#24262a", "#e2e8f0", "#414449", "#9785aa"))
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        current = self.current_theme_id()
+        for number, (theme_id, palette) in enumerate(THEMES.items()):
+            image = self.render_design_page(build_layout(theme_id, "title"), 384, 216)
+            tile = QToolButton()
+            tile.setObjectName("themeTile")
+            # The tile's own sheet wins over the window's button rules (which drop borders).
+            tile.setStyleSheet(f"""
+                QToolButton {{background:{card};color:{ink};border:2px solid {accent if theme_id == current else "transparent"};
+                    border-radius:12px;padding:8px 8px 6px 8px;font-size:12px;font-weight:600;}}
+                QToolButton:hover {{background:{card};border-color:{accent if theme_id == current else edge};}}
+            """)
+            tile.setCheckable(True)
+            tile.setChecked(theme_id == current)
+            tile.setCursor(Qt.CursorShape.PointingHandCursor)
+            tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            tile.setIcon(QIcon(QPixmap.fromImage(image)))
+            tile.setIconSize(QSize(160, 90))
+            set_caption(tile, "setText", msg(palette["name"]))
+            set_caption(tile, "setAccessibleName", msg(palette["name"]))
+            tile.clicked.connect(lambda checked=False, choice=theme_id: (dialog.setProperty("themeChoice", choice), dialog.accept()))
+            grid.addWidget(tile, number // 4, number % 4)
+        layout.addLayout(grid)
+        if dialog.exec() and dialog.property("themeChoice"):
+            self.apply_deck_theme(dialog.property("themeChoice"))
+
+    def apply_deck_theme(self, theme_id):
+        self.slide_canvas.finish_inline_edit()
+        self.capture_design_page()
+        for page in self.design_pages:
+            restyle_page(page, theme_id)
+        self.show_design_page(self.design_index)
+        self.rebuild_slide_strip()
+        self.save_recovery_copy()
 
     def preview_design(self):
         self.slide_canvas.finish_inline_edit()

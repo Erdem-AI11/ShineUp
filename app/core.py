@@ -1,4 +1,5 @@
 """Paths, constants, UI language tables and small shared helpers."""
+import os
 import sys
 from pathlib import Path
 
@@ -9,17 +10,23 @@ from PySide6.QtWidgets import QApplication, QMenu
 from updater import VERSION
 
 
-# Keep writable project data alongside the application so a copied folder
-# remains portable between computers and drive letters.
+# The installed app reads its bundled files (assets) from the PyInstaller folder and keeps
+# the user's settings and presentations in their own app-data folder, since Program Files
+# is read-only. Run from source, everything stays beside main.py.
 APP_DIR = (
-    Path(sys.executable).resolve().parent
+    Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
     if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parent.parent
 )
-IMAGE_DIR = APP_DIR / "assets" / "images"
-PROJECTS_DIR = APP_DIR / "projects"
-MEDIA_DIR = APP_DIR / "assets" / "media"
-SETTINGS_FILE = APP_DIR / "settings.json"
+USER_DATA_DIR = (
+    Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ShineUp"
+    if getattr(sys, "frozen", False)
+    else APP_DIR
+)
+IMAGE_DIR = USER_DATA_DIR / "assets" / "images"
+PROJECTS_DIR = USER_DATA_DIR / "projects"
+MEDIA_DIR = USER_DATA_DIR / "assets" / "media"
+SETTINGS_FILE = USER_DATA_DIR / "settings.json"
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".bmp"}
 
 

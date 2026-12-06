@@ -3,8 +3,8 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QEasingCurve, QSize, Qt, QVariantAnimation
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -29,6 +29,8 @@ from app.core import (
     set_caption,
     write_text_atomic,
 )
+from app.graphics import ui_icon_pixmap
+from app.widgets.common import ElidedLabel
 from app.widgets.panels import DashboardGrid, LibraryGrip, PinBurst, RecentSlidePreview
 
 
@@ -37,7 +39,7 @@ class HomeMixin:
         if not view.isHidden():
             view.hide()
             return
-        self.resize_library_rail(max(214, self.rail_stack.width()))
+        self.animate_library_rail(max(214, self.rail_stack.width()))
         view.clear()
         for folder in sorted(self.projects_dir.iterdir(), key=lambda path: path.name.casefold()):
             if (folder / "project.json").is_file():
@@ -56,14 +58,44 @@ class HomeMixin:
         view.setFixedHeight(min(190, rows + 2 * view.frameWidth() + 2))
         view.setVisible(True)
 
+    # Icons only at RAIL_COLLAPSED; captions appear from RAIL_CAPTIONS and shorten with "…" until they fit.
+    RAIL_COLLAPSED, RAIL_CAPTIONS, RAIL_OPEN = 58, 100, 210
+
     def resize_library_rail(self, width):
-        width = max(58, min(width, 300, max(58, self.width() // 3)))
+        width = max(self.RAIL_COLLAPSED, min(int(width), 300, max(self.RAIL_COLLAPSED, self.width() // 3)))
         self.rail_stack.setFixedWidth(width)
-        if width < 140:
+        wide = width >= self.RAIL_CAPTIONS
+        if not wide:
             for view in self.rail_stack.findChildren(QListWidget,"railFiles"):
                 view.hide()
         for caption in self.rail_stack.findChildren(QLabel, "railCaption"):
-            caption.setVisible(width >= 140)
+            caption.setVisible(wide)
+
+    def drag_library_rail(self, width):
+        """The rail follows the pointer pixel by pixel while its edge is dragged."""
+        motion = getattr(self, "_rail_motion", None)
+        if motion is not None:
+            motion.stop()
+        self.resize_library_rail(width)
+
+    def animate_library_rail(self, target=None):
+        """Slide the rail open or closed; with no target it toggles between the two."""
+        start = self.rail_stack.width()
+        if target is None:
+            target = self.RAIL_OPEN if start < self.RAIL_CAPTIONS + 20 else self.RAIL_COLLAPSED
+        motion = getattr(self, "_rail_motion", None)
+        if motion is None:
+            motion = self._rail_motion = QVariantAnimation(self)
+            motion.setDuration(200)
+            motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+            motion.valueChanged.connect(lambda value: self.resize_library_rail(round(value)))
+        motion.stop()
+        if not self.settings.get("animations_enabled", True) or not self.isVisible():
+            self.resize_library_rail(target)
+            return
+        motion.setStartValue(float(start))
+        motion.setEndValue(float(target))
+        motion.start()
 
     def library_rail(self,active):
         rail = QFrame()
@@ -75,17 +107,18 @@ class HomeMixin:
         shell.addLayout(side, 1)
         grip = LibraryGrip(rail)
         grip.setStyleSheet("background:transparent;border:none;")
-        grip.resized.connect(self.resize_library_rail)
+        grip.resized.connect(self.drag_library_rail)
+        grip.toggleRequested.connect(self.animate_library_rail)
         shell.addWidget(grip)
         side.setContentsMargins(5,12,1,12)
         side.setSpacing(6)
         links = [
-            ("Home",0xe80f,self.open_workspace_home),
-            ("All presentations",0xe8fd,self.open_projects),
-            ("Launch Slide",0xe768,self.open_live_control),
-            ("Files",0xe8b7,None),
-            ("Recycle bin",0xe74d,self.open_bin),
-            ("Settings",0xe713,self.open_settings),
+            ("Home","home",self.open_workspace_home),
+            ("All presentations","presentations",self.open_projects),
+            ("Launch Slide","launch",self.open_live_control),
+            ("Files","files",None),
+            ("Recycle bin","bin",self.open_bin),
+            ("Settings","settings",self.open_settings),
         ]
         for label, symbol, action in links:
             if label == "Recycle bin":
@@ -94,15 +127,18 @@ class HomeMixin:
             row = QHBoxLayout(button)
             row.setContentsMargins(0,0,0,0)
             row.setSpacing(3)
-            glyph = QLabel(chr(symbol))
-            glyph.setStyleSheet('font:19px "Segoe MDL2 Assets";')
+            glyph = QLabel()
+            glyph.setObjectName("railGlyph")
+            glyph.setProperty("iconKind", symbol)
             glyph.setAlignment(Qt.AlignCenter)
             glyph.setFixedWidth(40)
             row.addWidget(glyph)
-            caption = localized_widget(QLabel, msg(label))
+            caption = localized_widget(ElidedLabel, msg(label))
             caption.setObjectName("railCaption")
-            caption.setStyleSheet('font:13px "Segoe UI";')
+            caption.setStyleSheet('font:13px "Segoe UI";' + ("font-weight:600;" if active == label else ""))
             row.addWidget(caption,1)
+            # Keeps the icon at the left edge while the caption is hidden.
+            row.addStretch(0)
             caption.hide()
             for child in (glyph, caption):
                 child.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -147,14 +183,31 @@ class HomeMixin:
                 {scope} QLabel#homeBrand {{font-size:21px;font-weight:650;}}
                 {scope} QPushButton {{text-align:center;font-family:"Segoe MDL2 Assets";font-size:19px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:{text};}}
                 {scope} QPushButton:hover {{background:{hover};}}
-                {scope} QPushButton#homeActive {{background:transparent;border:1px solid transparent;}}
+                {scope} QPushButton#homeActive {{background:{hover};border:1px solid transparent;}}
                 {scope} QPushButton#homePrimary {{background:rgb(100,76,136);color:rgb(242,242,246);text-align:center;font-weight:650;}}
                 {scope} QPushButton#homePrimary:hover {{background:rgb(113,85,151);}}
                 {scope} QPushButton:focus {{border:1px solid transparent;}}
                 {scope} QPushButton#homeActive:hover {{background:{hover};}}
                 {scope} QPushButton:pressed, {scope} QPushButton#homeActive:pressed {{background:{edge};border:1px solid transparent;}}
             """)
+        self.refresh_rail_icons(rail)
         return rail
+
+    def refresh_rail_icons(self, rail=None):
+        """Repaint the rail icons in the current theme; the open page's icon takes the accent colour."""
+        light = getattr(self, "_theme_is_light", self.settings.get("theme_mode", "light") == "light")
+        ink, accent = ("#33373d", "#6f4f88") if light else ("#d9dde3", "#b59ccb")
+        ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])
+        rails = [rail] if rail is not None else self.rail_stack.findChildren(QFrame, "homeRail")
+        for host in rails:
+            for glyph in host.findChildren(QLabel, "railGlyph"):
+                active = glyph.parentWidget().objectName() == "homeActive"
+                glyph.setPixmap(ui_icon_pixmap(glyph.property("iconKind"), accent if active else ink, 20, ratio))
+        if rail is None:
+            header_ink = "#363b42" if light else "#c6cbd2"
+            for button in self.findChildren(QToolButton) + self.findChildren(QPushButton):
+                if button.property("uiIcon"):
+                    button.setIcon(QIcon(ui_icon_pixmap(button.property("uiIcon"), header_ink, 18, ratio)))
 
     def build_home_page(self):
         page = QWidget()
@@ -181,6 +234,7 @@ class HomeMixin:
         body.setSpacing(0)
         self.home_search = self.header_search.field
         commands = [("Create presentation", self.start_blank_slide), ("All presentations", self.open_projects),
+                    ("Import PowerPoint or Google Slides", self.import_presentation),
                     ("Launch Slide", self.open_live_control), ("Settings", self.open_settings)]
         self.chrome_options = []
         chrome_layout = self.menu_button.parentWidget().layout()
@@ -189,6 +243,10 @@ class HomeMixin:
             button.setObjectName("dashboardIcon")
             button.setFixedSize(38,38)
             button.setText(glyph)
+            if key == "Workspace options":
+                button.setText("")
+                button.setProperty("uiIcon", "more")
+                button.setIconSize(QSize(18, 18))
             if key == "Local profile":
                 from PySide6.QtCore import QDir
                 local_name = Path(QDir.homePath()).name
@@ -263,6 +321,18 @@ class HomeMixin:
         recent_title.setObjectName("homeSection")
         section.addWidget(recent_title)
         section.addStretch()
+        # Bringing work in from PowerPoint or Google Slides sits beside opening your own presentations.
+        import_button = self.make_button("PowerPoint / Google Slides", "homeBrowse", self.import_presentation)
+        import_button.setObjectName("homeBrowse")
+        import_button.setProperty("uiIcon", "import")
+        import_button.setIconSize(QSize(16, 16))
+        set_caption(import_button, "setToolTip", msg("{0}\n{1}", msg("Import PowerPoint or Google Slides"),
+                                                     msg("For Google Slides, choose File > Download > Microsoft PowerPoint (.pptx) first.")))
+        set_caption(import_button, "setAccessibleName", msg("Import PowerPoint or Google Slides"))
+        import_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.home_import_button = import_button
+        section.addWidget(import_button)
+        section.addSpacing(8)
         open_button = self.make_button(msg("Open presentation"), "homeBrowse", self.open_projects)
         open_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         section.addWidget(open_button)
@@ -304,6 +374,7 @@ class HomeMixin:
         for label, glyph, shortcut_text, callback in (
             ("Create presentation", "✦", "Ctrl + N", self.open_create_hub),
             ("Open presentation", "▱", "Ctrl + O", self.open_projects),
+            ("Import PowerPoint or Google Slides", "⇪", "Ctrl + Shift + O", self.import_presentation),
             ("Search presentations", "⌕", "Ctrl + K", self.home_search.setFocus),
         ):
             action = QPushButton()

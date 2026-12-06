@@ -16,12 +16,14 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QFrame,
     QLabel,
     QListWidget,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QStyledItemDelegate,
     QTextEdit,
     QToolButton,
@@ -715,3 +717,99 @@ class StudioCue(QWidget):
         elif self.kind == "save":
             p.fillRect(r,QColor(150,99,190,round(47*(1-t))))
         p.end()
+
+
+class ToggleSwitch(QAbstractButton):
+    """A pill-shaped on/off switch that looks the same in both themes."""
+
+    def __init__(self, caption=None, parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFixedSize(40, 22)
+        if caption is not None:
+            set_caption(self, "setAccessibleName", caption)
+        self._position = 0.0
+        self.slide = QVariantAnimation(self)
+        self.slide.setDuration(140)
+        self.slide.valueChanged.connect(self._move_knob)
+        self.toggled.connect(self._animate)
+
+    def _move_knob(self, value):
+        self._position = float(value)
+        self.update()
+
+    def _animate(self, checked):
+        target = 1.0 if checked else 0.0
+        settings = getattr(self.window(), "settings", {})
+        self.slide.stop()
+        if self.isVisible() and settings.get("animations_enabled", True):
+            self.slide.setStartValue(self._position)
+            self.slide.setEndValue(target)
+            self.slide.start()
+        else:
+            self._move_knob(target)
+
+    def setChecked(self, checked):
+        super().setChecked(checked)
+        if self.slide.state() != QVariantAnimation.State.Running:
+            self._position = 1.0 if self.isChecked() else 0.0
+            self.update()
+
+    def sizeHint(self):
+        return QSize(40, 22)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def paintEvent(self, event):
+        light = getattr(self.window(), "_theme_is_light", True)
+        off_track, off_edge, knob_off = (("#d5d7dc", "#c3c6cc", "#ffffff") if light
+                                         else ("#3a3d42", "#4a4e55", "#c9ccd2"))
+        on_track = QColor("#7a5a93")
+        track = QColor(off_track)
+        mix = self._position
+        track = QColor.fromRgbF(track.redF() + (on_track.redF() - track.redF()) * mix,
+                                track.greenF() + (on_track.greenF() - track.greenF()) * mix,
+                                track.blueF() + (on_track.blueF() - track.blueF()) * mix)
+        if self.underMouse() and self.isEnabled():
+            track = track.lighter(108) if not light else track.darker(104)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            painter.setOpacity(0.45)
+        body = QRectF(1, 1, self.width() - 2, self.height() - 2)
+        radius = body.height() / 2
+        painter.setPen(QPen(QColor(off_edge), 1) if mix < 0.5 else Qt.PenStyle.NoPen)
+        painter.setBrush(track)
+        painter.drawRoundedRect(body, radius, radius)
+        if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and event is not None:
+            painter.setPen(QPen(QColor("#9785aa"), 1.4))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(body.adjusted(-0.5, -0.5, 0.5, 0.5), radius, radius)
+        diameter = body.height() - 6
+        x = body.left() + 3 + (body.width() - 6 - diameter) * mix
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#ffffff") if mix >= 0.5 else QColor(knob_off))
+        painter.drawEllipse(QRectF(x, body.top() + 3, diameter, diameter))
+        painter.end()
+
+
+class ElidedLabel(QLabel):
+    """A one-line label that shortens its text with "…" instead of growing its parent."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.setFont(self.font())
+        text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width())
+        painter.drawText(self.rect(), int(self.alignment() | Qt.AlignmentFlag.AlignVCenter), text)
+        painter.end()

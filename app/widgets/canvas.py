@@ -35,6 +35,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QMessageBox, QWidget
 
+from app.charts import CHART_KINDS, CHART_NAMES, draw_chart
 from app.core import LINES, PENS, SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
 from app.graphics import (
     animated_shape,
@@ -73,6 +74,8 @@ class SlideCanvas(QWidget):
     selectionChanged = Signal(int)
     previewChanged = Signal()
     imageRequested = Signal()
+    chartRequested = Signal(int)
+    mediaDropped = Signal(object, object)
     backgroundRequested = Signal()
     backgroundImageRequested = Signal()
     deleteRequested = Signal()
@@ -247,9 +250,10 @@ class SlideCanvas(QWidget):
         return box
 
     def arrange(self,action):
-        if len(self.selection_group)<2:
+        # One object (or one group) aligns to the slide; several align to each other.
+        indices = self.selection_group if len(self.selection_group)>=2 else self.members(self.selected)
+        if not indices:
             return
-        indices = self.selection_group
         if any(self.items[i].get("locked") for i in indices):
             return
         # Treat a persistent group as one unit when aligning it with another object.
@@ -703,6 +707,21 @@ class SlideCanvas(QWidget):
         if self.selected >= 0:
             source = [self.items[i] for i in self.selection_group or self.layer_members(self.selected)]
             self.paste_items(source,min(o["x"] for o in source)+18,min(o["y"] for o in source)+18)
+
+    def dragEnterEvent(self, event):
+        # Pictures, videos and music dragged in from Explorer land where they are dropped.
+        if event.mimeData().hasUrls() and any(url.isLocalFile() for url in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        if paths:
+            self.mediaDropped.emit(paths, event.position().toPoint())
+            event.acceptProposedAction()
 
     def scene_position(self, position):
         return (
@@ -1285,6 +1304,9 @@ class SlideCanvas(QWidget):
                             pixmap = scaled
                     painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
 
+            elif item_type == "chart":
+                draw_chart(painter, item, rect)
+
             elif item_type in ("shape","line","stroke"):
                 path = vector_path(item)
                 if item_type == "shape":
@@ -1364,18 +1386,24 @@ class SlideCanvas(QWidget):
                 painter.drawRect(self.inner_frame)
                 painter.restore()
             painter.setPen(QPen(QColor("#dd55d4"),2))
-            for axis,lo,hi,center in self.gap_guides if self.dragging or self.group_drag is not None else ():
+            gaps = self.gap_guides if self.dragging or self.group_drag is not None else ()
+            for axis,lo,hi,center in gaps:
                 def point(v,tick=0):
                     return QPointF(v,center+tick) if axis=="x" else QPointF(center+tick,v)
                 painter.drawLine(point(lo),point(hi))
                 for v in (lo,hi):
                     painter.drawLine(point(v,-4),point(v,4))
-            painter.setPen(QColor("#E879F9"))
+            # Equal spacing shows its size, as in other presentation apps.
+            for axis,lo,hi,center in gaps:
+                mid = (lo+hi)/2
+                self.draw_measure(painter, QPointF(mid,center-14) if axis=="x" else QPointF(center+22,mid), round(hi-lo))
+            painter.setPen(QPen(QColor("#d946ef"),1.4))
             for orientation, coordinate in self.guides:
+                lo, hi = self.guide_extent(orientation, coordinate)
                 if orientation == "v":
-                    painter.drawLine(int(coordinate), 0, int(coordinate), 540)
+                    painter.drawLine(QPointF(coordinate, lo), QPointF(coordinate, hi))
                 else:
-                    painter.drawLine(0, int(coordinate), 960, int(coordinate))
+                    painter.drawLine(QPointF(lo, coordinate), QPointF(hi, coordinate))
         painter.restore()
 
     def editor_media_frame(self):
@@ -1444,6 +1472,10 @@ class SlideCanvas(QWidget):
         if self.resizing and 0 <= self.selected < len(self.items):
             painter.resetTransform()
             self.draw_resize_indicator(painter,self.items[self.selected])
+        elif self.moving_objects():
+            painter.resetTransform()
+            box = self.moving_bounds()
+            self.draw_badge(painter, f"X {round(box.left())}   Y {round(box.top())}")
         painter.end()
 
     def resize_measure(self,item):
@@ -1457,7 +1489,9 @@ class SlideCanvas(QWidget):
 
     def draw_resize_indicator(self,painter,item):
         percent = round(100*self.resize_measure(item)/max(.001,self.resize_reference))
-        label = f"{percent}%"
+        self.draw_badge(painter, f"{percent}%")
+
+    def draw_badge(self,painter,label):
         font = painter.font()
         font.setPixelSize(15)
         font.setBold(True)
@@ -1479,6 +1513,86 @@ class SlideCanvas(QWidget):
         painter.setPen(ink)
         painter.drawText(badge,Qt.AlignmentFlag.AlignCenter,label)
 
+
+    def drag_rules(self, event, dx, dy):
+        """Shift keeps a drag on one axis; Alt moves freely, without snapping."""
+        modifiers = event.modifiers() if hasattr(event, "modifiers") else Qt.KeyboardModifier.NoModifier
+        lock_x = lock_y = False
+        if modifiers & Qt.KeyboardModifier.ShiftModifier:
+            if abs(dx) >= abs(dy):
+                lock_y = True
+            else:
+                lock_x = True
+        return lock_x, lock_y, bool(modifiers & Qt.KeyboardModifier.AltModifier)
+
+    def moving_objects(self):
+        if self.dragging and self.drag_origin is None and 0 <= self.selected < len(self.items):
+            return [self.items[self.selected]]
+        if self.group_drag is not None and self.group_history:
+            return [item for item, _, _ in self.group_drag[1]]
+        return []
+
+    def moving_bounds(self):
+        box = QRectF()
+        for item in self.moving_objects():
+            box = box.united(QRectF(item["x"], item["y"], item["w"], item["h"]).normalized())
+        return box
+
+    def guide_extent(self, orientation, coordinate):
+        """Smart guides run between the objects that line up, not across the whole slide."""
+        moving = self.moving_objects() or ([self.items[self.selected]] if 0 <= self.selected < len(self.items) else [])
+        rects = [QRectF(o["x"], o["y"], o["w"], o["h"]).normalized() for o in moving]
+        lined_up = False
+        for item in self.items:
+            if item in moving or item.get("hidden"):
+                continue
+            rect = QRectF(item["x"], item["y"], item["w"], item["h"]).normalized()
+            edges = ((rect.left(), rect.center().x(), rect.right()) if orientation == "v"
+                     else (rect.top(), rect.center().y(), rect.bottom()))
+            if any(abs(edge - coordinate) < 0.75 for edge in edges):
+                rects.append(rect)
+                lined_up = True
+        if not lined_up or not rects:
+            return 0, 960 if orientation == "h" else 540
+        if orientation == "v":
+            return min(r.top() for r in rects) - 10, max(r.bottom() for r in rects) + 10
+        return min(r.left() for r in rects) - 10, max(r.right() for r in rects) + 10
+
+    def draw_measure(self, painter, center, value):
+        """A small pill with a distance in slide pixels, drawn in slide coordinates."""
+        painter.save()
+        unit = 960 / max(1, self.width())
+        font = painter.font()
+        font.setPixelSize(max(1, round(11 * unit)))
+        font.setBold(True)
+        painter.setFont(font)
+        text = str(value)
+        width = painter.fontMetrics().horizontalAdvance(text) + 12 * unit
+        pill = QRectF(center.x() - width / 2, center.y() - 9 * unit, width, 18 * unit)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#dd55d4"))
+        painter.drawRoundedRect(pill, 9 * unit, 9 * unit)
+        painter.setPen(QColor("white"))
+        painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+        painter.restore()
+
+    def nudge_selection(self, dx, dy):
+        indices = self.selection_group or self.members(self.selected)
+        objects = [self.items[i] for i in indices if 0 <= i < len(self.items)]
+        if not objects or any(o.get("locked") for o in objects):
+            return False
+        # A run of arrow presses is one undo step.
+        now = time.monotonic()
+        if now - getattr(self, "_last_nudge", 0) > 1.0:
+            self.push_history()
+        self._last_nudge = now
+        for o in objects:
+            o["x"] += dx
+            o["y"] += dy
+            o["_auto_base_x"] = o["x"]
+        self.update()
+        self.selectionChanged.emit(self.selected)
+        return True
 
     def equal_gaps(self,item,x,y):
         excluded = set(self.selection_group)
@@ -1551,7 +1665,15 @@ class SlideCanvas(QWidget):
         self.draw_tool = None
         if index not in self.selection_group:
             self.set_selection(self.members(index))
-        if item.get("type") in ("text","shape","line","image","stroke"):
+        if not self.selection_group and item.get("type") == "chart":
+            menu.addAction(msg("Edit chart data"), lambda: self.chartRequested.emit(index))
+            kinds = menu.addMenu(msg("Chart type"))
+            for kind in CHART_KINDS:
+                action = kinds.addAction(msg(CHART_NAMES[kind]))
+                action.setCheckable(True)
+                action.setChecked(item.get("chart") == kind)
+                action.triggered.connect(lambda checked=False, name=kind: self.set_chart_kind(item, name))
+        if item.get("type") in ("text","shape","line","image","stroke","chart"):
             locked = self.layer_locked(index)
             lock = menu.addAction(("🔓 " if locked else "🔒 ") +
                                   str(msg("Unlock position" if locked else "Lock position")))
@@ -1830,12 +1952,19 @@ class SlideCanvas(QWidget):
                 self.push_history()
                 self.group_history = True
             box = self.group_bounds_start
-            xs,ys = self.get_snap_targets(self.selected)
-            sx,gx = self.snap_axis(box.left()+delta.x(),box.width(),xs)
-            sy,gy = self.snap_axis(box.top()+delta.y(),box.height(),ys)
-            sx,sy = self.equal_gaps({"w":box.width(),"h":box.height()},sx,sy)
-            delta = QPointF(sx-box.left(),sy-box.top())
-            self.guides = [(axis,value) for axis,value in (("v",gx),("h",gy)) if value is not None]
+            lock_x, lock_y, free = self.drag_rules(event, delta.x(), delta.y())
+            delta = QPointF(0 if lock_x else delta.x(), 0 if lock_y else delta.y())
+            self.gap_guides = []
+            if free:
+                self.guides = []
+            else:
+                xs,ys = self.get_snap_targets(self.selected)
+                sx,gx = (box.left(),None) if lock_x else self.snap_axis(box.left()+delta.x(),box.width(),xs)
+                sy,gy = (box.top(),None) if lock_y else self.snap_axis(box.top()+delta.y(),box.height(),ys)
+                ex,ey = self.equal_gaps({"w":box.width(),"h":box.height()},sx,sy)
+                sx,sy = (sx if lock_x else ex),(sy if lock_y else ey)
+                delta = QPointF(sx-box.left(),sy-box.top())
+                self.guides = [(axis,value) for axis,value in (("v",gx),("h",gy)) if value is not None]
             self.cue_center_guides()
             for item,px,py in members:
                 item["x"],item["y"] = px+delta.x(),py+delta.y()
@@ -1868,18 +1997,31 @@ class SlideCanvas(QWidget):
                 self.drag_origin = None
             proposed_x = x - self.drag_offset[0]
             proposed_y = y - self.drag_offset[1]
+            start_x, start_y = getattr(self, "drag_source_pos", (item["x"], item["y"]))
+            lock_x, lock_y, free = self.drag_rules(event, proposed_x - start_x, proposed_y - start_y)
+            if lock_x:
+                proposed_x = start_x
+            if lock_y:
+                proposed_y = start_y
 
+            self.guides = []
+            self.gap_guides = []
+            if free:
+                item["x"], item["y"] = proposed_x, proposed_y
+                self.update()
+                return
             x_targets, y_targets = self.get_snap_targets(self.selected)
-            snapped_x, vertical_guide = self.snap_axis(
+            snapped_x, vertical_guide = (proposed_x, None) if lock_x else self.snap_axis(
                 proposed_x, item["w"], x_targets
             )
-            snapped_y, horizontal_guide = self.snap_axis(
+            snapped_y, horizontal_guide = (proposed_y, None) if lock_y else self.snap_axis(
                 proposed_y, item["h"], y_targets
             )
 
-            item["x"],item["y"] = self.equal_gaps(item,snapped_x,snapped_y)
+            gap_x, gap_y = self.equal_gaps(item,snapped_x,snapped_y)
+            item["x"] = snapped_x if lock_x else gap_x
+            item["y"] = snapped_y if lock_y else gap_y
 
-            self.guides = []
             if vertical_guide is not None:
                 self.guides.append(("v", vertical_guide))
             if horizontal_guide is not None:
@@ -2054,9 +2196,18 @@ class SlideCanvas(QWidget):
 
         self.update()
 
+    def set_chart_kind(self, item, kind):
+        self.push_history()
+        item["chart"] = kind
+        self.update()
+
     def mouseDoubleClickEvent(self,event):
         if event.button()==Qt.LeftButton and not event.modifiers() and not self.draw_tool:
             index = self.item_at_point(*self.scene_position(event.position()))
+            if index>=0 and self.items[index].get("type")=="chart" and not self.layer_locked(index):
+                # Double-clicking a chart opens its data, as in other presentation apps.
+                self.chartRequested.emit(index)
+                return
             if index>=0 and self.items[index].get("type","text") in ("text","shape"):
                 self.mousePressEvent(event)
                 if (self.selected==index and self.dragging) or index in self.selection_group:
@@ -2077,6 +2228,13 @@ class SlideCanvas(QWidget):
                 and getattr(self.window(),"settings",{}).get("shortcuts_enabled",True)):
             self.group_selection(bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
             return
+        steps = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0), Qt.Key.Key_Up: (0, -1), Qt.Key.Key_Down: (0, 1)}
+        if event.key() in steps and self.selected >= 0:
+            # Arrow keys move the selection 1 px; with Shift, 10 px.
+            step = 10 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+            dx, dy = steps[event.key()]
+            if self.nudge_selection(dx * step, dy * step):
+                return
         if event.key() in (
             Qt.Key.Key_Delete,
             Qt.Key.Key_Backspace

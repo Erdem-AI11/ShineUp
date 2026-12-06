@@ -15,6 +15,57 @@ def fill_color(fill, default):
     return rgb(fill.fore_color, default) if fill.type == MSO_FILL_TYPE.SOLID else QColor(default)
 
 
+def read_chart(chart, item, scale):
+    """Column, bar, line, pie and doughnut charts become editable Shine Up charts."""
+    from pptx.enum.chart import XL_CHART_TYPE as T
+    from pptx.enum.dml import MSO_COLOR_TYPE, MSO_FILL_TYPE
+    from app.charts import DEFAULT_COLORS
+    kinds = {T.COLUMN_CLUSTERED: "column", T.COLUMN_STACKED: "column", T.BAR_CLUSTERED: "bar",
+             T.BAR_STACKED: "bar", T.LINE: "line", T.LINE_MARKERS: "line", T.PIE: "pie",
+             T.PIE_EXPLODED: "pie", T.DOUGHNUT: "donut", T.DOUGHNUT_EXPLODED: "donut"}
+    try:
+        kind = kinds.get(chart.chart_type)
+        plot = chart.plots[0]
+        labels = [str(c) for c in plot.categories]
+    except Exception:
+        return False
+    if kind is None or not labels:
+        return False
+    series, colors = [], []
+    for entry in plot.series:
+        series.append({"name": str(entry.name or ""), "values": [None if v is None else float(v) for v in entry.values]})
+        try:
+            fmt = entry.format.line if kind == "line" else entry.format.fill
+            color = fmt.color if kind == "line" else (fmt.fore_color if fmt.type == MSO_FILL_TYPE.SOLID else None)
+            if color is not None and color.type == MSO_COLOR_TYPE.RGB:
+                colors.append("#" + str(color.rgb))
+        except Exception:
+            pass
+    if kind in ("pie", "donut") and plot.series:
+        colors = []
+        for point in range(len(labels)):
+            try:
+                fill = plot.series[0].points[point].format.fill
+                if fill.type == MSO_FILL_TYPE.SOLID and fill.fore_color.type == MSO_COLOR_TYPE.RGB:
+                    colors.append("#" + str(fill.fore_color.rgb))
+            except Exception:
+                break
+    font = chart.font
+    ink = QColor("#4A515B")
+    try:
+        if font.color and font.color.type == MSO_COLOR_TYPE.RGB:
+            ink = QColor("#" + str(font.color.rgb))
+    except Exception:
+        pass
+    # Export writes the axis text at 0.86 x the chart's base size; undo that here.
+    size = round(font.size * scale / 0.86) if font.size else 16
+    item.update(type="chart", chart=kind, labels=labels, series=series,
+                colors=colors + [c for c in DEFAULT_COLORS if c not in colors], color=ink,
+                font=max(8, size), font_family=font.name or "Segoe UI",
+                show_values=bool(plot.has_data_labels), show_legend=bool(chart.has_legend))
+    return True
+
+
 def read_presentation(path):
     from pptx import Presentation
     from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -47,6 +98,8 @@ def read_presentation(path):
                     continue
                 item.update(type="image", path="embedded-" + hashlib.sha256(data).hexdigest(),
                             poster=base64.b64encode(data).decode("ascii"))
+            elif getattr(shape, "has_chart", False) and read_chart(shape.chart, item, scale):
+                pass
             elif shape.has_text_frame:
                 geom = shape._element.xpath(".//a:prstGeom/@prst")
                 name = shapes.get(shape.auto_shape_type.name) if kind == MSO_SHAPE_TYPE.AUTO_SHAPE else None

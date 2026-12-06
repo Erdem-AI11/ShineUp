@@ -355,6 +355,9 @@ class TabsMixin:
                 button.hide()
             self.rail_stack.hide()
             self.window_name.show()
+            # A short live window keeps its height for the slides: the single tab adds nothing.
+            self.tab_strip.setVisible(self.height() >= 600 or self.workspace_tabs.count() > 2)
+        self.fit_live_layout()
 
     def handle_page_changed(self, _index=None):
         self.sync_navigation_rail()

@@ -5,16 +5,20 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QSize, QTimer, Qt
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QPushButton,
+    QScrollArea,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -29,7 +33,9 @@ from app.core import (
     presentation_menu,
     set_caption,
 )
-from app.widgets.panels import ProjectRows
+from app.graphics import ui_icon_pixmap
+from app.themes import TEMPLATES, THEMES, build_template
+from app.widgets.panels import CreateChoiceCard, ProjectRows, TemplateCard
 
 
 class LibraryMixin:
@@ -136,61 +142,174 @@ class LibraryMixin:
         return destination
 
     def open_create_hub(self):
+        self.refresh_template_previews()
         self.animate_page_entry(self.create_hub_page)
 
     def build_create_hub_page(self):
         page = QWidget()
         page.setObjectName("createHubPage")
+        self.create_hub_body = page
         root = QVBoxLayout(page)
-        root.setContentsMargins(44, 34, 44, 36)
-        root.setSpacing(20)
+        root.setContentsMargins(32, 22, 18, 0)
+        root.setSpacing(0)
 
-        header = QHBoxLayout()
-        back = self.make_button(msg('Back'), "secondary", lambda: self.pages.setCurrentWidget(self.home_page))
-        header.addWidget(back)
-        header.addStretch()
-        root.addLayout(header)
+        top = QHBoxLayout()
+        self.create_back_button = localized_widget(QPushButton, msg('Back'))
+        self.create_back_button.setObjectName("createBack")
+        self.create_back_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.create_back_button.setIconSize(QSize(16, 16))
+        self.create_back_button.clicked.connect(lambda: self.pages.setCurrentWidget(self.home_page))
+        top.addWidget(self.create_back_button)
+        top.addStretch()
+        root.addLayout(top)
 
+        scroll = QScrollArea()
+        scroll.setObjectName("createHubScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.viewport().setObjectName("createHubViewport")
+        holder = QWidget()
+        holder.setObjectName("createHubHolder")
+        scroll.setWidget(holder)
+        root.addWidget(scroll, 1)
+        outer = QVBoxLayout(holder)
+        outer.setContentsMargins(0, 24, 14, 40)
+        outer.setSpacing(0)
+
+        column = QWidget()
+        column.setObjectName("createHubColumn")
+        column.setMaximumWidth(1000)
+        content = QVBoxLayout(column)
+        content.setContentsMargins(0, 0, 0, 0)
+        content.setSpacing(0)
         title = localized_widget(QLabel, msg('What would you like to create?'))
-        title.setObjectName("sectionTitle")
-        title.setStyleSheet("font-size: 27px; font-weight: 800;")
-        root.addWidget(title)
+        title.setObjectName("createTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        content.addWidget(title)
+        content.addSpacing(8)
         description = localized_widget(QLabel, msg('Choose a starting point.'))
-        description.setObjectName("mutedText")
-        root.addWidget(description)
-        root.addSpacing(10)
+        description.setObjectName("createSubtitle")
+        description.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        content.addWidget(description)
+        content.addSpacing(30)
 
         choices = QHBoxLayout()
         choices.setSpacing(18)
-        for title_text, body_text, action_text, callback, symbol in (
-            (msg('New presentation'), msg('Start with an empty project for a new presentation.'), msg('Create presentation'), lambda: self.create_project(copy_current_slides=False), "▤"),
-            (msg('New slide'), msg('Start with a blank slide and add your content.'), msg('Design slide'), self.start_blank_slide, "+"),
+        self.create_choices = []
+        for kind, title_key, body_key, shortcut, callback in (
+            ("presentation", 'New presentation', 'Start with an empty project for a new presentation.', "",
+             lambda: self.create_project(copy_current_slides=False)),
+            ("slide", 'New slide', 'Start with a blank slide and add your content.', "Ctrl+Shift+N",
+             self.start_blank_slide),
+            ("import", 'Import presentation', 'Open a PowerPoint (.pptx) or Google Slides file and keep editing it here.',
+             "", self.import_presentation),
         ):
-            card = QFrame()
-            card.setObjectName("panel")
-            card_layout = QVBoxLayout(card)
-            card_layout.setContentsMargins(26, 24, 26, 24)
-            card_layout.setSpacing(15)
-            icon = localized_widget(QLabel, symbol)
-            icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            icon.setFixedSize(54, 54)
-            icon.setStyleSheet("background:#35383e; color:#FFFFFF; border-radius:16px; font-size:25px; font-weight:800;")
-            card_layout.addWidget(icon, 0, Qt.AlignmentFlag.AlignLeft)
-            name = localized_widget(QLabel, title_text)
-            name.setStyleSheet("font-size:20px; font-weight:800;")
-            card_layout.addWidget(name)
-            description = localized_widget(QLabel, body_text)
-            description.setWordWrap(True)
-            description.setObjectName("mutedText")
-            card_layout.addWidget(description)
-            card_layout.addStretch(1)
-            action = self.make_button(action_text, "primary", callback)
-            action.setMinimumHeight(48)
-            card_layout.addWidget(action)
+            card = CreateChoiceCard(kind, msg(title_key), msg(body_key), shortcut)
+            card.clicked.connect(callback)
             choices.addWidget(card, 1)
-        root.addLayout(choices)
-        root.addStretch(1)
+            self.create_choices.append(card)
+        content.addLayout(choices)
+        content.addSpacing(40)
+
+        heading = localized_widget(QLabel, msg('Start from a template'))
+        heading.setObjectName("createSection")
+        content.addWidget(heading)
+        content.addSpacing(14)
+        gallery = QGridLayout()
+        gallery.setHorizontalSpacing(18)
+        gallery.setVerticalSpacing(18)
+        self.template_cards = []
+        for number, (template_id, spec) in enumerate(TEMPLATES.items()):
+            detail = msg("{0} slides · {1}", len(spec["slides"]), msg(THEMES[spec["theme"]]["name"]))
+            card = TemplateCard(template_id, msg(spec["name"]), msg(spec["description"]), detail)
+            card.clicked.connect(lambda checked=False, choice=template_id: self.start_from_template(choice))
+            gallery.addWidget(card, number // 3, number % 3)
+            self.template_cards.append(card)
+        for column_index in range(3):
+            gallery.setColumnStretch(column_index, 1)
+        content.addLayout(gallery)
+        content.addSpacing(28)
+
+        existing = QHBoxLayout()
+        existing.setSpacing(6)
+        existing.addStretch()
+        hint = localized_widget(QLabel, msg('Looking for an existing presentation?'))
+        hint.setObjectName("createSubtitle")
+        existing.addWidget(hint)
+        open_link = localized_widget(QPushButton, msg('Open presentation'))
+        open_link.setObjectName("createLink")
+        open_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        open_link.clicked.connect(self.open_projects)
+        existing.addWidget(open_link)
+        existing.addStretch()
+        content.addLayout(existing)
+
+        centred = QHBoxLayout()
+        centred.addStretch(1)
+        centred.addWidget(column, 30)
+        centred.addStretch(1)
+        outer.addLayout(centred)
+        outer.addStretch(1)
         return page
+
+    def refresh_template_previews(self):
+        """Render each template's cover in the current language, once per language."""
+        language = self.settings.get("language", "tr")
+        if getattr(self, "_template_preview_language", None) == language:
+            return
+        self._template_preview_language = language
+        for card in getattr(self, "template_cards", []):
+            pages = build_template(card.template_id)
+            image = self.render_design_page(pages[0], 640, 360)
+            card.preview = QPixmap.fromImage(image)
+            card.update()
+
+    def start_from_template(self, template_id):
+        """Open a ready-made presentation as a new, unsaved tab."""
+        pages = build_template(template_id)
+        first = pages[0]
+        state = dict(design_pages=pages, canvas_items=[dict(item) for item in first["items"]],
+                     canvas_background=QColor(first["background"]),
+                     canvas_background_image=first.get("background_image", ""), slides=[])
+        key = self.create_scratch_tab(state, title=msg(TEMPLATES[template_id]["name"]))
+        self._named_drafts.add(key)
+        self.saved_signatures[key] = None
+        return key
+
+    def style_create_hub(self, light):
+        page = getattr(self, "create_hub_body", None)
+        if page is None:
+            return
+        if light:
+            background, ink, muted, hover = "#f6f7f8", "#26282c", "#6b6f76", "#e9ebee"
+        else:
+            background, ink, muted, hover = "#121214", "#e7e8ea", "#9a9da3", "#232529"
+        accent = "#6f4f88" if light else "#b59ccb"
+        sheet = f"""
+            QWidget#createHubPage {{background:{background};}}
+            QWidget#createHubColumn,QScrollArea#createHubScroll,QWidget#createHubViewport,
+            QWidget#createHubHolder {{background:transparent;border:0;}}
+            QWidget#createHubPage QLabel#createSection {{font-size:18px;font-weight:650;}}
+            QScrollBar:vertical {{background:transparent;width:8px;margin:2px;}}
+            QScrollBar::handle:vertical {{background:{hover};border-radius:3px;min-height:30px;}}
+            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
+            QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
+            QWidget#createHubPage QLabel {{background:transparent;color:{ink};}}
+            QLabel#createTitle {{font-size:30px;font-weight:700;}}
+            QWidget#createHubPage QLabel#createSubtitle {{color:{muted};font-size:14px;}}
+            QPushButton#createBack {{background:transparent;color:{muted};border-radius:8px;padding:0 12px 0 8px;
+                font-size:13px;font-weight:600;min-height:32px;max-height:32px;}}
+            QPushButton#createBack:hover {{background:{hover};color:{ink};}}
+            QPushButton#createLink {{background:transparent;color:{accent};padding:0 4px;font-size:14px;font-weight:600;
+                min-height:24px;max-height:24px;}}
+            QPushButton#createLink:hover {{text-decoration:underline;}}
+        """
+        page.setStyleSheet(self._scaled_stylesheet(sheet))
+        ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])
+        self.create_back_button.setIcon(QIcon(ui_icon_pixmap("back", muted, 16, ratio)))
+        for card in self.create_choices + getattr(self, "template_cards", []):
+            card.update()
 
     def library_page(self,title,with_rail=True):
         page = QWidget()
