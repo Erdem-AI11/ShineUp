@@ -176,6 +176,7 @@ class EditorPageMixin:
         header.addWidget(self.group_button)
         self.arrange_button.hide()
         self.group_button.hide()
+        self.build_shape_effects(context_layout)
         self.context_color.hide()
         self.preview_button = self.make_button(msg("Preview"),"secondary",self.preview_design)
         self.preview_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))

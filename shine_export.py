@@ -52,6 +52,69 @@ def _image_stream(item):
     return None if image.isNull() else _png_bytes(image)
 
 
+A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
+
+def _shape_fill(shape, item):
+    """Solid fill, or a two-colour linear / radial gradient."""
+    from lxml import etree
+    style = item.get("fill_style", "solid")
+    if style not in ("linear", "radial") or not item.get("fill2"):
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = _rgb(item.get("color", "#9A9EA6"))
+        return
+    fill = shape.fill
+    fill.gradient()
+    stops = fill.gradient_stops
+    stops[0].position, stops[-1].position = 0.0, 1.0
+    stops[0].color.rgb = _rgb(item.get("color", "#9A9EA6"))
+    stops[-1].color.rgb = _rgb(item["fill2"])
+    grad = shape._element.spPr.find(f"{{{A_NS}}}gradFill")
+    for old in grad.findall(f"{{{A_NS}}}lin") + grad.findall(f"{{{A_NS}}}path"):
+        grad.remove(old)
+    if style == "radial":
+        path = etree.SubElement(grad, f"{{{A_NS}}}path", path="circle")
+        etree.SubElement(path, f"{{{A_NS}}}fillToRect", l="50000", t="50000", r="50000", b="50000")
+    else:
+        # Both measure clockwise from left-to-right, PowerPoint in 60000ths of a degree.
+        angle = int(round(float(item.get("gradient_angle", 90)) % 360 * 60000))
+        etree.SubElement(grad, f"{{{A_NS}}}lin", ang=str(angle), scaled="0")
+
+
+def _shape_shadow(shape, item):
+    """Shadow presets become PowerPoint outer shadows; Glow becomes a glow."""
+    from lxml import etree
+    from app.graphics import SHADOW_PRESETS
+    preset = SHADOW_PRESETS.get(item.get("shadow") or "")
+    if not preset:
+        return
+    effects = shape._element.spPr.find(f"{{{A_NS}}}effectLst")
+    if effects is None:
+        effects = etree.SubElement(shape._element.spPr, f"{{{A_NS}}}effectLst")
+    glow = item.get("shadow") == "glow"
+    color = QColor(item.get("shadow_color") or (QColor(item.get("color", "#9A9EA6")).name() if glow else "#000000"))
+    if glow:
+        effect = etree.SubElement(effects, f"{{{A_NS}}}glow", rad=str(_emu(preset["blur"] * 0.6)))
+    else:
+        effect = etree.SubElement(effects, f"{{{A_NS}}}outerShdw", blurRad=str(_emu(preset["blur"])),
+                                  dist=str(_emu(preset["distance"])), dir=str(int(preset["angle"] * 60000)),
+                                  algn="ctr", rotWithShape="0")
+    tint = etree.SubElement(effect, f"{{{A_NS}}}srgbClr", val=color.name()[1:].upper())
+    etree.SubElement(tint, f"{{{A_NS}}}alpha", val=str(int(preset["opacity"] * color.alphaF() * 1000)))
+
+
+def _shape_turn(shape, item):
+    angle = float(item.get("rotation", 0) or 0)
+    if angle:
+        shape.rotation = angle % 360
+    xfrm = shape._element.spPr.find(f"{{{A_NS}}}xfrm")
+    if xfrm is not None:
+        if item.get("flip_h"):
+            xfrm.set("flipH", "1")
+        if item.get("flip_v"):
+            xfrm.set("flipV", "1")
+
+
 def _style_run(run, item, size):
     from pptx.oxml.ns import qn
     from pptx.util import Pt
@@ -241,10 +304,16 @@ def write_presentation(path, pages, render_item, shape_caption):
                 shape = slide.shapes.add_shape(getattr(MSO_SHAPE, native), _emu(x), _emu(y), _emu(w), _emu(h))
                 if radius > 0:
                     shape.adjustments[0] = max(0.0, min(0.5, radius))
-                shape.fill.solid()
-                shape.fill.fore_color.rgb = _rgb(item.get("color", "#438de0"))
-                shape.line.fill.background()
+                _shape_fill(shape, item)
+                width = float(item.get("outline_width", 0) or 0)
+                if width > 0:
+                    shape.line.color.rgb = _rgb(item.get("outline_color") or "#2B2E34")
+                    shape.line.width = _emu(width)
+                else:
+                    shape.line.fill.background()
                 shape.shadow.inherit = False
+                _shape_shadow(shape, item)
+                _shape_turn(shape, item)
                 if item.get("text"):
                     size, color = shape_caption(item)
                     _fill_text(shape.text_frame, {**item, "color": color}, size, "center")

@@ -8,7 +8,9 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QIcon,
+    QBrush,
     QImage,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPainterPathStroker,
@@ -121,7 +123,31 @@ def ink_path(points):
     return path
 
 
+def shape_transform(item, flips=True):
+    """Rotation (and mirroring) of a shape about its centre, or None when it is upright."""
+    if item.get("type") != "shape":
+        return None
+    angle = float(item.get("rotation", 0) or 0)
+    flip_h = bool(item.get("flip_h")) and flips
+    flip_v = bool(item.get("flip_v")) and flips
+    if not (angle or flip_h or flip_v):
+        return None
+    centre = QRectF(item["x"], item["y"], item["w"], item["h"]).center()
+    transform = QTransform()
+    transform.translate(centre.x(), centre.y())
+    transform.rotate(angle)
+    transform.scale(-1 if flip_h else 1, -1 if flip_v else 1)
+    transform.translate(-centre.x(), -centre.y())
+    return transform
+
+
 def vector_path(item):
+    path = _vector_path(item)
+    transform = shape_transform(item)
+    return transform.map(path) if transform is not None else path
+
+
+def _vector_path(item):
     if item.get("type")=="line":
         return line_path(item)
 
@@ -325,6 +351,108 @@ def workshop_icon(kind, color="#f6f5fc"):
         painter.drawPath(vector_path(item))
     painter.end()
     return QIcon(pix)
+
+
+# Shadow looks, in slide units: blur, distance, direction (degrees, 90 = straight down) and strength.
+SHADOW_PRESETS = {
+    "soft": {"blur": 12, "distance": 4, "angle": 90, "opacity": 26},
+    "lifted": {"blur": 24, "distance": 11, "angle": 90, "opacity": 32},
+    "deep": {"blur": 34, "distance": 20, "angle": 90, "opacity": 46},
+    "glow": {"blur": 22, "distance": 0, "angle": 0, "opacity": 75},
+}
+SHADOW_NAMES = {"": "None", "soft": "Soft", "lifted": "Lifted", "deep": "Deep", "glow": "Glow"}
+FILL_STYLES = {"solid": "Solid", "linear": "Linear gradient", "radial": "Radial gradient"}
+_shadow_cache = {}
+
+
+def soft_shadow(path, color, blur, scale, key):
+    """A blurred silhouette of `path` as an image and the slide rectangle it covers."""
+    pad = blur * 1.6 + 2
+    bounds = path.boundingRect().adjusted(-pad, -pad, pad, pad)
+    scale = max(0.2, min(scale, 2400 / max(1.0, bounds.width()), 2400 / max(1.0, bounds.height())))
+    cache_key = (key, round(scale, 2), color.rgba(), round(blur, 1),
+                 round(bounds.width(), 1), round(bounds.height(), 1))
+    image = _shadow_cache.get(cache_key)
+    if image is None:
+        width = max(1, math.ceil(bounds.width() * scale))
+        height = max(1, math.ceil(bounds.height() * scale))
+        # Paint small, then enlarge smoothly twice: a cheap, even blur.
+        step = max(1.0, blur * scale / 2.4)
+        small_w, small_h = max(1, math.ceil(width / step)), max(1, math.ceil(height / step))
+        small = QImage(small_w, small_h, QImage.Format.Format_ARGB32_Premultiplied)
+        small.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(small)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.scale(small_w / bounds.width(), small_h / bounds.height())
+        painter.translate(-bounds.left(), -bounds.top())
+        painter.fillPath(path, color)
+        painter.end()
+        image = small
+        while image.width() < width or image.height() < height:
+            image = image.scaled(min(width, image.width() * 2), min(height, image.height() * 2),
+                                 Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        if len(_shadow_cache) > 96:
+            _shadow_cache.clear()
+        _shadow_cache[cache_key] = image
+    return image, bounds
+
+
+def shape_brush(item):
+    """Solid colour, or a linear / radial blend from the shape colour to its second colour."""
+    first = QColor(item.get("color", QColor("#9A9EA6")))
+    style = item.get("fill_style", "solid")
+    if style not in ("linear", "radial") or not item.get("fill2"):
+        return QBrush(first)
+    second = QColor(item["fill2"])
+    rect = QRectF(item["x"], item["y"], item["w"], item["h"]).normalized()
+    centre = rect.center()
+    if style == "radial":
+        gradient = QRadialGradient(centre, max(1.0, math.hypot(rect.width(), rect.height()) / 2))
+    else:
+        angle = math.radians(float(item.get("gradient_angle", 90)))
+        reach = (abs(rect.width() * math.cos(angle)) + abs(rect.height() * math.sin(angle))) / 2
+        offset = QPointF(math.cos(angle) * reach, math.sin(angle) * reach)
+        gradient = QLinearGradient(centre - offset, centre + offset)
+    gradient.setColorAt(0, first)
+    gradient.setColorAt(1, second)
+    brush = QBrush(gradient)
+    transform = shape_transform(item)
+    if transform is not None:
+        brush.setTransform(transform)
+    return brush
+
+
+def paint_shape(painter, item):
+    """Shadow or glow, fill and outline of a shape item, on a painter in slide units."""
+    path = vector_path(item)
+    preset = SHADOW_PRESETS.get(item.get("shadow") or "")
+    if preset:
+        glow = item.get("shadow") == "glow"
+        color = QColor(item.get("shadow_color") or (QColor(item.get("color", "#9A9EA6")).name() if glow else "#000000"))
+        color.setAlphaF(color.alphaF() * preset["opacity"] / 100)
+        device = painter.deviceTransform()
+        scale = math.sqrt(abs(device.m11() * device.m22() - device.m12() * device.m21())) or 1.0
+        key = (item.get("shape"), round(item["w"], 1), round(item["h"], 1), item.get("radius"),
+               item.get("rotation"), item.get("flip_h"), item.get("flip_v"),
+               round(float(item.get("outline_width", 0) or 0), 1))
+        source = path
+        width = float(item.get("outline_width", 0) or 0)
+        if width > 0:
+            stroker = QPainterPathStroker()
+            stroker.setWidth(width)
+            source = path.united(stroker.createStroke(path))
+        image, bounds = soft_shadow(source, color, preset["blur"], scale, key)
+        angle = math.radians(preset["angle"])
+        shift = QPointF(math.cos(angle) * preset["distance"], math.sin(angle) * preset["distance"])
+        painter.drawImage(bounds.translated(shift), image)
+    painter.fillPath(path, shape_brush(item))
+    width = float(item.get("outline_width", 0) or 0)
+    if width > 0:
+        pen = QPen(QColor(item.get("outline_color") or "#2B2E34"), width)
+        pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin if item.get("shape") in ("rectangle", "square", "triangle", "arrow", "star")
+                         and not item.get("radius") else Qt.PenJoinStyle.RoundJoin)
+        painter.strokePath(path, pen)
+    return path
 
 
 def vector_hit(item, x, y, tolerance=8):

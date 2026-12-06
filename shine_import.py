@@ -69,6 +69,73 @@ def read_chart(chart, item, scale):
     return True
 
 
+A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+
+def _xml_color(node):
+    """Hex colour and alpha (0-1) of an a:srgbClr child, or (None, 1)."""
+    if node is None:
+        return None, 1.0
+    rgb = node.find(A + "srgbClr")
+    if rgb is None:
+        return None, 1.0
+    alpha = rgb.find(A + "alpha")
+    return "#" + rgb.get("val", "000000"), (int(alpha.get("val")) / 100000 if alpha is not None else 1.0)
+
+
+def read_shape_effects(shape, item, scale):
+    """Gradient fill, outline, shadow or glow, rotation and mirroring of an auto shape."""
+    from pptx.enum.dml import MSO_FILL_TYPE
+    sppr = shape._element.spPr
+    try:
+        if shape.fill.type == MSO_FILL_TYPE.GRADIENT:
+            stops = shape.fill.gradient_stops
+            first = stops[0].color
+            last = stops[len(stops) - 1].color
+            item["color"] = rgb(first, item["color"].name())
+            item["fill2"] = rgb(last, item["color"].name()).name()
+            grad = sppr.find(A + "gradFill")
+            path = grad.find(A + "path") if grad is not None else None
+            if path is not None:
+                item["fill_style"] = "radial"
+            else:
+                lin = grad.find(A + "lin") if grad is not None else None
+                item["fill_style"] = "linear"
+                item["gradient_angle"] = round(int(lin.get("ang", "0")) / 60000) % 360 if lin is not None else 0
+    except Exception:
+        pass
+    try:
+        from pptx.enum.dml import MSO_FILL_TYPE as F
+        if shape.line.fill.type == F.SOLID and shape.line.width:
+            item["outline_width"] = max(1, round(shape.line.width * scale, 1))
+            item["outline_color"] = rgb(shape.line.color, "#2B2E34").name()
+    except Exception:
+        pass
+    effects = sppr.find(A + "effectLst")
+    if effects is not None:
+        glow, outer = effects.find(A + "glow"), effects.find(A + "outerShdw")
+        if outer is not None:
+            blur = int(outer.get("blurRad", "0")) * scale
+            item["shadow"] = "soft" if blur <= 16 else "lifted" if blur <= 28 else "deep"
+            color, _ = _xml_color(outer)
+            if color and color.lower() != "#000000":
+                item["shadow_color"] = color
+        elif glow is not None:
+            item["shadow"] = "glow"
+            color, _ = _xml_color(glow)
+            if color:
+                item["shadow_color"] = color
+    angle = float(shape.rotation or 0)
+    if angle:
+        item["rotation"] = round((angle + 180) % 360 - 180, 1)
+    xfrm = sppr.find(A + "xfrm")
+    if xfrm is not None:
+        if xfrm.get("flipH") in ("1", "true"):
+            item["flip_h"] = True
+        if xfrm.get("flipV") in ("1", "true"):
+            item["flip_v"] = True
+
+
 def entrance_effect(timeline):
     """The closest Shine Up entrance for a PowerPoint entrance animation."""
     preset = timeline.get("presetID")
@@ -133,6 +200,7 @@ def read_presentation(path):
                             item["radius"] = round(max(0.0, min(0.5, float(shape.adjustments[0]))), 4)
                         except (IndexError, TypeError, ValueError):
                             item["radius"] = 0.1667
+                    read_shape_effects(shape, item, scale)
                 else:
                     item.update(type="text")
                 if shape.text:

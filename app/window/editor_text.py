@@ -58,6 +58,7 @@ class EditorTextMixin:
         is_text = valid and item.get("type", "text") == "text"
         self.toolbar_slot.setVisible(is_text)
         self.refresh_tool_context(item)
+        self.refresh_shape_effects()
         compact = not valid and not self.slide_canvas.selection_group and not self.slide_canvas.draw_tool
         # Nothing selected: the inspector shows the slide's settings instead of object controls.
         self.context_bar.setVisible(not compact)

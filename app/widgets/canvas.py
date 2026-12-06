@@ -44,7 +44,9 @@ from app.graphics import (
     glyph_outline,
     line_nodes,
     line_path,
+    paint_shape,
     recolored_pixmap,
+    shape_transform,
     resolved_text_alignment,
     store_line_nodes,
     text_weight,
@@ -823,10 +825,15 @@ class SlideCanvas(QWidget):
             handles.update(n=(x + w / 2, y), s=(x + w / 2, y + h))
         if box.height() >= 44 * unit:
             handles.update(e=(x + w, y + h / 2), w=(x, y + h / 2))
+        if item.get("type") == "shape":
+            handles["rotate"] = (box.center().x(), y - 24 * unit)
         return handles
 
     def hit_resize_handle(self, item, x, y):
         unit = self.handle_unit()
+        turn = shape_transform(item, flips=False)
+        if turn is not None:
+            x, y = turn.inverted()[0].map(QPointF(x, y)).toTuple()
         for name, (hx, hy) in self.get_resize_handles(item).items():
             half_w, half_h = (5, 9) if name in ("e", "w") else (9, 5) if name in ("n", "s") else (7, 7)
             if abs(x - hx) <= half_w * unit and abs(y - hy) <= half_h * unit:
@@ -844,7 +851,8 @@ class SlideCanvas(QWidget):
             "n": Qt.CursorShape.SizeVerCursor,
             "s": Qt.CursorShape.SizeVerCursor,
             "e": Qt.CursorShape.SizeHorCursor,
-            "w": Qt.CursorShape.SizeHorCursor
+            "w": Qt.CursorShape.SizeHorCursor,
+            "rotate": Qt.CursorShape.PointingHandCursor,
         }
         return cursors.get(handle, Qt.CursorShape.ArrowCursor)
 
@@ -1319,15 +1327,19 @@ class SlideCanvas(QWidget):
                 draw_chart(painter, item, rect)
 
             elif item_type in ("shape","line","stroke"):
-                path = vector_path(item)
                 if item_type == "shape":
-                    painter.fillPath(path,item["color"])
+                    path = paint_shape(painter, item)
                     if item.get("text") and not (show_selection and self.edited_item is item):
                         caption,layout = self.shape_caption(item)
                         painter.setClipPath(path,Qt.ClipOperation.IntersectClip)
+                        # Text turns with the shape but is never mirrored.
+                        turn = shape_transform(item, flips=False)
+                        if turn is not None:
+                            painter.setTransform(turn, True)
                         painter.setPen(caption["color"])
                         layout.draw(painter,QPointF(caption["x"],caption["y"]))
                 else:
+                    path = vector_path(item)
                     pen = QPen(item["color"],item.get("thickness",3),Qt.PenStyle.SolidLine,
                                Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)
                     pattern = {"Dotted":[.05,2.8],"Dashed":[4,2.8]}.get(item.get("dash"))
@@ -1374,15 +1386,28 @@ class SlideCanvas(QWidget):
         if show_selection and not self.selection_group and 0 <= self.selected < len(self.items):
             item = self.items[self.selected]
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
+            painter.save()
+            turn = shape_transform(item, flips=False)
+            if turn is not None:
+                painter.setTransform(turn, True)
             painter.setPen(QPen(QColor("#48A5FF"), 1.5 * unit))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             if item.get("type")!="line":
                 painter.drawRect(rect)
+            handles = self.get_resize_handles(item)
+            if "rotate" in handles:
+                hx, hy = handles["rotate"]
+                painter.drawLine(QPointF(hx, rect.normalized().top()), QPointF(hx, hy + 5 * unit))
             # Handles are drawn in screen pixels: 9 px dots and 5 x 13 px pills at every zoom level.
-            for handle_name, (hx, hy) in self.get_resize_handles(item).items():
+            for handle_name, (hx, hy) in handles.items():
                 painter.setPen(QPen(QColor("#286BC5"), 1.2 * unit))
                 painter.setBrush(QColor("#FFFFFF"))
-                if handle_name in ("e", "w"):
+                if handle_name == "rotate":
+                    painter.drawEllipse(QPointF(hx, hy), 5 * unit, 5 * unit)
+                    arc = QRectF(hx - 2.6 * unit, hy - 2.6 * unit, 5.2 * unit, 5.2 * unit)
+                    painter.setPen(QPen(QColor("#286BC5"), 1.1 * unit))
+                    painter.drawArc(arc, 30 * 16, 270 * 16)
+                elif handle_name in ("e", "w"):
                     handle_rect = QRectF(hx - 2.5 * unit, hy - 6.5 * unit, 5 * unit, 13 * unit)
                     painter.drawRoundedRect(handle_rect, 2.5 * unit, 2.5 * unit)
                 elif handle_name in ("n", "s"):
@@ -1391,6 +1416,7 @@ class SlideCanvas(QWidget):
                 else:
                     handle_rect = QRectF(hx - 4.5 * unit, hy - 4.5 * unit, 9 * unit, 9 * unit)
                     painter.drawEllipse(handle_rect)
+            painter.restore()
 
         if show_selection:
             if self.near_inner_guide():
@@ -2069,15 +2095,41 @@ class SlideCanvas(QWidget):
                 self.update()
                 self.selectionChanged.emit(self.selected)
                 return
-            geometry = self.calculate_resized_geometry(
-                self.resize_start,
-                self.active_handle,
-                x, y,
-                self.resize_mouse_start
-            )
-            nx, ny, nw, nh, nf, resize_guides = self.snap_resized_geometry(
-                self.resize_start, self.active_handle, geometry
-            )
+            sx, sy, sw, sh = self.resize_start[:4]
+            start_centre = QPointF(sx + sw / 2, sy + sh / 2)
+            if self.active_handle == "rotate":
+                angle = math.degrees(math.atan2(y - start_centre.y(), x - start_centre.x())) + 90
+                if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                    angle = round(angle / 15) * 15
+                else:
+                    nearest = round(angle / 90) * 90
+                    if abs(angle - nearest) < 3:
+                        angle = nearest
+                angle = (angle + 180) % 360 - 180
+                item["rotation"] = 0 if abs(angle) < 0.05 else round(angle, 1)
+                self.update()
+                self.selectionChanged.emit(self.selected)
+                return
+            angle = float(item.get("rotation", 0) or 0) if item.get("type") == "shape" else 0
+            if angle:
+                # Resize in the shape's own frame, then keep the opposite side where it was on the slide.
+                back = QTransform().translate(start_centre.x(), start_centre.y()).rotate(-angle).translate(
+                    -start_centre.x(), -start_centre.y())
+                local = back.map(QPointF(x, y))
+                local_start = back.map(QPointF(*self.resize_mouse_start))
+                nx, ny, nw, nh, nf = self.calculate_resized_geometry(
+                    self.resize_start, self.active_handle, local.x(), local.y(), local_start.toTuple())
+                resize_guides = []
+            else:
+                geometry = self.calculate_resized_geometry(
+                    self.resize_start,
+                    self.active_handle,
+                    x, y,
+                    self.resize_mouse_start
+                )
+                nx, ny, nw, nh, nf, resize_guides = self.snap_resized_geometry(
+                    self.resize_start, self.active_handle, geometry
+                )
 
             if item.get("shape") in ("square","circle"):
                 side = nh if self.active_handle in ("n","s") else nw
@@ -2086,6 +2138,15 @@ class SlideCanvas(QWidget):
                 if "w" in self.active_handle:
                     nx = self.resize_start[0] + self.resize_start[2] - side
                 nw = nh = side
+            if angle:
+                fx = 1 if "w" in self.active_handle else 0 if "e" in self.active_handle else 0.5
+                fy = 1 if "n" in self.active_handle else 0 if "s" in self.active_handle else 0.5
+                def placed(left, top, width, height):
+                    centre = QPointF(left + width / 2, top + height / 2)
+                    turn = QTransform().translate(centre.x(), centre.y()).rotate(angle).translate(-centre.x(), -centre.y())
+                    return turn.map(QPointF(left + fx * width, top + fy * height))
+                shift = placed(sx, sy, sw, sh) - placed(nx, ny, nw, nh)
+                nx, ny = nx + shift.x(), ny + shift.y()
             item["x"] = nx
             item["y"] = ny
             item["w"] = nw

@@ -30,7 +30,7 @@ from app.core import (
     presentation_menu,
     set_caption,
 )
-from app.graphics import artwork_palette, motion_item
+from app.graphics import artwork_palette, motion_item, vector_path
 from app.widgets.common import StudioCue
 
 
@@ -546,7 +546,8 @@ class EditorToolsMixin:
         if members:
             box = QRectF()
             for obj in members:
-                rect = QRectF(obj["x"], obj["y"], obj["w"], obj["h"]).normalized()
+                rect = (vector_path(obj).boundingRect() if obj.get("type") == "shape"
+                        else QRectF(obj["x"], obj["y"], obj["w"], obj["h"]).normalized())
                 if obj.get("type") in ("line", "stroke"):
                     pad = float(obj.get("thickness", 4))
                     rect.adjust(-pad, -pad, pad, pad)

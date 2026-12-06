@@ -29,8 +29,14 @@ class ExportMixin:
         pad = float(item.get("thickness", 3)) + float(item.get("outline_width", 0) or 0) + 4
         if item.get("type") == "text":
             pad = max(pad, 8)
-        rect = QRectF(item["x"], item["y"], item["w"], item["h"]).adjusted(-pad, -pad, pad, pad)
-        rect = rect.intersected(QRectF(0, 0, 960, 540))
+        rect = QRectF(item["x"], item["y"], item["w"], item["h"])
+        if item.get("type") == "shape":
+            from app.graphics import SHADOW_PRESETS, vector_path
+            rect = vector_path(item).boundingRect()
+            shadow = SHADOW_PRESETS.get(item.get("shadow") or "")
+            if shadow:
+                pad += shadow["blur"] * 1.6 + shadow["distance"]
+        rect = rect.adjusted(-pad, -pad, pad, pad).intersected(QRectF(0, 0, 960, 540))
         if rect.isEmpty():
             return None, 0, 0, 0, 0
         image = QImage(max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale)),
