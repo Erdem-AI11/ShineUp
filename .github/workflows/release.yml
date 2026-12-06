@@ -64,8 +64,5 @@ jobs:
             gh release create "$env:RELEASE_TAG" --title "Shine Up $env:RELEASE_TAG" --notes-file RELEASE_NOTES.md --draft
           }
           gh release upload "$env:RELEASE_TAG" "dist/ShineUp-Setup-$env:APP_RELEASE-x64.exe" --clobber
-          if ($env:APP_RELEASE.Contains('-')) {
-            gh release edit "$env:RELEASE_TAG" --draft=false --prerelease --latest=false
-          } else {
-            gh release edit "$env:RELEASE_TAG" --draft=false --prerelease=false --latest
-          }
+          # Every published build, alpha ones included, becomes the "Latest" release on GitHub.
+          gh release edit "$env:RELEASE_TAG" --draft=false --prerelease=false --latest
