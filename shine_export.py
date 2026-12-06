@@ -236,8 +236,11 @@ def write_presentation(path, pages, render_item, shape_caption):
                 if not exported:
                     add_raster(slide, item)
             elif kind == "shape" and not translucent and item.get("shape") in NATIVE_SHAPES:
-                shape = slide.shapes.add_shape(getattr(MSO_SHAPE, NATIVE_SHAPES[item["shape"]]),
-                                               _emu(x), _emu(y), _emu(w), _emu(h))
+                radius = float(item.get("radius", 0) or 0) if item["shape"] in ("rectangle", "square") else 0
+                native = "ROUNDED_RECTANGLE" if radius > 0 else NATIVE_SHAPES[item["shape"]]
+                shape = slide.shapes.add_shape(getattr(MSO_SHAPE, native), _emu(x), _emu(y), _emu(w), _emu(h))
+                if radius > 0:
+                    shape.adjustments[0] = max(0.0, min(0.5, radius))
                 shape.fill.solid()
                 shape.fill.fore_color.rgb = _rgb(item.get("color", "#438de0"))
                 shape.line.fill.background()

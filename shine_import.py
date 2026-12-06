@@ -4,6 +4,9 @@ import hashlib
 from pathlib import Path
 from PySide6.QtGui import QColor, QImage
 
+# Animation elements are plain XML to python-pptx, so their searches name the namespace.
+NS = {"p": "http://schemas.openxmlformats.org/presentationml/2006/main"}
+
 
 def rgb(color, fallback):
     from pptx.enum.dml import MSO_COLOR_TYPE
@@ -66,6 +69,23 @@ def read_chart(chart, item, scale):
     return True
 
 
+def entrance_effect(timeline):
+    """The closest Shine Up entrance for a PowerPoint entrance animation."""
+    preset = timeline.get("presetID")
+    subtype = timeline.get("presetSubtype")
+    if preset == "2":  # Fly In: from the bottom rises, from the sides slides in
+        return "rise" if subtype in (None, "4", "12", "6") else "slide"
+    if preset in ("37", "42", "30", "47"):  # Rise Up, Ascend, Float In, Descend
+        return "rise"
+    if preset in ("22", "12", "7", "29", "38", "41"):  # Wipe, Peek In, Crawl In, Ease In, Swish, Whip
+        return "slide"
+    if preset in ("23", "26", "31", "53", "52", "50", "17", "45"):  # Zoom, Bounce, Grow & Turn, Fade Zoom...
+        return "grow"
+    if preset == "27" or timeline.xpath(".//p:iterate[@type='lt']", namespaces=NS):  # Color Typewriter, by letter
+        return "typewriter"
+    return "fade"  # Appear, Fade, Dissolve and every other entrance
+
+
 def read_presentation(path):
     from pptx import Presentation
     from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -74,17 +94,16 @@ def read_presentation(path):
     dx = (960 - deck.slide_width * scale) / 2
     dy = (540 - deck.slide_height * scale) / 2
     pages, warnings = [], []
-    shapes = {"RECTANGLE":"rectangle", "OVAL":"ellipse", "ISOSCELES_TRIANGLE":"triangle",
-              "RIGHT_ARROW":"arrow", "STAR_5_POINT":"star"}
+    from pptx.enum.dml import MSO_FILL_TYPE
+    shapes = {"RECTANGLE":"rectangle", "ROUNDED_RECTANGLE":"rectangle", "OVAL":"ellipse",
+              "ISOSCELES_TRIANGLE":"triangle", "RIGHT_ARROW":"arrow", "STAR_5_POINT":"star"}
     for number, slide in enumerate(deck.slides, 1):
         items = []
         page = dict(background=fill_color(slide.background.fill, "white"), items=items)
         effects = {}
         for timeline in slide._element.xpath(".//p:cTn[@presetClass='entr']"):
-            targets = timeline.xpath(".//p:spTgt/@spid")
-            effect = {"10":"fade", "26":"grow"}.get(timeline.get("presetID"))
-            if effect:
-                effects.update(dict.fromkeys(targets, effect))
+            targets = timeline.xpath(".//p:spTgt/@spid", namespaces=NS)
+            effects.update(dict.fromkeys(targets, entrance_effect(timeline)))
         partial = bool(slide._element.xpath(".//p:timing"))
         for shape in slide.shapes:
             item = dict(x=round(dx + shape.left * scale), y=round(dy + shape.top * scale),
@@ -103,8 +122,17 @@ def read_presentation(path):
             elif shape.has_text_frame:
                 geom = shape._element.xpath(".//a:prstGeom/@prst")
                 name = shapes.get(shape.auto_shape_type.name) if kind == MSO_SHAPE_TYPE.AUTO_SHAPE else None
-                if name and not (geom == ["rect"] and shape.text and shape.fill.type is None):
+                # "No fill" shapes are see-through: keep their text, never paint a default colour.
+                see_through = shape.fill.type == MSO_FILL_TYPE.BACKGROUND
+                if see_through and not shape.text:
+                    continue
+                if name and not see_through and not (geom == ["rect"] and shape.text and shape.fill.type is None):
                     item.update(type="shape", shape=name, color=fill_color(shape.fill, "#438DE0"))
+                    if shape.auto_shape_type.name == "ROUNDED_RECTANGLE":
+                        try:
+                            item["radius"] = round(max(0.0, min(0.5, float(shape.adjustments[0]))), 4)
+                        except (IndexError, TypeError, ValueError):
+                            item["radius"] = 0.1667
                 else:
                     item.update(type="text")
                 if shape.text:

@@ -136,6 +136,13 @@ def vector_path(item):
         path.addEllipse(QRectF(0, 0, 1, 1))
         points = []
     elif kind in ("rectangle", "square"):
+        radius = max(0.0, min(0.5, float(item.get("radius", 0) or 0)))
+        if radius and item.get("type") == "shape":
+            # Corner radius is a share of the shorter side, like PowerPoint's rounded rectangle.
+            rect = QRectF(item["x"], item["y"], item["w"], item["h"])
+            corner = radius * min(abs(rect.width()), abs(rect.height()))
+            path.addRoundedRect(rect.normalized(), corner, corner)
+            return path
         path.addRect(QRectF(0, 0, 1, 1))
         points = []
     elif kind == "curve":
