@@ -61,6 +61,9 @@
     "dl.title": "Give Shine Up a try.",
     "dl.lead": "Download the installer, run it, and build your first presentation from a template in minutes.",
     "dl.fine": "Latest version:",
+    "hero.note": "Seeing a Windows warning while installing? →",
+    "note.t": "Seeing \"Windows protected your PC\"?",
+    "note.d": "Shine Up is not digitally signed yet, so Windows may show this warning for new apps. To continue installing, click <b>More info</b>, then <b>Run anyway</b>. The installer is downloaded straight from Shine Up's GitHub releases.",
     "title": "Shine Up — Make your presentations shine",
   };
 
