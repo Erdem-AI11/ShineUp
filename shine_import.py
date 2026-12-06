@@ -115,16 +115,15 @@ def read_shape_effects(shape, item, scale):
     if effects is not None:
         glow, outer = effects.find(A + "glow"), effects.find(A + "outerShdw")
         if outer is not None:
-            blur = int(outer.get("blurRad", "0")) * scale
-            item["shadow"] = "soft" if blur <= 16 else "lifted" if blur <= 28 else "deep"
-            color, _ = _xml_color(outer)
-            if color and color.lower() != "#000000":
-                item["shadow_color"] = color
+            color, alpha = _xml_color(outer)
+            item["effect"] = {"kind": "shadow", "blur": round(int(outer.get("blurRad", "0")) * scale, 1),
+                              "distance": round(int(outer.get("dist", "0")) * scale, 1),
+                              "angle": round(int(outer.get("dir", "0")) / 60000) % 360,
+                              "opacity": max(1, round(alpha * 100)), "color": color or "#000000"}
         elif glow is not None:
-            item["shadow"] = "glow"
-            color, _ = _xml_color(glow)
-            if color:
-                item["shadow_color"] = color
+            color, alpha = _xml_color(glow)
+            item["effect"] = {"kind": "glow", "size": round(int(glow.get("rad", "0")) * scale, 1),
+                              "opacity": max(1, round(alpha * 100)), "color": color or ""}
     angle = float(shape.rotation or 0)
     if angle:
         item["rotation"] = round((angle + 180) % 360 - 180, 1)
@@ -191,9 +190,16 @@ def read_presentation(path):
                 name = shapes.get(shape.auto_shape_type.name) if kind == MSO_SHAPE_TYPE.AUTO_SHAPE else None
                 # "No fill" shapes are see-through: keep their text, never paint a default colour.
                 see_through = shape.fill.type == MSO_FILL_TYPE.BACKGROUND
-                if see_through and not shape.text:
+                # A see-through shape with only its border drawn is an "Outline only" shape.
+                line_only = False
+                if see_through and name:
+                    try:
+                        line_only = shape.line.fill.type == MSO_FILL_TYPE.SOLID and bool(shape.line.width)
+                    except Exception:
+                        line_only = False
+                if see_through and not shape.text and not line_only:
                     continue
-                if name and not see_through and not (geom == ["rect"] and shape.text and shape.fill.type is None):
+                if name and (not see_through or line_only) and not (geom == ["rect"] and shape.text and shape.fill.type is None):
                     item.update(type="shape", shape=name, color=fill_color(shape.fill, "#438DE0"))
                     if shape.auto_shape_type.name == "ROUNDED_RECTANGLE":
                         try:
@@ -201,6 +207,9 @@ def read_presentation(path):
                         except (IndexError, TypeError, ValueError):
                             item["radius"] = 0.1667
                     read_shape_effects(shape, item, scale)
+                    if line_only:
+                        item["color"] = QColor(item.pop("outline_color", "#2B2E34"))
+                        item["effect"] = {"kind": "hollow", "thickness": item.pop("outline_width", 3)}
                 else:
                     item.update(type="text")
                 if shape.text:

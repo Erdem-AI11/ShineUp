@@ -82,25 +82,35 @@ def _shape_fill(shape, item):
 
 
 def _shape_shadow(shape, item):
-    """Shadow presets become PowerPoint outer shadows; Glow becomes a glow."""
+    """Shadow and Float become PowerPoint outer shadows, Halo a glow."""
     from lxml import etree
-    from app.graphics import SHADOW_PRESETS
-    preset = SHADOW_PRESETS.get(item.get("shadow") or "")
-    if not preset:
+    from app.graphics import lift_shadow, shape_effect
+    fx = shape_effect(item)
+    if fx is None or fx["kind"] not in ("shadow", "lift", "glow"):
         return
     effects = shape._element.spPr.find(f"{{{A_NS}}}effectLst")
     if effects is None:
         effects = etree.SubElement(shape._element.spPr, f"{{{A_NS}}}effectLst")
-    glow = item.get("shadow") == "glow"
-    color = QColor(item.get("shadow_color") or (QColor(item.get("color", "#9A9EA6")).name() if glow else "#000000"))
-    if glow:
-        effect = etree.SubElement(effects, f"{{{A_NS}}}glow", rad=str(_emu(preset["blur"] * 0.6)))
+    if fx["kind"] == "glow":
+        color = QColor(fx.get("color") or QColor(item.get("color", "#9A9EA6")).name())
+        effect = etree.SubElement(effects, f"{{{A_NS}}}glow", rad=str(_emu(float(fx["size"]))))
     else:
-        effect = etree.SubElement(effects, f"{{{A_NS}}}outerShdw", blurRad=str(_emu(preset["blur"])),
-                                  dist=str(_emu(preset["distance"])), dir=str(int(preset["angle"] * 60000)),
+        shadow = lift_shadow(fx["intensity"]) if fx["kind"] == "lift" else fx
+        color = QColor(shadow.get("color") or "#000000")
+        effect = etree.SubElement(effects, f"{{{A_NS}}}outerShdw", blurRad=str(_emu(float(shadow["blur"]))),
+                                  dist=str(_emu(float(shadow["distance"]))),
+                                  dir=str(int(round(float(shadow["angle"]) % 360 * 60000))),
                                   algn="ctr", rotWithShape="0")
     tint = etree.SubElement(effect, f"{{{A_NS}}}srgbClr", val=color.name()[1:].upper())
-    etree.SubElement(tint, f"{{{A_NS}}}alpha", val=str(int(preset["opacity"] * color.alphaF() * 1000)))
+    strength = float(fx["opacity"]) if fx["kind"] != "lift" else lift_shadow(fx["intensity"])["opacity"]
+    etree.SubElement(tint, f"{{{A_NS}}}alpha", val=str(int(strength * color.alphaF() * 1000)))
+
+
+def _picture_effect(item):
+    """Effects PowerPoint has no match for travel as a picture of the shape."""
+    from app.graphics import shape_effect
+    fx = shape_effect(item)
+    return fx is not None and fx["kind"] in ("echo", "split", "neon", "splice")
 
 
 def _shape_turn(shape, item):
@@ -298,7 +308,7 @@ def write_presentation(path, pages, render_item, shape_caption):
                     exported = False
                 if not exported:
                     add_raster(slide, item)
-            elif kind == "shape" and not translucent and item.get("shape") in NATIVE_SHAPES:
+            elif kind == "shape" and not translucent and item.get("shape") in NATIVE_SHAPES and not _picture_effect(item):
                 radius = float(item.get("radius", 0) or 0) if item["shape"] in ("rectangle", "square") else 0
                 native = "ROUNDED_RECTANGLE" if radius > 0 else NATIVE_SHAPES[item["shape"]]
                 shape = slide.shapes.add_shape(getattr(MSO_SHAPE, native), _emu(x), _emu(y), _emu(w), _emu(h))
@@ -306,7 +316,12 @@ def write_presentation(path, pages, render_item, shape_caption):
                     shape.adjustments[0] = max(0.0, min(0.5, radius))
                 _shape_fill(shape, item)
                 width = float(item.get("outline_width", 0) or 0)
-                if width > 0:
+                hollow = isinstance(item.get("effect"), dict) and item["effect"].get("kind") == "hollow"
+                if hollow:
+                    shape.fill.background()
+                    shape.line.color.rgb = _rgb(item.get("color", "#9A9EA6"))
+                    shape.line.width = _emu(float(item["effect"].get("thickness", 4)))
+                elif width > 0:
                     shape.line.color.rgb = _rgb(item.get("outline_color") or "#2B2E34")
                     shape.line.width = _emu(width)
                 else:

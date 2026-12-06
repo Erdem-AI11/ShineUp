@@ -31,11 +31,9 @@ class ExportMixin:
             pad = max(pad, 8)
         rect = QRectF(item["x"], item["y"], item["w"], item["h"])
         if item.get("type") == "shape":
-            from app.graphics import SHADOW_PRESETS, vector_path
+            from app.graphics import effect_reach, vector_path
             rect = vector_path(item).boundingRect()
-            shadow = SHADOW_PRESETS.get(item.get("shadow") or "")
-            if shadow:
-                pad += shadow["blur"] * 1.6 + shadow["distance"]
+            pad += effect_reach(item)
         rect = rect.adjusted(-pad, -pad, pad, pad).intersected(QRectF(0, 0, 960, 540))
         if rect.isEmpty():
             return None, 0, 0, 0, 0
@@ -156,6 +154,8 @@ class ExportMixin:
             from PySide6.QtGui import QPixmap
             mark = QPixmap.fromImage(tinted)
         self.window_name.setIcon(QIcon(mark))
+        if hasattr(self, "style_effects_drawer"):
+            self.style_effects_drawer()
 
     def show_export_menu(self, anchor=None):
         menu = presentation_menu(self)

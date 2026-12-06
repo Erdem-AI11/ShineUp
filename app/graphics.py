@@ -353,16 +353,140 @@ def workshop_icon(kind, color="#f6f5fc"):
     return QIcon(pix)
 
 
-# Shadow looks, in slide units: blur, distance, direction (degrees, 90 = straight down) and strength.
-SHADOW_PRESETS = {
-    "soft": {"blur": 12, "distance": 4, "angle": 90, "opacity": 26},
-    "lifted": {"blur": 24, "distance": 11, "angle": 90, "opacity": 32},
-    "deep": {"blur": 34, "distance": 20, "angle": 90, "opacity": 46},
-    "glow": {"blur": 22, "distance": 0, "angle": 0, "opacity": 75},
+# Effects for shapes. Each one is a kind plus its settings; all distances are in slide units and
+# directions in degrees measured clockwise from "to the right" (90 = straight down).
+EFFECT_DEFAULTS = {
+    "shadow": {"angle": 45, "distance": 8, "blur": 12, "opacity": 40, "color": "#000000"},
+    "lift": {"intensity": 50},
+    "glow": {"size": 20, "opacity": 70, "color": ""},
+    "echo": {"angle": 45, "distance": 10, "copies": 3, "color": ""},
+    "split": {"angle": 0, "distance": 5, "palette": "cyan_magenta"},
+    "neon": {"intensity": 60, "color": ""},
+    "hollow": {"thickness": 4},
+    "splice": {"thickness": 4, "angle": 45, "distance": 10, "color": ""},
 }
-SHADOW_NAMES = {"": "None", "soft": "Soft", "lifted": "Lifted", "deep": "Deep", "glow": "Glow"}
+EFFECT_NAMES = {"": "None", "shadow": "Shadow", "lift": "Float", "glow": "Halo", "echo": "Echo",
+                "split": "Split", "neon": "Neon", "hollow": "Outline only", "splice": "Offset print"}
+SPLIT_PALETTES = {"cyan_magenta": ("#00E5FF", "#FF2BD6"), "blue_red": ("#2F6BFF", "#FF3B3B"),
+                  "lime_violet": ("#B6FF3B", "#8B3BFF")}
+# Ready-made looks: colours, outline and an effect in one click.
+QUICK_STYLES = {
+    "uranium": ("Uranium", {"color": "#7CFF3A", "fill_style": "radial", "fill2": "#138A35", "outline_width": 0,
+                            "effect": {"kind": "glow", "size": 26, "opacity": 85, "color": "#9DFF4A"}}),
+    "seventies": ("Seventies", {"color": "#F4C95D", "fill_style": "solid", "outline_width": 4, "outline_color": "#3B2416",
+                                "effect": {"kind": "shadow", "angle": 45, "distance": 10, "blur": 0, "opacity": 100, "color": "#E0592A"}}),
+    "night_owl": ("Night Owl", {"color": "#1B2550", "fill_style": "linear", "fill2": "#4A2E8C", "gradient_angle": 135,
+                                "outline_width": 2, "outline_color": "#8FA8FF",
+                                "effect": {"kind": "glow", "size": 18, "opacity": 60, "color": "#5C7CFF"}}),
+    "circuit": ("Circuit", {"color": "#0E1A1F", "fill_style": "solid", "outline_width": 3, "outline_color": "#2EF2D0",
+                            "effect": {"kind": "split", "angle": 0, "distance": 5, "palette": "cyan_magenta"}}),
+    "aura": ("Aura", {"color": "#FFD1E8", "fill_style": "radial", "fill2": "#B8A4FF", "outline_width": 0,
+                      "effect": {"kind": "glow", "size": 34, "opacity": 80, "color": "#E6A8FF"}}),
+    "cassette_dusk": ("Cassette Dusk", {"color": "#FFB347", "fill_style": "linear", "fill2": "#D63AAF", "gradient_angle": 90,
+                                        "outline_width": 0, "effect": {"kind": "split", "angle": 0, "distance": 3, "palette": "blue_red"}}),
+    "chrome": ("Chrome", {"color": "#F4F6F9", "fill_style": "linear", "fill2": "#6F7785", "gradient_angle": 90,
+                          "outline_width": 2, "outline_color": "#4D5462", "effect": {"kind": "lift", "intensity": 45}}),
+    "beam": ("Beam", {"color": "#FF2E4D", "fill_style": "solid", "outline_width": 0,
+                      "effect": {"kind": "neon", "intensity": 85, "color": ""}}),
+    "gold_leaf": ("Gold Leaf", {"color": "#FFE08A", "fill_style": "linear", "fill2": "#B8860B", "gradient_angle": 60,
+                                "outline_width": 2, "outline_color": "#8A6508",
+                                "effect": {"kind": "shadow", "angle": 90, "distance": 6, "blur": 14, "opacity": 35, "color": "#000000"}}),
+    "glacier": ("Glacier", {"color": "#E6F7FF", "fill_style": "linear", "fill2": "#7CC6F2", "gradient_angle": 90,
+                            "outline_width": 2, "outline_color": "#FFFFFF",
+                            "effect": {"kind": "echo", "angle": 45, "distance": 8, "copies": 3, "color": "#7CC6F2"}}),
+    "comic": ("Comic", {"color": "#FFFFFF", "fill_style": "solid", "outline_width": 5, "outline_color": "#111111",
+                        "effect": {"kind": "shadow", "angle": 45, "distance": 8, "blur": 0, "opacity": 100, "color": "#111111"}}),
+    "bubblegum": ("Bubblegum", {"color": "#FF7EB6", "fill_style": "solid", "outline_width": 0,
+                                "effect": {"kind": "splice", "thickness": 4, "angle": 45, "distance": 8, "color": "#7FE7FF"}}),
+}
+# Older shadow choices from before effects had their own settings.
+_LEGACY_SHADOWS = {
+    "soft": {"kind": "shadow", "blur": 12, "distance": 4, "angle": 90, "opacity": 26, "color": "#000000"},
+    "lifted": {"kind": "shadow", "blur": 24, "distance": 11, "angle": 90, "opacity": 32, "color": "#000000"},
+    "deep": {"kind": "shadow", "blur": 34, "distance": 20, "angle": 90, "opacity": 46, "color": "#000000"},
+    "glow": {"kind": "glow", "size": 22, "opacity": 75, "color": ""},
+}
 FILL_STYLES = {"solid": "Solid", "linear": "Linear gradient", "radial": "Radial gradient"}
 _shadow_cache = {}
+
+
+def shape_effect(item):
+    """The shape's effect with every setting filled in, or None."""
+    effect = item.get("effect")
+    if not isinstance(effect, dict) and item.get("shadow") in _LEGACY_SHADOWS:
+        effect = dict(_LEGACY_SHADOWS[item["shadow"]])
+        if item.get("shadow_color"):
+            effect["color"] = item["shadow_color"]
+    if not isinstance(effect, dict) or effect.get("kind") not in EFFECT_DEFAULTS:
+        return None
+    return {"kind": effect["kind"], **EFFECT_DEFAULTS[effect["kind"]],
+            **{k: v for k, v in effect.items() if k in EFFECT_DEFAULTS[effect["kind"]]}}
+
+
+def lift_shadow(intensity):
+    intensity = max(0.0, min(100.0, float(intensity)))
+    return {"angle": 90, "distance": 2 + intensity * 0.14, "blur": 10 + intensity * 0.3,
+            "opacity": 10 + intensity * 0.45, "color": "#000000"}
+
+
+def effect_reach(item):
+    """How far an effect can paint outside the shape, in slide units."""
+    fx = shape_effect(item)
+    if fx is None:
+        return 0.0
+    kind = fx["kind"]
+    if kind == "lift":
+        fx = lift_shadow(fx["intensity"])
+        kind = "shadow"
+    if kind == "shadow":
+        return float(fx["blur"]) * 1.6 + float(fx["distance"]) + 2
+    if kind == "glow":
+        return float(fx["size"]) * 1.6 + 2
+    if kind == "neon":
+        return 8 + float(fx["intensity"]) * 0.3 * 1.6 + 4
+    if kind == "echo":
+        return float(fx["distance"]) * int(fx["copies"]) + 2
+    if kind in ("split", "splice"):
+        return float(fx["distance"]) + float(fx.get("thickness", 0)) + 2
+    if kind == "hollow":
+        return float(fx["thickness"]) / 2 + 1
+    return 0.0
+
+
+def effect_color(fx, item, fallback=None):
+    color = fx.get("color") or ""
+    return QColor(color) if color else QColor(fallback or QColor(item.get("color", "#9A9EA6")))
+
+
+def _shift(fx, steps=1):
+    angle = math.radians(float(fx.get("angle", 0)))
+    distance = float(fx.get("distance", 0)) * steps
+    return QPointF(math.cos(angle) * distance, math.sin(angle) * distance)
+
+
+def _painter_scale(painter):
+    device = painter.deviceTransform()
+    return math.sqrt(abs(device.m11() * device.m22() - device.m12() * device.m21())) or 1.0
+
+
+def _with_outline(item, path):
+    width = float(item.get("outline_width", 0) or 0)
+    if width <= 0:
+        return path
+    stroker = QPainterPathStroker()
+    stroker.setWidth(width)
+    return path.united(stroker.createStroke(path))
+
+
+def _blurred(painter, item, path, color, blur, shift=QPointF(), tag=""):
+    if blur <= 0.3:
+        painter.fillPath(path.translated(shift), color)
+        return
+    key = (tag, item.get("shape"), round(item["w"], 1), round(item["h"], 1), item.get("radius"),
+           item.get("rotation"), item.get("flip_h"), item.get("flip_v"),
+           round(float(item.get("outline_width", 0) or 0), 1))
+    image, bounds = soft_shadow(path, color, blur, _painter_scale(painter), key)
+    painter.drawImage(bounds.translated(shift), image)
 
 
 def soft_shadow(path, color, blur, scale, key):
@@ -422,36 +546,72 @@ def shape_brush(item):
     return brush
 
 
+def _outline_pen(item, color, width):
+    pen = QPen(color, width)
+    pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin if item.get("shape") in ("rectangle", "square", "triangle", "arrow", "star")
+                     and not item.get("radius") else Qt.PenJoinStyle.RoundJoin)
+    return pen
+
+
 def paint_shape(painter, item):
-    """Shadow or glow, fill and outline of a shape item, on a painter in slide units."""
+    """Effect, fill and outline of a shape item, on a painter in slide units."""
     path = vector_path(item)
-    preset = SHADOW_PRESETS.get(item.get("shadow") or "")
-    if preset:
-        glow = item.get("shadow") == "glow"
-        color = QColor(item.get("shadow_color") or (QColor(item.get("color", "#9A9EA6")).name() if glow else "#000000"))
-        color.setAlphaF(color.alphaF() * preset["opacity"] / 100)
-        device = painter.deviceTransform()
-        scale = math.sqrt(abs(device.m11() * device.m22() - device.m12() * device.m21())) or 1.0
-        key = (item.get("shape"), round(item["w"], 1), round(item["h"], 1), item.get("radius"),
-               item.get("rotation"), item.get("flip_h"), item.get("flip_v"),
-               round(float(item.get("outline_width", 0) or 0), 1))
-        source = path
-        width = float(item.get("outline_width", 0) or 0)
-        if width > 0:
-            stroker = QPainterPathStroker()
-            stroker.setWidth(width)
-            source = path.united(stroker.createStroke(path))
-        image, bounds = soft_shadow(source, color, preset["blur"], scale, key)
-        angle = math.radians(preset["angle"])
-        shift = QPointF(math.cos(angle) * preset["distance"], math.sin(angle) * preset["distance"])
-        painter.drawImage(bounds.translated(shift), image)
-    painter.fillPath(path, shape_brush(item))
-    width = float(item.get("outline_width", 0) or 0)
-    if width > 0:
-        pen = QPen(QColor(item.get("outline_color") or "#2B2E34"), width)
-        pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin if item.get("shape") in ("rectangle", "square", "triangle", "arrow", "star")
-                         and not item.get("radius") else Qt.PenJoinStyle.RoundJoin)
+    fx = shape_effect(item)
+    kind = fx["kind"] if fx else ""
+    base = QColor(item.get("color", "#9A9EA6"))
+    fill = shape_brush(item)
+    outline = float(item.get("outline_width", 0) or 0)
+    if kind in ("shadow", "lift"):
+        shadow = lift_shadow(fx["intensity"]) if kind == "lift" else fx
+        color = effect_color(shadow, item, "#000000")
+        color.setAlphaF(color.alphaF() * float(shadow["opacity"]) / 100)
+        _blurred(painter, item, _with_outline(item, path), color, float(shadow["blur"]), _shift(shadow), "shadow")
+    elif kind == "glow":
+        color = effect_color(fx, item)
+        color.setAlphaF(color.alphaF() * float(fx["opacity"]) / 100)
+        _blurred(painter, item, _with_outline(item, path), color, float(fx["size"]), tag="glow")
+    elif kind == "echo":
+        copies = max(1, int(fx["copies"]))
+        color = effect_color(fx, item) if fx.get("color") else None
+        for step in range(copies, 0, -1):
+            painter.save()
+            painter.setOpacity(painter.opacity() * 0.75 * (1 - step / (copies + 1)))
+            painter.fillPath(path.translated(_shift(fx, step)), color if color is not None else fill)
+            painter.restore()
+    elif kind == "split":
+        first, second = SPLIT_PALETTES.get(fx["palette"], SPLIT_PALETTES["cyan_magenta"])
+        offset = _shift(fx)
+        painter.fillPath(path.translated(-offset), QColor(first))
+        painter.fillPath(path.translated(offset), QColor(second))
+    elif kind == "neon":
+        color = effect_color(fx, item)
+        intensity = max(0.0, min(100.0, float(fx["intensity"])))
+        halo = QColor(color)
+        halo.setAlphaF(min(1.0, 0.35 + intensity / 130))
+        stroker = QPainterPathStroker()
+        stroker.setWidth(6)
+        _blurred(painter, item, stroker.createStroke(path), halo, 8 + intensity * 0.3, tag=f"neon{intensity}")
+        tint = QColor(color)
+        tint.setAlphaF(0.2)
+        painter.fillPath(path, tint)
+        painter.strokePath(path, _outline_pen(item, color, 5))
+        painter.strokePath(path, _outline_pen(item, color.lighter(165), 1.8))
+        return path
+    elif kind == "hollow":
+        pen = _outline_pen(item, base, float(fx["thickness"]))
+        pen.setBrush(fill)
         painter.strokePath(path, pen)
+        return path
+    elif kind == "splice":
+        color = effect_color(fx, item, base.lighter(150))
+        painter.fillPath(path.translated(_shift(fx)), color)
+        pen = _outline_pen(item, base, float(fx["thickness"]))
+        pen.setBrush(fill)
+        painter.strokePath(path, pen)
+        return path
+    painter.fillPath(path, fill)
+    if outline > 0:
+        painter.strokePath(path, _outline_pen(item, QColor(item.get("outline_color") or "#2B2E34"), outline))
     return path
 
 
