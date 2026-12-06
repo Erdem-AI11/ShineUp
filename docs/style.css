@@ -167,6 +167,17 @@ h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 700; letter-spacing: -.015e
 .download h2 { margin-inline: auto; }
 .download .lead { margin-inline: auto; margin-bottom: 32px; max-width: 540px; }
 
+.note {
+  display: flex; gap: 14px; text-align: left; max-width: 560px; margin-top: 34px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px;
+}
+.note > svg { flex: none; width: 22px; height: 22px; color: var(--accent-2); margin-top: 2px; }
+.note strong { display: block; font-size: 15px; margin-bottom: 4px; }
+.note p { margin: 0; color: var(--muted); font-size: 14px; }
+.note b { color: var(--ink); font-weight: 600; }
+.fine a { color: #9a90ae; }
+.fine + .fine { margin-top: 6px; }
+
 .footer { border-top: 1px solid rgba(255, 255, 255, .06); padding: 26px 0; font-size: 14px; }
 .footer-inner { display: flex; align-items: center; gap: 20px; }
 .footer-inner .muted { color: #7e7690; margin-right: auto; }
