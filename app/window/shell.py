@@ -47,14 +47,15 @@ from app.core import (
     set_caption,
 )
 from app.widgets.common import (
-    GlassCommands,
     ImageView,
     LiveIconButton,
     LiveSlideDelegate,
     LoadingScene,
     LogoButton,
     SlideListWidget,
+    ToggleSwitch,
 )
+from app.graphics import ui_icon_pixmap
 from app.widgets.media import OperatorNote, SlideMotion, SlideMusic, StageAudio, VideoTransport
 from app.widgets.canvas import SlideCanvas
 from app.widgets.panels import (
@@ -68,87 +69,121 @@ from app.widgets.panels import (
 
 class ShellMixin:
     def build_command_panel(self):
-        panel = GlassCommands()
+        """The logo menu: header, three quick actions, grouped commands with shortcuts, quit."""
+        from app.widgets.command_menu import (CommandMenuPanel, MenuDivider, MenuHeader, MenuHeading, MenuRow,
+                                              MenuScaleRow, MenuSwitchRow, MenuTile)
+        panel = CommandMenuPanel()
+        panel.setObjectName("commandPanel")
         panel.hide()
-        layout = QVBoxLayout(panel)
-        layout.setContentsMargins(6, 6, 6, 6)
-        scroll = QScrollArea(panel)
+        outer = QVBoxLayout(panel)
+        outer.setContentsMargins(6, 4, 6, 6)
+        outer.setSpacing(0)
+
+        def run(callback):
+            return lambda checked=False: self.run_panel_command(callback)
+
+        outer.addWidget(MenuHeader(RELEASE, "Berkay Erdem"))
+        tiles = QHBoxLayout()
+        tiles.setContentsMargins(8, 4, 8, 8)
+        tiles.setSpacing(8)
+        for icon, caption, shortcut, callback, accent in (
+                ("plus", "New presentation", "", lambda: self.create_project(copy_current_slides=False), False),
+                ("import", "Import", "Ctrl+Shift+O", self.import_presentation, False),
+                ("play", "Start presentation", "F5", self.open_live_control, True)):
+            tile = MenuTile(icon, caption, shortcut, accent)
+            tile.clicked.connect(run(callback))
+            tiles.addWidget(tile, 1)
+        outer.addLayout(tiles)
+        outer.addWidget(MenuDivider(8))
+
+        scroll = self.command_scroll = QScrollArea(panel)
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        body = QWidget()
+        body = self.command_body = QWidget()
         scroll.setWidget(body)
         scroll.viewport().setAutoFillBackground(False)
         body.setAutoFillBackground(False)
-        layout.addWidget(scroll)
+        outer.addWidget(scroll, 1)
         column = QVBoxLayout(body)
-        column.setContentsMargins(7, 6, 8, 8)
-        column.setSpacing(2)
-        panel.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background:transparent; }"
-                            "QLabel,QCheckBox,QPushButton {background:transparent;color:white;}"
-                            "QPushButton {text-align:left;border:0;padding:5px 8px;border-radius:5px;}"
-                            "QPushButton:hover,QPushButton:focus {background:rgba(255,255,255,37);}")
-        symbols = {"New presentation":"▤", "New slide":"⊞", "Save":"▣", "Home":"⌂",
-                   "All slides":"▦", "Launch Slide":"▷", "Previous tab":"◁", "Next tab":"▹",
-                   "Close tab":"×", "Close other tabs":"⊠", "Reopen closed tab":"↶",
-                   "Center window":"⊙", "Default size":"▭", "Toggle full screen":"⛶",
-                   "Help":"?", "Quit Shine Up":"⏻"}
-        def group(title, commands):
-            heading = localized_widget(QLabel, msg(title))
-            heading.setObjectName("commandHeading")
-            column.addWidget(heading)
-            row = QVBoxLayout()
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(0)
-            column.addLayout(row)
-            for caption, callback in commands:
-                button = localized_widget(QPushButton, msg("{0}    {1}", symbols[caption], msg(caption)))
-                button.clicked.connect(lambda checked=False, fn=callback: self.run_panel_command(fn))
-                row.addWidget(button)
-            return row
+        column.setContentsMargins(0, 0, 0, 4)
+        column.setSpacing(0)
 
-        group("File", [("New presentation", lambda: self.create_project(copy_current_slides=False)),
-                       ("New slide", self.start_blank_slide), ("Save", self.save_project_from_page)])
-        edit = group("Edit", [])
-        self.confirm_tab_close_action = localized_widget(QCheckBox, msg("☑    {0}", msg("Confirm before closing a tab")))
+        def group(title, commands):
+            column.addWidget(MenuHeading(title))
+            for icon, caption, shortcut, callback in commands:
+                row = MenuRow(icon, caption, shortcut)
+                row.clicked.connect(run(callback))
+                column.addWidget(row)
+
+        group("View", [("home", "Home", "Ctrl+1", self.go_home),
+                       ("presentations", "All slides", "Ctrl+2", self.open_projects)])
+        group("File", [("slide-plus", "New slide", "Ctrl+Shift+N", self.start_blank_slide),
+                       ("save", "Save", "Ctrl+S", self.save_project_from_page),
+                       ("history", "Presentation history", "", self.show_presentation_history)])
+        group("Tab", [("chevron-left", "Previous tab", "Ctrl+Shift+Tab", self.previous_workspace_tab),
+                      ("chevron-right", "Next tab", "Ctrl+Tab", self.next_workspace_tab),
+                      ("close", "Close tab", "Ctrl+W", lambda: self.close_workspace_tab(self.workspace_tabs.currentIndex())),
+                      ("close-others", "Close other tabs", "Ctrl+Shift+W", self.close_other_workspace_tabs),
+                      ("reopen", "Reopen closed tab", "Ctrl+Shift+T", self.reopen_last_workspace_tab)])
+        group("Window", [("center", "Center window", "", self.center_window),
+                         ("window", "Default size", "", self.restore_window_size),
+                         ("fullscreen", "Toggle full screen", "F11", self.toggle_window_fullscreen)])
+
+        column.addWidget(MenuHeading("Interface"))
+        self.confirm_tab_close_action = ToggleSwitch(msg("Confirm before closing a tab"))
         self.confirm_tab_close_action.setChecked(self.settings.get("confirm_close_tab", True))
         self.confirm_tab_close_action.toggled.connect(self.set_confirm_tab_close)
-        edit.insertWidget(0, self.confirm_tab_close_action)
-        group("View", [("Home", self.go_home), ("All slides", self.open_projects),
-                       ("Launch Slide", self.open_live_control)])
-        group("Tab", [("Previous tab", self.previous_workspace_tab), ("Next tab", self.next_workspace_tab),
-                      ("Close tab", lambda: self.close_workspace_tab(self.workspace_tabs.currentIndex())),
-                      ("Close other tabs", self.close_other_workspace_tabs),
-                      ("Reopen closed tab", self.reopen_last_workspace_tab)])
-        group("Window", [("Center window", self.center_window), ("Default size", self.restore_window_size),
-                         ("Toggle full screen", self.toggle_window_fullscreen)])
-        interface = group("Interface", [])
-        scale_panel = QWidget()
-        scale_layout = QVBoxLayout(scale_panel)
-        scale_layout.setContentsMargins(14, 10, 14, 10)
-        scale_layout.setSpacing(6)
-        scale_heading = localized_widget(QLabel, msg("↔    {0}", msg("Interface scale")))
-        scale_layout.addWidget(scale_heading)
-        scale_row = QHBoxLayout()
+        column.addWidget(MenuSwitchRow("confirm", "Confirm before closing a tab", self.confirm_tab_close_action))
         self.menu_scale_slider = QSlider(Qt.Orientation.Horizontal)
+        self.menu_scale_slider.setObjectName("commandScale")
         self.menu_scale_slider.setRange(50, 100)
         self.menu_scale_slider.setSingleStep(1)
         self.menu_scale_slider.setPageStep(5)
-        self.menu_scale_slider.setMinimumWidth(180)
         self.menu_scale_slider.setValue(int(self.settings.get("ui_scale", 100)))
-        self.menu_scale_value = localized_widget(QLabel, f"{self.menu_scale_slider.value()}%")
-        scale_row.addWidget(self.menu_scale_slider, 1)
-        scale_row.addWidget(self.menu_scale_value)
-        scale_layout.addLayout(scale_row)
-        interface.insertWidget(0, scale_panel)
+        set_caption(self.menu_scale_slider, "setAccessibleName", msg("Interface scale"))
+        self.menu_scale_value = QLabel(f"{self.menu_scale_slider.value()}%")
+        scale_row = MenuScaleRow("Interface scale", self.menu_scale_slider, self.menu_scale_value)
         self.menu_scale_slider.valueChanged.connect(self.on_interface_scale_changed)
-        symbols["Check for updates"] = "↻"
-        group("Help", [("Help", self.open_help), ("Check for updates", lambda: self.updater.check())])
-        group("Shine Up", [("Quit Shine Up", QApplication.quit)])
-        column.addSpacing(8)
-        column.addWidget(QLabel("Credits · Berkay Erdem"))
-        column.addWidget(QLabel(RELEASE))
+        self.menu_scale_slider.valueChanged.connect(lambda _value: scale_row.update())
+        column.addWidget(scale_row)
+        settings_row = MenuRow("settings", "Settings", "Ctrl+,")
+        settings_row.clicked.connect(run(self.open_settings))
+        column.addWidget(settings_row)
+
+        group("Help", [("help", "Help", "Ctrl+H", self.open_help),
+                       ("refresh", "Check for updates", "", lambda: self.updater.check())])
+
+        outer.addWidget(MenuDivider(8))
+        quit_row = MenuRow("power", "Quit Shine Up", "", danger=True)
+        quit_row.clicked.connect(run(QApplication.quit))
+        outer.addWidget(quit_row)
+        self.style_command_panel(panel)
         return panel
+
+    def style_command_panel(self, panel=None):
+        from app.widgets.command_menu import command_menu_style, menu_palette, scale_slider_style
+        panel = panel or self.command_panel
+        colors = menu_palette(self)
+        panel.setStyleSheet(command_menu_style(colors))
+        self.menu_scale_slider.setStyleSheet(scale_slider_style(colors))
+        panel.update()
+        for child in panel.findChildren(QWidget):
+            child.update()
+
+    def command_panel_height(self):
+        """Height that shows every command without scrolling."""
+        panel = self.command_panel
+        layout = panel.layout()
+        margins = layout.contentsMargins()
+        height = margins.top() + margins.bottom()
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            if item.widget() is self.command_scroll:
+                height += self.command_body.sizeHint().height()
+            else:
+                height += item.sizeHint().height()
+        return height
 
     def run_panel_command(self, command):
         self.menu_button.setChecked(False)
@@ -156,6 +191,11 @@ class ShellMixin:
 
     def toggle_command_panel(self, opened):
         self.command_animation.stop()
+        # While open, a click elsewhere or Esc closes the menu.
+        if opened:
+            QApplication.instance().installEventFilter(self)
+        else:
+            QApplication.instance().removeEventFilter(self)
         if opened:
             self.place_command_panel()
         self.command_panel.show()
@@ -179,11 +219,11 @@ class ShellMixin:
         if host is None:
             return
         point = self.menu_button.mapTo(host, self.menu_button.rect().bottomLeft())
-        width = min(310, host.width())
-        x = min(point.x(), host.width() - width)
-        y = point.y() + 1
-        height = max(1, min(730, host.height() - y - 6))
-        self.command_panel.setGeometry(x, y, width, round(height * self.menu_button.progress))
+        width = min(312, host.width() - 12)
+        x = max(6, min(point.x(), host.width() - width - 6))
+        y = point.y() + 2
+        height = max(1, min(self.command_panel_height(), host.height() - y - 8))
+        self.command_panel.setGeometry(x, y, width, max(1, round(height * self.menu_button.progress)))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -449,9 +489,9 @@ class ShellMixin:
             QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#dashboardIcon {color:#363b42;}
             QToolButton#dashboardIcon:hover {border:1px solid #777b82;}
             QToolButton#dashboardIcon::menu-indicator {width:0px;image:none;}
-            QPushButton#chromeCreate,QToolButton#railToggle {background:transparent;color:#dce0e6;border:1px solid transparent;border-radius:5px;padding:3px 8px;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QPushButton#chromeCreate,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#railToggle {color:#353940;}
-            QPushButton#chromeCreate:hover,QToolButton#railToggle:hover {border-color:#83868d;}
+            QToolButton#railToggle {background:transparent;color:#dce0e6;border:1px solid transparent;border-radius:5px;padding:3px 8px;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#railToggle {color:#353940;}
+            QToolButton#railToggle:hover {border-color:#83868d;}
             QWidget#workspaceChrome {background:#191a1d;border:0;}
             QWidget#workspaceChrome[sparkleLightTheme="true"] {background:#f7f8f9;}
             QTabBar#workspaceTabs {background:transparent;border:0;}
@@ -479,7 +519,9 @@ class ShellMixin:
         chrome_row.addWidget(self.window_name)
         self.chrome_create = self.make_button(msg("Create slide"), "chromeCreate", self.create_from_command_strip)
         self.chrome_create.setFocusPolicy(Qt.StrongFocus)
-        self.chrome_create.setMinimumHeight(30)
+        self.chrome_create.setFixedHeight(30)
+        self.chrome_create.setProperty("uiIcon", "plus")
+        self.chrome_create.setIconSize(QSize(15, 15))
         chrome_row.addWidget(self.chrome_create)
         self.presentation_menus = []
         self.editor_menu_actions = []
@@ -554,6 +596,15 @@ class ShellMixin:
         search_row.addWidget(self.header_search,5)
         search_row.addStretch(1)
         chrome_row.addWidget(self.search_slot,1)
+        # The app's main job, one click away from anywhere: start presenting (F5).
+        self.chrome_present = self.make_button(msg("Start presentation"), "chromePresent", self.open_live_control)
+        self.chrome_present.setFocusPolicy(Qt.StrongFocus)
+        self.chrome_present.setFixedHeight(30)
+        self.chrome_present.setMinimumHeight(30)
+        self.chrome_present.setIcon(QIcon(ui_icon_pixmap("play", "#ffffff", 14, 2.0)))
+        self.chrome_present.setIconSize(QSize(14, 14))
+        set_caption(self.chrome_present, "setToolTip", msg("{0} (F5)", msg("Start presentation")))
+        chrome_row.addWidget(self.chrome_present)
         self.rail_toggle = SidebarToggle()
         self.rail_toggle.setObjectName("railToggle")
         set_caption(self.rail_toggle, "setToolTip", msg("Toggle sidebar"))
@@ -1219,6 +1270,19 @@ class ShellMixin:
         animation.start()
 
     def eventFilter(self, watched, event):
+        panel = getattr(self, "command_panel", None)
+        if panel is not None and self.menu_button.isChecked():
+            kind = event.type()
+            if kind == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape and panel.isVisible():
+                self.menu_button.setChecked(False)
+                return True
+            if (kind == QEvent.Type.MouseButtonPress and isinstance(watched, QWidget) and watched.window() is self
+                    and QApplication.activePopupWidget() is None):
+                spot = event.globalPosition().toPoint()
+                inside = any(widget.isVisible() and widget.rect().contains(widget.mapFromGlobal(spot))
+                             for widget in (panel, self.menu_button))
+                if not inside:
+                    self.menu_button.setChecked(False)
         if event.type()==QEvent.Type.Resize and watched is getattr(self,"preview_panel",None):
             self.fit_dock_tools()
         if event.type()==QEvent.Type.Resize and watched is getattr(self,"library_viewport",None):

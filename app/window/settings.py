@@ -208,7 +208,7 @@ class SettingsMixin:
         for widget in [self,*self.findChildren(QWidget)]:
             widget.setProperty("sparkleLightTheme",light)
             if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): continue
-            if widget.objectName() in ("settingsScroll","launchBody","createHubPage"): continue  # styled by style_*_page
+            if widget.objectName() in ("settingsScroll","launchBody","createHubPage","commandPanel","commandScale"): continue  # styled by style_*_page
             base=widget.property("_sparkleBaseStyleSheet")
             applied=widget.property("_sparkleAppliedStyleSheet")
             current=widget.styleSheet()
@@ -230,14 +230,7 @@ class SettingsMixin:
         if studio is not None:
             ink = "#282c32" if light else "#e2e8f0"
             hover = "#e7e9ec" if light else "#303236"
-            self.command_panel.setStyleSheet(f"""
-                QWidget {{background:transparent;color:{ink};border:0;}}
-                QLabel#commandHeading {{font-weight:700;padding:5px 3px;}}
-                QPushButton {{text-align:left;padding:5px 8px;border-radius:7px;}}
-                QPushButton:hover,QPushButton:focus {{background:{hover};}}
-                QSlider::groove:horizontal {{height:4px;background:#646870;}}
-                QSlider::handle:horizontal {{width:12px;margin:-4px 0;background:#999da6;border-radius:6px;}}
-            """)
+            self.style_command_panel()
             self.style_studio_actions(light)
             dark = not light
             ink, surface, edge, hover = (("#e2e8f0","#232528","#404348","#313438") if dark else

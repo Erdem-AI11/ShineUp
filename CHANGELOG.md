@@ -1,5 +1,14 @@
 # Version history
 
+## 0.1.0 Alpha 5
+
+### Added
+- A redesigned logo menu with a header, quick actions (New presentation, Import, Start presentation), grouped commands with icons and shortcuts, a tab-close switch, an interface scale slider, and Esc / click-outside to close.
+- A Start presentation (F5) button in the title bar.
+
+### Changed
+- Title bar buttons have a consistent style; empty presentation menus are hidden.
+
 ## 0.1.0 Alpha 4
 
 ### Added

@@ -113,18 +113,43 @@ class ExportMixin:
             QPushButton:hover {{background:{chip_hover};}}
             QPushButton:pressed {{background:{chip_down};}}
         """)
-        self.export_button.setStyleSheet("""
-            QPushButton {background:rgb(100,76,136);color:#f4f1f8;border:0;border-radius:8px;padding:0 13px;
-                         font:600 13px "Segoe UI";}
+        # "Start presentation" carries the accent; Export sits beside it as a plain button like Save.
+        self.export_button.setStyleSheet(self.project_save_button.styleSheet())
+        # Title bar: "Create slide" is an outlined button, "Start presentation" the accented one.
+        edge, edge_hover = ("#d3d6db", "#b9bdc4") if light else ("#3d4047", "#5b5f67")
+        self.chrome_create.setStyleSheet(f"""
+            QPushButton {{background:transparent;color:{ink};border:1px solid {edge};border-radius:8px;
+                          padding:0 13px 0 10px;min-height:0;font:600 13px "Segoe UI";}}
+            QPushButton:hover {{background:{chip};border-color:{edge_hover};}}
+            QPushButton:pressed {{background:{chip_hover};}}
+        """)
+        self.chrome_present.setStyleSheet("""
+            QPushButton {background:rgb(100,76,136);color:#f4f1f8;border:0;border-radius:8px;padding:0 14px 0 11px;
+                         min-height:0;font:600 13px "Segoe UI";}
             QPushButton:hover {background:rgb(113,85,151);}
             QPushButton:pressed {background:rgb(86,65,117);}
         """)
-        for button in (self.project_save_button, self.export_button):
+        for button in (self.project_save_button, self.export_button, self.chrome_create, self.chrome_present):
             button.setProperty("_sparkleAppliedStyleSheet", button.styleSheet())
             button.setProperty("_sparkleBaseStyleSheet", button.styleSheet())
         if not self.save_feedback_timer.isActive():
             self.project_save_button.setIcon(studio_action_icon("save", ink))
-        self.export_button.setIcon(studio_action_icon("export", "#f4f1f8"))
+        self.export_button.setIcon(studio_action_icon("export", ink))
+        # The wordmark is drawn white; on the light title bar it takes the text colour instead.
+        from PySide6.QtGui import QIcon
+        from app.core import brand_wordmark
+        mark = brand_wordmark().copy(345, 85, 685, 140)
+        if light:
+            tinted = QImage(mark.size(), QImage.Format.Format_ARGB32_Premultiplied)
+            tinted.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(tinted)
+            painter.drawPixmap(0, 0, mark)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            painter.fillRect(tinted.rect(), QColor("#2b2e34"))
+            painter.end()
+            from PySide6.QtGui import QPixmap
+            mark = QPixmap.fromImage(tinted)
+        self.window_name.setIcon(QIcon(mark))
 
     def show_export_menu(self, anchor=None):
         menu = presentation_menu(self)
