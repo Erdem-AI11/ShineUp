@@ -610,7 +610,7 @@ class SlideCanvas(QWidget):
             "shape": shape_name,
             "x": int(x), "y": int(y),
             "w": int(width), "h": int(height), "font": 36,
-            "color": QColor("#438DE0"),
+            "color": QColor("#9A9EA6"),
             "opacity": 100,
         }
         self.items.append(item)

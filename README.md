@@ -18,13 +18,13 @@ Shine Up is a desktop presentation editor and live presentation controller built
 
 ## Releases
 
-Download `ShineUp-Setup-0.1.0-alpha.4-x64.exe` from the [Alpha 4 release](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-alpha.4) and follow the setup steps. The installer can add a Start menu shortcut and, if selected, a desktop shortcut.
+Download `ShineUp-Setup-0.1.0-beta.1-x64.exe` from the [Beta 1 release](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-beta.1) and follow the setup steps. The installer can add a Start menu shortcut and, if selected, a desktop shortcut.
 
-Alpha 4 adds PowerPoint and Google Slides export and import, charts, themes, smart alignment and a more flexible Live Control. See [CHANGELOG.md](CHANGELOG.md) for details.
+Beta 1 lets you name and rename presentations right in their tabs, makes tabs easier to see and shows what is new before each update. Alpha 4 and 5 added PowerPoint and Google Slides export and import, charts, themes, smart alignment, a more flexible Live Control and a redesigned logo menu. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 Since Alpha 3, Shine Up has **Check for updates** in the Shine Up logo menu under Help. Installed builds also check in the background at startup. Updates download after confirmation, verify the installer checksum, back up open presentation tabs, and request permission before closing the app for installation. Earlier builds need this installer once to gain the updater.
 
-The project is in alpha. GitHub also provides source-code ZIP files for each release. The installer keeps user settings and presentations in the current Windows user's local app data folder.
+The project is in beta. GitHub also provides source-code ZIP files for each release. The installer keeps user settings and presentations in the current Windows user's local app data folder.
 
 ## Requirements
 

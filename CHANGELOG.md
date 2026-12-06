@@ -1,5 +1,20 @@
 # Version history
 
+## 0.1.0 Beta 1
+
+### Added
+- Naming presentations: a new presentation opens with its name editable in the tab, and any tab can be renamed by double-clicking it or choosing Rename from its right-click menu. Saved projects keep the new name.
+- New presentations are numbered (Presentation 1, Presentation 2, ...).
+- An update window showing the new version and its release notes, with Update now and Later.
+
+### Changed
+- Tabs are easier to see: outlined tabs and a highlighted current tab.
+- New shapes are grey instead of blue.
+- Saving an already named presentation no longer asks for its name.
+
+### Fixed
+- A thin grey bar at the left edge of the tab bar on the home screen.
+
 ## 0.1.0 Alpha 5
 
 ### Added

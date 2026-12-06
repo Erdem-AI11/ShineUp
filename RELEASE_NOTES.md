@@ -1,21 +1,23 @@
-# Shine Up 0.1.0-alpha.5
+# Shine Up 0.1.0-beta.1
 
-Download **ShineUp-Setup-0.1.0-alpha.5-x64.exe** from the assets below. If you already run Alpha 4, open **Help → Check for updates** in the Shine Up logo menu, or wait for the startup check, and install from there. Your settings and presentations stay where they are.
+Download **ShineUp-Setup-0.1.0-beta.1-x64.exe** from the assets below. If you already run an alpha, Shine Up offers this update the next time it starts, or open **Help → Check for updates** in the Shine Up logo menu. Your settings and presentations stay where they are.
 
-## New logo menu
+## Name your presentations
 
-The menu behind the Shine Up logo in the top-left corner is redesigned from scratch.
+- A new presentation opens with its name ready to type in the tab. Press **Enter** to keep it, **Esc** to cancel.
+- New presentations are numbered (Presentation 1, Presentation 2…) instead of all being called "New slide".
+- **Double-click a tab** or right-click it and choose **Rename** to rename any presentation, saved ones included.
+- Saving a presentation you have already named no longer asks for a name again.
 
-- A header with the logo, the version and the author.
-- Three quick actions: **New presentation**, **Import** and **Start presentation**.
-- Commands grouped into View, File, Tab, Window, Interface and Help, each with a line icon and its keyboard shortcut.
-- The tab-close confirmation is now a switch, and the interface scale is a slider showing its value.
-- A **Settings** entry and a **Quit Shine Up** entry at the bottom.
-- Closes with **Esc** or a click outside the menu.
-- Follows the light and dark themes, and scrolls when the window is short.
+## Clearer tabs
 
-## Title bar
+- Tabs have a visible outline, and the open tab is highlighted.
+- Fixed a thin grey bar at the left edge of the tab bar on the home screen.
 
-- New **Start presentation** button (F5) next to the search field.
-- The **New** button has a plus icon, and the Export and New buttons match the rest of the title bar.
-- Presentation menus that have nothing to show in the current page are hidden.
+## Update window
+
+- When a new version is out, Shine Up shows a window with the new version and what changed, with **Update now** and **Later**.
+
+## Editor
+
+- New shapes start grey instead of blue.
