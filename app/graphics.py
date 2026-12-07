@@ -21,7 +21,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QLabel
 
-from app.core import LINES, MOTION_SUFFIXES, PENS, SHAPE_EFFECTS, msg, set_caption
+from app.core import LINES, MOTION_SUFFIXES, PENS, SHAPE_EFFECTS, SQUARE_SHAPES, msg, set_caption
 
 
 def paint_flat_logo(painter, pixmap, rect):
@@ -154,10 +154,17 @@ def _vector_path(item):
     kind = item.get("shape", "rectangle")
     path = QPainterPath()
     if item.get("type") == "stroke":
-        points = item["points"]
-        if item.get("smooth"):
-            path = ink_path(points)
-            points = []
+        parts = item.get("parts") or [item["points"]]
+        points = []
+        for part in parts:
+            if not part:
+                continue
+            if item.get("smooth"):
+                path.addPath(ink_path(part))
+            else:
+                path.moveTo(*part[0])
+                for point in part[1:]:
+                    path.lineTo(*point)
     elif kind in ("circle", "ellipse"):
         path.addEllipse(QRectF(0, 0, 1, 1))
         points = []
@@ -178,6 +185,23 @@ def _vector_path(item):
     elif kind == "star":
         points = [(.5 + (.5 if i%2==0 else .22)*math.sin(i*math.pi/5),
                    .5 - (.5 if i%2==0 else .22)*math.cos(i*math.pi/5)) for i in range(10)]
+    elif kind in CURVED_SHAPES:
+        # Built at full size: path unions and cut-outs are only as smooth as the size they are made at.
+        path = _curved_shape(kind, item)
+        if kind in ("heart", "cloud", "moon"):
+            # Touch every side of the box, so the selection frame hugs the shape.
+            bounds = path.boundingRect()
+            box = QRectF(item["x"], item["y"], item["w"], item["h"])
+            if bounds.width() > 0 and bounds.height() > 0:
+                fit = QTransform()
+                fit.translate(box.x(), box.y())
+                fit.scale(box.width() / bounds.width(), box.height() / bounds.height())
+                fit.translate(-bounds.x(), -bounds.y())
+                path = fit.map(path)
+        return path
+    elif kind in ("sparkle", "burst", "pentagon", "octagon", "hexagon", "parallelogram", "trapezoid",
+                  "chevron", "plus", "right triangle", "diamond", "lightning"):
+        points = _corner_shape(kind, item)
     else:
         points = {"triangle":[(.5,0),(1,1),(0,1)],
                   "arrow":[(0,.3),(.6,.3),(.6,0),(1,.5),(.6,1),(.6,.7),(0,.7)],
@@ -193,6 +217,103 @@ def _vector_path(item):
     transform.scale(item["w"], item["h"])
     path = transform.map(path)
     return path
+
+CURVED_SHAPES = ("heart", "cloud", "speech bubble", "moon", "ring")
+
+
+def _fit(points):
+    """Stretch a point list so it touches all four sides of the unit square."""
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    left, top = min(xs), min(ys)
+    width, height = (max(xs) - left) or 1, (max(ys) - top) or 1
+    return [((x - left) / width, (y - top) / height) for x, y in points]
+
+
+def _shorter_side(item):
+    """PowerPoint sizes corner cuts by the shorter side; these give that cut along x and y."""
+    w, h = abs(float(item.get("w", 1))) or 1, abs(float(item.get("h", 1))) or 1
+    short = min(w, h)
+    return short / w, short / h
+
+
+def _corner_shape(kind, item):
+    sx, sy = _shorter_side(item)
+    if kind in ("sparkle", "burst"):
+        tips, inner = (4, .14) if kind == "sparkle" else (8, .36)
+        return _fit([(.5 + (.5 if i % 2 == 0 else inner) * math.sin(i * math.pi / tips),
+                      .5 - (.5 if i % 2 == 0 else inner) * math.cos(i * math.pi / tips)) for i in range(tips * 2)])
+    if kind == "pentagon":
+        return _fit([(.5 + .5 * math.cos(math.radians(-90 + 72 * i)), .5 + .5 * math.sin(math.radians(-90 + 72 * i)))
+                     for i in range(5)])
+    if kind == "octagon":
+        cx, cy = .29289 * sx, .29289 * sy
+        return [(cx, 0), (1 - cx, 0), (1, cy), (1, 1 - cy), (1 - cx, 1), (cx, 1), (0, 1 - cy), (0, cy)]
+    if kind == "hexagon":
+        c = .25 * sx
+        return [(c, 0), (1 - c, 0), (1, .5), (1 - c, 1), (c, 1), (0, .5)]
+    if kind == "parallelogram":
+        c = .25 * sx
+        return [(c, 0), (1, 0), (1 - c, 1), (0, 1)]
+    if kind == "trapezoid":
+        c = .25 * sx
+        return [(c, 0), (1 - c, 0), (1, 1), (0, 1)]
+    if kind == "chevron":
+        c = .5 * sx
+        return [(0, 0), (1 - c, 0), (1, .5), (1 - c, 1), (0, 1), (c, .5)]
+    if kind == "plus":
+        cx, cy = .25 * sx, .25 * sy
+        return [(cx, 0), (1 - cx, 0), (1 - cx, cy), (1, cy), (1, 1 - cy), (1 - cx, 1 - cy), (1 - cx, 1), (cx, 1),
+                (cx, 1 - cy), (0, 1 - cy), (0, cy), (cx, cy)]
+    if kind == "right triangle":
+        return [(0, 0), (1, 1), (0, 1)]
+    if kind == "diamond":
+        return [(.5, 0), (1, .5), (.5, 1), (0, .5)]
+    return _fit([(.38, 0), (.74, 0), (.56, .37), (.86, .37), (.26, 1), (.42, .56), (.12, .56)])  # lightning
+
+
+def _curved_shape(kind, item):
+    left, top = float(item["x"]), float(item["y"])
+    width, height = float(item["w"]) or 1.0, float(item["h"]) or 1.0
+
+    def box(x, y, w, h):
+        return QRectF(left + x * width, top + y * height, w * width, h * height)
+
+    def at(x, y):
+        return QPointF(left + x * width, top + y * height)
+
+    def oval(x, y, w, h):
+        part = QPainterPath()
+        part.addEllipse(box(x, y, w, h))
+        return part
+
+    path = QPainterPath()
+    if kind == "heart":
+        path.moveTo(at(.5, .26))
+        path.cubicTo(at(.5, .02), at(.02, -.06), at(0, .3))
+        path.cubicTo(at(-.01, .58), at(.32, .76), at(.5, 1))
+        path.cubicTo(at(.68, .76), at(1.01, .58), at(1, .3))
+        path.cubicTo(at(.98, -.06), at(.5, .02), at(.5, .26))
+        path.closeSubpath()
+        return path
+    if kind == "cloud":
+        for part in ((0, .38, .42, .46), (.18, .1, .44, .52), (.45, .14, .4, .46), (.62, .4, .38, .44), (.2, .5, .6, .5)):
+            path = path.united(oval(*part))
+        return path
+    short = min(abs(width), abs(height))
+    if kind == "speech bubble":
+        path.addRoundedRect(box(0, 0, 1, .78), .16 * short, .16 * short)
+        tail = QPainterPath(at(.2, .7))
+        tail.lineTo(at(.42, .7))
+        tail.lineTo(at(.14, 1))
+        tail.closeSubpath()
+        return path.united(tail)
+    if kind == "moon":
+        return oval(0, 0, 1, 1).subtracted(oval(.34, -.06, 1, 1))
+    inset = .25 * short  # ring
+    hole = QPainterPath()
+    hole.addEllipse(box(0, 0, 1, 1).adjusted(inset, inset, -inset, -inset))
+    return oval(0, 0, 1, 1).subtracted(hole)
+
 
 @lru_cache(maxsize=6)
 def recolored_pixmap(pixmap,changes,source_key):
@@ -311,6 +432,14 @@ def music_action_icon(kind,color="#dce0e6"):
     return QIcon(pix)
 
 
+def _poly_path(points):
+    path = QPainterPath(QPointF(*points[0]))
+    for point in points[1:]:
+        path.lineTo(*point)
+    path.closeSubpath()
+    return path
+
+
 def workshop_icon(kind, color="#f6f5fc"):
     pix = QPixmap(64,64)
     pix.fill(Qt.GlobalColor.transparent)
@@ -322,7 +451,11 @@ def workshop_icon(kind, color="#f6f5fc"):
     if kind in PENS:
         profiles = {
             "pen": [(5,26),(7,19),(21,5),(27,11),(13,25),(5,26)],
+            "pencil": [(4,27),(6,20),(20,6),(26,12),(12,26),(4,27)],
             "brush":[(7,23),(12,16),(24,4),(27,6),(18,20),(13,24),(7,23)],
+            "marker": [(5,27),(5,21),(19,7),(25,13),(11,27)],
+            "calligraphy": [(5,27),(9,17),(20,6),(26,12),(15,23),(5,27)],
+            "signature": [(13,21),(14,16),(25,5),(28,8),(17,19),(13,21)],
             "highlighter":[(4,25),(9,19),(10,16),(20,5),(27,12),(17,23),(14,23),(10,27)],
             "eraser":[(5,19),(17,6),(21,6),(28,13),(16,26),(12,26),(5,20)]}
         points = profiles[kind]
@@ -330,7 +463,9 @@ def workshop_icon(kind, color="#f6f5fc"):
         for point in points[1:]:
             path.lineTo(*point)
         path.closeSubpath()
-        painter.setBrush(QColor({"pen":"#80afdf","brush":"#b798e2","highlighter":"#f2d75d","eraser":"#ec9cb2"}[kind]))
+        painter.setBrush(QColor({"pen":"#80afdf","pencil":"#f0c24b","brush":"#b798e2","marker":"#f07a7d",
+                                 "calligraphy":"#9aa3b5","signature":"#7d9be0","highlighter":"#f2d75d",
+                                 "eraser":"#ec9cb2"}[kind]))
         painter.drawPath(path)
         if kind=="eraser":
             painter.drawLine(12,13,21,21)
@@ -342,12 +477,27 @@ def workshop_icon(kind, color="#f6f5fc"):
             painter.fillPath(tip,outline)
         elif kind=="pen":
             painter.drawLine(8,19,13,24)
+        elif kind=="pencil":
+            painter.drawLine(7,20,11,24)
+            painter.fillPath(_poly_path([(4,27),(5,23),(8,26)]),outline)
+        elif kind=="marker":
+            painter.drawLine(9,22,15,28)
+        elif kind=="calligraphy":
+            painter.drawLine(9,17,15,23)
+            painter.drawLine(5,27,10,22)
+        elif kind=="signature":
+            squiggle = QPainterPath(QPointF(2,25))
+            squiggle.cubicTo(5,17,8,31,11,24)
+            squiggle.cubicTo(13,20,14,29,18,26)
+            squiggle.lineTo(29,26)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(squiggle)
         else:
             painter.setPen(QPen(QColor("#ffe050"),2.5))
             painter.drawLine(3,29,19,29)
     else:
         item = {"type":"line" if kind in LINES else "shape","shape":kind,
-                "x":5,"y":6,"w":22,"h":22 if kind in ("circle","square","star") else 19}
+                "x":5,"y":6,"w":22,"h":22 if kind in SQUARE_SHAPES or kind == "star" else 19}
         painter.drawPath(vector_path(item))
     painter.end()
     return QIcon(pix)
@@ -613,6 +763,156 @@ def paint_shape(painter, item):
     if outline > 0:
         painter.strokePath(path, _outline_pen(item, QColor(item.get("outline_color") or "#2B2E34"), outline))
     return path
+
+
+# ----- pens ---------------------------------------------------------------------------------
+NIB_ANGLE = math.radians(-35)
+
+
+def stroke_parts(item):
+    """Each pen line of a stroke in slide coordinates (a saved signature has several)."""
+    left, top, width, height = float(item["x"]), float(item["y"]), float(item["w"]), float(item["h"])
+    parts = item.get("parts") or [item.get("points", [])]
+    return [[(left + px * width, top + py * height) for px, py in part] for part in parts if part]
+
+
+def ink_pressure(points):
+    """Pen pressure from drawing speed: slow lines come out full, quick flicks thin. 0.45 – 1.3."""
+    if len(points) < 2:
+        return [1.0] * len(points)
+    pressure, level = [], 1.0
+    for index, point in enumerate(points):
+        previous = points[index - 1] if index else points[min(1, len(points) - 1)]
+        speed = math.hypot(point[0] - previous[0], point[1] - previous[1])
+        level = level * .6 + max(.45, min(1.3, 1.3 - speed / 28)) * .4
+        pressure.append(level)
+    # Tapered start and finish, the way ink leaves a nib.
+    count = len(pressure)
+    for index in range(min(4, count)):
+        pressure[index] *= .45 + .55 * index / 4
+        pressure[count - 1 - index] *= .35 + .65 * index / 4
+    return [round(value, 3) for value in pressure]
+
+
+def _smooth(points, values, steps=4):
+    """Catmull–Rom curve through the points, carrying a value (pressure) along."""
+    if len(points) < 3:
+        return list(points), list(values)
+    out, carried = [], []
+    padded = [points[0], *points, points[-1]]
+    for index in range(len(points) - 1):
+        p0, p1, p2, p3 = padded[index:index + 4]
+        for step in range(steps):
+            t = step / steps
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2
+                                   + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3) for k in (0, 1)))
+            carried.append(values[index] + (values[index + 1] - values[index]) * t)
+    out.append(points[-1])
+    carried.append(values[-1])
+    return out, carried
+
+
+def _positive(polygon):
+    area = sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(polygon, polygon[1:] + polygon[:1]))
+    return polygon if area >= 0 else polygon[::-1]
+
+
+def _add_polygon(path, polygon):
+    polygon = _positive(polygon)
+    path.moveTo(polygon[0])
+    for point in polygon[1:]:
+        path.lineTo(point)
+    path.closeSubpath()
+
+
+def _dot(centre, radius, sides=14):
+    return [QPointF(centre.x() + radius * math.cos(i * 2 * math.pi / sides),
+                    centre.y() + radius * math.sin(i * 2 * math.pi / sides)) for i in range(sides)]
+
+
+def variable_ink(points, widths):
+    """One filled outline for a line whose width changes along it (overlaps merge, never darken)."""
+    path = QPainterPath()
+    path.setFillRule(Qt.FillRule.WindingFill)
+    centres = [QPointF(*point) for point in points]
+    for index, centre in enumerate(centres):
+        radius = max(.25, widths[index] / 2)
+        _add_polygon(path, _dot(centre, radius))
+        if index:
+            previous, before = centres[index - 1], max(.25, widths[index - 1] / 2)
+            dx, dy = centre.x() - previous.x(), centre.y() - previous.y()
+            length = math.hypot(dx, dy)
+            if length < 1e-6:
+                continue
+            nx, ny = -dy / length, dx / length
+            _add_polygon(path, [QPointF(previous.x() + nx * before, previous.y() + ny * before),
+                                QPointF(centre.x() + nx * radius, centre.y() + ny * radius),
+                                QPointF(centre.x() - nx * radius, centre.y() - ny * radius),
+                                QPointF(previous.x() - nx * before, previous.y() - ny * before)])
+    return path
+
+
+def nib_ink(points, width):
+    """A broad, slanted nib dragged along the line: thick one way, hairline the other."""
+    path = QPainterPath()
+    path.setFillRule(Qt.FillRule.WindingFill)
+    nx, ny = math.cos(NIB_ANGLE) * width / 2, math.sin(NIB_ANGLE) * width / 2
+    centres = [QPointF(*point) for point in points]
+    for previous, centre in zip(centres, centres[1:]):
+        polygon = [QPointF(previous.x() + nx, previous.y() + ny), QPointF(centre.x() + nx, centre.y() + ny),
+                   QPointF(centre.x() - nx, centre.y() - ny), QPointF(previous.x() - nx, previous.y() - ny)]
+        area = sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(polygon, polygon[1:] + polygon[:1]))
+        if abs(area) > 1e-6:
+            _add_polygon(path, polygon)
+    if len(centres) == 1:
+        _add_polygon(path, _dot(centres[0], width / 2))
+    return path
+
+
+def paint_stroke(painter, item):
+    """A pen line, drawn the way its pen draws."""
+    tool = item.get("tool", "pen")
+    color = QColor(item.get("color", "#334155"))
+    thickness = max(.5, float(item.get("thickness", 3)))
+    round_pen = QPen(color, thickness, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    if tool == "signature":
+        pressures = item.get("pressure")
+        for number, part in enumerate(stroke_parts(item)):
+            stored = pressures[number] if pressures and number < len(pressures) else None
+            pressure = stored if stored and len(stored) == len(part) else ink_pressure(part)
+            line, carried = _smooth(part, pressure)
+            painter.fillPath(variable_ink(line, [value * thickness for value in carried]), color)
+        return
+    if tool == "calligraphy":
+        for part in stroke_parts(item):
+            line, _ = _smooth(part, [0] * len(part))
+            painter.fillPath(nib_ink(line, thickness), color)
+            hairline = QPainterPath(QPointF(*line[0]))
+            for point in line[1:]:
+                hairline.lineTo(*point)
+            painter.strokePath(hairline, QPen(color, max(.6, thickness * .12), Qt.PenStyle.SolidLine,
+                                              Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        return
+    path = vector_path(item)
+    if tool == "pencil":
+        soft = QColor(color)
+        soft.setAlphaF(soft.alphaF() * .6)
+        painter.strokePath(path, QPen(soft, thickness, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        # Graphite grain: a dotted brush over the soft core.
+        grain = QPen(QBrush(color, Qt.BrushStyle.Dense4Pattern), thickness * 1.1, Qt.PenStyle.SolidLine,
+                     Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        painter.strokePath(path, grain)
+        return
+    if tool == "marker":
+        ink = QColor(color)
+        ink.setAlphaF(ink.alphaF() * .88)
+        painter.strokePath(path, QPen(ink, thickness, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.BevelJoin))
+        return
+    pattern = {"Dotted": [.05, 2.8], "Dashed": [4, 2.8]}.get(item.get("dash"))
+    if pattern:
+        round_pen.setDashPattern(pattern)
+    painter.strokePath(path, round_pen)
 
 
 def vector_hit(item, x, y, tolerance=8):

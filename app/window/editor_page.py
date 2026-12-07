@@ -269,6 +269,17 @@ class EditorPageMixin:
                     tool.clicked.connect(lambda _,name=kind:self.add_canvas_shape(name))
                 tool.clicked.connect(menu.close)
                 grid.addWidget(tool,n//4,n%4)
+            if pens:
+                # Saved signatures live with the pens: sign once, add it anywhere.
+                signatures = localized_widget(QPushButton,msg("My signatures"))
+                signatures.setObjectName("signaturesMenuButton")
+                signatures.setIcon(workshop_icon("signature"))
+                signatures.setIconSize(QSize(20,20))
+                signatures.setCursor(Qt.CursorShape.PointingHandCursor)
+                signatures.clicked.connect(menu.close)
+                signatures.clicked.connect(lambda: self.open_signatures())
+                self.signatures_button = signatures
+                grid.addWidget(signatures,grid.rowCount(),0,1,4)
             holder = QWidgetAction(menu)
             holder.setDefaultWidget(grid_host)
             menu.addAction(holder)
@@ -1215,6 +1226,12 @@ class EditorPageMixin:
             button.setStyleSheet(f"QToolButton {{background:transparent;border:1px solid transparent;border-radius:6px;}}"
                                  f" QToolButton:hover {{background:{hover};}}"
                                  f" QToolButton:checked {{background:{hover};border-color:#9785aa;}}")
+        if hasattr(self, "signatures_button"):
+            self.signatures_button.setIcon(workshop_icon("signature", ink))
+            self.signatures_button.setStyleSheet(
+                f"QPushButton {{background:transparent;color:{ink};border:1px solid {edge};border-radius:7px;"
+                f"min-height:34px;max-height:34px;padding:0 10px;font:600 12px 'Segoe UI';}}"
+                f" QPushButton:hover {{background:{hover};border-color:#9785aa;}}")
         self.bottom_dock.setStyleSheet(f"""
             QFrame#designerToolDock {{background:{surface};border:1px solid {edge};border-radius:10px;}}
             QToolButton#insertButton {{color:{ink};background:transparent;border:1px solid transparent;border-radius:7px;

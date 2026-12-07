@@ -36,15 +36,17 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QMessageBox, QWidget
 
 from app.charts import CHART_KINDS, CHART_NAMES, draw_chart
-from app.core import LINES, PENS, SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
+from app.core import LINES, PENS, SHAPES, SQUARE_SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
 from app.graphics import (
     animated_shape,
     append_ink_segment,
     curve_tangents,
     glyph_outline,
+    ink_pressure,
     line_nodes,
     line_path,
     paint_shape,
+    paint_stroke,
     recolored_pixmap,
     shape_transform,
     resolved_text_alignment,
@@ -136,7 +138,9 @@ class SlideCanvas(QWidget):
         self.placing_text = False
         self.draw_tool = None
         self.pen_settings = {key: {"color": QColor(color), "thickness": size, "opacity": opacity}
-                             for key,color,size,opacity in (("pen","#334155",3,100),("brush","#4338ca",8,100),
+                             for key,color,size,opacity in (("pen","#334155",3,100),("pencil","#3b3f46",3,100),
+                                                           ("brush","#4338ca",8,100),("marker","#e5484d",10,100),
+                                                           ("calligraphy","#1f2430",9,100),("signature","#1b2f5e",3,100),
                                                            ("highlighter","#ffe028",20,40),("eraser","#ffffff",14,100))}
         self.stroke_points = []
         self.erasing = False
@@ -602,8 +606,10 @@ class SlideCanvas(QWidget):
         if shape_name not in SHAPES and shape_name not in LINES:
             return
         self.push_history()
-        if shape_name in ("circle","square"):
+        if shape_name in SQUARE_SHAPES:
             width = height
+        elif shape_name in ("moon", "lightning"):
+            width = round(height * (.55 if shape_name == "moon" else .7))
         if shape_name in LINES:
             height = 100
         item = {
@@ -1338,6 +1344,8 @@ class SlideCanvas(QWidget):
                             painter.setTransform(turn, True)
                         painter.setPen(caption["color"])
                         layout.draw(painter,QPointF(caption["x"],caption["y"]))
+                elif item_type == "stroke":
+                    paint_stroke(painter, item)
                 else:
                     path = vector_path(item)
                     pen = QPen(item["color"],item.get("thickness",3),Qt.PenStyle.SolidLine,
@@ -1358,10 +1366,14 @@ class SlideCanvas(QWidget):
             settings = self.pen_settings[self.draw_tool]
             painter.save()
             painter.setOpacity(settings["opacity"]/100)
-            path = QPainterPath(self.ink_preview)
-            path.lineTo(*self.stroke_points[-1])
-            painter.strokePath(path,QPen(settings["color"],settings["thickness"],Qt.PenStyle.SolidLine,
-                                        Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+            if self.draw_tool in ("pen", "brush", "highlighter"):
+                path = QPainterPath(self.ink_preview)
+                path.lineTo(*self.stroke_points[-1])
+                painter.strokePath(path,QPen(settings["color"],settings["thickness"],Qt.PenStyle.SolidLine,
+                                            Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+            else:
+                paint_stroke(painter, {"type": "stroke", "tool": self.draw_tool, "smooth": True,
+                                       "x": 0, "y": 0, "w": 1, "h": 1, "points": self.stroke_points, **settings})
             painter.restore()
 
         unit = self.handle_unit()
@@ -2232,10 +2244,14 @@ class SlideCanvas(QWidget):
             x,y = min(xs),min(ys)
             w,h = max(1,max(xs)-x),max(1,max(ys)-y)
             self.push_history()
-            self.items.append({"type":"stroke","tool":self.draw_tool,"font":36,"smooth":True,
-                               "x":x,"y":y,"w":w,"h":h,
-                               "points":[((px-x)/w,(py-y)/h) for px,py in points],
-                               **self.pen_settings[self.draw_tool]})
+            stroke = {"type":"stroke","tool":self.draw_tool,"font":36,"smooth":True,
+                      "x":x,"y":y,"w":w,"h":h,
+                      "points":[((px-x)/w,(py-y)/h) for px,py in points],
+                      **self.pen_settings[self.draw_tool]}
+            if self.draw_tool == "signature":
+                # Pressure comes from drawing speed, so it is kept: resizing must not change it.
+                stroke["pressure"] = [ink_pressure(points)]
+            self.items.append(stroke)
             self.selectionChanged.emit(-1)
             self.update()
             return

@@ -162,7 +162,12 @@ def read_presentation(path):
     pages, warnings = [], []
     from pptx.enum.dml import MSO_FILL_TYPE
     shapes = {"RECTANGLE":"rectangle", "ROUNDED_RECTANGLE":"rectangle", "OVAL":"ellipse",
-              "ISOSCELES_TRIANGLE":"triangle", "RIGHT_ARROW":"arrow", "STAR_5_POINT":"star"}
+              "ISOSCELES_TRIANGLE":"triangle", "RIGHT_ARROW":"arrow", "STAR_5_POINT":"star",
+              "RIGHT_TRIANGLE":"right triangle", "DIAMOND":"diamond", "PARALLELOGRAM":"parallelogram",
+              "TRAPEZOID":"trapezoid", "REGULAR_PENTAGON":"pentagon", "HEXAGON":"hexagon", "OCTAGON":"octagon",
+              "CHEVRON":"chevron", "CROSS":"plus", "DONUT":"ring", "HEART":"heart", "CLOUD":"cloud",
+              "LIGHTNING_BOLT":"lightning", "MOON":"moon", "STAR_4_POINT":"sparkle", "STAR_8_POINT":"burst",
+              "ROUNDED_RECTANGULAR_CALLOUT":"speech bubble"}
     for number, slide in enumerate(deck.slides, 1):
         items = []
         page = dict(background=fill_color(slide.background.fill, "white"), items=items)

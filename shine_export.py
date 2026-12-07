@@ -13,7 +13,11 @@ from PySide6.QtGui import QColor, QImage
 
 EMU = 12700  # one canvas unit
 NATIVE_SHAPES = {"rectangle": "RECTANGLE", "square": "RECTANGLE", "ellipse": "OVAL", "circle": "OVAL",
-                 "triangle": "ISOSCELES_TRIANGLE", "arrow": "RIGHT_ARROW", "star": "STAR_5_POINT"}
+                 "triangle": "ISOSCELES_TRIANGLE", "arrow": "RIGHT_ARROW", "star": "STAR_5_POINT",
+                 # Same outline as PowerPoint draws them (corner cuts sized by the shorter side).
+                 "right triangle": "RIGHT_TRIANGLE", "diamond": "DIAMOND", "parallelogram": "PARALLELOGRAM",
+                 "trapezoid": "TRAPEZOID", "pentagon": "REGULAR_PENTAGON", "hexagon": "HEXAGON",
+                 "octagon": "OCTAGON", "chevron": "CHEVRON", "plus": "CROSS", "ring": "DONUT"}
 PPTX_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp"}
 VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".gif"}
 
