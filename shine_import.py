@@ -152,6 +152,42 @@ def entrance_effect(timeline):
     return "fade"  # Appear, Fade, Dissolve and every other entrance
 
 
+def read_text_runs(frame, item, scale):
+    """Words styled differently from the box (another colour, bold, italic, size) become runs."""
+    text, runs = [], []
+    base = (QColor(item["color"]).name(), bool(item.get("bold")), bool(item.get("italic")), item.get("font"))
+    position = 0
+    for number, para in enumerate(frame.paragraphs):
+        if number:
+            text.append("\n")
+            position += 1
+        for run in para.runs:
+            piece = run.text.replace("\v", "\n")
+            if not piece:
+                continue
+            font = run.font
+            color = rgb(font.color, base[0]).name()
+            bold = base[1] if font.bold is None else bool(font.bold)
+            italic = base[2] if font.italic is None else bool(font.italic)
+            size = max(1, round(font.size * scale)) if font.size else base[3]
+            style = {}
+            if color != base[0]:
+                style["color"] = color
+            if bold != base[1]:
+                style["bold"] = bold
+            if italic != base[2]:
+                style["italic"] = italic
+            if size != base[3]:
+                style["size"] = size
+            if style:
+                runs.append([position, position + len(piece), style])
+            text.append(piece)
+            position += len(piece)
+    if runs:
+        item["text"] = "".join(text)
+        item["runs"] = runs
+
+
 def read_presentation(path):
     from pptx import Presentation
     from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -227,6 +263,7 @@ def read_presentation(path):
                         item["font"] = max(1, round(font.size * scale))
                     if item["type"] == "text":
                         item["color"] = rgb(font.color, "black")
+                        read_text_runs(shape.text_frame, item, scale)
                 elif item["type"] == "text":
                     partial = True
                     continue

@@ -58,6 +58,7 @@ from app.graphics import (
     vector_hit,
     vector_path,
 )
+from app.rich_text import remap_runs, run_formats
 from app.widgets.canvas_touch import CanvasTouchMixin
 from app.widgets.common import CanvasSurface, InlineTextEdit, StudioCue
 
@@ -392,7 +393,10 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
             if not recorded:
                 self.push_history()
                 recorded = True
-            item["text"] = editor.toPlainText()
+            text = editor.toPlainText()
+            if item.get("runs"):
+                item["runs"] = remap_runs(item.get("text", ""), text, item["runs"])
+            item["text"] = text
             if item.get("type")=="shape":
                 self.position_inline_editor()
                 self.update()
@@ -1206,6 +1210,7 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         layout = QTextLayout(item.get("text", "").replace("\n", "\u2028"), font)
         layout.setTextOption(option)
+        formats, outlined = [], None
         if item.get("outline_width",0)>0:
             from PySide6.QtGui import QTextCharFormat
             run = QTextLayout.FormatRange()
@@ -1214,8 +1219,13 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(item["color"]))
             fmt.setTextOutline(glyph_outline(item))
-            run.format = fmt
-            layout.setFormats([run])
+            run.format = outlined = fmt
+            formats.append(run)
+        if item.get("runs"):
+            # Words in their own colour or weight (from PowerPoint or PDF, kept through edits).
+            formats += run_formats(item, layout.text(), outlined)
+        if formats:
+            layout.setFormats(formats)
 
         line_spacing = float(item.get("line_spacing", 0.0))
         layout.beginLayout()

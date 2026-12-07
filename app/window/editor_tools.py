@@ -160,16 +160,65 @@ class EditorToolsMixin:
             QMessageBox.warning(self, msg('Add image'), msg('This image could not be opened.'))
         self.refresh_layer_list()
 
+    def ask_pdf_mode(self, path):
+        """Editable layers (text, boxes and pictures apart) or each page as one picture."""
+        box = QMessageBox(self)
+        box.setWindowTitle(str(msg("Import PDF")))
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText(str(msg("How should the pages of {0} come in?", path.name)))
+        box.setInformativeText(str(msg("Editable: text, boxes and pictures become separate layers you can change. "
+                                       "Pictures: every page stays exactly as printed.")))
+        editable = box.addButton(str(msg("Editable layers")), QMessageBox.ButtonRole.AcceptRole)
+        pictures = box.addButton(str(msg("Pages as pictures")), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(editable)
+        box.exec()
+        return "layers" if box.clickedButton() is editable else "pictures" if box.clickedButton() is pictures else None
+
+    def read_pdf_pages(self, path):
+        from PySide6.QtWidgets import QApplication, QProgressDialog
+        from shine_pdf import read_pdf
+        mode = self.ask_pdf_mode(path)
+        if mode is None:
+            return None, []
+        progress = QProgressDialog(str(msg("Reading {0}…", path.name)), str(msg("Cancel")), 0, 0, self)
+        progress.setWindowTitle(str(msg("Import PDF")))
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(400)
+
+        def step(done, total):
+            progress.setMaximum(total)
+            progress.setValue(done)
+            progress.setLabelText(str(msg("Page {0} of {1}", done, total)))
+            QApplication.processEvents()
+            return not progress.wasCanceled()
+
+        try:
+            pages, notes = read_pdf(str(path), step, pictures_only=mode == "pictures")
+        finally:
+            progress.close()
+        return pages, notes.get("pictures", []) if mode == "layers" else []
+
     def import_presentation(self):
         filenames, _ = QFileDialog.getOpenFileNames(self, msg("Import presentation"), "",
-                                                     "PowerPoint / Google Slides (*.pptx);;MP4 (*.mp4);;"
-                                                     "PowerPoint / Google Slides / MP4 (*.pptx *.mp4)")
+                                                     "PowerPoint / Google Slides / PDF (*.pptx *.pdf);;"
+                                                     "PowerPoint / Google Slides (*.pptx);;PDF (*.pdf);;MP4 (*.mp4);;"
+                                                     "PowerPoint / Google Slides / PDF / MP4 (*.pptx *.pdf *.mp4)")
         if not filenames:
             return
         paths = [Path(name) for name in filenames]
         warnings = []
         try:
-            if len(paths) == 1 and paths[0].suffix.lower() == ".pptx":
+            if len(paths) == 1 and paths[0].suffix.lower() == ".pdf":
+                pages, pictured = self.read_pdf_pages(paths[0])
+                if pages is None:
+                    return
+                if pictured:
+                    warnings = []
+                    QMessageBox.information(self, msg("Import PDF"),
+                                            msg("These pages came in as pictures because they could not be taken apart:")
+                                            + " " + ", ".join(pictured))
+            elif len(paths) == 1 and paths[0].suffix.lower() == ".pptx":
                 from shine_import import read_presentation
                 pages, warnings = read_presentation(str(paths[0]))
             elif all(p.suffix.lower() == ".mp4" for p in paths):
@@ -180,7 +229,7 @@ class EditorToolsMixin:
                          fit_video=True,video_autoplay=True,x=0,y=0,w=960,h=540,
                          opacity=100,font=36,color=QColor("white"))]) for p in paths]
             else:
-                raise ValueError(msg("Choose one PPTX or one or more MP4 files."))
+                raise ValueError(msg("Choose one PPTX or PDF, or one or more MP4 files."))
             if not pages:
                 raise ValueError(msg("No slides"))
             key = self.create_scratch_tab(dict(design_pages=pages, canvas_items=pages[0]["items"],

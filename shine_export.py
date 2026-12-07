@@ -160,12 +160,20 @@ def _fill_text(frame, item, size, alignment):
     frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
     frame.vertical_anchor = MSO_ANCHOR.TOP
     align = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}.get(alignment, PP_ALIGN.LEFT)
-    for number, line in enumerate(str(item.get("text", "")).split("\n")):
+    from app.rich_text import line_pieces
+    text = str(item.get("text", ""))
+    base = item.get("font", 36) or 36
+    for number, pieces in enumerate(line_pieces(text, item.get("runs"))):
         paragraph = frame.paragraphs[0] if number == 0 else frame.add_paragraph()
         paragraph.alignment = align
-        run = paragraph.add_run()
-        run.text = line
-        _style_run(run, item, size)
+        for piece, style in pieces or [("", {})]:
+            run = paragraph.add_run()
+            run.text = piece
+            # A styled word keeps its colour, weight and size (scaled like the rest of the box).
+            styled = {**item, **{key: value for key, value in style.items() if key != "size"}}
+            if "bold" in style:
+                styled["font_weight"] = 400
+            _style_run(run, styled, size * float(style["size"]) / base if "size" in style else size)
 
 
 def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):

@@ -163,7 +163,7 @@ class ExportMixin:
         menu_caption(menu, "addAction", msg("Export to Google Slides")).triggered.connect(lambda: self.export_presentation(True))
         menu_caption(menu, "addAction", msg("This slide as image (PNG)")).triggered.connect(self.export_slide)
         menu.addSeparator()
-        menu_caption(menu, "addAction", msg("Import PowerPoint or Google Slides")).triggered.connect(self.import_presentation)
+        menu_caption(menu, "addAction", msg("Import PowerPoint, Google Slides or PDF")).triggered.connect(self.import_presentation)
         anchor = anchor or self.export_button
         menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()) if anchor.isVisible() else QCursor.pos())
         menu.deleteLater()

@@ -202,7 +202,7 @@ class LibraryMixin:
              lambda: self.create_project(copy_current_slides=False)),
             ("slide", 'New slide', 'Start with a blank slide and add your content.', "Ctrl+Shift+N",
              self.start_blank_slide),
-            ("import", 'Import presentation', 'Open a PowerPoint (.pptx) or Google Slides file and keep editing it here.',
+            ("import", 'Import presentation', 'Open a PowerPoint (.pptx), Google Slides or PDF file and keep editing it here.',
              "", self.import_presentation),
         ):
             card = CreateChoiceCard(kind, msg(title_key), msg(body_key), shortcut)
