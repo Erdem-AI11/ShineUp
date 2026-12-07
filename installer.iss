@@ -1,6 +1,6 @@
 [Setup]
 #ifndef AppRelease
-#define AppRelease "0.1.0-beta.2"
+#define AppRelease "0.1.1-beta.1"
 #endif
 AppId={{2E49A52A-CBCB-4E8D-B0DF-B3E546EE1A61}
 AppName=Shine Up
@@ -10,7 +10,7 @@ DefaultDirName={autopf}\Shine Up
 DefaultGroupName=Shine Up
 UninstallDisplayIcon={app}\ShineUp.exe
 OutputDir=dist
-OutputBaseFilename=ShineUp-Setup-{#AppRelease}-x64
+OutputBaseFilename=ShineUp-Core-{#AppRelease}-x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin

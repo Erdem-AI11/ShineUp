@@ -10,7 +10,7 @@ on:
       tag:
         description: Existing release tag to build and update
         required: true
-        default: v0.1.0-beta.2
+        default: v0.1.1-beta.1
 
 permissions:
   contents: write
@@ -46,24 +46,37 @@ jobs:
       - name: Verify release version
         shell: pwsh
         env:
-          BUILD_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.0-beta.2') || github.ref_name }}
+          BUILD_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.1-beta.1') || github.ref_name }}
         run: |
           $version = python -c "from updater import VERSION; print(VERSION)"
           if ($env:BUILD_TAG -ne "v$version") { throw "Release tag and updater version must match" }
           "APP_RELEASE=$version" >> $env:GITHUB_ENV
-      - name: Build Windows installer
+      - name: Build the inner installer
         run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppRelease=$env:APP_RELEASE" installer.iss'
         shell: pwsh
+      - name: Build the Shine Up setup window around it
+        shell: pwsh
+        run: |
+          # The release's ShineUp-Setup-<version>-x64.exe is Shine Up's own violet setup window
+          # (installer/setup_front.py) with the Inno Setup installer packed inside it.
+          New-Item -ItemType Directory -Force installer/payload | Out-Null
+          $core = "ShineUp-Core-$env:APP_RELEASE-x64.exe"
+          Copy-Item "dist/$core" installer/payload/
+          Copy-Item assets/brand/icon.png installer/payload/icon.png
+          $files = (Get-ChildItem dist/ShineUp -Recurse -File).Count
+          @{ version = $env:APP_RELEASE; files = $files; installer = $core } | ConvertTo-Json | Set-Content -Encoding utf8 installer/payload/payload.json
+          pyinstaller --noconfirm --clean --distpath dist/setup --workpath build/setup installer/setup_front.spec
+          if (-not (Test-Path "dist/setup/ShineUp-Setup-$env:APP_RELEASE-x64.exe")) { throw "Setup window was not built" }
       - name: Create or update GitHub release and upload installer
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.0-beta.2') || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.1-beta.1') || github.ref_name }}
         shell: pwsh
         run: |
           gh release view "$env:RELEASE_TAG" 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create "$env:RELEASE_TAG" --title "Shine Up $env:RELEASE_TAG" --notes-file RELEASE_NOTES.md --draft
           }
-          gh release upload "$env:RELEASE_TAG" "dist/ShineUp-Setup-$env:APP_RELEASE-x64.exe" --clobber
+          gh release upload "$env:RELEASE_TAG" "dist/setup/ShineUp-Setup-$env:APP_RELEASE-x64.exe" --clobber
           # Every published build, alpha ones included, becomes the "Latest" release on GitHub.
           gh release edit "$env:RELEASE_TAG" --draft=false --prerelease=false --latest

@@ -268,6 +268,18 @@ class SoloShow(DesignPreview):
         menu.exec(global_point)
 
     # ----- keys --------------------------------------------------------------------------
+    def remote_accepts(self, action, key=""):
+        return True
+
+    def remote_action(self, action):
+        self.wake_hint()
+        if action in ("next", "previous"):
+            self.go(1 if action == "next" else -1)
+        elif action in ("black", "white"):
+            self.set_screen_mode(action)
+        elif action == "start":
+            self.reject()
+
     def keyPressEvent(self, event):
         key = event.key()
         self.wake_hint()

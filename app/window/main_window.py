@@ -177,7 +177,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         app_shortcuts = [
             ("Right", self.next_slide), ("Left", self.previous_slide),
             ("PageDown", self.next_slide), ("PageUp", self.previous_slide),
-            ("B", self.toggle_blackout), ("H", self.toggle_hold), ("Escape", self.restore_output),
+            ("B", lambda: self.blank_screen(False)), ("H", self.toggle_hold), ("Escape", self.restore_output),
             ("Ctrl+N", self.open_create_hub), ("Ctrl+Shift+N", self.start_blank_slide),
             ("Ctrl+O", self.open_projects), ("Ctrl+Shift+O", self.import_presentation),
             ("Ctrl+S", self.save_project_from_page),
@@ -225,6 +225,8 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         self.apply_shortcut_preference()
 
         self.projector = ProjectorWindow(self)
+        from app.remote import remote_filter
+        remote_filter()  # presenter remote keys reach the running show from any Shine Up window
         app = QApplication.instance()
         app.screenRemoved.connect(self.live_screen_removed)
         app.screenAdded.connect(lambda _screen: QTimer.singleShot(500, self.live_screens_changed))

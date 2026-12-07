@@ -1,21 +1,12 @@
 """Convert supported slide content into Shine Up editor pages."""
 import base64
 import hashlib
+import os
 from pathlib import Path
 from PySide6.QtGui import QColor, QImage
 
 # Animation elements are plain XML to python-pptx, so their searches name the namespace.
 NS = {"p": "http://schemas.openxmlformats.org/presentationml/2006/main"}
-
-
-def rgb(color, fallback):
-    from pptx.enum.dml import MSO_COLOR_TYPE
-    return QColor("#" + str(color.rgb)) if color.type == MSO_COLOR_TYPE.RGB else QColor(fallback)
-
-
-def fill_color(fill, default):
-    from pptx.enum.dml import MSO_FILL_TYPE
-    return rgb(fill.fore_color, default) if fill.type == MSO_FILL_TYPE.SOLID else QColor(default)
 
 
 def read_chart(chart, item, scale):
@@ -164,134 +155,870 @@ def entrance_effect(timeline):
     return "fade"  # Appear, Fade, Dissolve and every other entrance
 
 
-def read_text_runs(frame, item, scale):
-    """Words styled differently from the box (another colour, bold, italic, size) become runs."""
-    text, runs = [], []
-    base = (QColor(item["color"]).name(), bool(item.get("bold")), bool(item.get("italic")), item.get("font"))
+def read_transition(element):
+    """The slide's PowerPoint transition as one of Shine Up's (None when there is none)."""
+    for transition in element.xpath(".//p:transition"):
+        for child in transition:
+            if not isinstance(child.tag, str):
+                continue
+            name = child.tag.rsplit("}", 1)[-1]
+            direction = child.get("dir", "l")
+            if name == "push":
+                return "push"
+            if name in ("cover", "pan"):
+                return "cover"
+            if name == "pull":
+                return "uncover" if direction in ("r", "rd", "ru") else "slide"
+            if name in ("zoom", "newsflash", "vortex", "ripple", "flythrough", "warp", "gallery"):
+                return "zoom"
+            if name:
+                return "fade"
+    return None
+
+
+P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+EMU_PER_PT = 12700
+
+
+# ------------------------------------------------------------------------------- the deck's theme
+class DeckStyle:
+    """What a slide's own XML leaves out and its theme, layout and master fill in: theme colours
+    and fonts, the colour map, default text styles. Google Slides and PowerPoint both write
+    "accent 1" or "the title style" instead of plain values, so every colour and size goes
+    through here."""
+
+    def __init__(self, deck):
+        from lxml import etree
+        self.deck = deck
+        self.colors, self.fonts, self.color_map = {}, {"major": "Arial", "minor": "Arial"}, {}
+        self.default_text = deck.part._element.find(P + "defaultTextStyle")
+        self._themes = {}
+        try:
+            master = deck.slide_masters[0]
+            self.use_master(master)
+        except Exception:
+            pass
+
+    def use_master(self, master):
+        from lxml import etree
+        key = id(master.part)
+        if key not in self._themes:
+            colors, fonts = {}, {"major": "Arial", "minor": "Arial"}
+            try:
+                from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+                theme = etree.fromstring(master.part.part_related_by(RT.THEME).blob)
+                scheme = theme.find(f".//{A}clrScheme")
+                for entry in (scheme if scheme is not None else []):
+                    name = entry.tag.rsplit("}", 1)[-1]
+                    for child in entry:
+                        value = child.get("val") if child.tag == A + "srgbClr" else child.get("lastClr")
+                        if value:
+                            colors[name] = QColor("#" + value)
+                for kind in ("major", "minor"):
+                    latin = theme.find(f".//{A}{kind}Font/{A}latin")
+                    if latin is not None and latin.get("typeface"):
+                        fonts[kind] = latin.get("typeface")
+            except Exception:
+                pass
+            mapping = {"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2"}
+            clr_map = master._element.find(P + "clrMap")
+            if clr_map is not None:
+                mapping.update(dict(clr_map.attrib))
+            self._themes[key] = (colors, fonts, mapping)
+        self.colors, self.fonts, self.color_map = self._themes[key]
+        self.master = master
+
+    def scheme(self, name):
+        name = self.color_map.get(name, name)
+        return QColor(self.colors.get(name, QColor({"dk1": "#000000", "lt1": "#ffffff", "dk2": "#1f497d",
+                                                     "lt2": "#eeece1"}.get(name, "#4472c4"))))
+
+    def color(self, node, base=None):
+        """QColor (with alpha) of a colour element (srgbClr, schemeClr, sysClr, prstClr…), or None.
+        base is the colour "phClr" (the style's own colour) stands for."""
+        if node is None:
+            return None
+        tag = node.tag.rsplit("}", 1)[-1]
+        if tag in ("solidFill", "fgClr", "bgClr") or tag.endswith("Ref") or tag == "highlight":
+            for child in node:
+                found = self.color(child, base)
+                if found is not None:
+                    return found
+            return None
+        if tag == "srgbClr":
+            color = QColor("#" + node.get("val", "000000"))
+        elif tag == "schemeClr":
+            value = node.get("val", "tx1")
+            color = QColor(base) if value == "phClr" and base is not None else self.scheme(value)
+        elif tag == "sysClr":
+            color = QColor("#" + (node.get("lastClr") or ("FFFFFF" if node.get("val") == "window" else "000000")))
+        elif tag == "prstClr":
+            color = QColor(node.get("val", "black"))
+            if not color.isValid():
+                color = QColor("black")
+        elif tag == "scrgbClr":
+            color = QColor.fromRgbF(*(min(1.0, int(node.get(k, "0")) / 100000) for k in ("r", "g", "b")))
+        elif tag == "hslClr":
+            color = QColor.fromHslF(int(node.get("hue", "0")) / 21600000, int(node.get("sat", "0")) / 100000,
+                                    int(node.get("lum", "0")) / 100000)
+        else:
+            return None
+        return _apply_color_mods(color, node)
+
+    def text_font(self, face):
+        if not face:
+            return None
+        if face.startswith("+mj"):
+            return self.fonts.get("major")
+        if face.startswith("+mn"):
+            return self.fonts.get("minor")
+        return face
+
+
+def _apply_color_mods(color, node):
+    hue, sat, light, alpha = color.hslHueF(), color.hslSaturationF(), color.lightnessF(), color.alphaF()
+    changed = False
+    for mod in node:
+        name = mod.tag.rsplit("}", 1)[-1]
+        try:
+            value = int(mod.get("val", "0")) / 100000
+        except ValueError:
+            continue
+        if name == "lumMod":
+            light *= value
+        elif name == "lumOff":
+            light += value
+        elif name == "satMod":
+            sat *= value
+        elif name == "tint":
+            light = light + (1 - light) * (1 - value)
+        elif name == "shade":
+            light *= value
+        elif name == "alpha":
+            alpha = value
+            continue
+        else:
+            continue
+        changed = True
+    if changed:
+        color = QColor.fromHslF(max(0.0, hue), max(0.0, min(1.0, sat)), max(0.0, min(1.0, light)))
+    color.setAlphaF(max(0.0, min(1.0, alpha)))
+    return color
+
+
+_STYLE = None  # the DeckStyle of the presentation being read (rgb() below uses it)
+
+
+def rgb(color, fallback):
+    """QColor of a python-pptx colour, theme colours included; fallback when there is none."""
+    from pptx.enum.dml import MSO_COLOR_TYPE
+    try:
+        if color.type == MSO_COLOR_TYPE.RGB:
+            node = getattr(getattr(color, "_color", None), "_xClr", None)
+            found = _STYLE.color(node) if (_STYLE is not None and node is not None) else None
+            return found or QColor("#" + str(color.rgb))
+        if color.type is not None and _STYLE is not None:
+            node = getattr(getattr(color, "_color", None), "_xClr", None)
+            found = _STYLE.color(node)
+            if found is not None:
+                return found
+    except Exception:
+        pass
+    return QColor(fallback)
+
+
+def fill_color(fill, default):
+    from pptx.enum.dml import MSO_FILL_TYPE
+    try:
+        if fill.type == MSO_FILL_TYPE.SOLID:
+            return rgb(fill.fore_color, default)
+        if fill.type == MSO_FILL_TYPE.GRADIENT:
+            return rgb(fill.gradient_stops[0].color, default)
+    except Exception:
+        pass
+    return QColor(default)
+
+
+# ------------------------------------------------------------------------------ text inheritance
+def _placeholder_chain(shape, slide):
+    """lstStyle-like elements a placeholder's text takes its look from, nearest first."""
+    chain, body = [], []
+    style = None
+    try:
+        kind = shape.placeholder_format.type
+        name = getattr(kind, "name", "")
+    except Exception:
+        return chain, body, None
+    layout = getattr(shape, "_base_placeholder", None)
+    master = getattr(layout, "_base_placeholder", None) if layout is not None else None
+    for holder in (layout, master):
+        if holder is None:
+            continue
+        tx = holder._element.find(f"{P}txBody")
+        if tx is not None:
+            chain.append(tx.find(A + "lstStyle"))
+            body.append(tx.find(A + "bodyPr"))
+    if name in ("TITLE", "CENTER_TITLE", "VERTICAL_TITLE"):
+        style = "titleStyle"
+    elif name in ("BODY", "SUBTITLE", "OBJECT", "VERTICAL_BODY", "VERTICAL_OBJECT", "MIXED", "TABLE", "CHART"):
+        style = "bodyStyle"
+    else:
+        style = "otherStyle"
+    return chain, body, style
+
+
+class TextLook:
+    """The look of each paragraph and run of one text frame, with everything inherited filled in."""
+
+    def __init__(self, deck_style, element, chain, bodies, style_name, shape_style=None, table_cell=False):
+        self.style = deck_style
+        tx = element.find(f"{P}txBody")
+        if tx is None:
+            tx = element.find(f"{A}txBody")
+        self.text_body = tx
+        own = tx.find(A + "lstStyle") if tx is not None else None
+        master_styles = deck_style.master._element.find(P + "txStyles") if getattr(deck_style, "master", None) is not None else None
+        self.chain = [own, *chain]
+        if style_name and style_name != "otherStyle" and master_styles is not None:
+            self.chain.append(master_styles.find(P + style_name))
+        else:
+            self.chain.append(deck_style.default_text)
+            if master_styles is not None and not table_cell:
+                self.chain.append(master_styles.find(P + "otherStyle"))
+        body_props = [tx.find(A + "bodyPr") if tx is not None else None, *bodies]
+        self.body_props = [b for b in body_props if b is not None]
+        self.shape_color = None
+        if shape_style is not None:
+            ref = shape_style.find(A + "fontRef")
+            self.shape_color = deck_style.color(ref) if ref is not None else None
+        self.font_scale = 1.0
+        for props in self.body_props:
+            fit = props.find(A + "normAutofit")
+            if fit is not None:
+                self.font_scale = int(fit.get("fontScale", "100000")) / 100000
+                break
+
+    def body(self, name, default):
+        for props in self.body_props:
+            if props.get(name) is not None:
+                return props.get(name)
+        return default
+
+    def level_props(self, level):
+        for lst in self.chain:
+            if lst is None:
+                continue
+            node = lst.find(f"{A}lvl{level + 1}pPr")
+            if node is not None:
+                yield node
+
+    def paragraph_value(self, ppr, level, name, default=None):
+        if ppr is not None and ppr.get(name) is not None:
+            return ppr.get(name)
+        for node in self.level_props(level):
+            if node.get(name) is not None:
+                return node.get(name)
+        return default
+
+    def paragraph_child(self, ppr, level, names):
+        """The first of the named children (a:buNone, a:buChar…) on the paragraph or inherited."""
+        for node in ([ppr] if ppr is not None else []) + list(self.level_props(level)):
+            for child in node:
+                if child.tag.rsplit("}", 1)[-1] in names:
+                    return child
+        return None
+
+    def run_value(self, rpr, level, name):
+        if rpr is not None and rpr.get(name) is not None:
+            return rpr.get(name)
+        for node in self.level_props(level):
+            defaults = node.find(A + "defRPr")
+            if defaults is not None and defaults.get(name) is not None:
+                return defaults.get(name)
+        return None
+
+    def run_child(self, rpr, level, tag):
+        if rpr is not None and rpr.find(A + tag) is not None:
+            return rpr.find(A + tag)
+        for node in self.level_props(level):
+            defaults = node.find(A + "defRPr")
+            if defaults is not None and defaults.find(A + tag) is not None:
+                return defaults.find(A + tag)
+        return None
+
+    def run_look(self, rpr, level, scale):
+        size = self.run_value(rpr, level, "sz")
+        size = (int(size) / 100 if size else 18.0) * self.font_scale
+        fill = self.run_child(rpr, level, "solidFill")
+        color = self.style.color(fill) if fill is not None else None
+        if color is None:
+            color = self.shape_color or self.style.scheme("tx1")
+        latin = self.run_child(rpr, level, "latin")
+        family = self.style.text_font(latin.get("typeface") if latin is not None else None) or self.style.fonts.get("minor")
+        bold = self.run_value(rpr, level, "b") in ("1", "true")
+        italic = self.run_value(rpr, level, "i") in ("1", "true")
+        underline = (self.run_value(rpr, level, "u") or "none") != "none"
+        return {"size": max(1, round(size * EMU_PER_PT * scale)), "color": color, "family": family or "Segoe UI",
+                "bold": bold, "italic": italic, "underline": underline}
+
+
+def read_text(look, frame, item, scale, numbering=None):
+    """Text of a frame with bullets, per-paragraph looks and styled words as runs."""
+    text, runs, looks = [], [], []
     position = 0
+    first = None
+    counters = {}
     for number, para in enumerate(frame.paragraphs):
+        ppr = para._p.find(A + "pPr")
+        level = para.level or 0
+        prefix = ""
+        bullet = look.paragraph_child(ppr, level, ("buNone", "buChar", "buAutoNum", "buBlip"))
+        if bullet is not None and para.text.strip():
+            kind = bullet.tag.rsplit("}", 1)[-1]
+            if kind == "buChar":
+                char = bullet.get("char", "•")
+                prefix = ("•" if char in ("Ø", "§", "ü", "q", "v", "l", "n", "") or ord(char[0]) >= 0xF000 else char) + " "
+            elif kind == "buAutoNum":
+                counters[level] = counters.get(level, int(bullet.get("startAt", "1")) - 1) + 1
+                style = bullet.get("type", "arabicPeriod")
+                value = counters[level]
+                mark = chr(96 + value) if style.startswith("alphaLc") else chr(64 + value) if style.startswith("alphaUc") else str(value)
+                prefix = mark + (")" if "ParenR" in style else ".") + " "
+            elif kind == "buBlip":
+                prefix = "• "
+        else:
+            counters.pop(level, None)
         if number:
             text.append("\n")
             position += 1
-        for run in para.runs:
-            piece = run.text.replace("\v", "\n")
+        if prefix:
+            prefix = "    " * level + prefix
+            text.append(prefix)
+            prefix_start = position
+            position += len(prefix)
+        pieces = []
+        for child in para._p:
+            tag = child.tag.rsplit("}", 1)[-1]
+            if tag in ("r", "fld"):
+                node = child.find(A + "t")
+                piece = (node.text or "") if node is not None else ""
+                pieces.append((piece.replace("\v", "\n"), child.find(A + "rPr")))
+            elif tag == "br":
+                pieces.append(("\n", child.find(A + "rPr")))
+        for piece, rpr in pieces:
             if not piece:
                 continue
-            font = run.font
-            color = rgb(font.color, base[0]).name()
-            bold = base[1] if font.bold is None else bool(font.bold)
-            italic = base[2] if font.italic is None else bool(font.italic)
-            size = max(1, round(font.size * scale)) if font.size else base[3]
-            style = {}
-            if color != base[0]:
-                style["color"] = color
-            if bold != base[1]:
-                style["bold"] = bold
-            if italic != base[2]:
-                style["italic"] = italic
-            if size != base[3]:
-                style["size"] = size
-            marked = run._r.find(f"{A}rPr/{A}highlight/{A}srgbClr")
-            if marked is not None and marked.get("val"):
-                style["highlight"] = "#" + marked.get("val").lower()
-            if style:
-                runs.append([position, position + len(piece), style])
+            style = look.run_look(rpr, level, scale)
+            if first is None:
+                first = style
+                first["align"] = look.paragraph_value(ppr, level, "algn", "l")
+                spacing = look.paragraph_child(ppr, level, ("lnSpc",))
+                pct = spacing.find(A + "spcPct") if spacing is not None else None
+                if pct is not None:
+                    first["line"] = int(pct.get("val", "100000")) / 100000
+            looks.append((position, position + len(piece), style))
             text.append(piece)
             position += len(piece)
+        if prefix and pieces:
+            looks.append((prefix_start, prefix_start + len(prefix), look.run_look(pieces[0][1], level, scale)))
+    item["text"] = "".join(text)
+    if first is None:
+        return None
+    for start, end, style in looks:
+        differs = {}
+        if style["color"].name() != first["color"].name():
+            differs["color"] = style["color"].name()
+        if style["bold"] != first["bold"]:
+            differs["bold"] = style["bold"]
+        if style["italic"] != first["italic"]:
+            differs["italic"] = style["italic"]
+        if style["size"] != first["size"]:
+            differs["size"] = style["size"]
+        if differs:
+            runs.append([start, end, differs])
+    for para in frame.paragraphs:
+        for run in para.runs:
+            marked = run._r.find(f"{A}rPr/{A}highlight/{A}srgbClr")
+            if marked is not None and marked.get("val"):
+                # Highlights stay as they were written (the run's own position in the text).
+                index = item["text"].find(run.text)
+                if index >= 0:
+                    runs.append([index, index + len(run.text), {"highlight": "#" + marked.get("val").lower()}])
     if runs:
-        item["text"] = "".join(text)
-        item["runs"] = runs
+        item["runs"] = _merge_runs(runs)
+    return first
+
+
+def _merge_runs(runs):
+    merged = {}
+    for start, end, style in runs:
+        key = (start, end)
+        merged.setdefault(key, {}).update(style)
+    return [[start, end, style] for (start, end), style in sorted(merged.items())]
+
+
+def _text_height(text, family, size, bold, italic, width):
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QFont, QFontMetricsF
+    font = QFont(family)
+    font.setPixelSize(max(1, round(size)))
+    font.setBold(bold)
+    font.setItalic(italic)
+    rect = QFontMetricsF(font).boundingRect(QRectF(0, 0, max(1.0, width), 100000),
+                                            int(Qt.TextFlag.TextWordWrap), text or " ")
+    return rect.height()
+
+
+# ------------------------------------------------------------------------------------ geometry
+class Place:
+    """Maps a shape's own EMU box to slide units, through any groups it sits in."""
+
+    def __init__(self, scale, dx, dy, sx=1.0, sy=1.0, ox=0.0, oy=0.0):
+        self.scale, self.dx, self.dy = scale, dx, dy
+        self.sx, self.sy, self.ox, self.oy = sx, sy, ox, oy
+
+    def box(self, left, top, width, height):
+        left, top = self.ox + self.sx * (left or 0), self.oy + self.sy * (top or 0)
+        width, height = self.sx * (width or 0), self.sy * (height or 0)
+        return (self.dx + left * self.scale, self.dy + top * self.scale, width * self.scale, height * self.scale)
+
+    def inside(self, group):
+        xfrm = group._element.find(f"{P}grpSpPr/{A}xfrm")
+        if xfrm is None:
+            return self
+        def pair(tag, a, b):
+            node = xfrm.find(A + tag)
+            return (int(node.get(a, "0")), int(node.get(b, "0"))) if node is not None else (0, 0)
+        off, ext = pair("off", "x", "y"), pair("ext", "cx", "cy")
+        ch_off, ch_ext = pair("chOff", "x", "y"), pair("chExt", "cx", "cy")
+        kx = ext[0] / ch_ext[0] if ch_ext[0] else 1.0
+        ky = ext[1] / ch_ext[1] if ch_ext[1] else 1.0
+        # child -> group parent: off + (c - chOff) * k ; then this place's own mapping.
+        return Place(self.scale, self.dx, self.dy, self.sx * kx, self.sy * ky,
+                     self.ox + self.sx * (off[0] - ch_off[0] * kx), self.oy + self.sy * (off[1] - ch_off[1] * ky))
+
+
+def _walk(shapes, place):
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+    for shape in shapes:
+        try:
+            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+                yield from _walk(shape.shapes, place.inside(shape))
+                continue
+        except Exception:
+            pass
+        yield shape, place
+
+
+# ------------------------------------------------------------------------------------- pieces
+def _picture_bytes(shape):
+    """The picture's bytes, cropped the way the slide shows it."""
+    data = shape.image.blob
+    crop = shape._element.find(f".//{A}srcRect")
+    if crop is None:
+        return data
+    try:
+        cut = {k: int(crop.get(k, "0")) / 100000 for k in ("l", "t", "r", "b")}
+    except ValueError:
+        return data
+    if not any(cut.values()):
+        return data
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRect
+    image = QImage.fromData(data)
+    if image.isNull():
+        return data
+    w, h = image.width(), image.height()
+    x0, y0 = round(w * max(0.0, cut["l"])), round(h * max(0.0, cut["t"]))
+    x1, y1 = round(w * (1 - max(0.0, cut["r"]))), round(h * (1 - max(0.0, cut["b"])))
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return data
+    piece = image.copy(QRect(x0, y0, x1 - x0, y1 - y0))
+    buffer = QByteArray()
+    stream = QBuffer(buffer)
+    stream.open(QIODevice.OpenModeFlag.WriteOnly)
+    opaque = not piece.hasAlphaChannel()
+    piece.save(stream, "JPEG" if opaque and data[:3] == b"\xff\xd8\xff" else "PNG", 92)
+    stream.close()
+    return bytes(buffer.data())
+
+
+def _line_item(shape, element, x, y, w, h, scale, style):
+    xfrm = element.find(f"{P}spPr/{A}xfrm")
+    flip_h = xfrm is not None and xfrm.get("flipH") in ("1", "true")
+    flip_v = xfrm is not None and xfrm.get("flipV") in ("1", "true")
+    start = (1.0 if flip_h else 0.0, 1.0 if flip_v else 0.0)
+    end = (1.0 - start[0], 1.0 - start[1])
+    line = element.find(f"{P}spPr/{A}ln")
+    shape_style = element.find(P + "style")
+    color = None
+    if line is not None and line.find(A + "noFill") is not None:
+        return None
+    if line is not None:
+        color = style.color(line.find(A + "solidFill"))
+    if color is None and shape_style is not None and shape_style.find(A + "lnRef") is not None:
+        color = style.color(shape_style.find(A + "lnRef"))
+    width = int(line.get("w", "12700")) if line is not None else 12700
+    head = line.find(A + "headEnd") if line is not None else None
+    tail = line.find(A + "tailEnd") if line is not None else None
+    arrow_start = head is not None and head.get("type", "none") != "none"
+    arrow_end = tail is not None and tail.get("type", "none") != "none"
+    if arrow_start and not arrow_end:
+        start, end = end, start
+    kind = "double arrow" if arrow_start and arrow_end else "arrow line" if (arrow_start or arrow_end) else "straight"
+    geometry = element.find(f"{P}spPr/{A}prstGeom")
+    nodes = [start, end]
+    if kind == "straight" and geometry is not None and geometry.get("prst", "").startswith("bentConnector"):
+        kind = "elbow"
+        nodes = [start, (.5, start[1]), (.5, end[1]), end]
+    dash = line.find(A + "prstDash") if line is not None else None
+    dash_value = dash.get("val", "solid") if dash is not None else "solid"
+    return {"type": "line", "shape": kind, "x": x, "y": y, "w": max(1.0, w), "h": max(1.0, h), "nodes": nodes,
+            "thickness": max(1, round(width * scale, 1)), "font": 36, "opacity": round((color.alphaF() if color else 1) * 100),
+            "dash": "Dotted" if "dot" in dash_value.lower() and "dash" not in dash_value.lower() else
+                    "Dashed" if "dash" in dash_value.lower() else "Solid",
+            "color": QColor(color.name()) if color is not None else QColor("#404040")}
+
+
+def _table_items(shape, x, y, w, h, scale, style):
+    """Cells as shapes (their fill and border) with text boxes on top."""
+    table = shape.table
+    element = table._tbl
+    props = element.find(A + "tblPr")
+    styled = props is not None and props.find(A + "tableStyleId") is not None
+    first_row = props is not None and props.get("firstRow") in ("1", "true")
+    banded = props is not None and props.get("bandRow") in ("1", "true")
+    widths = [c.width for c in table.columns]
+    heights = [r.height for r in table.rows]
+    total_w, total_h = sum(widths) or 1, sum(heights) or 1
+    kx, ky = w / total_w, h / total_h
+    accent = style.scheme("accent1")
+    items = []
+    top = y
+    for r, row in enumerate(table.rows):
+        left = x
+        for c, cell in enumerate(row.cells):
+            cw, ch = widths[c] * kx, heights[r] * ky
+            if cell.is_spanned:
+                left += cw
+                continue
+            if cell.is_merge_origin:
+                cw = sum(widths[c:c + cell.span_width]) * kx
+                ch = sum(heights[r:r + cell.span_height]) * ky
+            tc = cell._tc
+            tcpr = tc.find(A + "tcPr")
+            fill = None
+            header = styled and first_row and r == 0
+            if tcpr is not None and tcpr.find(A + "solidFill") is not None:
+                fill = style.color(tcpr.find(A + "solidFill"))
+            elif tcpr is not None and tcpr.find(A + "noFill") is not None:
+                fill = None
+            elif header:
+                fill = QColor(accent)
+            elif styled and banded:
+                tint = QColor.fromHslF(max(0.0, accent.hslHueF()), accent.hslSaturationF(),
+                                       .80 + (.08 if (r - (1 if first_row else 0)) % 2 else 0))
+                fill = tint
+            border_width, border_color = 0.0, None
+            for side in ("lnL", "lnR", "lnT", "lnB"):
+                line = tcpr.find(A + side) if tcpr is not None else None
+                if line is not None and line.find(A + "noFill") is None:
+                    color = style.color(line.find(A + "solidFill"))
+                    if color is not None:
+                        border_width = max(border_width, int(line.get("w", "12700")) * scale)
+                        border_color = color
+            if fill is not None or border_color is not None:
+                cell_item = {"type": "shape", "shape": "rectangle", "x": round(left, 2), "y": round(top, 2),
+                             "w": max(1.0, cw), "h": max(1.0, ch), "font": 36, "opacity": 100,
+                             "color": QColor(fill.name()) if fill is not None else QColor("#ffffff")}
+                if fill is None:
+                    cell_item["effect"] = {"kind": "hollow", "thickness": max(1, round(border_width, 1))}
+                    cell_item["color"] = QColor(border_color.name())
+                elif border_color is not None:
+                    cell_item["outline_width"] = max(1, round(border_width, 1))
+                    cell_item["outline_color"] = border_color.name()
+                items.append(cell_item)
+            if cell.text_frame.text.strip():
+                look = TextLook(style, tc, [], [], None, table_cell=True)
+                item = {"type": "text", "x": left, "y": top, "w": max(1.0, cw), "h": max(1.0, ch),
+                        "opacity": 100, "font": 24, "color": QColor("black")}
+                first = read_text(look, cell.text_frame, item, scale)
+                if first:
+                    margin_x = (cell.margin_left or 91440) * scale
+                    margin_y = (cell.margin_top or 45720) * scale
+                    color = QColor("white") if header and not (tcpr is not None and tcpr.find(A + "solidFill") is not None) \
+                        and first["color"].name() == style.scheme("tx1").name() else first["color"]
+                    item.update(x=round(left + margin_x, 2), y=round(top + margin_y, 2),
+                                w=max(1.0, cw - 2 * margin_x), h=max(1.0, ch - 2 * margin_y),
+                                font=first["size"], font_family=first["family"], color=QColor(color.name()),
+                                bold=first["bold"] or header, italic=first["italic"],
+                                alignment={"ctr": "center", "r": "right"}.get(first["align"], "left"))
+                    items.append(item)
+            left += widths[c] * kx
+        top += heights[r] * ky
+    return items
+
+
+def _background(slide, style):
+    """(QColor, picture bytes or None) of the slide, taking the layout's or master's when the slide
+    has none of its own."""
+    for part_owner in (slide, slide.slide_layout, slide.slide_layout.slide_master):
+        element = part_owner._element
+        bg = element.find(f"{P}cSld/{P}bg")
+        if bg is None:
+            continue
+        props = bg.find(P + "bgPr")
+        reference = bg.find(P + "bgRef")
+        if props is not None:
+            solid = props.find(A + "solidFill")
+            if solid is not None:
+                return style.color(solid) or QColor("white"), None
+            gradient = props.find(A + "gradFill")
+            if gradient is not None:
+                stop = gradient.find(f"{A}gsLst/{A}gs")
+                return (style.color(stop[0]) if stop is not None and len(stop) else None) or QColor("white"), None
+            blip = props.find(f"{A}blipFill/{A}blip")
+            if blip is not None and blip.get(R + "embed"):
+                try:
+                    picture = part_owner.part.related_part(blip.get(R + "embed")).blob
+                    return QColor("white"), picture
+                except Exception:
+                    return QColor("white"), None
+            return QColor("white"), None
+        if reference is not None:
+            return style.color(reference) or QColor("white"), None
+    return style.scheme("bg1"), None
 
 
 def read_presentation(path):
+    global _STYLE
     from pptx import Presentation
     from pptx.enum.shapes import MSO_SHAPE_TYPE
+    from pptx.enum.dml import MSO_FILL_TYPE
     deck = Presentation(path)
+    style = _STYLE = DeckStyle(deck)
     scale = min(960 / deck.slide_width, 540 / deck.slide_height)
     dx = (960 - deck.slide_width * scale) / 2
     dy = (540 - deck.slide_height * scale) / 2
     pages, warnings = [], []
-    from pptx.enum.dml import MSO_FILL_TYPE
     shapes = {"RECTANGLE":"rectangle", "ROUNDED_RECTANGLE":"rectangle", "OVAL":"ellipse",
               "ISOSCELES_TRIANGLE":"triangle", "RIGHT_ARROW":"arrow", "STAR_5_POINT":"star",
               "RIGHT_TRIANGLE":"right triangle", "DIAMOND":"diamond", "PARALLELOGRAM":"parallelogram",
               "TRAPEZOID":"trapezoid", "REGULAR_PENTAGON":"pentagon", "HEXAGON":"hexagon", "OCTAGON":"octagon",
               "CHEVRON":"chevron", "CROSS":"plus", "DONUT":"ring", "HEART":"heart", "CLOUD":"cloud",
               "LIGHTNING_BOLT":"lightning", "MOON":"moon", "STAR_4_POINT":"sparkle", "STAR_8_POINT":"burst",
-              "ROUNDED_RECTANGULAR_CALLOUT":"speech bubble"}
-    for number, slide in enumerate(deck.slides, 1):
+              "ROUNDED_RECTANGULAR_CALLOUT":"speech bubble", "RECTANGULAR_CALLOUT": "speech bubble",
+              "SNIP_1_RECTANGLE": "rectangle", "ROUND_1_RECTANGLE": "rectangle", "ROUND_2_SAME_RECTANGLE": "rectangle",
+              "PENTAGON": "arrow", "FLOWCHART_PROCESS": "rectangle", "FLOWCHART_ALTERNATE_PROCESS": "rectangle",
+              "FLOWCHART_CONNECTOR": "ellipse", "FLOWCHART_DECISION": "diamond", "PLAQUE": "rectangle"}
+    try:
+        from pptx.oxml.ns import qn
+        line_like = {qn("p:cxnSp")}
+    except Exception:
+        line_like = set()
+
+    def shape_items(shape, place, slide, effects, inherited=False):
+        """Shine Up items for one shape (None: it could not be brought in)."""
+        element = shape._element
+        try:
+            x, y, w, h = place.box(shape.left, shape.top, shape.width, shape.height)
+        except Exception:
+            return None
+        base = dict(x=round(x), y=round(y), w=max(1, round(w)), h=max(1, round(h)), opacity=100, font=32,
+                    color=QColor("black"))
+        kind = shape.shape_type
+        geometry = element.find(f"{P}spPr/{A}prstGeom")
+        prst = geometry.get("prst", "") if geometry is not None else ""
+        if element.tag in line_like or prst in ("line", "straightConnector1") or prst.startswith(("bentConnector", "curvedConnector")):
+            item = _line_item(shape, element, x, y, w, h, scale, style)
+            return [item] if item else []
+        image = None
+        if kind == MSO_SHAPE_TYPE.PICTURE or (kind == MSO_SHAPE_TYPE.PLACEHOLDER and element.tag.endswith("}pic")):
+            try:
+                image = _picture_bytes(shape)
+            except Exception:
+                image = None
+            if image is None or QImage.fromData(image).isNull():
+                return None
+            base.update(type="image", path="embedded-" + hashlib.sha256(image).hexdigest(),
+                        poster=base64.b64encode(image).decode("ascii"))
+            read_soft_edge(element, base, scale)
+            return [base]
+        if getattr(shape, "has_chart", False):
+            return [base] if read_chart(shape.chart, base, scale) else None
+        if getattr(shape, "has_table", False):
+            return _table_items(shape, x, y, w, h, scale, style)
+        if not getattr(shape, "has_text_frame", False):
+            return None
+        name = None
+        if kind == MSO_SHAPE_TYPE.AUTO_SHAPE:
+            try:
+                name = shapes.get(shape.auto_shape_type.name)
+            except Exception:
+                name = None
+        shape_style = element.find(P + "style")
+        props = element.find(P + "spPr")
+        explicit_none = props is not None and props.find(A + "noFill") is not None
+        has_fill = props is not None and any(props.find(A + t) is not None for t in ("solidFill", "gradFill", "blipFill", "pattFill"))
+        # Shapes without a fill of their own take the style's (PowerPoint's blue); text boxes and
+        # placeholders without one are see-through.
+        styled_fill = (not has_fill and not explicit_none and shape_style is not None and
+                       shape_style.find(A + "fillRef") is not None and shape_style.find(A + "fillRef").get("idx", "0") != "0"
+                       and not shape.is_placeholder and (element.find(f"{P}nvSpPr/{P}cNvSpPr") is None or element.find(f"{P}nvSpPr/{P}cNvSpPr").get("txBox") not in ("1", "true")))
+        see_through = not has_fill and not styled_fill
+        line = props.find(A + "ln") if props is not None else None
+        line_only = False
+        if see_through and name:
+            outline = style.color(line.find(A + "solidFill")) if line is not None and line.find(A + "noFill") is None else None
+            if outline is None and line is None and shape_style is not None and shape_style.find(A + "lnRef") is not None \
+                    and shape_style.find(A + "lnRef").get("idx", "0") != "0" and not shape.is_placeholder:
+                outline = style.color(shape_style.find(A + "lnRef"))
+            line_only = outline is not None
+        text = shape.text_frame.text if shape.has_text_frame else ""
+        if see_through and not text.strip() and not line_only:
+            return []
         items = []
-        page = dict(background=fill_color(slide.background.fill, "white"), items=items)
+        item = dict(base)
+        if name and (not see_through or line_only):
+            if has_fill:
+                color = fill_color(shape.fill, "#438DE0")
+            else:
+                color = style.color(shape_style.find(A + "fillRef")) if styled_fill else QColor("#438DE0")
+            item.update(type="shape", shape=name, color=QColor((color or QColor("#438DE0")).name()))
+            if color is not None and color.alphaF() < 1:
+                item["opacity"] = max(1, round(color.alphaF() * 100))
+            if shape.auto_shape_type.name in ("ROUNDED_RECTANGLE", "ROUND_2_SAME_RECTANGLE", "FLOWCHART_ALTERNATE_PROCESS"):
+                try:
+                    item["radius"] = round(max(0.0, min(0.5, float(shape.adjustments[0]))), 4)
+                except (IndexError, TypeError, ValueError):
+                    item["radius"] = 0.1667
+            read_shape_effects(shape, item, scale)
+            if "outline_width" not in item and line is None and shape_style is not None and not line_only:
+                reference = shape_style.find(A + "lnRef")
+                if reference is not None and reference.get("idx", "0") != "0":
+                    outline = style.color(reference)
+                    if outline is not None:
+                        item["outline_width"] = 1
+                        item["outline_color"] = outline.name()
+            if line_only:
+                item["color"] = QColor(item.pop("outline_color", None) or style.color(
+                    line.find(A + "solidFill") if line is not None else shape_style.find(A + "lnRef")).name())
+                item["effect"] = {"kind": "hollow", "thickness": item.pop("outline_width", 2)}
+        elif not text.strip():
+            return []
+        else:
+            item.update(type="text")
+            if not see_through and has_fill:
+                # A filled text box: the fill becomes a rectangle behind the text.
+                back = dict(base, type="shape", shape="rectangle", color=QColor(fill_color(shape.fill, "#ffffff").name()))
+                read_shape_effects(shape, back, scale)
+                items.append(back)
+        if text.strip():
+            chain, bodies, style_name = _placeholder_chain(shape, slide) if (shape.is_placeholder and slide is not None) else ([], [], None)
+            look = TextLook(style, element, chain, bodies, style_name,
+                            shape_style if item["type"] == "shape" else None)
+            if item["type"] == "shape":
+                caption = dict(item)
+                first = read_text(look, shape.text_frame, caption, scale)
+                if first:
+                    item.update(text=caption["text"], font=first["size"], font_family=first["family"],
+                                bold=first["bold"], italic=first["italic"],
+                                alignment={"ctr": "center", "r": "right", "l": "left"}.get(first["align"], "center"))
+                    if caption.get("runs"):
+                        item["runs"] = caption["runs"]
+            else:
+                first = read_text(look, shape.text_frame, item, scale)
+                if first:
+                    item.update(font=first["size"], font_family=first["family"], color=QColor(first["color"].name()),
+                                bold=first["bold"], italic=first["italic"], underline=first["underline"],
+                                alignment={"ctr": "center", "r": "right", "just": "left"}.get(first["align"], "left"))
+                    if first["color"].alphaF() < 1:
+                        item["opacity"] = max(1, round(first["color"].alphaF() * 100))
+                    if first.get("line") and abs(first["line"] - 1) > .05:
+                        item["line_spacing"] = round((first["line"] - 1) * first["size"] * 1.2, 1)
+                    # The frame's inner margins and its top / middle / bottom anchoring.
+                    left = int(look.body("lIns", "91440")) * scale
+                    right = int(look.body("rIns", "91440")) * scale
+                    top = int(look.body("tIns", "45720")) * scale
+                    bottom = int(look.body("bIns", "45720")) * scale
+                    inner_w = max(1.0, w - left - right)
+                    inner_h = max(1.0, h - top - bottom)
+                    used = _text_height(item["text"], item["font_family"], item["font"], item["bold"], item["italic"], inner_w)
+                    used *= (first.get("line") or 1.0) if first.get("line", 1) > 1 else 1.0
+                    anchor = look.body("anchor", "t")
+                    shift = 0.0
+                    if used < inner_h:
+                        shift = (inner_h - used) / 2 if anchor == "ctr" else (inner_h - used) if anchor == "b" else 0.0
+                    item.update(x=round(x + left, 2), y=round(y + top + shift, 2), w=round(inner_w, 2),
+                                h=round(max(used, min(inner_h, used if anchor != "t" else inner_h)), 2))
+                    if shape.rotation:
+                        item["rotation"] = round((float(shape.rotation) + 180) % 360 - 180, 1)
+        effect = effects.get(str(shape.shape_id)) if effects else None
+        if effect:
+            item["entry_effect"] = effect
+        items.append(item)
+        return items
+
+    for number, slide in enumerate(deck.slides, 1):
+        try:
+            style.use_master(slide.slide_layout.slide_master)
+        except Exception:
+            pass
+        items = []
+        background, picture = _background(slide, style)
+        page = dict(background=QColor(background.name()), items=items)
+        if picture is not None and not QImage.fromData(picture).isNull():
+            page["background_image"] = base64.b64encode(picture).decode("ascii")
+        transition = read_transition(slide._element)
+        if transition:
+            page["transition"] = transition
+        if slide._element.get("show") in ("0", "false"):
+            page["skipped"] = True
+        try:
+            if slide.has_notes_slide:
+                notes = slide.notes_slide.notes_text_frame.text if slide.notes_slide.notes_text_frame else ""
+                if notes.strip():
+                    page["speaker_notes"] = notes
+        except Exception:
+            pass
         effects = {}
         for timeline in slide._element.xpath(".//p:cTn[@presetClass='entr']"):
             targets = timeline.xpath(".//p:spTgt/@spid", namespaces=NS)
             effects.update(dict.fromkeys(targets, entrance_effect(timeline)))
         partial = bool(slide._element.xpath(".//p:timing"))
-        for shape in slide.shapes:
-            item = dict(x=round(dx + shape.left * scale), y=round(dy + shape.top * scale),
-                        w=max(1,round(shape.width * scale)), h=max(1,round(shape.height * scale)),
-                        opacity=100, font=32, color=QColor("black"))
-            kind = shape.shape_type
-            if kind == MSO_SHAPE_TYPE.PICTURE:
-                data = shape.image.blob
-                if QImage.fromData(data).isNull():
-                    partial = True
-                    continue
-                item.update(type="image", path="embedded-" + hashlib.sha256(data).hexdigest(),
-                            poster=base64.b64encode(data).decode("ascii"))
-                read_soft_edge(shape._element, item, scale)
-            elif getattr(shape, "has_chart", False) and read_chart(shape.chart, item, scale):
-                pass
-            elif shape.has_text_frame:
-                geom = shape._element.xpath(".//a:prstGeom/@prst")
-                name = shapes.get(shape.auto_shape_type.name) if kind == MSO_SHAPE_TYPE.AUTO_SHAPE else None
-                # "No fill" shapes are see-through: keep their text, never paint a default colour.
-                see_through = shape.fill.type == MSO_FILL_TYPE.BACKGROUND
-                # A see-through shape with only its border drawn is an "Outline only" shape.
-                line_only = False
-                if see_through and name:
-                    try:
-                        line_only = shape.line.fill.type == MSO_FILL_TYPE.SOLID and bool(shape.line.width)
-                    except Exception:
-                        line_only = False
-                if see_through and not shape.text and not line_only:
-                    continue
-                if name and (not see_through or line_only) and not (geom == ["rect"] and shape.text and shape.fill.type is None):
-                    item.update(type="shape", shape=name, color=fill_color(shape.fill, "#438DE0"))
-                    if shape.auto_shape_type.name == "ROUNDED_RECTANGLE":
-                        try:
-                            item["radius"] = round(max(0.0, min(0.5, float(shape.adjustments[0]))), 4)
-                        except (IndexError, TypeError, ValueError):
-                            item["radius"] = 0.1667
-                    read_shape_effects(shape, item, scale)
-                    if line_only:
-                        item["color"] = QColor(item.pop("outline_color", "#2B2E34"))
-                        item["effect"] = {"kind": "hollow", "thickness": item.pop("outline_width", 3)}
-                else:
-                    item.update(type="text")
-                if shape.text:
-                    para = shape.text_frame.paragraphs[0]
-                    font = para.runs[0].font if para.runs else para.font
-                    item.update(text=shape.text, alignment={"CENTER":"center","RIGHT":"right"}.get(
-                        getattr(para.alignment,"name",""),"left"), font_family=font.name or "Segoe UI",
-                        bold=bool(font.bold), italic=bool(font.italic))
-                    if font.size:
-                        item["font"] = max(1, round(font.size * scale))
-                    if item["type"] == "text":
-                        item["color"] = rgb(font.color, "black")
-                        read_text_runs(shape.text_frame, item, scale)
-                elif item["type"] == "text":
-                    partial = True
-                    continue
-            else:
+        place = Place(scale, dx, dy)
+        # What the layout and master draw on every slide (logos, bars, frames) comes first.
+        layout, master = slide.slide_layout, slide.slide_layout.slide_master
+        show_master = slide._element.get("showMasterSp") not in ("0", "false")
+        decorations = []
+        if show_master and layout._element.get("showMasterSp") not in ("0", "false"):
+            decorations.append(master)
+        if show_master:
+            decorations.append(layout)
+        for owner in decorations:
+            for shape, where in _walk(owner.shapes, place):
+                try:
+                    if shape.is_placeholder:
+                        continue
+                    found = shape_items(shape, where, None, None, inherited=True)
+                except Exception:
+                    found = None
+                for item in found or []:
+                    items.append(item)
+        for shape, where in _walk(slide.shapes, place):
+            try:
+                found = shape_items(shape, where, slide, effects)
+            except Exception:
+                if os.environ.get("SHINEUP_DEBUG_IMPORT"):
+                    import traceback
+                    traceback.print_exc()
+                found = None
+            if found is None:
                 partial = True
                 continue
-            effect = effects.get(str(shape.shape_id))
-            if effect:
-                item["entry_effect"] = effect
-            items.append(item)
+            items.extend(found)
         pages.append(page)
         if partial:
             warnings.append(str(number))
+    _STYLE = None
     return pages, warnings
-

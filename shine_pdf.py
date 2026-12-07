@@ -599,6 +599,66 @@ def parse_cmap(data):
     return mapping, lengths
 
 
+# Symbol and Wingdings put their signs in the private use area (U+F020-U+F0FF): the ones lists use.
+SYMBOL_SIGNS = {0xF0B7: "•", 0xF0A7: "▪", 0xF0D8: "➢", 0xF0FC: "✓", 0xF06C: "●", 0xF06E: "■",
+                0xF071: "❑", 0xF076: "❖", 0xF0A8: "◻", 0xF0E0: "→", 0xF0E8: "➔", 0xF0F0: "⇨",
+                0xF0D9: "◆", 0xF075: "◆", 0xF077: "◆", 0xF0A1: "○", 0xF0B2: "″", 0xF0AE: "→",
+                0xF0DE: "⇒", 0xF0AC: "←", 0xF0B3: "≥", 0xF0A3: "≤", 0xF0B9: "≠", 0xF0BB: "≈",
+                0xF0B1: "±", 0xF0D7: "·", 0xF0BE: "—", 0xF02D: "−", 0xF02A: "∗", 0xF0C6: "∅",
+                0xF0A5: "∞", 0xF0B6: "∂", 0xF0E5: "∑", 0xF0D6: "√", 0xF0F2: "∫", 0xF0C5: "⊕"}
+_FONT_CHARS = "".join(chr(c) for c in [*range(0x20, 0x7F), *range(0xA0, 0x250), *range(0x370, 0x530),
+                                       *range(0x2000, 0x2070), *range(0x2190, 0x2300), *range(0x25A0, 0x2600)])
+
+
+# Adobe's Symbol encoding: the Symbol font's codes as Unicode (Greek letters, maths signs).
+SYMBOL_ENCODING = {0x20: ' ', 0x21: '!', 0x22: '∀', 0x23: '#', 0x24: '∃', 0x25: '%', 0x26: '&', 0x27: '∋', 0x28: '(', 0x29: ')', 0x2A: '∗', 0x2B: '+', 0x2C: ',', 0x2D: '−', 0x2E: '.', 0x2F: '/', 0x30: '0', 0x31: '1', 0x32: '2', 0x33: '3', 0x34: '4', 0x35: '5', 0x36: '6', 0x37: '7', 0x38: '8', 0x39: '9', 0x3A: ':', 0x3B: ';', 0x3C: '<', 0x3D: '=', 0x3E: '>', 0x3F: '?', 0x40: '≅', 0x41: 'Α', 0x42: 'Β', 0x43: 'Χ', 0x44: 'Δ', 0x45: 'Ε', 0x46: 'Φ', 0x47: 'Γ', 0x48: 'Η', 0x49: 'Ι', 0x4A: 'ϑ', 0x4B: 'Κ', 0x4C: 'Λ', 0x4D: 'Μ', 0x4E: 'Ν', 0x4F: 'Ο', 0x50: 'Π', 0x51: 'Θ', 0x52: 'Ρ', 0x53: 'Σ', 0x54: 'Τ', 0x55: 'Υ', 0x56: 'ς', 0x57: 'Ω', 0x58: 'Ξ', 0x59: 'Ψ', 0x5A: 'Ζ', 0x5B: '[', 0x5C: '∴', 0x5D: ']', 0x5E: '⊥', 0x5F: '_', 0x60: '‾', 0x61: 'α', 0x62: 'β', 0x63: 'χ', 0x64: 'δ', 0x65: 'ε', 0x66: 'φ', 0x67: 'γ', 0x68: 'η', 0x69: 'ι', 0x6A: 'ϕ', 0x6B: 'κ', 0x6C: 'λ', 0x6D: 'μ', 0x6E: 'ν', 0x6F: 'ο', 0x70: 'π', 0x71: 'θ', 0x72: 'ρ', 0x73: 'σ', 0x74: 'τ', 0x75: 'υ', 0x76: 'ϖ', 0x77: 'ω', 0x78: 'ξ', 0x79: 'ψ', 0x7A: 'ζ', 0x7B: '{', 0x7C: '|', 0x7D: '}', 0x7E: '∼', 0xA0: '€', 0xA1: 'ϒ', 0xA2: '′', 0xA3: '≤', 0xA4: '⁄', 0xA5: '∞', 0xA6: 'ƒ', 0xA7: '♣', 0xA8: '♦', 0xA9: '♥', 0xAA: '♠', 0xAB: '↔', 0xAC: '←', 0xAD: '↑', 0xAE: '→', 0xAF: '↓', 0xB0: '°', 0xB1: '±', 0xB2: '″', 0xB3: '≥', 0xB4: '×', 0xB5: '∝', 0xB6: '∂', 0xB7: '•', 0xB8: '÷', 0xB9: '≠', 0xBA: '≡', 0xBB: '≈', 0xBC: '…', 0xBD: '│', 0xBE: '─', 0xBF: '↵', 0xC0: 'ℵ', 0xC1: 'ℑ', 0xC2: 'ℜ', 0xC3: '℘', 0xC4: '⊗', 0xC5: '⊕', 0xC6: '∅', 0xC7: '∩', 0xC8: '∪', 0xC9: '⊃', 0xCA: '⊇', 0xCB: '⊄', 0xCC: '⊂', 0xCD: '⊆', 0xCE: '∈', 0xCF: '∉', 0xD0: '∠', 0xD1: '∇', 0xD2: '®', 0xD3: '©', 0xD4: '™', 0xD5: '∏', 0xD6: '√', 0xD7: '⋅', 0xD8: '¬', 0xD9: '∧', 0xDA: '∨', 0xDB: '⇔', 0xDC: '⇐', 0xDD: '⇑', 0xDE: '⇒', 0xDF: '⇓', 0xE0: '◊', 0xE1: '〈', 0xE2: '®', 0xE3: '©', 0xE4: '™', 0xE5: '∑', 0xE6: '⎛', 0xE7: '⎜', 0xE8: '⎝', 0xE9: '⎡', 0xEA: '⎢', 0xEB: '⎣', 0xEC: '⎧', 0xED: '⎨', 0xEE: '⎩', 0xEF: '⎪', 0xF1: '〉', 0xF2: '∫', 0xF3: '⌠', 0xF4: '⎮', 0xF5: '⌡', 0xF6: '⎞', 0xF7: '⎟', 0xF8: '⎠', 0xF9: '⎤', 0xFA: '⎥', 0xFB: '⎦', 0xFC: '⎫', 0xFD: '⎬', 0xFE: '⎭'}
+
+
+def _symbol_sign(text, symbol_font=False):
+    """Private-use codes (Word puts Symbol and Wingdings signs there) as real characters: the
+    Symbol font by its own encoding (ρ, =, ≤…), Wingdings bullets by look, anything else as •."""
+    if not text or not any(0xF000 <= ord(c) <= 0xF0FF for c in text):
+        return text
+
+    def sign(c):
+        code = ord(c)
+        if not 0xF000 <= code <= 0xF0FF:
+            return c
+        if symbol_font and (code - 0xF000) in SYMBOL_ENCODING:
+            return SYMBOL_ENCODING[code - 0xF000]
+        return SYMBOL_SIGNS.get(code, "•")
+    return "".join(sign(c) for c in text)
+
+
+def _formula_sign(text):
+    """Whether a character set in an equation font starts a formula: not a space, and not a
+    bullet or box sign that browsers and Word borrow from Cambria Math for lists."""
+    if not text or text.isspace():
+        return False
+    return not any(c in "•·▪◦‧∙‣⁃" or 0x2500 <= ord(c) <= 0x27BF for c in text)
+
+
+def _glyph_characters(data):
+    """glyph id -> the characters an embedded TrueType font's own cmap gives it (or {})."""
+    try:
+        from PySide6.QtGui import QGuiApplication, QRawFont
+        if QGuiApplication.instance() is None:
+            return {}
+        font = QRawFont(bytes(data), 12)
+        if not font.isValid():
+            return {}
+        glyphs = font.glyphIndexesForString(_FONT_CHARS)
+    except Exception:
+        return {}
+    if len(glyphs) != len(_FONT_CHARS):
+        return {}
+    found = {}
+    for char, glyph in zip(_FONT_CHARS, glyphs):
+        if glyph:
+            found.setdefault(int(glyph), []).append(char)
+    return found
+
+
 class Font:
     def __init__(self, doc, font):
         self.doc = doc
@@ -646,6 +706,17 @@ class Font:
         if isinstance(tounicode, Stream):
             self.to_unicode, lengths = parse_cmap(doc.data_of(tounicode))
         self.two_byte = self.subtype == "Type0"
+        self.symbolic = bool(re.search(r"symbol|wingding|webding|dingbat", name.lower()))
+        self.symbol_font = name.lower().startswith("symbol")
+        # Fonts that set equations: their lines are laid out with sub- and superscripts, stacked
+        # fractions and stretched brackets that text boxes cannot hold.
+        self.math = self.symbol_font or bool(re.search(
+            r"math|mt ?extra|euclid|^cm(mi|sy|ex|bsy)|^stix|^xits|^latinmodernmath|^mtsy|^mtmi|^rmtmi", name.lower()))
+        if self.symbolic:
+            self.family = "Segoe UI Symbol"
+        if self.two_byte and not self.symbolic:
+            self._check_to_unicode(doc, descendant or {}, descriptor)
+        self.to_unicode = {key: _symbol_sign(value, self.symbol_font) for key, value in self.to_unicode.items()}
         self.code_lengths = sorted(lengths) if self.two_byte and lengths else ([2] if self.two_byte else [1])
         if self.two_byte:
             encoding = get(font.get("Encoding"))
@@ -705,8 +776,53 @@ class Font:
                 elif isinstance(entry, str):
                     self.encoding[code] = glyph_text(entry)
                     code += 1
-            if "Symbol" in name or "Dingbat" in name:
+            if name.startswith("Symbol"):
+                self.encoding = {code: SYMBOL_ENCODING.get(code, "") for code in range(256)}
+            elif "Symbol" in name or "Dingbat" in name:
                 self.encoding = {code: ("•" if code in (0xB7, 0x6C, 0xA8) else "") for code in range(256)}
+
+    def _check_to_unicode(self, doc, descendant, descriptor):
+        """Some PDF writers (Word's Save as PDF among them) put wrong letters in ToUnicode — a
+        Turkish ş comes out as Ģ, İ as Ġ, quotes as dashes — while the embedded font itself knows
+        the right ones. Where the two disagree, the font's own character table wins; codes the
+        ToUnicode table leaves out are filled from it too."""
+        get = doc.get
+        program = get(descriptor.get("FontFile2"))
+        if not isinstance(program, Stream) or str(get(descendant.get("Subtype")) or "") != "CIDFontType2":
+            return
+        to_gid = get(descendant.get("CIDToGIDMap"))
+        table = None
+        if isinstance(to_gid, Stream):
+            try:
+                table = doc.data_of(to_gid)
+            except Exception:
+                return
+        elif to_gid not in (None, "Identity"):
+            return
+        try:
+            characters = _glyph_characters(doc.data_of(program))
+        except Exception:
+            characters = {}
+        if not characters:
+            return
+
+        def glyph(cid):
+            if table is None:
+                return cid
+            return int.from_bytes(table[cid * 2:cid * 2 + 2], "big") if cid * 2 + 2 <= len(table) else 0
+        if self.to_unicode:
+            for key, value in list(self.to_unicode.items()):
+                known = characters.get(glyph(int.from_bytes(key, "big")))
+                if known and len(value) == 1 and value not in known and not value.isspace():
+                    self.to_unicode[key] = known[0]
+        elif str(get(get(descendant.get("CIDSystemInfo") or {}).get("Ordering") if isinstance(
+                get(descendant.get("CIDSystemInfo")), dict) else "") or "") in ("", "Identity"):
+            for code in range(0, 0x10000):
+                known = characters.get(glyph(code))
+                if known:
+                    self.to_unicode[code.to_bytes(2, "big")] = known[0]
+                if table is not None and code * 2 + 2 > len(table):
+                    break
 
     def codes(self, data):
         """(code bytes, code number) for a shown string."""
@@ -729,7 +845,7 @@ class Font:
             return self.to_unicode[raw]
         if self.two_byte:
             return ""
-        return self.encoding.get(code, "")
+        return _symbol_sign(self.encoding.get(code, ""), self.symbol_font)
 
     def width(self, code):
         return self.widths.get(code, self.default_width) * self.matrix
@@ -1140,6 +1256,7 @@ class Interpreter:
                         "size": height, "angle": angle, "color": state.fill, "alpha": state.fill_alpha,
                         "bold": font.bold, "italic": font.italic, "family": font.family, "order": self.order,
                         "space": text.isspace(), "clip": state.clip,
+                        "math": font.math and _formula_sign(text),
                     })
                 advance = (width * size + state.char_space
                            + (state.word_space if len(raw) == 1 and code == 32 else 0)) * scale
@@ -1493,8 +1610,65 @@ class PageBuilder:
                 picture = self.cropped(box)
                 if picture is not None and not picture.isNull():
                     items.append(self.picture_item(picture, box, "image"))
-        items += self.text_items(interpreter.glyphs)
+        glyphs = [g for g in interpreter.glyphs if abs(((g["angle"] + 180) % 360) - 180) < 2]
+        formulas, taken = self.formula_boxes(glyphs)
+        for box in formulas:
+            picture = self.cropped(box)
+            if picture is not None and not picture.isNull():
+                items.append(self.picture_item(picture, box, "image"))
+        items += self.text_items([g for g in interpreter.glyphs if id(g) not in taken])
         return {"background": slide_background, "items": items}
+
+    def formula_boxes(self, glyphs):
+        """Equations come in as pictures of themselves: starting from the signs set in an
+        equation font (ρ, =, ∫…), each takes the writing it touches on its line — the letters,
+        sub- and superscripts around it — so the whole formula keeps its exact look."""
+        seeds = [g for g in glyphs if g.get("math") and g["alpha"] > .05]
+        if not seeds:
+            return [], set()
+
+        def box_of(g):
+            return [min(g["x0"], g["x1"]), min(g["top"], g["bottom"], g["base"]),
+                    max(g["x0"], g["x1"]), max(g["top"], g["bottom"], g["base"])]
+        clusters = [[box_of(g), {id(g)}, g["size"]] for g in seeds]
+        others = [g for g in glyphs if not g.get("math") and not g["space"] and g["alpha"] > .05]
+        changed = True
+        while changed:
+            changed = False
+            for g in others:
+                key = id(g)
+                gx0, gy0, gx1, gy1 = box_of(g)
+                for cluster in clusters:
+                    if key in cluster[1]:
+                        continue
+                    box, size = cluster[0], max(cluster[2], g["size"])
+                    if (gx0 <= box[2] + size * .6 and gx1 >= box[0] - size * .6
+                            and gy0 <= box[3] + size * .05 and gy1 >= box[1] - size * .05):
+                        cluster[1].add(key)
+                        box[:] = [min(box[0], gx0), min(box[1], gy0), max(box[2], gx1), max(box[3], gy1)]
+                        changed = True
+                        break
+            # Clusters that now overlap become one.
+            merged = []
+            for cluster in clusters:
+                for other in merged:
+                    a, b = cluster[0], other[0]
+                    if a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]:
+                        other[0] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                        other[1] |= cluster[1]
+                        other[2] = max(other[2], cluster[2])
+                        changed = True
+                        break
+                else:
+                    merged.append(cluster)
+            clusters = merged
+        boxes, taken = [], set()
+        width, height = self.size
+        for box, members, size in clusters:
+            pad = size * .12
+            boxes.append((max(0, box[0] - pad), max(0, box[1] - pad), min(width, box[2] + pad), min(height, box[3] + pad)))
+            taken |= members
+        return boxes, taken
 
     # ---- layers
     def shape_item(self, record, kind, radius):

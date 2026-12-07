@@ -1,5 +1,20 @@
 # Version history
 
+## 0.1.1 Beta 1
+
+### Added
+- Shine Up's own violet setup window, with the install folder, a desktop shortcut choice and a progress bar; updates use it too.
+- Presenter remote support: next, previous, black screen and white screen keys, with Settings → Presenter remote to test the remote and assign keys.
+- Four slide transitions: Push, Slide in, Slide right and Zoom, and a switch to use one transition on every slide; kept in PowerPoint.
+
+### Changed
+- PowerPoint and Google Slides import reads theme colours and fonts, placeholder styles, master and layout decorations, backgrounds, groups, connectors, tables, cropped pictures, bullets, text autofit, hidden slides and notes.
+- PDF import shows formulas as pictures and imports large documents several times faster.
+
+### Fixed
+- Wrong Turkish letters and quotation marks in PDFs saved from Word.
+- Symbol and Wingdings characters in PDFs came in as boxes or dots.
+
 ## 0.1.0 Beta 2
 
 ### Added

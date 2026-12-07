@@ -59,21 +59,40 @@ class Region:
         return self.x0, self.y0, self.x1 + 1, self.y1 + 1
 
 
-def _flat_regions(pixels, w, h):
+def _calm_pixels(image):
+    """Indexes of pixels whose four neighbours match them (within 1): true samples of an area,
+    not blends on its edge. Worked out on whole pictures at once, which is many times faster
+    than pixel by pixel."""
+    w, h = image.size
+    spread = None
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        difference = ImageChops.difference(image, ImageChops.offset(image, dx, dy))
+        red, green, blue = difference.split()
+        step = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+        spread = step if spread is None else ImageChops.lighter(spread, step)
+    marks = spread.tobytes()
+    calm = [i for i, value in enumerate(marks) if value <= 1]
+    # The picture's own edge has no neighbours on one side: it counts as calm.
+    edge = set(range(w)) | set(range((h - 1) * w, h * w)) | set(range(0, w * h, w)) | set(range(w - 1, w * h, w))
+    return sorted(set(calm) | edge)
+
+
+def _flat_regions(pixels, w, h, image=None):
     """Areas of one colour (4-connected, within TOLERANCE of where they started)."""
     labels = [-1] * (w * h)
     regions = []
-
-    def calm(index):
-        # A pixel whose neighbours match it: a true sample of an area, not a blend on its edge.
-        # Growing from a blend (white fading into grey) would join two areas into one.
-        y, x = divmod(index, w)
-        if not (0 < x < w - 1 and 0 < y < h - 1):
-            return True
-        here = pixels[index]
-        return all(_distance(here, pixels[n]) <= 1 for n in (index - 1, index + 1, index - w, index + w))
-
-    order = [i for i in range(w * h) if calm(i)]
+    # Growing from a blend (white fading into grey) would join two areas into one, so calm
+    # pixels seed first.
+    if image is not None:
+        order = _calm_pixels(image)
+    else:
+        def calm(index):
+            y, x = divmod(index, w)
+            if not (0 < x < w - 1 and 0 < y < h - 1):
+                return True
+            here = pixels[index]
+            return all(_distance(here, pixels[n]) <= 1 for n in (index - 1, index + 1, index - w, index + w))
+        order = [i for i in range(w * h) if calm(i)]
     order += range(w * h)
     for start in order:
         if labels[start] != -1:
@@ -228,10 +247,12 @@ def split_picture(picture, place):
     picture = picture.convert("RGB")
     full_w, full_h = picture.size
     w = min(ANALYSIS, full_w)
+    # Tall pages (a book) are studied at the same number of pixels as a wide slide picture.
+    w = max(64, min(w, int((ANALYSIS * ANALYSIS * .75 * full_w / max(1, full_h)) ** .5)))
     h = max(1, round(full_h * w / full_w))
     small = picture.resize((w, h), Image.Resampling.BOX)
     pixels = list(small.getdata())
-    labels, regions = _flat_regions(pixels, w, h)
+    labels, regions = _flat_regions(pixels, w, h, small)
     page = w * h
     # The page colour is the one along the picture's edges (a big card in the middle is a box).
     edge = Counter(labels[i] for i in range(w))
