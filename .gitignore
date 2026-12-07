@@ -28,3 +28,6 @@ assets/media/
 assets/audio/
 assets/videos/
 signatures.json
+
+# Built by the release workflow for the setup window
+installer/payload/

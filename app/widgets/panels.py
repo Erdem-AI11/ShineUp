@@ -477,6 +477,20 @@ class DesignPreview(QDialog):
         painter.drawPixmap(target,self.pixmap)
         painter.end()
 
+    # Presenter remote (see app.remote): next, previous and start/end.
+    def remote_accepts(self, action, key=""):
+        return action in ("next", "previous", "start")
+
+    def remote_action(self, action):
+        if action == "start":
+            self.reject()
+            return
+        step = 1 if action == "next" else -1
+        target = max(0, min(len(self.pages) - 1, self.index + step))
+        if target != self.index:
+            self.index = target
+            self.show_page()
+
     def keyPressEvent(self,event):
         if event.key()==Qt.Key_V:
             for clip in self.renderer.motion.clips.values():

@@ -1249,13 +1249,50 @@ class LiveMixin:
 
         self.update_interface()
 
+    def blank_screen(self, white=False):
+        """Black (or white) audience screen; the same key again brings the slide back."""
+        if not self.slides:
+            return
+        if self.is_black and bool(getattr(self, "blank_white", False)) == white:
+            self.toggle_blackout()
+            return
+        self.blank_white = white
+        if self.is_black:
+            self.current_view.set_blackout(True, white)
+            self.projector.set_blackout(True, white)
+            self.update_interface()
+            return
+        self.toggle_blackout()
+
+    # Presenter remote (see app.remote). In Live Control every action is taken; in the editor
+    # the start button presents from the slide being edited.
+    def remote_accepts(self, action, key=""):
+        # Away from the live page the keys keep their everyday meaning (F5 already opens the
+        # live control, Esc deselects in the editor).
+        return self.pages.currentWidget() is self.live_page
+
+    def remote_action(self, action):
+        if self.pages.currentWidget() is not self.live_page:
+            return
+        if action == "next":
+            self.next_slide()
+        elif action == "previous":
+            self.previous_slide()
+        elif action in ("black", "white"):
+            self.blank_screen(action == "white")
+        elif action == "start":
+            self.restore_output()
+
     def toggle_blackout(self):
         if not self.slides:
             return
 
         self.is_black = not self.is_black
-        self.current_view.set_blackout(self.is_black)
-        self.projector.set_blackout(self.is_black)
+        if not self.is_black:
+            self.blank_white = False
+        white = bool(getattr(self, "blank_white", False))
+        self.current_view.set_blackout(self.is_black, white)
+        self.projector.set_blackout(self.is_black, white)
 
         if not self.is_black:
             if self.held and self.output_path:
@@ -1289,7 +1326,7 @@ class LiveMixin:
         elif key == Qt.Key.Key_Left:
             self.previous_slide()
         elif key == Qt.Key.Key_B:
-            self.toggle_blackout()
+            self.blank_screen(False)
         elif key == Qt.Key.Key_H:
             self.toggle_hold()
         elif key == Qt.Key.Key_Escape:

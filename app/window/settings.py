@@ -563,6 +563,8 @@ class SettingsMixin:
         self.confirm_tab_close_check = switch("confirm_close_tab")
         row(group, "Confirm before closing a tab", "Ask before a workspace tab is closed.", self.confirm_tab_close_check)
 
+        self.build_remote_settings(section, row)
+
         column.addSpacing(6)
         self.settings_status = localized_widget(QLabel, msg('Changes save automatically.'))
         self.settings_status.setObjectName("settingsFooter")
@@ -580,6 +582,57 @@ class SettingsMixin:
         self.confirm_delete_check.toggled.connect(self.save_settings)
         self.confirm_tab_close_check.toggled.connect(self.set_confirm_tab_close)
         return page
+
+    def build_remote_settings(self, section, row):
+        """Settings → Presenter remote: which keys (remote buttons) do what during a show."""
+        from app.remote import ACTIONS, DEFAULT_KEYS, KeyChips, display_name, remote_filter, remote_keys
+        group = section("Presenter remote")
+        listener = remote_filter()
+        self.remote_test = localized_widget(QLabel, msg("Press a button on your remote to see what it does."))
+        self.remote_test.setObjectName("remoteTest")
+        self.remote_test.setMinimumWidth(240)
+        self.remote_test.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        row(group, "Try your remote",
+            "Plug in the remote's receiver, then press its buttons. Most remotes work right away.", self.remote_test)
+        self.remote_chips = {}
+        keys = remote_keys(self.settings)
+        labels = {action: label for action, label, _hint in ACTIONS}
+
+        def changed(action, names):
+            current = remote_keys(self.settings)
+            current[action] = list(names)
+            # A key does one thing: taking it here takes it away from any other action.
+            for other, chips in self.remote_chips.items():
+                if other != action and set(current[other]) & set(names):
+                    current[other] = [n for n in current[other] if n not in names]
+                    chips.set_keys(current[other])
+            self.settings["remote_keys"] = current
+            self.save_settings()
+
+        for action, label, hint in ACTIONS:
+            chips = KeyChips(keys[action], listener)
+            chips.changed.connect(lambda names, a=action: changed(a, names))
+            self.remote_chips[action] = chips
+            row(group, label, hint, chips)
+
+        def reset():
+            self.settings.pop("remote_keys", None)
+            for action, chips in self.remote_chips.items():
+                chips.set_keys(DEFAULT_KEYS[action])
+            self.save_settings()
+        reset_button = self.make_button(msg("Reset"), "remoteReset", reset)
+        reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        row(group, "Default keys", "Page Down / Page Up, the arrow keys, B, W and F5 — what most remotes send.",
+            reset_button)
+
+        def pressed(name, action):
+            if self.pages.currentWidget() is not self.settings_page or listener.capturing is not None:
+                return
+            if action:
+                set_caption(self.remote_test, "setText", msg("{0} → {1}", display_name(name), msg(labels[action])))
+            else:
+                set_caption(self.remote_test, "setText", msg("{0} → not assigned", display_name(name)))
+        listener.pressed.connect(pressed)
 
     def refresh_scale_controls(self, value):
         value = int(value)
@@ -632,6 +685,15 @@ class SettingsMixin:
             QLabel#settingsLabel {{font-size:13px;font-weight:600;}}
             QWidget#settingsBody QLabel#settingsHint,QWidget#settingsBody QLabel#settingsValue,
             QWidget#settingsBody QLabel#settingsFooter {{color:{muted};font-size:11px;}}
+            QWidget#settingsBody QLabel#remoteTest {{color:{accent};font-size:12px;font-weight:600;}}
+            QPushButton#remoteChip {{background:{control};color:{ink};border:1px solid {edge};border-radius:7px;
+                padding:4px 9px;font-size:12px;font-weight:600;min-height:20px;}}
+            QPushButton#remoteChip:hover {{border-color:#c0607a;color:#c0607a;}}
+            QPushButton#remoteAdd {{background:transparent;color:{accent};border:1px dashed {accent};border-radius:7px;
+                padding:4px 10px;font-size:12px;font-weight:600;min-height:20px;}}
+            QPushButton#remoteAdd[listening="true"] {{background:{accent};color:white;border-style:solid;}}
+            QPushButton#remoteReset {{background:{control};color:{ink};border:1px solid {edge};border-radius:8px;
+                padding:6px 16px;font-size:12px;}}
             QComboBox {{background:{control};color:{ink};border:1px solid {edge};border-radius:8px;padding:4px 10px;font-size:12px;}}
             QComboBox:hover,QComboBox:focus {{border-color:#9785aa;}}
             QComboBox::drop-down {{border:0;width:26px;background:transparent;}}

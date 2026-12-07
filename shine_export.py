@@ -193,6 +193,30 @@ def _fill_text(frame, item, size, alignment):
                 _highlight_run(run, style["highlight"])
 
 
+# Shine Up transition -> PowerPoint transition element and its attributes.
+_TRANSITIONS = {"fade": ("fade", {}), "slide": ("pull", {"dir": "l"}), "push": ("push", {"dir": "l"}),
+                "cover": ("cover", {"dir": "l"}), "uncover": ("pull", {"dir": "r"}), "zoom": ("zoom", {})}
+
+
+def _set_transition(slide, style):
+    """Write the slide's transition where PowerPoint expects it: right after the colour map."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+    if style not in _TRANSITIONS:
+        return
+    tag, attributes = _TRANSITIONS[style]
+    element = slide._element
+    for old in element.findall(qn("p:transition")):
+        element.remove(old)
+    transition = etree.SubElement(element, qn("p:transition"), spd="med")
+    etree.SubElement(transition, qn("p:" + tag), **attributes)
+    element.remove(transition)
+    anchor = element.find(qn("p:clrMapOvr"))
+    if anchor is None:
+        anchor = element.find(qn("p:cSld"))
+    anchor.addnext(transition)
+
+
 def _highlight_run(run, color):
     """A highlighted word: PowerPoint's text highlight colour (placed where the schema wants it)."""
     from lxml import etree
@@ -328,6 +352,7 @@ def write_presentation(path, pages, render_item, shape_caption):
             slide._element.set("show", "0")
         if page.get("speaker_notes"):
             slide.notes_slide.notes_text_frame.text = str(page["speaker_notes"])
+        _set_transition(slide, page.get("transition"))
 
         for item in page.get("items", []):
             kind = item.get("type", "text")

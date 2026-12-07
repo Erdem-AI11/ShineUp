@@ -198,12 +198,12 @@ class ImageView(QLabel):
         self.is_black = False
         self.refresh()
 
-    def set_blackout(self, enabled):
+    def set_blackout(self, enabled, white=False):
         self.is_black = enabled
         if enabled:
             self.setPixmap(QPixmap())
             set_caption(self, 'setText', "")
-            self.setStyleSheet("background: #000000; border: 0;")
+            self.setStyleSheet(f"background: {'#ffffff' if white else '#000000'}; border: 0;")
         else:
             self.setStyleSheet("""
                 QLabel {
@@ -269,8 +269,9 @@ class ProjectorWindow(QWidget):
         self.label.setStyleSheet("background: #000000;")
         self.refresh()
 
-    def set_blackout(self, enabled):
+    def set_blackout(self, enabled, white=False):
         self.is_black = enabled
+        self.blank_white = bool(enabled and white)
         self.refresh()
 
     def refresh(self):
@@ -280,7 +281,8 @@ class ProjectorWindow(QWidget):
         if self.is_black or self.pixmap.isNull():
             self.label.setPixmap(QPixmap())
             set_caption(self.label, 'setText', "")
-            self.label.setStyleSheet("background: #000000;")
+            white = self.is_black and getattr(self, "blank_white", False)
+            self.label.setStyleSheet(f"background: {'#ffffff' if white else '#000000'};")
             return
 
         set_caption(self.label, 'setText', "")

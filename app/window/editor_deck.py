@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QRectF, QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QGridLayout,
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import APP_DIR, add_choice, localized_widget, menu_caption, msg, presentation_menu, set_caption
-from app.graphics import motion_item
+from app.graphics import TRANSITIONS, motion_item
 from app.themes import LAYOUT_NAMES, LAYOUTS, THEMES, build_layout, derived_theme, restyle_page
 from app.widgets.common import StudioCue
 from app.widgets.media import SlidePlaylist
@@ -504,14 +505,21 @@ class EditorDeckMixin:
         layout.addWidget(notes)
         layout.addWidget(localized_widget(QLabel,msg("Transition")))
         transition = QComboBox()
-        for label,value in (("None","none"),("Fade","fade"),("Slide left","slide")):
+        for value,label in TRANSITIONS.items():
             add_choice(transition,label,value)
         transition.setCurrentIndex(max(0,transition.findData(page.get("transition","none"))))
         layout.addWidget(transition)
+        every_slide = QCheckBox(msg("Use this transition on every slide"))
+        set_caption(every_slide, "setText", msg("Use this transition on every slide"))
+        layout.addWidget(every_slide)
         save = self.make_button(msg("Apply"),"primary",dialog.accept)
         layout.addWidget(save,0,Qt.AlignRight)
         if dialog.exec():
-            self.design_pages[self.design_index].update(speaker_notes=notes.toPlainText(),transition=transition.currentData())
+            style = transition.currentData()
+            self.design_pages[self.design_index].update(speaker_notes=notes.toPlainText(),transition=style)
+            if every_slide.isChecked():
+                for other in self.design_pages:
+                    other["transition"] = style
             self.save_recovery_copy()
 
     def current_theme_id(self):

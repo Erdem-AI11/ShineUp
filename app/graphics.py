@@ -3,7 +3,7 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, Qt
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSizeF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -19,7 +19,7 @@ from PySide6.QtGui import (
     QRadialGradient,
     QTransform,
 )
-from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QLabel
+from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QLabel, QWidget
 
 from app.core import LINES, MOTION_SUFFIXES, PENS, SHAPE_EFFECTS, SQUARE_SHAPES, msg, set_caption
 
@@ -1150,39 +1150,99 @@ def resolved_text_alignment(item):
     return alignment
 
 
+# Slide transitions. The keys are stored per slide; labels are UI message keys.
+TRANSITIONS = {"none": "None", "fade": "Fade", "slide": "Slide left", "push": "Push",
+               "cover": "Slide in", "uncover": "Slide right", "zoom": "Zoom"}
+# Styles that also draw the incoming slide on the moving layer.
+_NEEDS_NEW = {"push", "cover", "uncover", "zoom"}
+
+
+class _TransitionLayer(QWidget):
+    """Draws the change from the old picture of a widget to the new one, frame by frame."""
+
+    def __init__(self, widget, style, old):
+        super().__init__(widget)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.style, self.old, self.new, self.t = style, old, None, 0.0
+        self.setGeometry(widget.rect())
+
+    def set_progress(self, value):
+        self.t = float(value)
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        w, t, old, new = self.width(), self.t, self.old, self.new
+        style = self.style if (new is not None or self.style not in _NEEDS_NEW) else "hold"
+        if style == "fade":
+            painter.setOpacity(1.0 - t)
+            painter.drawPixmap(QPointF(0, 0), old)
+        elif style == "slide":
+            painter.drawPixmap(QPointF(-t * w, 0), old)
+        elif style == "push":
+            painter.drawPixmap(QPointF(-t * w, 0), old)
+            painter.drawPixmap(QPointF(w - t * w, 0), new)
+        elif style == "cover":
+            painter.drawPixmap(QPointF(0, 0), old)
+            painter.drawPixmap(QPointF(w - t * w, 0), new)
+        elif style == "uncover":
+            painter.drawPixmap(QPointF(0, 0), new)
+            painter.drawPixmap(QPointF(t * w, 0), old)
+        elif style == "zoom":
+            painter.drawPixmap(QPointF(0, 0), old)
+            scale = 0.82 + 0.18 * t
+            size = QSizeF(self.width() * scale, self.height() * scale)
+            target = QRectF(QPointF(0, 0), size)
+            target.moveCenter(QRectF(self.rect()).center())
+            painter.setOpacity(t)
+            painter.drawPixmap(target, new, QRectF(new.rect()))
+        else:
+            painter.drawPixmap(QPointF(0, 0), old)
+        painter.end()
+
+
 def transition_overlay(widget, style):
-    previous = getattr(widget,"_transition_layer",None)
+    """Animate from what the widget shows now to what it shows after this call returns.
+
+    Call it right before the widget changes its picture: the old picture is taken now and the
+    new one on the next turn of the event loop, then a layer on top plays the change."""
+    previous = getattr(widget, "_transition_layer", None)
     if previous:
         previous.hide()
         previous.deleteLater()
         widget._transition_layer = None
-    if style not in ("fade","slide") or not widget.isVisible():
+    if style not in TRANSITIONS or style == "none" or not widget.isVisible() or widget.width() < 2:
         return
-    old = widget.grab()
-    layer = QLabel(widget)
-    layer.setAttribute(Qt.WA_TransparentForMouseEvents)
-    layer.setPixmap(old)
-    layer.setGeometry(widget.rect())
+    layer = _TransitionLayer(widget, style, widget.grab())
     widget._transition_layer = layer
     layer.show()
-    if style == "fade":
-        effect = QGraphicsOpacityEffect(layer)
-        layer.setGraphicsEffect(effect)
-        animation = QPropertyAnimation(effect,b"opacity",layer)
-        animation.setStartValue(1.0)
-        animation.setEndValue(0.0)
-    else:
-        animation = QPropertyAnimation(layer,b"pos",layer)
-        animation.setStartValue(QPoint())
-        animation.setEndValue(QPoint(-widget.width(),0))
-    animation.setDuration(320)
-    animation.setEasingCurve(QEasingCurve.OutCubic)
-    def finish():
-        if widget._transition_layer is layer:
-            widget._transition_layer = None
-        layer.deleteLater()
-    animation.finished.connect(finish)
-    animation.start()
+    layer.raise_()
+
+    def begin():
+        if getattr(widget, "_transition_layer", None) is not layer:
+            return
+        layer.hide()
+        layer.new = widget.grab()
+        layer.setGeometry(widget.rect())
+        layer.show()
+        layer.raise_()
+        animation = QVariantAnimation(layer)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setDuration(320 if style in ("fade", "slide") else 480)
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic if style in ("fade", "slide", "zoom")
+                                 else QEasingCurve.Type.InOutCubic)
+        animation.valueChanged.connect(layer.set_progress)
+
+        def finish():
+            if getattr(widget, "_transition_layer", None) is layer:
+                widget._transition_layer = None
+            layer.hide()
+            layer.deleteLater()
+        animation.finished.connect(finish)
+        animation.start()
+    QTimer.singleShot(0, begin)
 
 
 # ---------------------------------------------------------------------------
