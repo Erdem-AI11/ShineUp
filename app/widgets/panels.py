@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core import LIVE_TAB, localized_widget, msg, presentation_menu, set_caption
+from app.core import LIVE_TAB, UPDATE_TAB, localized_widget, msg, presentation_menu, set_caption
 from app.graphics import transition_overlay
 from app.widgets.common import StudioCue
 from app.widgets.media import SlideMotion
@@ -805,8 +805,9 @@ class WorkspaceTabBar(QTabBar):
         if index > 0:
             menu = presentation_menu(self)
             rename = menu.addAction(str(msg("Rename")))
-            rename.setEnabled(self.tabData(index) != LIVE_TAB)
+            rename.setEnabled(self.tabData(index) not in (LIVE_TAB, UPDATE_TAB))
             action = menu.addAction(str(msg("Move to new window")))
+            action.setEnabled(self.tabData(index) != UPDATE_TAB)
             chosen = menu.exec(event.globalPos())
             if chosen is action:
                 self.detachRequested.emit(index)

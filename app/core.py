@@ -198,3 +198,4 @@ MOTION_SUFFIXES = VIDEO_SUFFIXES | {".gif"}
 
 
 LIVE_TAB = "__live_control__"
+UPDATE_TAB = "__update__"
