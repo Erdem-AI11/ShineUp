@@ -475,7 +475,7 @@ class EditorToolsMixin:
             self.context_color.setToolTip(target["color"].name().upper())
         for field,(group,control) in self.context_controls.items():
             show = {"opacity":bool(ink or kind in ("image","chart")), "thickness":bool(pen or kind in ("line","stroke")),
-                    "dash":kind=="line"}[field]
+                    "dash":kind=="line", "soft_edge":not pen and kind in ("image","shape")}[field]
             group.setVisible(show)
             if show:
                 blocked = control.blockSignals(True)
@@ -484,7 +484,7 @@ class EditorToolsMixin:
                 else:
                     if field=="opacity":
                         control.setMaximum(80 if pen=="highlighter" or target.get("tool")=="highlighter" else 100)
-                    control.setValue(target.get(field,100 if field=="opacity" else 4))
+                    control.setValue(target.get(field,{"opacity":100,"soft_edge":0}.get(field,4)))
                 control.blockSignals(blocked)
 
     def add_canvas_shape(self, shape_name):

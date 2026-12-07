@@ -6,7 +6,7 @@ import difflib
 
 from PySide6.QtGui import QColor, QFont, QTextCharFormat, QTextFormat, QTextLayout
 
-RUN_KEYS = ("color", "bold", "italic", "size")
+RUN_KEYS = ("color", "bold", "italic", "size", "highlight")
 
 
 def clean_runs(runs, length):
@@ -41,6 +41,8 @@ def run_formats(item, text, base_format=None):
             fmt.setFontItalic(bool(style["italic"]))
         if "size" in style:
             fmt.setProperty(QTextFormat.Property.FontPixelSize, max(1, round(float(style["size"]))))
+        if style.get("highlight"):
+            fmt.setBackground(QColor(style["highlight"]))
         piece = QTextLayout.FormatRange()
         piece.start = _utf16(text, start)
         piece.length = _utf16(text, end) - piece.start
@@ -76,6 +78,37 @@ def remap_runs(old, new, runs):
         else:
             out.append([index, index + 1, dict(style)])
     return out
+
+
+def set_run_key(runs, length, start, end, key, value):
+    """runs with `key` set to value (or removed, for None) on characters start..end."""
+    styles = [{} for _ in range(length)]
+    for run_start, run_end, style in clean_runs(runs, length):
+        for index in range(run_start, run_end):
+            styles[index] = {**styles[index], **style}
+    for index in range(max(0, start), min(length, end)):
+        style = dict(styles[index])
+        if value is None:
+            style.pop(key, None)
+        else:
+            style[key] = value
+        styles[index] = style
+    out = []
+    for index, style in enumerate(styles):
+        if not style:
+            continue
+        if out and out[-1][1] == index and out[-1][2] == style:
+            out[-1][1] = index + 1
+        else:
+            out.append([index, index + 1, dict(style)])
+    return out
+
+
+def run_value(runs, length, index, key):
+    for start, end, style in clean_runs(runs, length):
+        if start <= index < end and key in style:
+            return style[key]
+    return None
 
 
 def strip_run_key(runs, key):

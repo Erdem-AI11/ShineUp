@@ -83,6 +83,17 @@ def _xml_color(node):
     return "#" + rgb.get("val", "000000"), (int(alpha.get("val")) / 100000 if alpha is not None else 1.0)
 
 
+def read_soft_edge(element, item, scale):
+    """PowerPoint's soft edge effect, as a share of half the smaller side."""
+    sppr = getattr(element, "spPr", None)
+    effects = sppr.find(A + "effectLst") if sppr is not None else None
+    soft = effects.find(A + "softEdge") if effects is not None else None
+    if soft is not None:
+        reach = int(soft.get("rad", "0")) * scale
+        half = max(1.0, min(item["w"], item["h"]) / 2)
+        item["soft_edge"] = max(1, min(100, round(reach / half * 100)))
+
+
 def read_shape_effects(shape, item, scale):
     """Gradient fill, outline, shadow or glow, rotation and mirroring of an auto shape."""
     from pptx.enum.dml import MSO_FILL_TYPE
@@ -111,6 +122,7 @@ def read_shape_effects(shape, item, scale):
             item["outline_color"] = rgb(shape.line.color, "#2B2E34").name()
     except Exception:
         pass
+    read_soft_edge(shape._element, item, scale)
     effects = sppr.find(A + "effectLst")
     if effects is not None:
         glow, outer = effects.find(A + "glow"), effects.find(A + "outerShdw")
@@ -179,6 +191,9 @@ def read_text_runs(frame, item, scale):
                 style["italic"] = italic
             if size != base[3]:
                 style["size"] = size
+            marked = run._r.find(f"{A}rPr/{A}highlight/{A}srgbClr")
+            if marked is not None and marked.get("val"):
+                style["highlight"] = "#" + marked.get("val").lower()
             if style:
                 runs.append([position, position + len(piece), style])
             text.append(piece)
@@ -224,6 +239,7 @@ def read_presentation(path):
                     continue
                 item.update(type="image", path="embedded-" + hashlib.sha256(data).hexdigest(),
                             poster=base64.b64encode(data).decode("ascii"))
+                read_soft_edge(shape._element, item, scale)
             elif getattr(shape, "has_chart", False) and read_chart(shape.chart, item, scale):
                 pass
             elif shape.has_text_frame:

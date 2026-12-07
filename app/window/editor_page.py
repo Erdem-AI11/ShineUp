@@ -150,7 +150,7 @@ class EditorPageMixin:
         context_layout.insertWidget(0, self.shape_effect_button)
         self.shape_effect_button.hide()
         self.context_controls = {}
-        for field,caption in (("opacity","Opacity"),("thickness","Thickness"),("dash","Line style")):
+        for field,caption in (("opacity","Opacity"),("soft_edge","Soft edges"),("thickness","Thickness"),("dash","Line style")):
             group = QWidget()
             group.setObjectName("contextField")
             layout = QVBoxLayout(group)
@@ -163,8 +163,8 @@ class EditorPageMixin:
                     control.setItemData(control.count()-1,style,Qt.ItemDataRole.UserRole+1)
                 control.currentIndexChanged.connect(lambda _: self.change_tool_property("dash",self.context_controls["dash"][1].currentData()))
             else:
-                control.setRange(0 if field=="opacity" else 1,100)
-                control.setSuffix("%" if field=="opacity" else " px")
+                control.setRange(0 if field in ("opacity","soft_edge") else 1,100)
+                control.setSuffix("%" if field in ("opacity","soft_edge") else " px")
                 control.valueChanged.connect(lambda value,key=field: self.change_tool_property(key,value))
             layout.addWidget(control)
             self.context_controls[field] = group, control

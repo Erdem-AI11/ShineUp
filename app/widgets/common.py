@@ -163,6 +163,18 @@ class SlideListWidget(QListWidget):
         self.orderChanged.emit()
 
 
+def sharp_scaled(pixmap, widget, size):
+    """pixmap fitted into size (logical pixels) at the screen's real pixel density.
+
+    Scaling to the logical size on a 125 % / 150 % display leaves Windows to stretch the
+    picture again, which blurs it: this scales once, to the real pixels, instead."""
+    ratio = max(1.0, widget.devicePixelRatioF())
+    target = QSize(max(1, round(size.width() * ratio)), max(1, round(size.height() * ratio)))
+    scaled = pixmap.scaled(target, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    scaled.setDevicePixelRatio(ratio)
+    return scaled
+
+
 class ImageView(QLabel):
     def __init__(self, message):
         super().__init__()
@@ -211,15 +223,17 @@ class ImageView(QLabel):
             set_caption(self, 'setText', self.message)
             return
         set_caption(self, 'setText', "")
-        self.setPixmap(self.original.scaled(
-            self.size(),
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation
-        ))
+        self.setPixmap(sharp_scaled(self.original, self, self.contentsRect().size()))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.refresh()
+
+    def event(self, event):
+        # Moved to a screen with other scaling (a laptop and a TV side by side): redraw sharp there.
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            QTimer.singleShot(0, self.refresh)
+        return super().event(event)
 
 
 class ProjectorWindow(QWidget):
@@ -271,11 +285,13 @@ class ProjectorWindow(QWidget):
 
         set_caption(self.label, 'setText', "")
         self.label.setStyleSheet("background: #000000;")
-        self.label.setPixmap(self.pixmap.scaled(
-            self.label.size(),
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation
-        ))
+        self.label.setPixmap(sharp_scaled(self.pixmap, self.label, self.label.size()))
+
+    def event(self, event):
+        # The projector usually sits on another screen, often with other scaling than the laptop.
+        if event.type() == QEvent.Type.DevicePixelRatioChange:
+            QTimer.singleShot(0, self.refresh)
+        return super().event(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

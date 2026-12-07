@@ -110,6 +110,21 @@ def _shape_shadow(shape, item):
     etree.SubElement(tint, f"{{{A_NS}}}alpha", val=str(int(strength * color.alphaF() * 1000)))
 
 
+def _soft_edge(element, item):
+    """Soft edges become PowerPoint's soft edge effect (its radius in EMU)."""
+    from lxml import etree
+    from app.graphics import soft_edge_amount
+    amount = soft_edge_amount(item)
+    if amount <= 0:
+        return
+    sppr = element.spPr
+    effects = sppr.find(f"{{{A_NS}}}effectLst")
+    if effects is None:
+        effects = etree.SubElement(sppr, f"{{{A_NS}}}effectLst")
+    reach = min(float(item.get("w", 1)), float(item.get("h", 1))) / 2 * amount / 100
+    etree.SubElement(effects, f"{{{A_NS}}}softEdge", rad=str(_emu(reach)))
+
+
 def _picture_effect(item):
     """Effects PowerPoint has no match for travel as a picture of the shape."""
     from app.graphics import shape_effect
@@ -174,6 +189,22 @@ def _fill_text(frame, item, size, alignment):
             if "bold" in style:
                 styled["font_weight"] = 400
             _style_run(run, styled, size * float(style["size"]) / base if "size" in style else size)
+            if style.get("highlight"):
+                _highlight_run(run, style["highlight"])
+
+
+def _highlight_run(run, color):
+    """A highlighted word: PowerPoint's text highlight colour (placed where the schema wants it)."""
+    from lxml import etree
+    rpr = run._r.get_or_add_rPr()
+    mark = etree.Element(f"{{{A_NS}}}highlight")
+    etree.SubElement(mark, f"{{{A_NS}}}srgbClr", val=QColor(color).name()[1:].upper())
+    later = [child for child in rpr if etree.QName(child).localname in
+             ("uLnTx", "uLn", "uFillTx", "uFill", "latin", "ea", "cs", "sym", "hlinkClick", "hlinkMouseOver", "rtl", "extLst")]
+    if later:
+        later[0].addprevious(mark)
+    else:
+        rpr.append(mark)
 
 
 def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
@@ -277,7 +308,7 @@ def write_presentation(path, pages, render_item, shape_caption):
     pictures = 0
 
     def add_picture(slide, data, x, y, w, h):
-        slide.shapes.add_picture(io.BytesIO(data), _emu(x), _emu(y), _emu(w), _emu(h))
+        return slide.shapes.add_picture(io.BytesIO(data), _emu(x), _emu(y), _emu(w), _emu(h))
 
     def add_raster(slide, item):
         nonlocal pictures
@@ -310,7 +341,7 @@ def write_presentation(path, pages, render_item, shape_caption):
             elif kind == "image" and not translucent and not item.get("image_colors"):
                 data = _image_stream(item)
                 if data:
-                    add_picture(slide, data, x, y, w, h)
+                    _soft_edge(add_picture(slide, data, x, y, w, h)._element, item)
                 else:
                     add_raster(slide, item)
             elif kind == "chart" and not translucent:
@@ -340,6 +371,7 @@ def write_presentation(path, pages, render_item, shape_caption):
                     shape.line.fill.background()
                 shape.shadow.inherit = False
                 _shape_shadow(shape, item)
+                _soft_edge(shape._element, item)
                 _shape_turn(shape, item)
                 if item.get("text"):
                     size, color = shape_caption(item)

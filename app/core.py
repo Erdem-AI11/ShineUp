@@ -189,7 +189,7 @@ SHAPES = {"rectangle":"▭", "square":"□", "ellipse":"⬭", "circle":"○",
 # Shapes that start out as wide as they are tall.
 SQUARE_SHAPES = {"circle", "square", "pentagon", "hexagon", "octagon", "sparkle", "burst", "heart", "plus", "ring"}
 LINES = {"straight":"╱", "elbow":"┐", "curve":"∿", "arrow line":"↗", "double arrow":"↔"}
-PENS = {"pen":"✎", "pencil":"✏", "brush":"✒", "marker":"▮", "calligraphy":"✑", "signature":"✍", "highlighter":"▰", "eraser":"◇"}
+PENS = {"pen":"✎", "pencil":"✏", "brush":"✒", "marker":"▮", "calligraphy":"✑", "signature":"✍", "highlighter":"▰", "text highlight":"ab", "eraser":"◇"}
 DASHES = {"Solid":Qt.PenStyle.SolidLine, "Dashed":Qt.PenStyle.DashLine, "Dotted":Qt.PenStyle.DotLine}
 
 

@@ -527,7 +527,18 @@ def workshop_icon(kind, color="#f6f5fc"):
     painter.scale(2,2)
     outline = QColor(color)
     painter.setPen(QPen(outline,1.6,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
-    if kind in PENS:
+    if kind == "text highlight":
+        # Letters with a marker stroke through them.
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(255, 214, 40, 210))
+        painter.drawRoundedRect(QRectF(3, 13, 26, 12), 2, 2)
+        font = QFont("Segoe UI")
+        font.setPixelSize(15)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(outline)
+        painter.drawText(QRectF(2, 4, 28, 24), Qt.AlignmentFlag.AlignCenter, "ab")
+    elif kind in PENS:
         profiles = {
             "pen": [(5,26),(7,19),(21,5),(27,11),(13,25),(5,26)],
             "pencil": [(4,27),(6,20),(20,6),(26,12),(12,26),(4,27)],
@@ -716,6 +727,99 @@ def _blurred(painter, item, path, color, blur, shift=QPointF(), tag=""):
            round(float(item.get("outline_width", 0) or 0), 1))
     image, bounds = soft_shadow(path, color, blur, _painter_scale(painter), key)
     painter.drawImage(bounds.translated(shift), image)
+
+
+def soft_edge_amount(item):
+    try:
+        return max(0.0, min(100.0, float(item.get("soft_edge", 0) or 0)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def paint_soft_edged(painter, path, amount, draw, key=None):
+    """Paints with draw(painter) and fades the result out towards the edges of `path`.
+
+    amount (0 – 100) is how far the fade reaches in, as a share of half the smaller side, like
+    PowerPoint's "Soft edges". Works for pictures, videos and shapes alike."""
+    bounds = path.boundingRect()
+    if amount <= 0 or bounds.width() < 1 or bounds.height() < 1:
+        draw(painter)
+        return
+    feather = min(bounds.width(), bounds.height()) / 2 * amount / 100
+    ratio = 1.0
+    device = painter.device()
+    if device is not None and hasattr(device, "devicePixelRatioF"):
+        ratio = max(1.0, device.devicePixelRatioF())
+    scale = _painter_scale(painter) * ratio
+    scale = max(0.2, min(scale, 3000 / bounds.width(), 3000 / bounds.height()))
+    width, height = max(1, math.ceil(bounds.width() * scale)), max(1, math.ceil(bounds.height() * scale))
+    layer = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+    layer.fill(Qt.GlobalColor.transparent)
+    inner_painter = QPainter(layer)
+    inner_painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    inner_painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    inner_painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    inner_painter.scale(width / bounds.width(), height / bounds.height())
+    inner_painter.translate(-bounds.left(), -bounds.top())
+    draw(inner_painter)
+    # The mask: clear at the outline, solid `feather` inside it, rising smoothly in between.
+    mask, mask_bounds = _soft_mask(path, feather, scale,
+                                   ("soft-edge", key, round(bounds.width(), 1), round(bounds.height(), 1), round(amount, 1)))
+    inner_painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    # The mask covers the whole layer (it is padded for its blur), so what lies outside the
+    # shape (an outer glow or shadow) fades out with the edge.
+    inner_painter.drawImage(mask_bounds, mask)
+    inner_painter.end()
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    painter.drawImage(bounds, layer)
+    painter.restore()
+
+
+def _soft_mask(path, feather, scale, key):
+    """White silhouette of `path`: clear at its outline, solid `feather` inside, smooth between.
+
+    Built from nested outlines, each pulled further in and adding a little more cover, so the
+    ramp is even all round any shape (a circle, a star) and follows its corners."""
+    bounds = path.boundingRect().adjusted(-2, -2, 2, 2)
+    scale = max(0.2, min(scale, 2400 / max(1.0, bounds.width()), 2400 / max(1.0, bounds.height())))
+    cache_key = (key, round(scale, 2), round(feather, 1))
+    image = _shadow_cache.get(cache_key)
+    if image is None:
+        width = max(1, math.ceil(bounds.width() * scale))
+        height = max(1, math.ceil(bounds.height() * scale))
+        image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.scale(scale, scale)
+        painter.translate(-bounds.left(), -bounds.top())
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+        steps = max(2, min(64, round(feather * scale / 1.5)))
+        smooth = lambda t: t * t * (3 - 2 * t)
+        stroker = QPainterPathStroker()
+        stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        covered = 0
+        for step in range(steps):
+            inset = feather * step / steps
+            if inset > .05:
+                stroker.setWidth(inset * 2)
+                ring = path.subtracted(stroker.createStroke(path))
+            else:
+                ring = path
+            if ring.isEmpty():
+                break
+            # Cover added at this depth: what the smooth ramp gains between this step and the next.
+            target = round(255 * smooth((step + 1) / steps))
+            alpha = target - covered
+            covered = target
+            if alpha > 0:
+                painter.fillPath(ring, QColor(255, 255, 255, alpha))
+        painter.end()
+        if len(_shadow_cache) > 96:
+            _shadow_cache.clear()
+        _shadow_cache[cache_key] = image
+    return image, bounds
 
 
 def soft_shadow(path, color, blur, scale, key):

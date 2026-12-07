@@ -50,7 +50,9 @@ from app.graphics import (
     line_path,
     paint_shape,
     paint_stroke,
+    paint_soft_edged,
     recolored_pixmap,
+    soft_edge_amount,
     shape_transform,
     resolved_text_alignment,
     store_line_nodes,
@@ -60,10 +62,11 @@ from app.graphics import (
 )
 from app.rich_text import remap_runs, run_formats
 from app.widgets.canvas_touch import CanvasTouchMixin
+from app.widgets.canvas_marking import TextMarkMixin
 from app.widgets.common import CanvasSurface, InlineTextEdit, StudioCue
 
 
-class SlideCanvas(CanvasTouchMixin, QWidget):
+class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     def wheelEvent(self,event):
         # A pinch (Ctrl+wheel) over the selected object resizes it.
         if event.modifiers() & Qt.ControlModifier and not self.stroke_points and self.wheel_pinch(event):
@@ -155,7 +158,8 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
                              for key,color,size,opacity in (("pen","#334155",3,100),("pencil","#3b3f46",3,100),
                                                            ("brush","#4338ca",8,100),("marker","#e5484d",10,100),
                                                            ("calligraphy","#1f2430",9,100),("signature","#1b2f5e",3,100),
-                                                           ("highlighter","#ffe028",20,60),("eraser","#ffffff",14,100))}
+                                                           ("highlighter","#ffe028",20,60),("text highlight","#ffe028",20,100),
+                                                           ("eraser","#ffffff",14,100))}
         self.stroke_points = []
         self.ink_raw = []
         self.ink_steady = []
@@ -1327,52 +1331,31 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
                                               abs(x2-x1)+1, line.height()))
                     painter.setClipPath(region, Qt.IntersectClip)
 
-            if item_type == "image":
-                image_path = item.get("path", "")
-                clip = self.motion.clips.get(image_path) if self.motion else None
-                pixmap = clip.frame if clip and not clip.frame.isNull() else self.image_cache.get(image_path)
-                if pixmap is None:
-                    pixmap = QPixmap()
-                    if item.get("poster"):
-                        from PySide6.QtCore import QByteArray
-                        pixmap.loadFromData(QByteArray.fromBase64(item["poster"].encode("ascii")))
-                    else:
-                        pixmap.load(image_path)
-                    self.image_cache[image_path] = pixmap
-                if not pixmap.isNull() and item.get("image_colors"):
-                    pixmap = recolored_pixmap(pixmap,tuple(sorted(item["image_colors"].items())),pixmap.cacheKey())
-                if not pixmap.isNull():
-                    painter.setRenderHint(
-                        QPainter.RenderHint.SmoothPixmapTransform, True
-                    )
-                    if show_selection and self.dragging and self.motion and image_path not in self.motion.clips and index!=self.selected:
-                        from PySide6.QtGui import QPixmapCache
-                        size = painter.deviceTransform().mapRect(rect).size().toSize()
-                        if 0<size.width()<=4096 and 0<size.height()<=4096:
-                            key = f"slide-drag-{pixmap.cacheKey()}-{size.width()}-{size.height()}"
-                            scaled = QPixmapCache.find(key)
-                            if scaled is None:
-                                scaled = pixmap.scaled(size,Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
-                                QPixmapCache.insert(key,scaled)
-                            pixmap = scaled
-                    painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
+            if item_type in ("image", "shape") and soft_edge_amount(item) > 0:
+                # Soft edges: the picture, video or shape fades out towards its outline.
+                if item_type == "image":
+                    outline = QPainterPath()
+                    outline.addRect(rect)
+                    body = lambda target, item=item, rect=rect, index=index: self.paint_image_item(
+                        target, item, rect, index, show_selection)
+                else:
+                    outline = vector_path(item)
+                    body = lambda target, item=item: self.paint_shape_item(target, item, show_selection)
+                paint_soft_edged(painter, outline, soft_edge_amount(item), body,
+                                 (item.get("shape"), item.get("radius"), item.get("rotation"), item.get("path"),
+                                  item.get("flip_h"), item.get("flip_v"), str(item.get("points", ""))[:200]))
+
+            elif item_type == "image":
+                self.paint_image_item(painter, item, rect, index, show_selection)
 
             elif item_type == "chart":
                 draw_chart(painter, item, rect)
 
-            elif item_type in ("shape","line","stroke"):
-                if item_type == "shape":
-                    path = paint_shape(painter, item)
-                    if item.get("text") and not (show_selection and self.edited_item is item):
-                        caption,layout = self.shape_caption(item)
-                        painter.setClipPath(path,Qt.ClipOperation.IntersectClip)
-                        # Text turns with the shape but is never mirrored.
-                        turn = shape_transform(item, flips=False)
-                        if turn is not None:
-                            painter.setTransform(turn, True)
-                        painter.setPen(caption["color"])
-                        layout.draw(painter,QPointF(caption["x"],caption["y"]))
-                elif item_type == "stroke":
+            elif item_type == "shape":
+                self.paint_shape_item(painter, item, show_selection)
+
+            elif item_type in ("line","stroke"):
+                if item_type == "stroke":
                     paint_stroke(painter, item)
                 else:
                     path = vector_path(item)
@@ -1474,6 +1457,62 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
                 else:
                     painter.drawLine(QPointF(lo, coordinate), QPointF(hi, coordinate))
         painter.restore()
+
+    def paint_shape_item(self, painter, item, show_selection):
+        path = paint_shape(painter, item)
+        if item.get("text") and not (show_selection and self.edited_item is item):
+            caption,layout = self.shape_caption(item)
+            painter.save()
+            painter.setClipPath(path,Qt.ClipOperation.IntersectClip)
+            # Text turns with the shape but is never mirrored.
+            turn = shape_transform(item, flips=False)
+            if turn is not None:
+                painter.setTransform(turn, True)
+            painter.setPen(caption["color"])
+            layout.draw(painter,QPointF(caption["x"],caption["y"]))
+            painter.restore()
+
+    def paint_image_item(self, painter, item, rect, index, show_selection):
+        image_path = item.get("path", "")
+        clip = self.motion.clips.get(image_path) if self.motion else None
+        pixmap = clip.frame if clip and not clip.frame.isNull() else self.image_cache.get(image_path)
+        if pixmap is None:
+            pixmap = QPixmap()
+            if item.get("poster"):
+                from PySide6.QtCore import QByteArray
+                pixmap.loadFromData(QByteArray.fromBase64(item["poster"].encode("ascii")))
+            else:
+                pixmap.load(image_path)
+            self.image_cache[image_path] = pixmap
+        if not pixmap.isNull() and item.get("image_colors"):
+            pixmap = recolored_pixmap(pixmap,tuple(sorted(item["image_colors"].items())),pixmap.cacheKey())
+        if not pixmap.isNull():
+            painter.setRenderHint(
+                QPainter.RenderHint.SmoothPixmapTransform, True
+            )
+            from PySide6.QtGui import QPixmapCache
+            size = painter.deviceTransform().mapRect(rect).size().toSize()
+            device = painter.device()
+            if device is not None and hasattr(device, "devicePixelRatioF"):
+                ratio = max(1.0, device.devicePixelRatioF())
+                size = QSize(round(size.width()*ratio), round(size.height()*ratio))
+            moving = show_selection and self.dragging and self.motion and image_path not in self.motion.clips and index!=self.selected
+            # A big photo shown small: drawing it straight leaves jagged, flickering edges. A copy
+            # shrunk once with proper averaging keeps lines and outlines smooth.
+            turned = painter.worldTransform().m12() or painter.worldTransform().m21()
+            shrunk = (not clip and not turned
+                      and size.width() < pixmap.width()*.8 and size.height() < pixmap.height()*.8)
+            if shrunk and QPixmapCache.cacheLimit() < 98304:
+                QPixmapCache.setCacheLimit(98304)  # KB: room for the shrunk copies of a slide's photos
+            if moving or shrunk:
+                if 0<size.width()<=4096 and 0<size.height()<=4096:
+                    key = f"slide-drag-{pixmap.cacheKey()}-{size.width()}-{size.height()}"
+                    scaled = QPixmapCache.find(key)
+                    if scaled is None:
+                        scaled = pixmap.scaled(size,Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
+                        QPixmapCache.insert(key,scaled)
+                    pixmap = scaled
+            painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
 
     def editor_media_frame(self):
         for item in self.items:
@@ -1629,15 +1668,21 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
 
     def draw_resize_indicator(self,painter,item):
         percent = round(100*self.resize_measure(item)/max(.001,self.resize_reference))
-        self.draw_badge(painter, f"{percent}%")
+        # Beside the handle being dragged, where the eyes already are.
+        self.draw_badge(painter, f"{percent}%", getattr(self, "pointer_at", None))
 
-    def draw_badge(self,painter,label):
+    def draw_badge(self,painter,label,near=None):
         font = painter.font()
         font.setPixelSize(15)
         font.setBold(True)
         painter.setFont(font)
         width = painter.fontMetrics().horizontalAdvance(label)+20
         badge = QRectF(self.width()-width-8,8,width,28)
+        if near is not None:
+            # Down and to the right of the pointer, flipped to the other side near the canvas edge.
+            x = near.x() + 18 if near.x() + 18 + width <= self.width() - 4 else near.x() - 18 - width
+            y = near.y() + 16 if near.y() + 16 + 28 <= self.height() - 4 else near.y() - 16 - 28
+            badge = QRectF(max(4.0, x), max(4.0, y), width, 28)
         backdrop = self.background
         if self.background_image and not self._background_sample.isNull():
             sample = self._background_sample
@@ -1919,6 +1964,10 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             return
         if self.draw_tool:
+            if self.draw_tool == "text highlight":
+                # Drag over writing like a marker: the letters passed over get a highlight.
+                self.start_text_mark(x,y)
+                return
             if self.draw_tool == "eraser":
                 self.erasing = True
                 self.eraser_recorded = False
@@ -2059,6 +2108,7 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
         StudioCue.play(self,"save",area.intersected(self.rect()))
 
     def mouseMoveEvent(self, event):
+        self.pointer_at = event.position()
         if (self.transfer or (self.dragging and self.selected>=0 and not self.items[self.selected].get("group")
                               and self.items[self.selected].get("type")=="text")) and self.track_slide_hover(event):
             return
@@ -2109,6 +2159,9 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
                 item["x"],item["y"] = px+delta.x(),py+delta.y()
                 item["_auto_base_x"] = item["x"]
             self.update()
+            return
+        if self.text_mark is not None:
+            self.update_text_mark(x,y)
             return
         if self.stroke_points:
             self.add_ink(x,y)
@@ -2317,6 +2370,9 @@ class SlideCanvas(CanvasTouchMixin, QWidget):
             self.group_drag = None
             self.guides.clear()
             self.selectionChanged.emit(self.selected)
+            return
+        if event.button()==Qt.MouseButton.LeftButton and self.text_mark is not None:
+            self.finish_text_mark()
             return
         if event.button()==Qt.MouseButton.LeftButton and self.erasing:
             self.erasing = False

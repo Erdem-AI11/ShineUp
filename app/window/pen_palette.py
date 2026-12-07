@@ -3,7 +3,7 @@
 Big swatches and sliders, so it works with a finger on a touch board as well as with a mouse."""
 import math
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QColorDialog,
@@ -44,6 +44,26 @@ class InkSample(QWidget):
         painter.setPen(QPen(QColor("#d4d7dc" if self.light else "#3d4148"), 1))
         painter.setBrush(QColor("#ffffff" if self.light else "#16181b"))
         painter.drawRoundedRect(rect, 8, 8)
+        if self.tool == "text highlight":
+            # A line of writing with one word marked in the chosen colour.
+            font = painter.font()
+            font.setPixelSize(17)
+            painter.setFont(font)
+            words = [str(msg("Highlight")), str(msg("this word"))]
+            metrics = painter.fontMetrics()
+            x = 18
+            baseline = rect.center().y() + metrics.ascent() / 2 - 2
+            ink = QColor("#30343b" if self.light else "#e2e6ec")
+            first = metrics.horizontalAdvance(words[0] + " ")
+            mark = QRectF(x + first - 3, baseline - metrics.ascent() - 1,
+                          metrics.horizontalAdvance(words[1]) + 6, metrics.height() + 2)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(self.settings["color"]))
+            painter.drawRoundedRect(mark, 3, 3)
+            painter.setPen(ink if QColor(self.settings["color"]).lightness() > 110 or not self.light else QColor("white"))
+            painter.drawText(QPointF(x, baseline), words[0] + " " + words[1])
+            painter.end()
+            return
         width = self.width()
         points = [(18 + (width - 36) * i / 24, 23 + 9 * math.sin(i / 24 * 6.2)) for i in range(25)]
         painter.setOpacity(self.settings["opacity"] / 100)
@@ -93,7 +113,7 @@ class PenPalette(QFrame):
 
         grid = QGridLayout()
         grid.setSpacing(6)
-        colors = HIGHLIGHTER_COLORS if tool == "highlighter" else PEN_COLORS
+        colors = HIGHLIGHTER_COLORS if tool in ("highlighter", "text highlight") else PEN_COLORS
         self.swatches = {}
         for number, name in enumerate(colors):
             swatch = QToolButton()
@@ -113,11 +133,19 @@ class PenPalette(QFrame):
         other.clicked.connect(self.other_colour)
         layout.addWidget(other)
 
-        self.weight = self.slider_row(layout, "Thickness", 1, 60, int(round(self.settings["thickness"])),
-                                      lambda value: self.set_value("thickness", value))
-        top = 80 if tool == "highlighter" else 100
-        self.opacity = self.slider_row(layout, "Opacity", 10, top, min(top, int(self.settings["opacity"])),
-                                       lambda value: self.set_value("opacity", value))
+        if tool == "text highlight":
+            # Only the colour matters: the highlight takes the size of the letters it marks.
+            self.weight = self.opacity = None
+            hint = localized_widget(QLabel, msg("Drag over writing to highlight it. Drag over it again to take it off."))
+            hint.setObjectName("penPaletteLabel")
+            hint.setWordWrap(True)
+            layout.addWidget(hint)
+        else:
+            self.weight = self.slider_row(layout, "Thickness", 1, 60, int(round(self.settings["thickness"])),
+                                          lambda value: self.set_value("thickness", value))
+            top = 80 if tool == "highlighter" else 100
+            self.opacity = self.slider_row(layout, "Opacity", 10, top, min(top, int(self.settings["opacity"])),
+                                           lambda value: self.set_value("opacity", value))
 
         stop = localized_widget(QPushButton, msg("Stop drawing"))
         stop.setObjectName("penStop")
