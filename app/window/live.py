@@ -387,11 +387,21 @@ class LiveMixin:
         actions = QHBoxLayout()
         actions.addStretch()
         actions.addWidget(self.make_button(msg("Cancel"),"secondary",dialog.reject))
-        start = self.make_button(msg("Start live control"),"primary",dialog.accept)
+        # Without a second screen (a laptop, a touch board) the slides simply fill this screen.
+        single = len(screens) < 2
+        solo = self.make_button(msg("Present on this screen"),"primary" if single else "secondary",
+                                lambda: (dialog.setProperty("solo",True),dialog.accept()))
+        self._present_here_button = solo
+        set_caption(solo,"setToolTip",msg("Full screen on this screen: tap right for the next slide, left for the previous; hold for the menu."))
+        actions.addWidget(solo)
+        start = self.make_button(msg("Start live control"),"secondary" if single else "primary",dialog.accept)
         actions.addWidget(start)
         layout.addLayout(actions)
         try:
-            if dialog.exec() and control.currentIndex()>=0:
+            if dialog.exec() and dialog.property("solo"):
+                screen = screens[control.currentData()] if control.currentIndex()>=0 else self.screen()
+                QTimer.singleShot(0,lambda: self.present_on_this_screen(folder,screen))
+            elif dialog.result() and control.currentIndex()>=0:
                 operator = screens[control.currentData()]
                 audience = screens[output.currentData()] if output.currentData()>=0 else None
                 self.open_project(folder,destination="live",screens=(operator,audience))
