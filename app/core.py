@@ -154,6 +154,11 @@ def transparent_brand_region(region):
         for x in range(source.width()):
             color = source.pixelColor(x, y)
             brightness = max(color.red(), color.green(), color.blue())
+            if brightness > 28:
+                # Un-mix the black matte so soft edges keep the logo's colour instead of going dark.
+                lift = 255 / max(brightness, 1)
+                color.setRgb(min(255, round(color.red() * lift)), min(255, round(color.green() * lift)),
+                             min(255, round(color.blue() * lift)))
             color.setAlpha(max(0, min(255, round((brightness - 28) * 255 / 42))))
             source.setPixelColor(x, y, color)
     return QPixmap.fromImage(source)

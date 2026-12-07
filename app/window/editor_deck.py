@@ -775,6 +775,10 @@ class EditorDeckMixin:
         path = Path(path)
         if not path.is_file():
             return False
+        if path.suffix.lower() in (".pdf", ".pptx"):
+            # A PDF or PowerPoint file opened from Windows comes in like Import does.
+            self.import_presentation([str(path)])
+            return True
         self.start_blank_slide()
         canvas = self.slide_canvas
         if not canvas.add_image(str(path)):

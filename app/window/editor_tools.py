@@ -201,11 +201,12 @@ class EditorToolsMixin:
             return pages, [], []
         return pages, notes.get("pictures", []), notes.get("split", [])
 
-    def import_presentation(self):
-        filenames, _ = QFileDialog.getOpenFileNames(self, msg("Import presentation"), "",
-                                                     "PowerPoint / Google Slides / PDF (*.pptx *.pdf);;"
-                                                     "PowerPoint / Google Slides (*.pptx);;PDF (*.pdf);;MP4 (*.mp4);;"
-                                                     "PowerPoint / Google Slides / PDF / MP4 (*.pptx *.pdf *.mp4)")
+    def import_presentation(self, filenames=None):
+        if not filenames:
+            filenames, _ = QFileDialog.getOpenFileNames(self, msg("Import presentation"), "",
+                                                         "PowerPoint / Google Slides / PDF (*.pptx *.pdf);;"
+                                                         "PowerPoint / Google Slides (*.pptx);;PDF (*.pdf);;MP4 (*.mp4);;"
+                                                         "PowerPoint / Google Slides / PDF / MP4 (*.pptx *.pdf *.mp4)")
         if not filenames:
             return
         paths = [Path(name) for name in filenames]

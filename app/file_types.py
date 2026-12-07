@@ -1,15 +1,24 @@
-"""Puts Shine Up in Windows' "Open with" list for pictures (JPEG, PNG, GIF).
+"""Puts Shine Up in Windows' "Open with" list for pictures (JPEG, PNG, GIF), PDF and PowerPoint files.
 
 Only the current user's part of the registry is touched (HKEY_CURRENT_USER\\Software\\Classes), so
 no administrator rights are needed and Windows' own default apps stay as they are: Shine Up is
-offered as a choice, it does not take the files over."""
+offered as a choice, it does not take the files over. Each kind has its own file icon (a page with
+the Shine Up mark); Windows shows it once Shine Up is chosen as the app that always opens that kind."""
 import os
 import sys
 from pathlib import Path
 
-PROG_ID = "ShineUp.Image"
-IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".gif")
 APP_NAME = "Shine Up"
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".gif")
+DOCUMENT_SUFFIXES = (".pdf", ".pptx")
+OPEN_SUFFIXES = IMAGE_SUFFIXES + DOCUMENT_SUFFIXES
+# ProgID: (description, icon file, suffixes)
+KINDS = {
+    "ShineUp.Image": ("Shine Up picture", "ShineUp-file.ico", IMAGE_SUFFIXES),
+    "ShineUp.PDF": ("PDF document", "ShineUp-pdf.ico", (".pdf",)),
+    "ShineUp.Presentation": ("PowerPoint presentation", "ShineUp-pptx.ico", (".pptx",)),
+}
+PROG_ID = "ShineUp.Image"
 
 
 def launch_command():
@@ -24,23 +33,29 @@ def launch_command():
     return f'"{python}" "{script}" "%1"'
 
 
+def asset_dir():
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "assets"
+
+
 def icon_path():
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
-    return base / "assets" / "ShineUp.ico"
+    return asset_dir() / "ShineUp.ico"
 
 
 def wanted_values():
     """Registry values (key path, value name, data) under Software\\Classes."""
     command = launch_command()
-    values = [
-        (PROG_ID, "", "Shine Up picture"),
-        (PROG_ID + r"\DefaultIcon", "", f'"{icon_path()}",0'),
-        (PROG_ID + r"\Application", "ApplicationName", APP_NAME),
-        (PROG_ID + r"\shell\open", "FriendlyAppName", APP_NAME),
-        (PROG_ID + r"\shell\open\command", "", command),
-    ]
-    for suffix in IMAGE_SUFFIXES:
-        values.append((suffix + r"\OpenWithProgids", PROG_ID, ""))
+    values = []
+    for prog_id, (description, icon, suffixes) in KINDS.items():
+        values += [
+            (prog_id, "", description),
+            (prog_id + r"\DefaultIcon", "", f'"{asset_dir() / icon}",0'),
+            (prog_id + r"\Application", "ApplicationName", APP_NAME),
+            (prog_id + r"\Application", "ApplicationIcon", f'"{icon_path()}",0'),
+            (prog_id + r"\shell\open", "FriendlyAppName", APP_NAME),
+            (prog_id + r"\shell\open\command", "", command),
+        ]
+        for suffix in suffixes:
+            values.append((suffix + r"\OpenWithProgids", prog_id, ""))
     return values
 
 
@@ -78,10 +93,10 @@ def register_open_with(winreg=None, root=r"Software\Classes"):
 
 
 def opened_files(arguments):
-    """Pictures named on the command line (Windows passes the chosen file as an argument)."""
+    """Files Shine Up can open named on the command line (Windows passes the chosen file)."""
     found = []
     for argument in arguments:
         path = Path(argument)
-        if path.suffix.lower() in IMAGE_SUFFIXES and path.is_file():
+        if path.suffix.lower() in OPEN_SUFFIXES and path.is_file():
             found.append(str(path.resolve()))
     return found
