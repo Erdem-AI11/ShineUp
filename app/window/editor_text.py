@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QColorDialog
 
 from app.core import SHAPES, msg, set_caption
 from app.graphics import resolved_text_alignment
+from app.rich_text import strip_run_key
 
 
 class EditorTextMixin:
@@ -58,6 +59,7 @@ class EditorTextMixin:
         is_text = valid and item.get("type", "text") == "text"
         self.toolbar_slot.setVisible(is_text)
         self.refresh_tool_context(item)
+        self.refresh_shape_effects()
         compact = not valid and not self.slide_canvas.selection_group and not self.slide_canvas.draw_tool
         # Nothing selected: the inspector shows the slide's settings instead of object controls.
         self.context_bar.setVisible(not compact)
@@ -230,8 +232,11 @@ class EditorTextMixin:
         item["font_weight"] = self.weight_slider.value()*100
         item["outline_width"] = self.outline_width.value()/2
         self.refresh_glyph_controls(item)
-        item["bold"] = self.property_bold.isChecked()
-        item["italic"] = self.property_italic.isChecked()
+        for key, value in (("bold", self.property_bold.isChecked()), ("italic", self.property_italic.isChecked())):
+            if bool(item.get(key, False)) != value and item.get("runs"):
+                # Turning the whole box bold (or not) overrides bold words inside it.
+                item["runs"] = strip_run_key(item["runs"], key)
+            item[key] = value
         item["underline"] = self.property_underline.isChecked()
         item["strikeout"] = self.property_strikeout.isChecked()
         item["opacity"] = self.property_opacity.value()
@@ -330,6 +335,9 @@ class EditorTextMixin:
         if color.isValid():
             self.slide_canvas.push_history()
             self.slide_canvas.items[index]["color"] = color
+            if self.slide_canvas.items[index].get("runs"):
+                # A new colour for the whole box replaces the colours of words inside it.
+                self.slide_canvas.items[index]["runs"] = strip_run_key(self.slide_canvas.items[index]["runs"], "color")
             self.update_text_color_swatch(color)
             self.slide_canvas.position_inline_editor()
             self.slide_canvas.update()

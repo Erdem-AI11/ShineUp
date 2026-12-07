@@ -218,12 +218,12 @@ class ShellMixin:
         host = self.centralWidget()
         if host is None:
             return
-        point = self.menu_button.mapTo(host, self.menu_button.rect().bottomLeft())
-        width = min(312, host.width() - 12)
-        x = max(6, min(point.x(), host.width() - width - 6))
-        y = point.y() + 2
-        height = max(1, min(self.command_panel_height(), host.height() - y - 8))
-        self.command_panel.setGeometry(x, y, width, max(1, round(height * self.menu_button.progress)))
+        # Docked to the window's left edge under the title bar, down to the bottom; slides in from the left.
+        y = self.title_strip.mapTo(host, self.title_strip.rect().bottomLeft()).y() + 1
+        width = min(320, host.width())
+        height = max(1, host.height() - y)
+        x = round(-width * (1 - self.menu_button.progress))
+        self.command_panel.setGeometry(x, y, width, height)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

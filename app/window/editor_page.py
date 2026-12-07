@@ -150,7 +150,7 @@ class EditorPageMixin:
         context_layout.insertWidget(0, self.shape_effect_button)
         self.shape_effect_button.hide()
         self.context_controls = {}
-        for field,caption in (("opacity","Opacity"),("thickness","Thickness"),("dash","Line style")):
+        for field,caption in (("opacity","Opacity"),("soft_edge","Soft edges"),("thickness","Thickness"),("dash","Line style")):
             group = QWidget()
             group.setObjectName("contextField")
             layout = QVBoxLayout(group)
@@ -163,8 +163,8 @@ class EditorPageMixin:
                     control.setItemData(control.count()-1,style,Qt.ItemDataRole.UserRole+1)
                 control.currentIndexChanged.connect(lambda _: self.change_tool_property("dash",self.context_controls["dash"][1].currentData()))
             else:
-                control.setRange(0 if field=="opacity" else 1,100)
-                control.setSuffix("%" if field=="opacity" else " px")
+                control.setRange(0 if field in ("opacity","soft_edge") else 1,100)
+                control.setSuffix("%" if field in ("opacity","soft_edge") else " px")
                 control.valueChanged.connect(lambda value,key=field: self.change_tool_property(key,value))
             layout.addWidget(control)
             self.context_controls[field] = group, control
@@ -176,6 +176,7 @@ class EditorPageMixin:
         header.addWidget(self.group_button)
         self.arrange_button.hide()
         self.group_button.hide()
+        self.build_shape_effects(context_layout)
         self.context_color.hide()
         self.preview_button = self.make_button(msg("Preview"),"secondary",self.preview_design)
         self.preview_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
@@ -197,10 +198,30 @@ class EditorPageMixin:
             entry.triggered.connect(lambda checked=False,fn=action:fn())
         self.deck_tools_button.setMenu(deck_menu)
         self.deck_tools_button.setPopupMode(QToolButton.InstantPopup)
+        # Undo / redo for the slide being designed: one tap takes back an unwanted shape or line.
+        self.undo_button = QToolButton()
+        self.redo_button = QToolButton()
+        for button,name,key,action in ((self.undo_button,"undoButton","Undo",self.undo_design),
+                                       (self.redo_button,"redoButton","Redo",self.redo_design)):
+            button.setObjectName(name)
+            button.setFixedSize(40,32)
+            button.setAutoRepeat(True)
+            button.setAutoRepeatDelay(450)
+            button.setAutoRepeatInterval(140)
+            set_caption(button,"setToolTip",msg(key))
+            set_caption(button,"setAccessibleName",msg(key))
+            button.clicked.connect(action)
+        self.history_watch = QTimer(self)
+        self.history_watch.setInterval(250)
+        self.history_watch.timeout.connect(self.refresh_history_buttons)
+        self.history_watch.start()
         actions = QHBoxLayout()
         actions.setContentsMargins(0,0,0,0)
         actions.setSpacing(6)
         actions.addStretch()
+        actions.addWidget(self.undo_button)
+        actions.addWidget(self.redo_button)
+        actions.addSpacing(4)
         actions.addWidget(self.preview_button)
         actions.addWidget(self.deck_tools_button)
         right_header_layout.addLayout(actions)
@@ -263,11 +284,22 @@ class EditorPageMixin:
                 if pens:
                     tool.setCheckable(True)
                     self.pen_buttons[kind] = tool
-                    tool.clicked.connect(lambda checked,name=kind:self.select_drawing_tool(name if checked else None))
+                    tool.clicked.connect(lambda checked,name=kind:self.tap_pen(name,checked))
                 else:
                     tool.clicked.connect(lambda _,name=kind:self.add_canvas_shape(name))
                 tool.clicked.connect(menu.close)
                 grid.addWidget(tool,n//4,n%4)
+            if pens:
+                # Saved signatures live with the pens: sign once, add it anywhere.
+                signatures = localized_widget(QPushButton,msg("My signatures"))
+                signatures.setObjectName("signaturesMenuButton")
+                signatures.setIcon(workshop_icon("signature"))
+                signatures.setIconSize(QSize(20,20))
+                signatures.setCursor(Qt.CursorShape.PointingHandCursor)
+                signatures.clicked.connect(menu.close)
+                signatures.clicked.connect(lambda: self.open_signatures())
+                self.signatures_button = signatures
+                grid.addWidget(signatures,grid.rowCount(),0,1,4)
             holder = QWidgetAction(menu)
             holder.setDefaultWidget(grid_host)
             menu.addAction(holder)
@@ -1120,6 +1152,8 @@ class EditorPageMixin:
     def style_studio_actions(self,light):
         fill,ink,edge,hover = (("#f3f4f5","#363a40","#c9cdd2","#e5e8ea") if light else
                                ("#282a2d","#e2e8f0","#494c52","#323438"))
+        if hasattr(self,"undo_button"):
+            self.style_history_buttons(light)
         self.deck_tools_button.setStyleSheet(
             f"QToolButton {{background:{fill};color:{ink};border:1px solid {edge};border-radius:6px;padding:0;font-size:16px;font-weight:700;}}"
             f" QToolButton:hover {{background:{hover};}} QToolButton::menu-indicator {{image:none;width:0;}}")
@@ -1174,6 +1208,64 @@ class EditorPageMixin:
                 motion.setEndValue(QSize(19,19))
                 button.pressed.connect(lambda m=motion:self.pulse_studio_action(m))
 
+    def history_icon(self,color,forward):
+        pix = QPixmap(48,48)
+        pix.fill(Qt.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.scale(2,2)
+        if forward:
+            painter.translate(24,0)
+            painter.scale(-1,1)
+        painter.setPen(QPen(QColor(color),2,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+        path = QPainterPath(QPointF(5,10))
+        path.lineTo(14,10)
+        path.cubicTo(18.5,10,21,12.8,21,16)
+        path.cubicTo(21,19.2,18.5,21,14,21)
+        path.lineTo(9,21)
+        painter.drawPath(path)
+        head = QPainterPath(QPointF(9,5.5))
+        head.lineTo(4.5,10)
+        head.lineTo(9,14.5)
+        painter.drawPath(head)
+        painter.end()
+        return QIcon(pix)
+
+    def style_history_buttons(self,light):
+        fill,ink,edge,hover,faint = (("#f3f4f5","#363a40","#c9cdd2","#e5e8ea","#b3b8bf") if light else
+                                     ("#282a2d","#e2e8f0","#494c52","#323438","#5d626a"))
+        for button,forward in ((self.undo_button,False),(self.redo_button,True)):
+            button.setStyleSheet(
+                f"QToolButton {{background:{fill};border:1px solid {edge};border-radius:6px;padding:0;}}"
+                f" QToolButton:hover {{background:{hover};}} QToolButton:pressed {{background:{edge};}}"
+                f" QToolButton:disabled {{background:transparent;border-color:{hover if light else edge};}}")
+            icon = QIcon()
+            icon.addPixmap(self.history_icon(ink,forward).pixmap(48,48),QIcon.Normal)
+            icon.addPixmap(self.history_icon(faint,forward).pixmap(48,48),QIcon.Disabled)
+            button.setIcon(icon)
+            button.setIconSize(QSize(20,20))
+
+    def refresh_history_buttons(self):
+        canvas = getattr(self,"slide_canvas",None)
+        if canvas is None or not hasattr(self,"undo_button"):
+            return
+        self.undo_button.setEnabled(bool(canvas.undo_stack))
+        self.redo_button.setEnabled(bool(canvas.redo_stack))
+
+    def undo_design(self):
+        canvas = self.slide_canvas
+        if canvas.stroke_points or canvas.dragging or canvas.resizing:
+            return
+        canvas.undo()
+        self.refresh_history_buttons()
+
+    def redo_design(self):
+        canvas = self.slide_canvas
+        if canvas.stroke_points or canvas.dragging or canvas.resizing:
+            return
+        canvas.redo()
+        self.refresh_history_buttons()
+
     def pulse_studio_action(self,motion):
         if self.settings.get("animations_enabled",True):
             motion.stop()
@@ -1214,6 +1306,12 @@ class EditorPageMixin:
             button.setStyleSheet(f"QToolButton {{background:transparent;border:1px solid transparent;border-radius:6px;}}"
                                  f" QToolButton:hover {{background:{hover};}}"
                                  f" QToolButton:checked {{background:{hover};border-color:#9785aa;}}")
+        if hasattr(self, "signatures_button"):
+            self.signatures_button.setIcon(workshop_icon("signature", ink))
+            self.signatures_button.setStyleSheet(
+                f"QPushButton {{background:transparent;color:{ink};border:1px solid {edge};border-radius:7px;"
+                f"min-height:34px;max-height:34px;padding:0 10px;font:600 12px 'Segoe UI';}}"
+                f" QPushButton:hover {{background:{hover};border-color:#9785aa;}}")
         self.bottom_dock.setStyleSheet(f"""
             QFrame#designerToolDock {{background:{surface};border:1px solid {edge};border-radius:10px;}}
             QToolButton#insertButton {{color:{ink};background:transparent;border:1px solid transparent;border-radius:7px;

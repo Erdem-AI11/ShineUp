@@ -234,11 +234,12 @@ class HomeMixin:
         body.setSpacing(0)
         self.home_search = self.header_search.field
         commands = [("Create presentation", self.start_blank_slide), ("All presentations", self.open_projects),
-                    ("Import PowerPoint or Google Slides", self.import_presentation),
+                    ("Import PowerPoint, Google Slides or PDF", self.import_presentation),
                     ("Launch Slide", self.open_live_control), ("Settings", self.open_settings)]
         self.chrome_options = []
         chrome_layout = self.menu_button.parentWidget().layout()
-        for key, glyph in (("Workspace options", "⋯"), ("Local profile", "♙")):
+        # Settings is already in the side rail and in "⋯", so there is no separate profile button for it.
+        for key, glyph in (("Workspace options", "⋯"),):
             button = QToolButton()
             button.setObjectName("dashboardIcon")
             button.setFixedSize(38,38)
@@ -247,19 +248,10 @@ class HomeMixin:
                 button.setText("")
                 button.setProperty("uiIcon", "more")
                 button.setIconSize(QSize(18, 18))
-            if key == "Local profile":
-                from PySide6.QtCore import QDir
-                local_name = Path(QDir.homePath()).name
-                button.setText(local_name[:1].upper() or "○")
             set_caption(button, "setToolTip", msg(key))
             set_caption(button, "setAccessibleName", msg(key))
             menu = presentation_menu(button)
-            if key == "Local profile":
-                menu.addSection(local_name)
-                entries = [("Settings", self.open_settings)]
-            else:
-                entries = commands
-            for label, callback in entries:
+            for label, callback in commands:
                 menu_caption(menu, "addAction", msg(label)).triggered.connect(callback)
             button.setMenu(menu)
             button.setPopupMode(QToolButton.InstantPopup)
@@ -322,13 +314,13 @@ class HomeMixin:
         section.addWidget(recent_title)
         section.addStretch()
         # Bringing work in from PowerPoint or Google Slides sits beside opening your own presentations.
-        import_button = self.make_button("PowerPoint / Google Slides", "homeBrowse", self.import_presentation)
+        import_button = self.make_button("PowerPoint / Google Slides / PDF", "homeBrowse", self.import_presentation)
         import_button.setObjectName("homeBrowse")
         import_button.setProperty("uiIcon", "import")
         import_button.setIconSize(QSize(16, 16))
-        set_caption(import_button, "setToolTip", msg("{0}\n{1}", msg("Import PowerPoint or Google Slides"),
+        set_caption(import_button, "setToolTip", msg("{0}\n{1}", msg("Import PowerPoint, Google Slides or PDF"),
                                                      msg("For Google Slides, choose File > Download > Microsoft PowerPoint (.pptx) first.")))
-        set_caption(import_button, "setAccessibleName", msg("Import PowerPoint or Google Slides"))
+        set_caption(import_button, "setAccessibleName", msg("Import PowerPoint, Google Slides or PDF"))
         import_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.home_import_button = import_button
         section.addWidget(import_button)
@@ -374,7 +366,7 @@ class HomeMixin:
         for label, glyph, shortcut_text, callback in (
             ("Create presentation", "✦", "Ctrl + N", self.open_create_hub),
             ("Open presentation", "▱", "Ctrl + O", self.open_projects),
-            ("Import PowerPoint or Google Slides", "⇪", "Ctrl + Shift + O", self.import_presentation),
+            ("Import PowerPoint, Google Slides or PDF", "⇪", "Ctrl + Shift + O", self.import_presentation),
             ("Search presentations", "⌕", "Ctrl + K", self.home_search.setFocus),
         ):
             action = QPushButton()

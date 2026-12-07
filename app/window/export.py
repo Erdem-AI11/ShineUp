@@ -29,8 +29,12 @@ class ExportMixin:
         pad = float(item.get("thickness", 3)) + float(item.get("outline_width", 0) or 0) + 4
         if item.get("type") == "text":
             pad = max(pad, 8)
-        rect = QRectF(item["x"], item["y"], item["w"], item["h"]).adjusted(-pad, -pad, pad, pad)
-        rect = rect.intersected(QRectF(0, 0, 960, 540))
+        rect = QRectF(item["x"], item["y"], item["w"], item["h"])
+        if item.get("type") == "shape":
+            from app.graphics import effect_reach, vector_path
+            rect = vector_path(item).boundingRect()
+            pad += effect_reach(item)
+        rect = rect.adjusted(-pad, -pad, pad, pad).intersected(QRectF(0, 0, 960, 540))
         if rect.isEmpty():
             return None, 0, 0, 0, 0
         image = QImage(max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale)),
@@ -150,6 +154,8 @@ class ExportMixin:
             from PySide6.QtGui import QPixmap
             mark = QPixmap.fromImage(tinted)
         self.window_name.setIcon(QIcon(mark))
+        if hasattr(self, "style_effects_drawer"):
+            self.style_effects_drawer()
 
     def show_export_menu(self, anchor=None):
         menu = presentation_menu(self)
@@ -157,7 +163,7 @@ class ExportMixin:
         menu_caption(menu, "addAction", msg("Export to Google Slides")).triggered.connect(lambda: self.export_presentation(True))
         menu_caption(menu, "addAction", msg("This slide as image (PNG)")).triggered.connect(self.export_slide)
         menu.addSeparator()
-        menu_caption(menu, "addAction", msg("Import PowerPoint or Google Slides")).triggered.connect(self.import_presentation)
+        menu_caption(menu, "addAction", msg("Import PowerPoint, Google Slides or PDF")).triggered.connect(self.import_presentation)
         anchor = anchor or self.export_button
         menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()) if anchor.isVisible() else QCursor.pos())
         menu.deleteLater()

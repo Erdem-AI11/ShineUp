@@ -617,24 +617,68 @@ class EditorDeckMixin:
         if not visible:
             QMessageBox.information(self,msg("Preview"),msg("All slides are skipped."))
             return
-        self.slide_canvas.motion.sync([])
-        self.slide_canvas.media_suspended = True
-        preview = DesignPreview(self,[pages[i] for i in visible],0)
-        preview.setScreen(self.screen())
-        preview.setGeometry(self.screen().geometry())
+        # Start at the slide being edited (or the next one shown).
+        start = next((n for n,i in enumerate(visible) if i >= self.design_index), 0)
+        self.run_solo_show([pages[i] for i in visible], start)
+
+    def run_solo_show(self, pages, start=0, screen=None):
+        """Full screen on one screen: tap right for the next slide, left for the previous, hold for the menu."""
+        from app.widgets.solo_show import SoloShow
+        editing = self.pages.currentWidget() is getattr(self, "create_page", None)
+        if editing:
+            self.slide_canvas.motion.sync([])
+            self.slide_canvas.media_suspended = True
+        screen = screen or self.screen()
+        show = SoloShow(self,pages,start)
+        show.setScreen(screen)
+        show.setGeometry(screen.geometry())
         enabled = [shortcut for shortcut in self.shortcuts if shortcut.isEnabled()]
+        self._solo_show = show
         try:
             for shortcut in enabled:
                 shortcut.setEnabled(False)
-            preview.setWindowState(Qt.WindowState.WindowFullScreen)
-            preview.exec()
+            show.setWindowState(Qt.WindowState.WindowFullScreen)
+            show.exec()
         finally:
+            self._solo_show = None
             for shortcut in enabled:
                 shortcut.setEnabled(True)
-            preview.deleteLater()
-            self.slide_canvas.media_suspended = False
-            self.slide_canvas.update()
-            self.slide_canvas.setFocus()
+            show.deleteLater()
+            if editing:
+                self.slide_canvas.media_suspended = False
+                self.slide_canvas.update()
+                self.slide_canvas.setFocus()
+
+    def project_show_pages(self, folder):
+        """The slides of a saved presentation, ready to show (skipped ones left out)."""
+        folder = Path(folder)
+        manifest = self._project_manifest(folder)
+        pages = []
+        for data in manifest.get("design_pages") or []:
+            page = deepcopy(data)
+            if page.get("skipped"):
+                continue
+            try:
+                self.load_motion_paths(page, folder)
+                pages.append(self.unpack_page(page))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if not pages:
+            # Older projects keep only pictures of their slides.
+            for name in manifest.get("slides", []):
+                image = folder / "slides" / Path(str(name)).name
+                if image.is_file():
+                    pages.append({"background": QColor("#000000"), "items": [
+                        {"type": "image", "path": str(image), "x": 0, "y": 0, "w": 960, "h": 540,
+                         "font": 36, "color": QColor("#ffffff"), "opacity": 100}]})
+        return pages
+
+    def present_on_this_screen(self, folder, screen=None):
+        pages = self.project_show_pages(folder)
+        if not pages:
+            QMessageBox.information(self, msg("Present on this screen"), msg("This presentation has no slides to show."))
+            return
+        self.run_solo_show(pages, 0, screen)
 
     def insert_design_page(self):
         self.slide_canvas.finish_inline_edit()
@@ -725,6 +769,29 @@ class EditorDeckMixin:
                 self.rename_workspace_tab(index)
         QTimer.singleShot(0, ask_name)
         return key
+
+    def open_picture_file(self, path):
+        """A picture opened from Windows ("Open with Shine Up"): a new presentation with it on the slide."""
+        path = Path(path)
+        if not path.is_file():
+            return False
+        if path.suffix.lower() in (".pdf", ".pptx"):
+            # A PDF or PowerPoint file opened from Windows comes in like Import does.
+            self.import_presentation([str(path)])
+            return True
+        self.start_blank_slide()
+        canvas = self.slide_canvas
+        if not canvas.add_image(str(path)):
+            return False
+        item = canvas.items[-1]
+        # As large as the slide allows, keeping its shape.
+        source = canvas.image_cache.get(str(path))
+        if source is not None and not source.isNull() and source.width() and source.height():
+            scale = min(880 / source.width(), 480 / source.height())
+            item["w"], item["h"] = round(source.width() * scale), round(source.height() * scale)
+            item["x"], item["y"] = round((960 - item["w"]) / 2), round((540 - item["h"]) / 2)
+        canvas.update()
+        return True
 
     def open_create_slide(self):
         self._active_project_view = "create"

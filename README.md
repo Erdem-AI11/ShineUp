@@ -11,16 +11,17 @@ Shine Up is a desktop presentation editor and live presentation controller built
 - Charts: column, bar, line, pie and donut
 - Presentation themes, templates and slide layouts
 - Smart alignment guides and touchpad gestures
-- Export to PowerPoint and Google Slides, and import PowerPoint files
+- Export to PowerPoint and Google Slides, and import PowerPoint and PDF files
+- Pens, a text highlighter, saved signatures, soft edges and shape effects
 - Preview slides and export a slide as a 1920 × 1080 PNG
 - Control a live presentation across one or more displays, including TVs and wireless displays
 - Use the interface in eight languages
 
 ## Releases
 
-Download `ShineUp-Setup-0.1.0-beta.1-x64.exe` from the [Beta 1 release](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-beta.1) and follow the setup steps. The installer can add a Start menu shortcut and, if selected, a desktop shortcut.
+Download `ShineUp-Setup-0.1.0-beta.2-x64.exe` from the [Beta 2 release](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-beta.2) and follow the setup steps. The installer can add a Start menu shortcut and, if selected, a desktop shortcut.
 
-Beta 1 lets you name and rename presentations right in their tabs, makes tabs easier to see and shows what is new before each update. Alpha 4 and 5 added PowerPoint and Google Slides export and import, charts, themes, smart alignment, a more flexible Live Control and a redesigned logo menu. See [CHANGELOG.md](CHANGELOG.md) for details.
+Beta 2 brings a new violet logo, PDF import as editable slides, Open with for pictures, PDF and PowerPoint files, a text highlighter, soft edges, new shapes, pens and effects, single-screen presenting and a sharper Live Control preview. Beta 1 added named presentation tabs. Alpha 4 and 5 added PowerPoint and Google Slides export and import, charts, themes, smart alignment, a more flexible Live Control and a redesigned logo menu. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 Since Alpha 3, Shine Up has **Check for updates** in the Shine Up logo menu under Help. Installed builds also check in the background at startup. Updates download after confirmation, verify the installer checksum, back up open presentation tabs, and request permission before closing the app for installation. Earlier builds need this installer once to gain the updater.
 

@@ -36,26 +36,41 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QMessageBox, QWidget
 
 from app.charts import CHART_KINDS, CHART_NAMES, draw_chart
-from app.core import LINES, PENS, SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
+from app.core import LINES, PENS, SHAPES, SQUARE_SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
 from app.graphics import (
     animated_shape,
-    append_ink_segment,
+    ink_path,
+    spline_segment,
+    simplify_ink,
+    steady_ink,
     curve_tangents,
     glyph_outline,
+    ink_pressure,
     line_nodes,
     line_path,
+    paint_shape,
+    paint_stroke,
+    paint_soft_edged,
     recolored_pixmap,
+    soft_edge_amount,
+    shape_transform,
     resolved_text_alignment,
     store_line_nodes,
     text_weight,
     vector_hit,
     vector_path,
 )
+from app.rich_text import remap_runs, run_formats
+from app.widgets.canvas_touch import CanvasTouchMixin
+from app.widgets.canvas_marking import TextMarkMixin
 from app.widgets.common import CanvasSurface, InlineTextEdit, StudioCue
 
 
-class SlideCanvas(QWidget):
+class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     def wheelEvent(self,event):
+        # A pinch (Ctrl+wheel) over the selected object resizes it.
+        if event.modifiers() & Qt.ControlModifier and not self.stroke_points and self.wheel_pinch(event):
+            return
         # Pinch zoom (Ctrl+wheel) and, once zoomed in, two-finger panning belong to the surface.
         surface = self.parentWidget()
         if isinstance(surface,CanvasSurface) and (event.modifiers() & Qt.ControlModifier or surface.zoom > 1):
@@ -65,6 +80,11 @@ class SlideCanvas(QWidget):
 
     def event(self,event):
         surface = self.parentWidget()
+        if event.type() in (QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate, QEvent.Type.TouchEnd,
+                            QEvent.Type.TouchCancel):
+            return self.touch_event(event)
+        if event.type() == QEvent.Type.NativeGesture and self.native_pinch(event):
+            return True
         if event.type() == QEvent.Type.NativeGesture and isinstance(surface,CanvasSurface):
             return surface.event(event)
         return super().event(event)
@@ -101,6 +121,7 @@ class SlideCanvas(QWidget):
         self.drag_origin = None
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setup_touch()
 
         self.background = QColor("#172B43")
         self.background_image = ""
@@ -134,9 +155,16 @@ class SlideCanvas(QWidget):
         self.placing_text = False
         self.draw_tool = None
         self.pen_settings = {key: {"color": QColor(color), "thickness": size, "opacity": opacity}
-                             for key,color,size,opacity in (("pen","#334155",3,100),("brush","#4338ca",8,100),
-                                                           ("highlighter","#ffe028",20,40),("eraser","#ffffff",14,100))}
+                             for key,color,size,opacity in (("pen","#334155",3,100),("pencil","#3b3f46",3,100),
+                                                           ("brush","#4338ca",8,100),("marker","#e5484d",10,100),
+                                                           ("calligraphy","#1f2430",9,100),("signature","#1b2f5e",3,100),
+                                                           ("highlighter","#ffe028",20,60),("text highlight","#ffe028",20,100),
+                                                           ("eraser","#ffffff",14,100))}
         self.stroke_points = []
+        self.ink_raw = []
+        self.ink_steady = []
+        self.ink_backdrop = None
+        self.ink_done = 0
         self.erasing = False
         self.eraser_recorded = False
         self.clipboard_item = None
@@ -369,7 +397,10 @@ class SlideCanvas(QWidget):
             if not recorded:
                 self.push_history()
                 recorded = True
-            item["text"] = editor.toPlainText()
+            text = editor.toPlainText()
+            if item.get("runs"):
+                item["runs"] = remap_runs(item.get("text", ""), text, item["runs"])
+            item["text"] = text
             if item.get("type")=="shape":
                 self.position_inline_editor()
                 self.update()
@@ -484,6 +515,7 @@ class SlideCanvas(QWidget):
         self.placing_text = False
         self.draw_tool = None
         self.stroke_points.clear()
+        self.ink_backdrop = None
         self.erasing = False
         was_editing = self.inline_editor is not None
         self.selected = self.hovered = -1
@@ -600,8 +632,10 @@ class SlideCanvas(QWidget):
         if shape_name not in SHAPES and shape_name not in LINES:
             return
         self.push_history()
-        if shape_name in ("circle","square"):
+        if shape_name in SQUARE_SHAPES:
             width = height
+        elif shape_name in ("moon", "lightning"):
+            width = round(height * (.55 if shape_name == "moon" else .7))
         if shape_name in LINES:
             height = 100
         item = {
@@ -798,27 +832,43 @@ class SlideCanvas(QWidget):
         return x_targets, y_targets
 
 
+    def handle_unit(self):
+        """Slide units per screen pixel, so handles keep one on-screen size at any zoom."""
+        return 960 / self.width() if self.width() > 0 else 1.0
+
     def get_resize_handles(self, item):
         if item.get("locked"):
             return {}
         if item.get("type")=="line":
             return {f"node{i}":p.toTuple() for i,p in enumerate(line_nodes(item))}
-        x, y, w, h = item["x"], item["y"], item["w"], item["h"]
-        return {
-            "nw": (x, y),
-            "n": (x + w / 2, y),
-            "ne": (x + w, y),
-            "e": (x + w, y + h / 2),
-            "se": (x + w, y + h),
-            "s": (x + w / 2, y + h),
-            "sw": (x, y + h),
-            "w": (x, y + h / 2)
-        }
+        unit = self.handle_unit()
+        box = QRectF(item["x"], item["y"], item["w"], item["h"]).normalized()
+        # Small objects keep their corner handles just outside, so the handles never cover them.
+        reach = 26 * unit
+        frame = QRectF(box)
+        if frame.width() < reach:
+            frame.adjust(-(reach - frame.width()) / 2, 0, (reach - frame.width()) / 2, 0)
+        if frame.height() < reach:
+            frame.adjust(0, -(reach - frame.height()) / 2, 0, (reach - frame.height()) / 2)
+        x, y, w, h = frame.x(), frame.y(), frame.width(), frame.height()
+        handles = {"nw": (x, y), "ne": (x + w, y), "se": (x + w, y + h), "sw": (x, y + h)}
+        # Side handles only where there is room for them between the corners.
+        if box.width() >= 44 * unit:
+            handles.update(n=(x + w / 2, y), s=(x + w / 2, y + h))
+        if box.height() >= 44 * unit:
+            handles.update(e=(x + w, y + h / 2), w=(x, y + h / 2))
+        if item.get("type") == "shape":
+            handles["rotate"] = (box.center().x(), y - 24 * unit)
+        return handles
 
     def hit_resize_handle(self, item, x, y):
+        unit = self.handle_unit()
+        turn = shape_transform(item, flips=False)
+        if turn is not None:
+            x, y = turn.inverted()[0].map(QPointF(x, y)).toTuple()
         for name, (hx, hy) in self.get_resize_handles(item).items():
             half_w, half_h = (5, 9) if name in ("e", "w") else (9, 5) if name in ("n", "s") else (7, 7)
-            if abs(x - hx) <= half_w and abs(y - hy) <= half_h:
+            if abs(x - hx) <= half_w * unit and abs(y - hy) <= half_h * unit:
                 return name
         return None
 
@@ -833,7 +883,8 @@ class SlideCanvas(QWidget):
             "n": Qt.CursorShape.SizeVerCursor,
             "s": Qt.CursorShape.SizeVerCursor,
             "e": Qt.CursorShape.SizeHorCursor,
-            "w": Qt.CursorShape.SizeHorCursor
+            "w": Qt.CursorShape.SizeHorCursor,
+            "rotate": Qt.CursorShape.PointingHandCursor,
         }
         return cursors.get(handle, Qt.CursorShape.ArrowCursor)
 
@@ -1163,6 +1214,7 @@ class SlideCanvas(QWidget):
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         layout = QTextLayout(item.get("text", "").replace("\n", "\u2028"), font)
         layout.setTextOption(option)
+        formats, outlined = [], None
         if item.get("outline_width",0)>0:
             from PySide6.QtGui import QTextCharFormat
             run = QTextLayout.FormatRange()
@@ -1171,8 +1223,13 @@ class SlideCanvas(QWidget):
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(item["color"]))
             fmt.setTextOutline(glyph_outline(item))
-            run.format = fmt
-            layout.setFormats([run])
+            run.format = outlined = fmt
+            formats.append(run)
+        if item.get("runs"):
+            # Words in their own colour or weight (from PowerPoint or PDF, kept through edits).
+            formats += run_formats(item, layout.text(), outlined)
+        if formats:
+            layout.setFormats(formats)
 
         line_spacing = float(item.get("line_spacing", 0.0))
         layout.beginLayout()
@@ -1274,49 +1331,34 @@ class SlideCanvas(QWidget):
                                               abs(x2-x1)+1, line.height()))
                     painter.setClipPath(region, Qt.IntersectClip)
 
-            if item_type == "image":
-                image_path = item.get("path", "")
-                clip = self.motion.clips.get(image_path) if self.motion else None
-                pixmap = clip.frame if clip and not clip.frame.isNull() else self.image_cache.get(image_path)
-                if pixmap is None:
-                    pixmap = QPixmap()
-                    if item.get("poster"):
-                        from PySide6.QtCore import QByteArray
-                        pixmap.loadFromData(QByteArray.fromBase64(item["poster"].encode("ascii")))
-                    else:
-                        pixmap.load(image_path)
-                    self.image_cache[image_path] = pixmap
-                if not pixmap.isNull() and item.get("image_colors"):
-                    pixmap = recolored_pixmap(pixmap,tuple(sorted(item["image_colors"].items())),pixmap.cacheKey())
-                if not pixmap.isNull():
-                    painter.setRenderHint(
-                        QPainter.RenderHint.SmoothPixmapTransform, True
-                    )
-                    if show_selection and self.dragging and self.motion and image_path not in self.motion.clips and index!=self.selected:
-                        from PySide6.QtGui import QPixmapCache
-                        size = painter.deviceTransform().mapRect(rect).size().toSize()
-                        if 0<size.width()<=4096 and 0<size.height()<=4096:
-                            key = f"slide-drag-{pixmap.cacheKey()}-{size.width()}-{size.height()}"
-                            scaled = QPixmapCache.find(key)
-                            if scaled is None:
-                                scaled = pixmap.scaled(size,Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
-                                QPixmapCache.insert(key,scaled)
-                            pixmap = scaled
-                    painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
+            if item_type in ("image", "shape") and soft_edge_amount(item) > 0:
+                # Soft edges: the picture, video or shape fades out towards its outline.
+                if item_type == "image":
+                    outline = QPainterPath()
+                    outline.addRect(rect)
+                    body = lambda target, item=item, rect=rect, index=index: self.paint_image_item(
+                        target, item, rect, index, show_selection)
+                else:
+                    outline = vector_path(item)
+                    body = lambda target, item=item: self.paint_shape_item(target, item, show_selection)
+                paint_soft_edged(painter, outline, soft_edge_amount(item), body,
+                                 (item.get("shape"), item.get("radius"), item.get("rotation"), item.get("path"),
+                                  item.get("flip_h"), item.get("flip_v"), str(item.get("points", ""))[:200]))
+
+            elif item_type == "image":
+                self.paint_image_item(painter, item, rect, index, show_selection)
 
             elif item_type == "chart":
                 draw_chart(painter, item, rect)
 
-            elif item_type in ("shape","line","stroke"):
-                path = vector_path(item)
-                if item_type == "shape":
-                    painter.fillPath(path,item["color"])
-                    if item.get("text") and not (show_selection and self.edited_item is item):
-                        caption,layout = self.shape_caption(item)
-                        painter.setClipPath(path,Qt.ClipOperation.IntersectClip)
-                        painter.setPen(caption["color"])
-                        layout.draw(painter,QPointF(caption["x"],caption["y"]))
+            elif item_type == "shape":
+                self.paint_shape_item(painter, item, show_selection)
+
+            elif item_type in ("line","stroke"):
+                if item_type == "stroke":
+                    paint_stroke(painter, item)
                 else:
+                    path = vector_path(item)
                     pen = QPen(item["color"],item.get("thickness",3),Qt.PenStyle.SolidLine,
                                Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)
                     pattern = {"Dotted":[.05,2.8],"Dashed":[4,2.8]}.get(item.get("dash"))
@@ -1332,17 +1374,11 @@ class SlideCanvas(QWidget):
             painter.restore()
 
         if show_selection and self.stroke_points and self.draw_tool in PENS:
-            settings = self.pen_settings[self.draw_tool]
-            painter.save()
-            painter.setOpacity(settings["opacity"]/100)
-            path = QPainterPath(self.ink_preview)
-            path.lineTo(*self.stroke_points[-1])
-            painter.strokePath(path,QPen(settings["color"],settings["thickness"],Qt.PenStyle.SolidLine,
-                                        Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
-            painter.restore()
+            self.draw_live_ink(painter)
 
+        unit = self.handle_unit()
         if show_selection and self.selection_group:
-            painter.setPen(QPen(QColor("#48A5FF"),1.5))
+            painter.setPen(QPen(QColor("#48A5FF"),1.5 * unit))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             for index in self.selection_group:
                 item = self.items[index]
@@ -1351,8 +1387,9 @@ class SlideCanvas(QWidget):
                 box = self.selection_bounds()
                 painter.drawRect(box)
                 painter.setBrush(QColor("white"))
+                painter.setPen(QPen(QColor("#286BC5"), 1.2 * unit))
                 for corner in (box.topLeft(),box.topRight(),box.bottomLeft(),box.bottomRight()):
-                    painter.drawEllipse(corner,5,5)
+                    painter.drawEllipse(corner,4.5 * unit,4.5 * unit)
         if show_selection and self.marquee_start is not None:
             light = getattr(self.window(),"_theme_is_light",True)
             painter.setPen(QPen(QColor("#754495" if light else "#d7a6f1"),1.5))
@@ -1361,22 +1398,37 @@ class SlideCanvas(QWidget):
         if show_selection and not self.selection_group and 0 <= self.selected < len(self.items):
             item = self.items[self.selected]
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
-            painter.setPen(QPen(QColor("#48A5FF"), 2))
+            painter.save()
+            turn = shape_transform(item, flips=False)
+            if turn is not None:
+                painter.setTransform(turn, True)
+            painter.setPen(QPen(QColor("#48A5FF"), 1.5 * unit))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             if item.get("type")!="line":
                 painter.drawRect(rect)
-            for handle_name, (hx, hy) in self.get_resize_handles(item).items():
-                painter.setPen(QPen(QColor("#286BC5"), 1.2))
+            handles = self.get_resize_handles(item)
+            if "rotate" in handles:
+                hx, hy = handles["rotate"]
+                painter.drawLine(QPointF(hx, rect.normalized().top()), QPointF(hx, hy + 5 * unit))
+            # Handles are drawn in screen pixels: 9 px dots and 5 x 13 px pills at every zoom level.
+            for handle_name, (hx, hy) in handles.items():
+                painter.setPen(QPen(QColor("#286BC5"), 1.2 * unit))
                 painter.setBrush(QColor("#FFFFFF"))
-                if handle_name in ("e", "w"):
-                    handle_rect = QRectF(hx - 4, hy - 8, 8, 16)
-                    painter.drawRoundedRect(handle_rect, 4, 4)
+                if handle_name == "rotate":
+                    painter.drawEllipse(QPointF(hx, hy), 5 * unit, 5 * unit)
+                    arc = QRectF(hx - 2.6 * unit, hy - 2.6 * unit, 5.2 * unit, 5.2 * unit)
+                    painter.setPen(QPen(QColor("#286BC5"), 1.1 * unit))
+                    painter.drawArc(arc, 30 * 16, 270 * 16)
+                elif handle_name in ("e", "w"):
+                    handle_rect = QRectF(hx - 2.5 * unit, hy - 6.5 * unit, 5 * unit, 13 * unit)
+                    painter.drawRoundedRect(handle_rect, 2.5 * unit, 2.5 * unit)
                 elif handle_name in ("n", "s"):
-                    handle_rect = QRectF(hx - 8, hy - 4, 16, 8)
-                    painter.drawRoundedRect(handle_rect, 4, 4)
+                    handle_rect = QRectF(hx - 6.5 * unit, hy - 2.5 * unit, 13 * unit, 5 * unit)
+                    painter.drawRoundedRect(handle_rect, 2.5 * unit, 2.5 * unit)
                 else:
-                    handle_rect = QRectF(hx - 6, hy - 6, 12, 12)
+                    handle_rect = QRectF(hx - 4.5 * unit, hy - 4.5 * unit, 9 * unit, 9 * unit)
                     painter.drawEllipse(handle_rect)
+            painter.restore()
 
         if show_selection:
             if self.near_inner_guide():
@@ -1405,6 +1457,62 @@ class SlideCanvas(QWidget):
                 else:
                     painter.drawLine(QPointF(lo, coordinate), QPointF(hi, coordinate))
         painter.restore()
+
+    def paint_shape_item(self, painter, item, show_selection):
+        path = paint_shape(painter, item)
+        if item.get("text") and not (show_selection and self.edited_item is item):
+            caption,layout = self.shape_caption(item)
+            painter.save()
+            painter.setClipPath(path,Qt.ClipOperation.IntersectClip)
+            # Text turns with the shape but is never mirrored.
+            turn = shape_transform(item, flips=False)
+            if turn is not None:
+                painter.setTransform(turn, True)
+            painter.setPen(caption["color"])
+            layout.draw(painter,QPointF(caption["x"],caption["y"]))
+            painter.restore()
+
+    def paint_image_item(self, painter, item, rect, index, show_selection):
+        image_path = item.get("path", "")
+        clip = self.motion.clips.get(image_path) if self.motion else None
+        pixmap = clip.frame if clip and not clip.frame.isNull() else self.image_cache.get(image_path)
+        if pixmap is None:
+            pixmap = QPixmap()
+            if item.get("poster"):
+                from PySide6.QtCore import QByteArray
+                pixmap.loadFromData(QByteArray.fromBase64(item["poster"].encode("ascii")))
+            else:
+                pixmap.load(image_path)
+            self.image_cache[image_path] = pixmap
+        if not pixmap.isNull() and item.get("image_colors"):
+            pixmap = recolored_pixmap(pixmap,tuple(sorted(item["image_colors"].items())),pixmap.cacheKey())
+        if not pixmap.isNull():
+            painter.setRenderHint(
+                QPainter.RenderHint.SmoothPixmapTransform, True
+            )
+            from PySide6.QtGui import QPixmapCache
+            size = painter.deviceTransform().mapRect(rect).size().toSize()
+            device = painter.device()
+            if device is not None and hasattr(device, "devicePixelRatioF"):
+                ratio = max(1.0, device.devicePixelRatioF())
+                size = QSize(round(size.width()*ratio), round(size.height()*ratio))
+            moving = show_selection and self.dragging and self.motion and image_path not in self.motion.clips and index!=self.selected
+            # A big photo shown small: drawing it straight leaves jagged, flickering edges. A copy
+            # shrunk once with proper averaging keeps lines and outlines smooth.
+            turned = painter.worldTransform().m12() or painter.worldTransform().m21()
+            shrunk = (not clip and not turned
+                      and size.width() < pixmap.width()*.8 and size.height() < pixmap.height()*.8)
+            if shrunk and QPixmapCache.cacheLimit() < 98304:
+                QPixmapCache.setCacheLimit(98304)  # KB: room for the shrunk copies of a slide's photos
+            if moving or shrunk:
+                if 0<size.width()<=4096 and 0<size.height()<=4096:
+                    key = f"slide-drag-{pixmap.cacheKey()}-{size.width()}-{size.height()}"
+                    scaled = QPixmapCache.find(key)
+                    if scaled is None:
+                        scaled = pixmap.scaled(size,Qt.IgnoreAspectRatio,Qt.SmoothTransformation)
+                        QPixmapCache.insert(key,scaled)
+                    pixmap = scaled
+            painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
 
     def editor_media_frame(self):
         for item in self.items:
@@ -1440,12 +1548,83 @@ class SlideCanvas(QWidget):
             self.entry_reveal.stop()
             self.update()
 
+    def draw_live_ink(self, painter):
+        """The line being drawn right now, in slide units."""
+        settings = self.pen_settings[self.draw_tool]
+        painter.save()
+        painter.setOpacity(settings["opacity"]/100)
+        if self.draw_tool in ("pen", "brush", "highlighter"):
+            path = QPainterPath(self.ink_preview)
+            done = self.ink_done
+            path.addPath(ink_path(self.stroke_points[max(0, done):]))
+            if self.draw_tool == "highlighter":
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+            painter.strokePath(path,QPen(settings["color"],settings["thickness"],Qt.PenStyle.SolidLine,
+                                        Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+        else:
+            paint_stroke(painter, {"type": "stroke", "tool": self.draw_tool, "smooth": True,
+                                   "x": 0, "y": 0, "w": 1, "h": 1, "points": self.stroke_points, **settings})
+        painter.restore()
+
+    def ink_spacing(self):
+        """About a screen pixel and a bit in slide units: closer pointer samples are only jitter."""
+        return 1.2 * 960 / max(1, self.width())
+
+    def start_ink(self, x, y):
+        self.ink_backdrop = None
+        if self.entry_reveal.state() != QVariantAnimation.State.Running:
+            # Everything under the pen stays put while drawing: paint it once, then only the new line.
+            self.ink_backdrop = self.grab()
+        self.ink_raw = [(x, y)]
+        self.ink_steady = [(x, y)]
+        self.ink_done = 0
+        self.stroke_points = [(x, y)]
+        self.ink_preview = QPainterPath(QPointF(x, y))
+
+    def add_ink(self, x, y):
+        """A new pointer sample: evens it out (two passes of a 1-2-1 average, as steady_ink does) and
+        grows the finished part of the curve, so each move only adds one short span."""
+        raw = self.ink_raw
+        last = raw[-1]
+        if math.hypot(x - last[0], y - last[1]) < self.ink_spacing():
+            self.stroke_points = self.ink_steady + raw[len(self.ink_steady):-1] + [(x, y)]
+            return
+        raw.append((x, y))
+        count = len(raw)
+
+        def first(index):
+            if index == 0 or index == count - 1:
+                return raw[index]
+            a, b, c = raw[index - 1], raw[index], raw[index + 1]
+            return ((a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4)
+
+        steady = self.ink_steady
+        while len(steady) <= count - 3:
+            index = len(steady)
+            a, b, c = first(index - 1), first(index), first(index + 1)
+            steady.append(((a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4))
+        # A span is final once the point after it is known.
+        while self.ink_done + 2 < len(steady):
+            index = self.ink_done
+            spline_segment(self.ink_preview, steady[max(0, index - 1)], steady[index], steady[index + 1],
+                           steady[index + 2])
+            self.ink_done += 1
+        self.stroke_points = steady + raw[len(steady):]
+
     def paintEvent(self, event):
         if self.motion and not getattr(self,"media_suspended",False):
             self.motion.sync(self.items)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        backdrop = self.ink_backdrop
+        if (self.stroke_points and self.draw_tool in PENS and backdrop is not None
+                and backdrop.deviceIndependentSize().toSize() == self.size()):
+            painter.drawPixmap(0, 0, backdrop)
+            painter.scale(self.width() / 960, self.height() / 540)
+            self.draw_live_ink(painter)
+            painter.end()
+            return
 
         painter.scale(
             self.width() / 960,
@@ -1489,15 +1668,21 @@ class SlideCanvas(QWidget):
 
     def draw_resize_indicator(self,painter,item):
         percent = round(100*self.resize_measure(item)/max(.001,self.resize_reference))
-        self.draw_badge(painter, f"{percent}%")
+        # Beside the handle being dragged, where the eyes already are.
+        self.draw_badge(painter, f"{percent}%", getattr(self, "pointer_at", None))
 
-    def draw_badge(self,painter,label):
+    def draw_badge(self,painter,label,near=None):
         font = painter.font()
         font.setPixelSize(15)
         font.setBold(True)
         painter.setFont(font)
         width = painter.fontMetrics().horizontalAdvance(label)+20
         badge = QRectF(self.width()-width-8,8,width,28)
+        if near is not None:
+            # Down and to the right of the pointer, flipped to the other side near the canvas edge.
+            x = near.x() + 18 if near.x() + 18 + width <= self.width() - 4 else near.x() - 18 - width
+            y = near.y() + 16 if near.y() + 16 + 28 <= self.height() - 4 else near.y() - 16 - 28
+            badge = QRectF(max(4.0, x), max(4.0, y), width, 28)
         backdrop = self.background
         if self.background_image and not self._background_sample.isNull():
             sample = self._background_sample
@@ -1779,13 +1964,16 @@ class SlideCanvas(QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             return
         if self.draw_tool:
+            if self.draw_tool == "text highlight":
+                # Drag over writing like a marker: the letters passed over get a highlight.
+                self.start_text_mark(x,y)
+                return
             if self.draw_tool == "eraser":
                 self.erasing = True
                 self.eraser_recorded = False
                 self.erase_at(x,y)
             else:
-                self.stroke_points = [(x,y)]
-                self.ink_preview = QPainterPath(QPointF(x,y))
+                self.start_ink(x,y)
             return
 
         hit = self.item_at_point(x,y)
@@ -1796,7 +1984,7 @@ class SlideCanvas(QWidget):
             box = self.selection_bounds()
             for corner,anchor in ((box.topLeft(),box.bottomRight()),(box.bottomLeft(),box.topRight()),
                                   (box.topRight(),box.bottomLeft()),(box.bottomRight(),box.topLeft())):
-                if (corner-QPointF(x,y)).manhattanLength()<12:
+                if (corner-QPointF(x,y)).manhattanLength()<12*self.handle_unit():
                     self.push_history()
                     self.group_resize = anchor,corner-anchor,[(self.items[i],dict(self.items[i])) for i in self.selection_group]
                     return
@@ -1920,6 +2108,7 @@ class SlideCanvas(QWidget):
         StudioCue.play(self,"save",area.intersected(self.rect()))
 
     def mouseMoveEvent(self, event):
+        self.pointer_at = event.position()
         if (self.transfer or (self.dragging and self.selected>=0 and not self.items[self.selected].get("group")
                               and self.items[self.selected].get("type")=="text")) and self.track_slide_hover(event):
             return
@@ -1971,9 +2160,11 @@ class SlideCanvas(QWidget):
                 item["_auto_base_x"] = item["x"]
             self.update()
             return
+        if self.text_mark is not None:
+            self.update_text_mark(x,y)
+            return
         if self.stroke_points:
-            append_ink_segment(self.ink_preview,QPointF(*self.stroke_points[-1]),QPointF(x,y))
-            self.stroke_points.append((x,y))
+            self.add_ink(x,y)
             self.update()
             return
         if self.erasing:
@@ -2055,15 +2246,41 @@ class SlideCanvas(QWidget):
                 self.update()
                 self.selectionChanged.emit(self.selected)
                 return
-            geometry = self.calculate_resized_geometry(
-                self.resize_start,
-                self.active_handle,
-                x, y,
-                self.resize_mouse_start
-            )
-            nx, ny, nw, nh, nf, resize_guides = self.snap_resized_geometry(
-                self.resize_start, self.active_handle, geometry
-            )
+            sx, sy, sw, sh = self.resize_start[:4]
+            start_centre = QPointF(sx + sw / 2, sy + sh / 2)
+            if self.active_handle == "rotate":
+                angle = math.degrees(math.atan2(y - start_centre.y(), x - start_centre.x())) + 90
+                if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                    angle = round(angle / 15) * 15
+                else:
+                    nearest = round(angle / 90) * 90
+                    if abs(angle - nearest) < 3:
+                        angle = nearest
+                angle = (angle + 180) % 360 - 180
+                item["rotation"] = 0 if abs(angle) < 0.05 else round(angle, 1)
+                self.update()
+                self.selectionChanged.emit(self.selected)
+                return
+            angle = float(item.get("rotation", 0) or 0) if item.get("type") == "shape" else 0
+            if angle:
+                # Resize in the shape's own frame, then keep the opposite side where it was on the slide.
+                back = QTransform().translate(start_centre.x(), start_centre.y()).rotate(-angle).translate(
+                    -start_centre.x(), -start_centre.y())
+                local = back.map(QPointF(x, y))
+                local_start = back.map(QPointF(*self.resize_mouse_start))
+                nx, ny, nw, nh, nf = self.calculate_resized_geometry(
+                    self.resize_start, self.active_handle, local.x(), local.y(), local_start.toTuple())
+                resize_guides = []
+            else:
+                geometry = self.calculate_resized_geometry(
+                    self.resize_start,
+                    self.active_handle,
+                    x, y,
+                    self.resize_mouse_start
+                )
+                nx, ny, nw, nh, nf, resize_guides = self.snap_resized_geometry(
+                    self.resize_start, self.active_handle, geometry
+                )
 
             if item.get("shape") in ("square","circle"):
                 side = nh if self.active_handle in ("n","s") else nw
@@ -2072,6 +2289,15 @@ class SlideCanvas(QWidget):
                 if "w" in self.active_handle:
                     nx = self.resize_start[0] + self.resize_start[2] - side
                 nw = nh = side
+            if angle:
+                fx = 1 if "w" in self.active_handle else 0 if "e" in self.active_handle else 0.5
+                fy = 1 if "n" in self.active_handle else 0 if "s" in self.active_handle else 0.5
+                def placed(left, top, width, height):
+                    centre = QPointF(left + width / 2, top + height / 2)
+                    turn = QTransform().translate(centre.x(), centre.y()).rotate(angle).translate(-centre.x(), -centre.y())
+                    return turn.map(QPointF(left + fx * width, top + fy * height))
+                shift = placed(sx, sy, sw, sh) - placed(nx, ny, nw, nh)
+                nx, ny = nx + shift.x(), ny + shift.y()
             item["x"] = nx
             item["y"] = ny
             item["w"] = nw
@@ -2145,22 +2371,33 @@ class SlideCanvas(QWidget):
             self.guides.clear()
             self.selectionChanged.emit(self.selected)
             return
+        if event.button()==Qt.MouseButton.LeftButton and self.text_mark is not None:
+            self.finish_text_mark()
+            return
         if event.button()==Qt.MouseButton.LeftButton and self.erasing:
             self.erasing = False
             return
         if event.button()==Qt.MouseButton.LeftButton and self.stroke_points:
-            points, self.stroke_points = self.stroke_points, []
-            points.append(self.scene_position(event.position()))
+            self.stroke_points = []
+            self.ink_backdrop = None
+            points = steady_ink(self.ink_raw + [self.scene_position(event.position())], self.ink_spacing())
+            if self.draw_tool != "signature":
+                # The signature pen reads pressure from point spacing, so its points stay as drawn.
+                points = simplify_ink(points, .6 * self.ink_spacing())
             if all(p==points[0] for p in points):
                 points.append((points[0][0]+.01,points[0][1]+.01))
             xs,ys = zip(*points)
             x,y = min(xs),min(ys)
             w,h = max(1,max(xs)-x),max(1,max(ys)-y)
             self.push_history()
-            self.items.append({"type":"stroke","tool":self.draw_tool,"font":36,"smooth":True,
-                               "x":x,"y":y,"w":w,"h":h,
-                               "points":[((px-x)/w,(py-y)/h) for px,py in points],
-                               **self.pen_settings[self.draw_tool]})
+            stroke = {"type":"stroke","tool":self.draw_tool,"font":36,"smooth":True,
+                      "x":x,"y":y,"w":w,"h":h,
+                      "points":[((px-x)/w,(py-y)/h) for px,py in points],
+                      **self.pen_settings[self.draw_tool]}
+            if self.draw_tool == "signature":
+                # Pressure comes from drawing speed, so it is kept: resizing must not change it.
+                stroke["pressure"] = [ink_pressure(points)]
+            self.items.append(stroke)
             self.selectionChanged.emit(-1)
             self.update()
             return

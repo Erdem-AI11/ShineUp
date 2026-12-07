@@ -30,7 +30,7 @@ from app.core import (
     presentation_menu,
     set_caption,
 )
-from app.graphics import artwork_palette, motion_item
+from app.graphics import artwork_palette, motion_item, vector_path
 from app.widgets.common import StudioCue
 
 
@@ -160,16 +160,73 @@ class EditorToolsMixin:
             QMessageBox.warning(self, msg('Add image'), msg('This image could not be opened.'))
         self.refresh_layer_list()
 
-    def import_presentation(self):
-        filenames, _ = QFileDialog.getOpenFileNames(self, msg("Import presentation"), "",
-                                                     "PowerPoint / Google Slides (*.pptx);;MP4 (*.mp4);;"
-                                                     "PowerPoint / Google Slides / MP4 (*.pptx *.mp4)")
+    def ask_pdf_mode(self, path):
+        """Editable layers (text, boxes and pictures apart) or each page as one picture."""
+        box = QMessageBox(self)
+        box.setWindowTitle(str(msg("Import PDF")))
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText(str(msg("How should the pages of {0} come in?", path.name)))
+        box.setInformativeText(str(msg("Editable: text, boxes and pictures become separate layers you can change. "
+                                       "Pictures: every page stays exactly as printed.")))
+        editable = box.addButton(str(msg("Editable layers")), QMessageBox.ButtonRole.AcceptRole)
+        pictures = box.addButton(str(msg("Pages as pictures")), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(editable)
+        box.exec()
+        return "layers" if box.clickedButton() is editable else "pictures" if box.clickedButton() is pictures else None
+
+    def read_pdf_pages(self, path):
+        from PySide6.QtWidgets import QApplication, QProgressDialog
+        from shine_pdf import read_pdf
+        mode = self.ask_pdf_mode(path)
+        if mode is None:
+            return None, [], []
+        progress = QProgressDialog(str(msg("Reading {0}…", path.name)), str(msg("Cancel")), 0, 0, self)
+        progress.setWindowTitle(str(msg("Import PDF")))
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(400)
+
+        def step(done, total):
+            progress.setMaximum(total)
+            progress.setValue(done)
+            progress.setLabelText(str(msg("Page {0} of {1}", done, total)))
+            QApplication.processEvents()
+            return not progress.wasCanceled()
+
+        try:
+            pages, notes = read_pdf(str(path), step, pictures_only=mode == "pictures")
+        finally:
+            progress.close()
+        if mode != "layers":
+            return pages, [], []
+        return pages, notes.get("pictures", []), notes.get("split", [])
+
+    def import_presentation(self, filenames=None):
+        if not filenames:
+            filenames, _ = QFileDialog.getOpenFileNames(self, msg("Import presentation"), "",
+                                                         "PowerPoint / Google Slides / PDF (*.pptx *.pdf);;"
+                                                         "PowerPoint / Google Slides (*.pptx);;PDF (*.pdf);;MP4 (*.mp4);;"
+                                                         "PowerPoint / Google Slides / PDF / MP4 (*.pptx *.pdf *.mp4)")
         if not filenames:
             return
         paths = [Path(name) for name in filenames]
         warnings = []
         try:
-            if len(paths) == 1 and paths[0].suffix.lower() == ".pptx":
+            if len(paths) == 1 and paths[0].suffix.lower() == ".pdf":
+                pages, pictured, split = self.read_pdf_pages(paths[0])
+                if pages is None:
+                    return
+                lines = []
+                if split:
+                    lines.append(str(msg("These pages are only pictures in the PDF. Their boxes and parts were "
+                                         "cut apart so you can move or delete them; their writing stays a picture "
+                                         "and cannot be retyped:")) + " " + ", ".join(split))
+                if pictured:
+                    lines.append(str(msg("These pages came in as pictures because they could not be taken apart:"))
+                                 + " " + ", ".join(pictured))
+                if lines:
+                    QMessageBox.information(self, msg("Import PDF"), "\n\n".join(lines))
+            elif len(paths) == 1 and paths[0].suffix.lower() == ".pptx":
                 from shine_import import read_presentation
                 pages, warnings = read_presentation(str(paths[0]))
             elif all(p.suffix.lower() == ".mp4" for p in paths):
@@ -180,7 +237,7 @@ class EditorToolsMixin:
                          fit_video=True,video_autoplay=True,x=0,y=0,w=960,h=540,
                          opacity=100,font=36,color=QColor("white"))]) for p in paths]
             else:
-                raise ValueError(msg("Choose one PPTX or one or more MP4 files."))
+                raise ValueError(msg("Choose one PPTX or PDF, or one or more MP4 files."))
             if not pages:
                 raise ValueError(msg("No slides"))
             key = self.create_scratch_tab(dict(design_pages=pages, canvas_items=pages[0]["items"],
@@ -418,7 +475,7 @@ class EditorToolsMixin:
             self.context_color.setToolTip(target["color"].name().upper())
         for field,(group,control) in self.context_controls.items():
             show = {"opacity":bool(ink or kind in ("image","chart")), "thickness":bool(pen or kind in ("line","stroke")),
-                    "dash":kind=="line"}[field]
+                    "dash":kind=="line", "soft_edge":not pen and kind in ("image","shape")}[field]
             group.setVisible(show)
             if show:
                 blocked = control.blockSignals(True)
@@ -427,7 +484,7 @@ class EditorToolsMixin:
                 else:
                     if field=="opacity":
                         control.setMaximum(80 if pen=="highlighter" or target.get("tool")=="highlighter" else 100)
-                    control.setValue(target.get(field,100 if field=="opacity" else 4))
+                    control.setValue(target.get(field,{"opacity":100,"soft_edge":0}.get(field,4)))
                 control.blockSignals(blocked)
 
     def add_canvas_shape(self, shape_name):
@@ -484,13 +541,15 @@ class EditorToolsMixin:
         layers = self.layer_list
         layers.blockSignals(True)
         layers.clear()
+        layers.setIconSize(QSize(74, 30))
         for index,kind,label in self.layer_rows():
-            lock = "🔒 " if self.slide_canvas.layer_locked(index) else ""
-            row = QListWidgetItem(f"{lock}{kind}   {label}")
+            row = QListWidgetItem(self.layer_row_text(index, label))
             set_caption(row, 'setToolTip', label)
             hidden = self.slide_canvas.items[index].get("hidden",False)
-            row.setIcon(self.eye_icon(hidden))
+            key = self.layer_thumbnail_key(index)
+            row.setIcon(self.layer_icon(index, hidden, key))
             row.setData(Qt.ItemDataRole.UserRole+1,hidden)
+            row.setData(Qt.ItemDataRole.UserRole+2,key)
             row.setData(Qt.ItemDataRole.UserRole, index)
             row.setFlags(row.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
             layers.addItem(row)
@@ -505,6 +564,117 @@ class EditorToolsMixin:
         if row:
             layers.scrollToItem(row)
             StudioCue.play(layers.viewport(),"lock",layers.visualItemRect(row))
+
+    def layer_row_text(self, index, label):
+        lock = "🔒 " if self.slide_canvas.layer_locked(index) else ""
+        return f"{lock}{label}"
+
+    def layer_thumbnail_key(self, index):
+        """What the layer preview depends on: the objects, relative to their own box, and the slide."""
+        canvas = self.slide_canvas
+        members = [canvas.items[i] for i in canvas.layer_members(index) if 0 <= i < len(canvas.items)]
+        if not members:
+            return ""
+        left = min(min(o["x"], o["x"] + o["w"]) for o in members)
+        top = min(min(o["y"], o["y"] + o["h"]) for o in members)
+        parts = []
+        for obj in members:
+            fields = {k: (v.name(QColor.NameFormat.HexArgb) if isinstance(v, QColor) else v)
+                      for k, v in obj.items() if not k.startswith("_") and k not in ("hidden", "locked", "poster")}
+            fields["x"], fields["y"] = round(obj["x"] - left, 1), round(obj["y"] - top, 1)
+            if obj.get("poster"):
+                fields["poster"] = len(obj["poster"])
+            parts.append(repr(sorted(fields.items(), key=lambda pair: pair[0])))
+        background = canvas.background.name() if isinstance(canvas.background, QColor) else str(canvas.background)
+        return background + str(len(canvas.background_image or "")) + "|".join(parts)
+
+    def layer_thumbnail(self, index, key):
+        """A small preview of a layer's object on the slide's own background."""
+        cache = self.__dict__.setdefault("_layer_thumb_cache", {})
+        if key in cache:
+            return cache[key]
+        canvas = self.slide_canvas
+        members = [canvas.items[i] for i in canvas.layer_members(index) if 0 <= i < len(canvas.items)]
+        width, height = 44, 28
+        ratio = max(1.0, self.devicePixelRatioF())
+        image = QImage(round(width * ratio), round(height * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(ratio)
+        image.fill(Qt.GlobalColor.transparent)
+        if members:
+            box = QRectF()
+            for obj in members:
+                rect = (vector_path(obj).boundingRect() if obj.get("type") == "shape"
+                        else QRectF(obj["x"], obj["y"], obj["w"], obj["h"]).normalized())
+                if obj.get("type") in ("line", "stroke"):
+                    pad = float(obj.get("thickness", 4))
+                    rect.adjust(-pad, -pad, pad, pad)
+                box = rect if box.isNull() else box.united(rect)
+            side = max(box.width(), box.height(), 1.0)
+            box.adjust(-side * 0.08, -side * 0.08, side * 0.08, side * 0.08)
+            only = members[0] if len(members) == 1 else None
+            if only and only.get("type", "text") == "text" and only.get("text", "").strip():
+                # Text reads better large: show the start of its first line, not the whole box shrunk down.
+                try:
+                    line = canvas.text_layout(only).lineAt(0)
+                    natural = line.naturalTextRect()
+                    tall = max(8.0, line.height() * 1.45)
+                    left = only["x"] + natural.left() - tall * 0.12
+                    top = only["y"] + line.y() + line.height() / 2 - tall / 2
+                    box = QRectF(left, top, tall * width / height, tall)
+                except Exception:
+                    pass
+            visible = box.intersected(QRectF(0, 0, 960, 540))
+            if visible.width() > 1 and visible.height() > 1:
+                box = visible
+            renderer = self.page_renderer
+            saved = renderer.items, renderer.background, renderer.background_image
+            renderer.items = [{k: v for k, v in obj.items() if k != "hidden"} for obj in members]
+            renderer.background, renderer.background_image = canvas.background, canvas.background_image
+            painter = QPainter(image)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.fillRect(QRectF(0, 0, width, height), canvas.background)
+            scale = min(width / max(box.width(), 1.0), height / max(box.height(), 1.0))
+            painter.translate((width - box.width() * scale) / 2, (height - box.height() * scale) / 2)
+            painter.scale(scale, scale)
+            painter.translate(-box.x(), -box.y())
+            try:
+                renderer.draw_scene(painter, False)
+            finally:
+                painter.end()
+                renderer.items, renderer.background, renderer.background_image = saved
+        # Rounded tile with a hairline edge.
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 5, 5)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+        painter.fillPath(shape, QColor("black"))
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        painter.setPen(QPen(QColor(128, 128, 136, 150), 1))
+        painter.drawPath(shape)
+        painter.end()
+        if len(cache) > 400:
+            cache.clear()
+        cache[key] = image
+        return image
+
+    def layer_icon(self, index, hidden, key=None):
+        """Eye toggle on the left, then the object's preview."""
+        key = self.layer_thumbnail_key(index) if key is None else key
+        ratio = max(1.0, self.devicePixelRatioF())
+        pixmap = QPixmap(round(74 * ratio), round(30 * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.drawPixmap(0, 5, self.eye_icon(hidden).pixmap(22, 20))
+        if hidden:
+            painter.setOpacity(0.35)
+        painter.drawImage(QRectF(28, 1, 44, 28), self.layer_thumbnail(index, key))
+        painter.end()
+        return QIcon(pixmap)
 
     def layer_rows(self):
         labels = list(self._layer_labels())
@@ -534,7 +704,7 @@ class EditorToolsMixin:
     def sync_layer_selection(self, index):
         if not hasattr(self, "layer_list"):
             return
-        expected = [(idx,("🔒 " if self.slide_canvas.layer_locked(idx) else "")+f"{kind}   {label}") for idx,kind,label in self.layer_rows()]
+        expected = [(idx,self.layer_row_text(idx,label)) for idx,kind,label in self.layer_rows()]
         if [(self.layer_list.item(i).data(Qt.ItemDataRole.UserRole),self.layer_list.item(i).text()) for i in range(self.layer_list.count())]!=expected:
             self.refresh_layer_list()
         self.layer_list.blockSignals(True)
@@ -543,9 +713,11 @@ class EditorToolsMixin:
             item = self.layer_list.item(row)
             layer_index = item.data(Qt.ItemDataRole.UserRole)
             hidden = self.slide_canvas.items[layer_index].get("hidden",False)
-            if item.data(Qt.ItemDataRole.UserRole+1)!=hidden:
-                item.setIcon(self.eye_icon(hidden))
+            key = self.layer_thumbnail_key(layer_index)
+            if item.data(Qt.ItemDataRole.UserRole+1)!=hidden or item.data(Qt.ItemDataRole.UserRole+2)!=key:
+                item.setIcon(self.layer_icon(layer_index, hidden, key))
                 item.setData(Qt.ItemDataRole.UserRole+1,hidden)
+                item.setData(Qt.ItemDataRole.UserRole+2,key)
             if layer_index == index:
                 found_row = row
         self.layer_list.setCurrentRow(found_row)

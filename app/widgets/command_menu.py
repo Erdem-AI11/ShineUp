@@ -40,13 +40,26 @@ def _ratio(widget):
     return max(1.0, widget.devicePixelRatioF())
 
 
+def drawer_path(rect, radius):
+    """A panel docked to the window's left edge: square on the left, rounded on the right."""
+    radius = min(radius, rect.width() / 2, rect.height() / 2)
+    path = QPainterPath()
+    path.moveTo(rect.left(), rect.top())
+    path.lineTo(rect.right() - radius, rect.top())
+    path.arcTo(QRectF(rect.right() - 2 * radius, rect.top(), 2 * radius, 2 * radius), 90, -90)
+    path.lineTo(rect.right(), rect.bottom() - radius)
+    path.arcTo(QRectF(rect.right() - 2 * radius, rect.bottom() - 2 * radius, 2 * radius, 2 * radius), 0, -90)
+    path.lineTo(rect.left(), rect.bottom())
+    path.closeSubpath()
+    return path
+
+
 class CommandMenuPanel(QFrame):
-    """The floating card itself: a solid surface with a hairline edge and round corners."""
+    """The menu surface: docked to the window's left edge, running down to the bottom."""
 
     def resizeEvent(self, event):
         from PySide6.QtGui import QRegion
-        outline = QPainterPath()
-        outline.addRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
+        outline = drawer_path(QRectF(self.rect()), RADIUS)
         self.setMask(QRegion(outline.toFillPolygon().toPolygon()))
         super().resizeEvent(event)
 
@@ -54,10 +67,14 @@ class CommandMenuPanel(QFrame):
         colors = menu_palette(self)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        bounds = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        painter.setPen(QPen(QColor(colors["edge"]), 1))
+        bounds = QRectF(self.rect()).adjusted(-1, 0.5, -0.5, -0.5)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(colors["panel"]))
-        painter.drawRoundedRect(bounds, RADIUS, RADIUS)
+        painter.drawPath(drawer_path(bounds, RADIUS))
+        # Hairline only where the panel meets the page: top, right and bottom.
+        painter.setPen(QPen(QColor(colors["edge"]), 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(drawer_path(bounds, RADIUS))
 
 
 class MenuHeader(QWidget):

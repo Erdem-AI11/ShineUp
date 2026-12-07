@@ -1,0 +1,293 @@
+"""Presenting on a single screen (a laptop, a touch board): the slide fills the screen, a tap on the
+right half moves on, a tap on the left half goes back, and holding (or right-clicking) opens a menu."""
+import time
+
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QMenu
+
+from app.core import msg
+from app.widgets.panels import DesignPreview
+
+HOLD_MS = 550          # press and hold this long for the menu
+TAP_SLOP = 14          # a tap may wander this far
+SWIPE = 90             # a sideways drag this long turns the page
+HINT_MS = 2600         # guides fade after this long without input
+
+
+class SoloShow(DesignPreview):
+    def __init__(self, editor, pages, start=0):
+        self.screen_mode = ""          # "", "black" or "white"
+        self.at_end = False
+        self._press = None
+        self._held = False
+        self._menu_closed = 0.0
+        super().__init__(editor, pages, max(0, min(start, len(pages) - 1)))
+        self.setObjectName("soloShow")
+        self.setMouseTracking(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
+        self.hold_timer = QTimer(self)
+        self.hold_timer.setSingleShot(True)
+        self.hold_timer.setInterval(HOLD_MS)
+        self.hold_timer.timeout.connect(self.held_down)
+        self.hint_level = 1.0
+        self.hint_fade = QVariantAnimation(self)
+        self.hint_fade.setDuration(650)
+        self.hint_fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.hint_fade.valueChanged.connect(self._set_hint)
+        self.hint_idle = QTimer(self)
+        self.hint_idle.setSingleShot(True)
+        self.hint_idle.setInterval(HINT_MS)
+        self.hint_idle.timeout.connect(lambda: self.fade_hint(0.0))
+        self.flash_side = 0             # -1 left, 1 right: brief glow on the tapped half
+        self.flash = QVariantAnimation(self)
+        self.flash.setDuration(380)
+        self.flash.setStartValue(1.0)
+        self.flash.setEndValue(0.0)
+        self.flash.valueChanged.connect(lambda _: self.update())
+        self.hint_idle.start()
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    # ----- guides ------------------------------------------------------------------------
+    def _set_hint(self, value):
+        self.hint_level = float(value)
+        self.update()
+
+    def fade_hint(self, target):
+        if abs(self.hint_level - target) < .01 and self.hint_fade.state() != QVariantAnimation.State.Running:
+            return
+        self.hint_fade.stop()
+        self.hint_fade.setStartValue(self.hint_level)
+        self.hint_fade.setEndValue(target)
+        self.hint_fade.start()
+
+    def wake_hint(self):
+        self.fade_hint(1.0)
+        self.hint_idle.start()
+
+    # ----- moving through the deck --------------------------------------------------------
+    def go(self, step):
+        if self.screen_mode:
+            # The first tap after blanking only brings the slide back.
+            self.screen_mode = ""
+            self.update()
+            return
+        if self.at_end:
+            if step > 0:
+                self.reject()
+            else:
+                self.at_end = False
+                self.show_page()
+            return
+        target = self.index + step
+        if target >= len(self.pages):
+            self.at_end = True
+            self.renderer.motion.sync([])
+            self.update()
+            return
+        if 0 <= target != self.index:
+            self.index = target
+            self.show_page()
+
+    def go_to(self, index):
+        self.screen_mode = ""
+        self.at_end = False
+        self.index = max(0, min(index, len(self.pages) - 1))
+        self.show_page()
+
+    def set_screen_mode(self, mode):
+        self.screen_mode = "" if self.screen_mode == mode else mode
+        self.update()
+
+    # ----- painting --------------------------------------------------------------------------
+    def paintEvent(self, event):
+        if self.screen_mode or self.at_end:
+            painter = QPainter(self)
+            painter.fillRect(self.rect(), QColor("#ffffff") if self.screen_mode == "white" else QColor("#000000"))
+            if self.at_end:
+                painter.setPen(QColor("#d9dbe0"))
+                font = QFont("Segoe UI", 20)
+                font.setWeight(QFont.Weight.DemiBold)
+                painter.setFont(font)
+                painter.drawText(self.rect().adjusted(0, 0, 0, -40), Qt.AlignmentFlag.AlignCenter, str(msg("End of the presentation")))
+                font.setPointSize(12)
+                font.setWeight(QFont.Weight.Normal)
+                painter.setFont(font)
+                painter.setPen(QColor("#8d9199"))
+                painter.drawText(self.rect().adjusted(0, 60, 0, 0), Qt.AlignmentFlag.AlignCenter,
+                                 str(msg("Tap the right side to leave, the left side to go back.")))
+            painter.end()
+        else:
+            super().paintEvent(event)
+        self.paint_guides()
+
+    def paint_guides(self):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect())
+        if self.flash.state() == QVariantAnimation.State.Running and self.flash_side:
+            glow = QColor(255, 255, 255, int(34 * float(self.flash.currentValue())))
+            half = QRectF(rect.center().x() if self.flash_side > 0 else 0, 0, rect.width() / 2, rect.height())
+            painter.fillRect(half, glow)
+        level = self.hint_level
+        if level > .01:
+            ink = QColor(0, 0, 0) if self.screen_mode == "white" else QColor(255, 255, 255)
+            shade = QColor(0, 0, 0, int(70 * level)) if self.screen_mode != "white" else QColor(255, 255, 255, 0)
+            middle = rect.center().x()
+            # Two quiet strokes split the screen: left goes back, right goes on.
+            for top, bottom in ((.1, .4), (.6, .9)):
+                line = QPainterPath(QPointF(middle, rect.height() * top))
+                line.lineTo(middle, rect.height() * bottom)
+                painter.strokePath(line, QPen(shade, 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                ink.setAlpha(int(150 * level))
+                painter.strokePath(line, QPen(ink, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            # Labels sit on dark pills so they read on light and dark slides alike.
+            def pill(text, anchor, align, size, weight):
+                font = QFont("Segoe UI", size)
+                font.setWeight(weight)
+                painter.setFont(font)
+                metrics = painter.fontMetrics()
+                box = QRectF(0, 0, metrics.horizontalAdvance(text) + 30, metrics.height() + 14)
+                if align == "left":
+                    box.moveTopLeft(anchor)
+                elif align == "right":
+                    box.moveTopRight(anchor)
+                box.moveTop(anchor.y() - box.height() / 2)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(16, 17, 22, int(150 * level)))
+                painter.drawRoundedRect(box, box.height() / 2, box.height() / 2)
+                painter.setPen(QColor(255, 255, 255, int(235 * level)))
+                painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+
+            middle_y = rect.center().y()
+            pill("‹  " + str(msg("Previous")), QPointF(28, middle_y), "left", 15, QFont.Weight.DemiBold)
+            pill(str(msg("Next")) + "  ›", QPointF(rect.width() - 28, middle_y), "right", 15, QFont.Weight.DemiBold)
+            bottom = rect.height() - 34
+            pill(str(msg("Hold or right-click for the menu")), QPointF(22, bottom), "left", 10, QFont.Weight.Normal)
+            pill(f"{self.index + 1} / {len(self.pages)}", QPointF(rect.width() - 22, bottom), "right", 10, QFont.Weight.Normal)
+        painter.end()
+
+    # ----- pointer, touch and pen ------------------------------------------------------------
+    def mousePressEvent(self, event):
+        self.wake_hint()
+        if event.button() == Qt.MouseButton.RightButton:
+            return  # the context menu event follows
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        self._press = event.position()
+        self._held = False
+        self.hold_timer.start()
+
+    def mouseMoveEvent(self, event):
+        self.wake_hint()
+        if self._press is not None and (event.position() - self._press).manhattanLength() > TAP_SLOP:
+            self.hold_timer.stop()
+
+    def mouseReleaseEvent(self, event):
+        self.hold_timer.stop()
+        start, self._press = self._press, None
+        held, self._held = self._held, False
+        if event.button() != Qt.MouseButton.LeftButton or start is None or held:
+            return
+        if time.monotonic() - self._menu_closed < .35:
+            return  # the tap that closed the menu
+        moved = event.position() - start
+        if abs(moved.x()) >= SWIPE and abs(moved.x()) > abs(moved.y()) * 1.4:
+            self.turn(1 if moved.x() < 0 else -1, start)
+        elif moved.manhattanLength() <= TAP_SLOP * 2:
+            self.turn(1 if event.position().x() >= self.width() / 2 else -1, event.position())
+
+    def mouseDoubleClickEvent(self, event):
+        # A quick second tap is just another tap.
+        self.mousePressEvent(event)
+
+    def turn(self, step, where):
+        self.flash_side = 1 if where.x() >= self.width() / 2 else -1
+        self.flash.stop()
+        self.flash.start()
+        self.go(step)
+
+    def held_down(self):
+        if self._press is None:
+            return
+        self._held = True
+        self.open_menu(self.mapToGlobal(self._press.toPoint()))
+
+    def contextMenuEvent(self, event):
+        # Windows turns a touch press-and-hold into a right click as well: open the menu once.
+        if self._held or time.monotonic() - self._menu_closed < .6:
+            return
+        self.open_menu(event.globalPos())
+
+    # ----- menu ----------------------------------------------------------------------------------
+    def build_menu(self):
+        menu = QMenu(self)
+        menu.setObjectName("soloMenu")
+        menu.setStyleSheet("""
+            QMenu#soloMenu {background:#1d1e23;color:#eceef2;border:1px solid #3a3c44;border-radius:14px;padding:8px;}
+            QMenu#soloMenu::item {padding:13px 40px 13px 22px;border-radius:9px;font:600 16px "Segoe UI";}
+            QMenu#soloMenu::item:selected {background:#644c88;color:#ffffff;}
+            QMenu#soloMenu::item:disabled {color:#6b7079;}
+            QMenu#soloMenu::separator {height:1px;background:#33353d;margin:6px 12px;}
+        """)
+        end = self.at_end
+        menu.addAction(str(msg("Next slide")), lambda: self.go(1)).setEnabled(not end)
+        menu.addAction(str(msg("Previous slide")), lambda: self.go(-1)).setEnabled(self.index > 0 or end)
+        jump = menu.addMenu(str(msg("Go to slide")))
+        jump.setObjectName("soloMenu")
+        jump.setStyleSheet(menu.styleSheet())
+        for number in range(len(self.pages)):
+            action = jump.addAction(f"{number + 1}   {msg('Slide')} {number + 1}", lambda n=number: self.go_to(n))
+            action.setCheckable(True)
+            action.setChecked(number == self.index and not end)
+        menu.addAction(str(msg("Start from the beginning")), lambda: self.go_to(0))
+        menu.addSeparator()
+        black = menu.addAction(str(msg("Black screen")), lambda: self.set_screen_mode("black"))
+        black.setCheckable(True)
+        black.setChecked(self.screen_mode == "black")
+        white = menu.addAction(str(msg("White screen")), lambda: self.set_screen_mode("white"))
+        white.setCheckable(True)
+        white.setChecked(self.screen_mode == "white")
+        menu.addSeparator()
+        menu.addAction(str(msg("Exit presentation")), self.reject)
+        return menu
+
+    def open_menu(self, global_point):
+        self.hold_timer.stop()
+        menu = self.build_menu()
+        self.active_menu = menu
+        try:
+            self.run_menu(menu, global_point)
+        finally:
+            self.active_menu = None
+            self._menu_closed = time.monotonic()
+            menu.deleteLater()
+
+    @staticmethod
+    def run_menu(menu, global_point):
+        menu.exec(global_point)
+
+    # ----- keys --------------------------------------------------------------------------
+    def keyPressEvent(self, event):
+        key = event.key()
+        self.wake_hint()
+        if key in (Qt.Key.Key_Right, Qt.Key.Key_Space, Qt.Key.Key_PageDown, Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.go(1)
+        elif key in (Qt.Key.Key_Left, Qt.Key.Key_PageUp, Qt.Key.Key_Up, Qt.Key.Key_Backspace):
+            self.go(-1)
+        elif key == Qt.Key.Key_Home:
+            self.go_to(0)
+        elif key == Qt.Key.Key_End:
+            self.go_to(len(self.pages) - 1)
+        elif key in (Qt.Key.Key_B, Qt.Key.Key_Period):
+            self.set_screen_mode("black")
+        elif key in (Qt.Key.Key_W, Qt.Key.Key_Comma):
+            self.set_screen_mode("white")
+        elif key == Qt.Key.Key_Menu:
+            self.open_menu(self.mapToGlobal(self.rect().center()))
+        else:
+            super().keyPressEvent(event)
+
+    def show_page(self):
+        self.at_end = False
+        super().show_page()

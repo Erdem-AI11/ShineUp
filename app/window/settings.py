@@ -23,6 +23,7 @@ from app.core import (
     APP_DIR,
     LANGUAGE_NAMES,
     LIVE_TAB,
+    UPDATE_TAB,
     add_choice,
     localized_widget,
     msg,
@@ -208,7 +209,7 @@ class SettingsMixin:
         for widget in [self,*self.findChildren(QWidget)]:
             widget.setProperty("sparkleLightTheme",light)
             if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): continue
-            if widget.objectName() in ("settingsScroll","launchBody","createHubPage","commandPanel","commandScale"): continue  # styled by style_*_page
+            if widget.objectName() in ("settingsScroll","launchBody","createHubPage","commandPanel","commandScale","updatePage"): continue  # styled by style_*_page / their own colours
             base=widget.property("_sparkleBaseStyleSheet")
             applied=widget.property("_sparkleAppliedStyleSheet")
             current=widget.styleSheet()
@@ -349,6 +350,8 @@ class SettingsMixin:
                 self.workspace_tabs.setTabText(index,f"{msg('Launch Slide')} · {title}" if title else msg("Launch Slide"))
             elif key == "__home__":
                 self.workspace_tabs.setTabText(index, msg("Home"))
+            elif key == UPDATE_TAB:
+                self.workspace_tabs.setTabText(index, self.update_tab_title())
             elif key in self._draft_numbers and key not in self._named_drafts:
                 self.workspace_tabs.setTabText(index, msg("Presentation {0}", self._draft_numbers[key]))
         self.refresh_layer_list()

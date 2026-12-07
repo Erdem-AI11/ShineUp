@@ -11,11 +11,11 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from PySide6.QtCore import QSize, QThread, Qt, Signal
-from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
-                               QPushButton, QTextBrowser, QVBoxLayout)
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
+                               QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "0.1.0-beta.1"
+VERSION = "0.1.0-beta.2"
 
 
 def version_key(value):
@@ -57,7 +57,7 @@ def select_release(releases):
     return max(candidates, key=lambda entry: entry[0], default=None)
 
 
-def release_highlights(body):
+def release_highlights(body, headings=False):
     """Release notes for the update window, without the title and the download hint."""
     lines = str(body or "").replace("\r\n", "\n").split("\n")
     while lines and (not lines[0].strip() or lines[0].lstrip().startswith("# ")):
@@ -71,68 +71,103 @@ def release_highlights(body):
             current = []
     if paragraphs and paragraphs[0].lstrip().lower().startswith("download "):
         paragraphs.pop(0)
+    if headings:
+        # A full page has room for real section titles, one step below the page title.
+        return "\n\n".join(re.sub(r"^#{1,6}\s+(.+)$", r"### \1", paragraph) for paragraph in paragraphs)
     # Section headings read better as bold lines than as large titles in the small window.
     return "\n\n".join(re.sub(r"^#{1,6}\s+(.+)$", r"**\1**", paragraph) for paragraph in paragraphs)
 
 
-class UpdateDialog(QDialog):
-    """Shown when a newer Shine Up is published: version, what changed, update or later."""
-
-    def __init__(self, owner, translate, tag, notes):
-        super().__init__(owner)
-        tr = translate
-        self.setObjectName("updateDialog")
-        self.setWindowTitle(tr("Updates"))
-        self.setModal(True)
-        self.resize(540, 520)
-        self.setMinimumSize(420, 340)
+def _update_colors(owner, widget):
+    light = getattr(owner, "_theme_is_light", None)
+    if light is None:
         mode = getattr(owner, "settings", {}).get("theme_mode") if owner is not None else None
-        light = mode == "light" or (mode != "dark" and self.palette().window().color().lightness() > 128)
-        if light:
-            panel, ink, soft, edge, card, ghost = "#ffffff", "#1d2026", "#5d626c", "#dfe2e7", "#f5f6f8", "#eef0f3"
+        light = mode == "light" or (mode != "dark" and widget.palette().window().color().lightness() > 128)
+    if light:
+        return {"panel": "#ffffff", "ink": "#1d2026", "soft": "#5d626c", "edge": "#dfe2e7", "card": "#f7f8fa", "ghost": "#eef0f3"}
+    return {"panel": "#151619", "ink": "#f1f2f5", "soft": "#a4a8b1", "edge": "#30333a", "card": "#1d1e23", "ghost": "#26282e"}
+
+
+class NotesView(QTextBrowser):
+    """Release notes card that asks for just the height its text needs (and scrolls past that)."""
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setMinimumHeight(140)
+        self.document().documentLayout().documentSizeChanged.connect(lambda _: self.updateGeometry())
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        margins = self.contentsMargins()
+        return QSize(hint.width(), int(self.document().size().height()) + margins.top() + margins.bottom() + 4)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self.updateGeometry()
+
+
+class UpdatePage(QWidget):
+    """The update notice as a full page: a centred column with the version, what changed and the
+    two choices. The window shows it in its own tab; UpdateDialog wraps it for a plain window."""
+    accepted = Signal()
+    later = Signal()
+
+    def __init__(self, owner, translate, tag, notes, *, compact=False):
+        super().__init__()
+        tr = translate
+        self.owner, self.compact, self.tag = owner, compact, tag
+        self.setObjectName("updatePage")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(*((26, 24, 26, 22) if compact else (40, 44, 40, 36)))
+        column = QWidget()
+        column.setObjectName("updateColumn")
+        if compact:
+            outer.addWidget(column)
         else:
-            panel, ink, soft, edge, card, ghost = "#1b1c20", "#f1f2f5", "#a4a8b1", "#30333a", "#141518", "#26282e"
-        self.setStyleSheet(f"""
-            QDialog#updateDialog {{background:{panel};}}
-            QLabel {{background:transparent;color:{ink};}}
-            QLabel#updateTitle {{font-size:19px;font-weight:700;}}
-            QLabel#updateSubtitle {{color:{soft};font-size:13px;}}
-            QLabel#updateSection {{color:{soft};font-size:11px;font-weight:700;letter-spacing:1px;}}
-            QLabel#updateBadge {{background:#644c88;color:white;border-radius:9px;padding:2px 9px;font-size:11px;font-weight:700;}}
-            QTextBrowser {{background:{card};color:{ink};border:1px solid {edge};border-radius:10px;padding:8px 10px;font-size:13px;}}
-            QScrollBar:vertical {{background:transparent;width:8px;margin:4px 2px;}}
-            QScrollBar::handle:vertical {{background:{edge};border-radius:3px;min-height:30px;}}
-            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
-            QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
-            QPushButton {{min-height:34px;border-radius:8px;padding:0 18px;font-size:13px;font-weight:600;}}
-            QPushButton#updateLater {{background:{ghost};color:{ink};border:1px solid {edge};}}
-            QPushButton#updateLater:hover {{border-color:{soft};}}
-            QPushButton#updateNow {{background:#644c88;color:white;border:1px solid #644c88;}}
-            QPushButton#updateNow:hover {{background:#715597;border-color:#715597;}}
-        """)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(26, 24, 26, 22)
+            column.setMaximumWidth(760)
+            outer.addStretch(1)
+            outer.addWidget(column, 100)
+            outer.addStretch(1)
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         header = QHBoxLayout()
-        header.setSpacing(14)
-        icon = QLabel()
+        header.setSpacing(14 if compact else 20)
+        icon_size = 48 if compact else 72
         app_icon = QApplication.windowIcon()
-        if not app_icon.isNull():
-            icon.setPixmap(app_icon.pixmap(QSize(48, 48)))
-            icon.setFixedSize(48, 48)
+        has_icon = not app_icon.isNull()
+        if has_icon:
+            icon = QLabel()
+            icon.setPixmap(app_icon.pixmap(QSize(icon_size, icon_size)))
+            icon.setFixedSize(icon_size, icon_size)
             header.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
         text = QVBoxLayout()
-        text.setSpacing(4)
-        title_row = QHBoxLayout()
-        title_row.setSpacing(10)
+        text.setSpacing(4 if compact else 6)
+        self.eyebrow = None
         self.title = QLabel(tr("A new update is available"))
         self.title.setObjectName("updateTitle")
-        title_row.addWidget(self.title)
-        badge = QLabel(tag.lstrip("v"))
-        badge.setObjectName("updateBadge")
-        title_row.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.badge = QLabel(tag.lstrip("v"))
+        self.badge.setObjectName("updateBadge")
+        title_row = QHBoxLayout()
+        title_row.setSpacing(12)
+        if compact:
+            title_row.addWidget(self.title, 0)
+            title_row.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        else:
+            # On the page the version rides on the small line above the title, so a long
+            # title can wrap freely.
+            self.eyebrow = QLabel(tr("Updates").upper())
+            self.eyebrow.setObjectName("updateEyebrow")
+            title_row.addWidget(self.eyebrow, 0, Qt.AlignmentFlag.AlignVCenter)
+            title_row.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignVCenter)
         title_row.addStretch(1)
         text.addLayout(title_row)
+        if not compact:
+            self.title.setWordWrap(True)
+            text.addWidget(self.title)
         self.subtitle = QLabel(tr("Shine Up {0} is ready to download. You are using {1}.").format(
             tag.lstrip("v"), VERSION))
         self.subtitle.setObjectName("updateSubtitle")
@@ -140,36 +175,116 @@ class UpdateDialog(QDialog):
         text.addWidget(self.subtitle)
         header.addLayout(text, 1)
         layout.addLayout(header)
-        highlights = release_highlights(notes)
-        self.notes = None
-        if highlights:
-            layout.addSpacing(20)
-            section = QLabel(tr("What's new").upper())
-            section.setObjectName("updateSection")
-            layout.addWidget(section)
-            layout.addSpacing(8)
-            self.notes = QTextBrowser()
-            self.notes.setOpenExternalLinks(True)
-            self.notes.setMarkdown(highlights)
-            layout.addWidget(self.notes, 1)
-        else:
-            layout.addStretch(1)
-        layout.addSpacing(18)
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        buttons.addStretch(1)
         self.later_button = QPushButton(tr("Later"))
         self.later_button.setObjectName("updateLater")
-        self.later_button.clicked.connect(self.reject)
+        self.later_button.clicked.connect(self.later)
         self.now_button = QPushButton(tr("Update now"))
         self.now_button.setObjectName("updateNow")
         self.now_button.setDefault(True)
-        self.now_button.clicked.connect(self.accept)
+        self.now_button.clicked.connect(self.accepted)
         for button in (self.later_button, self.now_button):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            buttons.addWidget(button)
-        layout.addLayout(buttons)
-        if not highlights:
+        if compact:
+            buttons.addStretch(1)
+            buttons.addWidget(self.later_button)
+            buttons.addWidget(self.now_button)
+        else:
+            # On the page the main action sits right under the title, where the eye already is.
+            if has_icon:
+                buttons.addSpacing(icon_size + 20)
+            buttons.addWidget(self.now_button)
+            buttons.addWidget(self.later_button)
+            buttons.addStretch(1)
+            layout.addSpacing(22)
+            layout.addLayout(buttons)
+        highlights = release_highlights(notes, headings=not compact)
+        self.notes = None
+        if highlights:
+            layout.addSpacing(20 if compact else 30)
+            if not compact:
+                rule = QFrame()
+                rule.setObjectName("updateRule")
+                rule.setFixedHeight(1)
+                layout.addWidget(rule)
+                layout.addSpacing(24)
+            section = QLabel(tr("What's new").upper())
+            section.setObjectName("updateSection")
+            layout.addWidget(section)
+            layout.addSpacing(8 if compact else 12)
+            self.notes = NotesView() if not compact else QTextBrowser()
+            self.notes.setObjectName("updateNotes")
+            self.notes.setOpenExternalLinks(True)
+            self.notes.setMarkdown(highlights)
+            if not compact:
+                self.notes.document().setDocumentMargin(20)
+            layout.addWidget(self.notes, 0 if not compact else 1)
+            if not compact:
+                # The card is as tall as the notes; spare room stays below it.
+                layout.addStretch(1)
+        else:
+            layout.addStretch(1)
+        if compact:
+            layout.addSpacing(18)
+            layout.addLayout(buttons)
+        self.apply_colors()
+
+    def apply_colors(self):
+        c = _update_colors(self.owner, self)
+        big = not self.compact
+        self.setStyleSheet(f"""
+            QWidget#updatePage {{background:{c['panel']};}}
+            QWidget#updateColumn {{background:transparent;}}
+            QLabel {{background:transparent;color:{c['ink']};}}
+            QLabel#updateEyebrow {{color:#8b6fc0;font-size:11px;font-weight:700;letter-spacing:2px;}}
+            QLabel#updateTitle {{font-size:{28 if big else 19}px;font-weight:700;}}
+            QLabel#updateSubtitle {{color:{c['soft']};font-size:{14 if big else 13}px;}}
+            QLabel#updateSection {{color:{c['soft']};font-size:11px;font-weight:700;letter-spacing:{2 if big else 1}px;}}
+            QLabel#updateBadge {{background:#644c88;color:white;border-radius:{11 if big else 9}px;padding:{'3px 11px' if big else '2px 9px'};font-size:{12 if big else 11}px;font-weight:700;}}
+            QFrame#updateRule {{background:{c['edge']};border:none;}}
+            QTextBrowser {{background:{c['card']};color:{c['ink']};border:1px solid {c['edge']};border-radius:{12 if big else 10}px;padding:{'4px 6px' if big else '8px 10px'};font-size:{14 if big else 13}px;}}
+            QScrollBar:vertical {{background:transparent;width:8px;margin:4px 2px;}}
+            QScrollBar::handle:vertical {{background:{c['edge']};border-radius:3px;min-height:30px;}}
+            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
+            QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
+            QPushButton {{min-height:{38 if big else 34}px;border-radius:8px;padding:0 {22 if big else 18}px;font-size:13px;font-weight:600;}}
+            QPushButton#updateLater {{background:{c['ghost']};color:{c['ink']};border:none;}}
+            QPushButton#updateLater:hover {{background:{c['edge']};}}
+            QPushButton#updateNow {{background:#644c88;color:white;border:none;}}
+            QPushButton#updateNow:hover {{background:#715597;}}
+            QPushButton#updateNow:disabled {{background:#4d405f;color:#cfc6dc;}}
+        """)
+
+    def set_busy(self, busy):
+        """While the installer downloads, the page stays but its buttons rest."""
+        self.now_button.setEnabled(not busy)
+
+    def showEvent(self, event):
+        # Follow the window if its theme changed while the tab sat in the background.
+        self.apply_colors()
+        super().showEvent(event)
+
+
+class UpdateDialog(QDialog):
+    """A plain window for the update notice, used where no tab can show it."""
+
+    def __init__(self, owner, translate, tag, notes):
+        super().__init__(owner)
+        self.setObjectName("updateDialog")
+        self.setWindowTitle(translate("Updates"))
+        self.setModal(True)
+        self.resize(540, 520)
+        self.setMinimumSize(420, 340)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.page = UpdatePage(owner, translate, tag, notes, compact=True)
+        self.page.accepted.connect(self.accept)
+        self.page.later.connect(self.reject)
+        layout.addWidget(self.page)
+        for name in ("title", "subtitle", "notes", "now_button", "later_button"):
+            setattr(self, name, getattr(self.page, name))
+        if not self.notes:
             self.resize(480, 200)
 
 
@@ -275,11 +390,29 @@ class UpdateController:
         if self.live_active() and not manual:
             return
         _, tag, asset, notes = release
+        show_tab = getattr(self.owner, "show_update_tab", None)
+        if show_tab:
+            # The window opens the notice as a tab of its own; "Update now" there starts the download.
+            show_tab(tag, notes, lambda: self.start_download(asset))
+            return
         dialog = UpdateDialog(self.owner, self.translate, tag, notes)
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         dialog.deleteLater()
-        if not accepted:
+        if accepted:
+            self.start_download(asset)
+
+    def start_download(self, asset):
+        if self.job and self.job.isRunning():
             return
+        page = getattr(self.owner, "update_page", None)
+
+        def rest(busy):
+            try:
+                if page is not None:
+                    page.set_busy(busy)
+            except RuntimeError:
+                pass
+        rest(True)
         self.expected_digest = asset["digest"][7:].lower()
         dialog = QProgressDialog(self.translate("Downloading update…"), self.translate("Cancel"), 0, 100, self.owner)
         dialog.setWindowTitle(self.translate("Updates"))
@@ -295,6 +428,7 @@ class UpdateController:
         job.finished.connect(dialog.deleteLater)
         job.finished.connect(job.deleteLater)
         job.finished.connect(lambda: self.clear_job(job))
+        job.finished.connect(lambda: rest(False))
         job.start()
 
     def downloaded(self, path):

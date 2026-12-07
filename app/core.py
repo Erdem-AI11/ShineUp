@@ -154,6 +154,11 @@ def transparent_brand_region(region):
         for x in range(source.width()):
             color = source.pixelColor(x, y)
             brightness = max(color.red(), color.green(), color.blue())
+            if brightness > 28:
+                # Un-mix the black matte so soft edges keep the logo's colour instead of going dark.
+                lift = 255 / max(brightness, 1)
+                color.setRgb(min(255, round(color.red() * lift)), min(255, round(color.green() * lift)),
+                             min(255, round(color.blue() * lift)))
             color.setAlpha(max(0, min(255, round((brightness - 28) * 255 / 42))))
             source.setPixelColor(x, y, color)
     return QPixmap.fromImage(source)
@@ -175,9 +180,16 @@ def brand_wordmark():
 SHAPE_EFFECTS = {"fade": "Fade", "rise": "Rise", "grow": "Grow", "slide": "Slide in", "typewriter": "Typewriter"}
 
 
-SHAPES = {"rectangle":"▭", "square":"□", "ellipse":"⬭", "circle":"○", "triangle":"△", "arrow":"➜", "star":"☆"}
+SHAPES = {"rectangle":"▭", "square":"□", "ellipse":"⬭", "circle":"○",
+          "triangle":"△", "right triangle":"◺", "diamond":"◇", "parallelogram":"▱",
+          "trapezoid":"⏢", "pentagon":"⬠", "hexagon":"⬡", "octagon":"⯃",
+          "star":"☆", "sparkle":"✦", "burst":"✺", "heart":"♡",
+          "cloud":"☁", "speech bubble":"💬", "lightning":"⚡", "moon":"☾",
+          "arrow":"➜", "chevron":"❯", "plus":"✚", "ring":"◎"}
+# Shapes that start out as wide as they are tall.
+SQUARE_SHAPES = {"circle", "square", "pentagon", "hexagon", "octagon", "sparkle", "burst", "heart", "plus", "ring"}
 LINES = {"straight":"╱", "elbow":"┐", "curve":"∿", "arrow line":"↗", "double arrow":"↔"}
-PENS = {"pen":"✎", "brush":"✒", "highlighter":"▰", "eraser":"◇"}
+PENS = {"pen":"✎", "pencil":"✏", "brush":"✒", "marker":"▮", "calligraphy":"✑", "signature":"✍", "highlighter":"▰", "text highlight":"ab", "eraser":"◇"}
 DASHES = {"Solid":Qt.PenStyle.SolidLine, "Dashed":Qt.PenStyle.DashLine, "Dotted":Qt.PenStyle.DotLine}
 
 
@@ -186,3 +198,4 @@ MOTION_SUFFIXES = VIDEO_SUFFIXES | {".gif"}
 
 
 LIVE_TAB = "__live_control__"
+UPDATE_TAB = "__update__"

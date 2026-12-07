@@ -13,7 +13,11 @@ from PySide6.QtGui import QColor, QImage
 
 EMU = 12700  # one canvas unit
 NATIVE_SHAPES = {"rectangle": "RECTANGLE", "square": "RECTANGLE", "ellipse": "OVAL", "circle": "OVAL",
-                 "triangle": "ISOSCELES_TRIANGLE", "arrow": "RIGHT_ARROW", "star": "STAR_5_POINT"}
+                 "triangle": "ISOSCELES_TRIANGLE", "arrow": "RIGHT_ARROW", "star": "STAR_5_POINT",
+                 # Same outline as PowerPoint draws them (corner cuts sized by the shorter side).
+                 "right triangle": "RIGHT_TRIANGLE", "diamond": "DIAMOND", "parallelogram": "PARALLELOGRAM",
+                 "trapezoid": "TRAPEZOID", "pentagon": "REGULAR_PENTAGON", "hexagon": "HEXAGON",
+                 "octagon": "OCTAGON", "chevron": "CHEVRON", "plus": "CROSS", "ring": "DONUT"}
 PPTX_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp"}
 VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".gif"}
 
@@ -52,6 +56,94 @@ def _image_stream(item):
     return None if image.isNull() else _png_bytes(image)
 
 
+A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
+
+def _shape_fill(shape, item):
+    """Solid fill, or a two-colour linear / radial gradient."""
+    from lxml import etree
+    style = item.get("fill_style", "solid")
+    if style not in ("linear", "radial") or not item.get("fill2"):
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = _rgb(item.get("color", "#9A9EA6"))
+        return
+    fill = shape.fill
+    fill.gradient()
+    stops = fill.gradient_stops
+    stops[0].position, stops[-1].position = 0.0, 1.0
+    stops[0].color.rgb = _rgb(item.get("color", "#9A9EA6"))
+    stops[-1].color.rgb = _rgb(item["fill2"])
+    grad = shape._element.spPr.find(f"{{{A_NS}}}gradFill")
+    for old in grad.findall(f"{{{A_NS}}}lin") + grad.findall(f"{{{A_NS}}}path"):
+        grad.remove(old)
+    if style == "radial":
+        path = etree.SubElement(grad, f"{{{A_NS}}}path", path="circle")
+        etree.SubElement(path, f"{{{A_NS}}}fillToRect", l="50000", t="50000", r="50000", b="50000")
+    else:
+        # Both measure clockwise from left-to-right, PowerPoint in 60000ths of a degree.
+        angle = int(round(float(item.get("gradient_angle", 90)) % 360 * 60000))
+        etree.SubElement(grad, f"{{{A_NS}}}lin", ang=str(angle), scaled="0")
+
+
+def _shape_shadow(shape, item):
+    """Shadow and Float become PowerPoint outer shadows, Halo a glow."""
+    from lxml import etree
+    from app.graphics import lift_shadow, shape_effect
+    fx = shape_effect(item)
+    if fx is None or fx["kind"] not in ("shadow", "lift", "glow"):
+        return
+    effects = shape._element.spPr.find(f"{{{A_NS}}}effectLst")
+    if effects is None:
+        effects = etree.SubElement(shape._element.spPr, f"{{{A_NS}}}effectLst")
+    if fx["kind"] == "glow":
+        color = QColor(fx.get("color") or QColor(item.get("color", "#9A9EA6")).name())
+        effect = etree.SubElement(effects, f"{{{A_NS}}}glow", rad=str(_emu(float(fx["size"]))))
+    else:
+        shadow = lift_shadow(fx["intensity"]) if fx["kind"] == "lift" else fx
+        color = QColor(shadow.get("color") or "#000000")
+        effect = etree.SubElement(effects, f"{{{A_NS}}}outerShdw", blurRad=str(_emu(float(shadow["blur"]))),
+                                  dist=str(_emu(float(shadow["distance"]))),
+                                  dir=str(int(round(float(shadow["angle"]) % 360 * 60000))),
+                                  algn="ctr", rotWithShape="0")
+    tint = etree.SubElement(effect, f"{{{A_NS}}}srgbClr", val=color.name()[1:].upper())
+    strength = float(fx["opacity"]) if fx["kind"] != "lift" else lift_shadow(fx["intensity"])["opacity"]
+    etree.SubElement(tint, f"{{{A_NS}}}alpha", val=str(int(strength * color.alphaF() * 1000)))
+
+
+def _soft_edge(element, item):
+    """Soft edges become PowerPoint's soft edge effect (its radius in EMU)."""
+    from lxml import etree
+    from app.graphics import soft_edge_amount
+    amount = soft_edge_amount(item)
+    if amount <= 0:
+        return
+    sppr = element.spPr
+    effects = sppr.find(f"{{{A_NS}}}effectLst")
+    if effects is None:
+        effects = etree.SubElement(sppr, f"{{{A_NS}}}effectLst")
+    reach = min(float(item.get("w", 1)), float(item.get("h", 1))) / 2 * amount / 100
+    etree.SubElement(effects, f"{{{A_NS}}}softEdge", rad=str(_emu(reach)))
+
+
+def _picture_effect(item):
+    """Effects PowerPoint has no match for travel as a picture of the shape."""
+    from app.graphics import shape_effect
+    fx = shape_effect(item)
+    return fx is not None and fx["kind"] in ("echo", "split", "neon", "splice")
+
+
+def _shape_turn(shape, item):
+    angle = float(item.get("rotation", 0) or 0)
+    if angle:
+        shape.rotation = angle % 360
+    xfrm = shape._element.spPr.find(f"{{{A_NS}}}xfrm")
+    if xfrm is not None:
+        if item.get("flip_h"):
+            xfrm.set("flipH", "1")
+        if item.get("flip_v"):
+            xfrm.set("flipV", "1")
+
+
 def _style_run(run, item, size):
     from pptx.oxml.ns import qn
     from pptx.util import Pt
@@ -83,12 +175,36 @@ def _fill_text(frame, item, size, alignment):
     frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
     frame.vertical_anchor = MSO_ANCHOR.TOP
     align = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}.get(alignment, PP_ALIGN.LEFT)
-    for number, line in enumerate(str(item.get("text", "")).split("\n")):
+    from app.rich_text import line_pieces
+    text = str(item.get("text", ""))
+    base = item.get("font", 36) or 36
+    for number, pieces in enumerate(line_pieces(text, item.get("runs"))):
         paragraph = frame.paragraphs[0] if number == 0 else frame.add_paragraph()
         paragraph.alignment = align
-        run = paragraph.add_run()
-        run.text = line
-        _style_run(run, item, size)
+        for piece, style in pieces or [("", {})]:
+            run = paragraph.add_run()
+            run.text = piece
+            # A styled word keeps its colour, weight and size (scaled like the rest of the box).
+            styled = {**item, **{key: value for key, value in style.items() if key != "size"}}
+            if "bold" in style:
+                styled["font_weight"] = 400
+            _style_run(run, styled, size * float(style["size"]) / base if "size" in style else size)
+            if style.get("highlight"):
+                _highlight_run(run, style["highlight"])
+
+
+def _highlight_run(run, color):
+    """A highlighted word: PowerPoint's text highlight colour (placed where the schema wants it)."""
+    from lxml import etree
+    rpr = run._r.get_or_add_rPr()
+    mark = etree.Element(f"{{{A_NS}}}highlight")
+    etree.SubElement(mark, f"{{{A_NS}}}srgbClr", val=QColor(color).name()[1:].upper())
+    later = [child for child in rpr if etree.QName(child).localname in
+             ("uLnTx", "uLn", "uFillTx", "uFill", "latin", "ea", "cs", "sym", "hlinkClick", "hlinkMouseOver", "rtl", "extLst")]
+    if later:
+        later[0].addprevious(mark)
+    else:
+        rpr.append(mark)
 
 
 def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
@@ -192,7 +308,7 @@ def write_presentation(path, pages, render_item, shape_caption):
     pictures = 0
 
     def add_picture(slide, data, x, y, w, h):
-        slide.shapes.add_picture(io.BytesIO(data), _emu(x), _emu(y), _emu(w), _emu(h))
+        return slide.shapes.add_picture(io.BytesIO(data), _emu(x), _emu(y), _emu(w), _emu(h))
 
     def add_raster(slide, item):
         nonlocal pictures
@@ -225,7 +341,7 @@ def write_presentation(path, pages, render_item, shape_caption):
             elif kind == "image" and not translucent and not item.get("image_colors"):
                 data = _image_stream(item)
                 if data:
-                    add_picture(slide, data, x, y, w, h)
+                    _soft_edge(add_picture(slide, data, x, y, w, h)._element, item)
                 else:
                     add_raster(slide, item)
             elif kind == "chart" and not translucent:
@@ -235,13 +351,28 @@ def write_presentation(path, pages, render_item, shape_caption):
                     exported = False
                 if not exported:
                     add_raster(slide, item)
-            elif kind == "shape" and not translucent and item.get("shape") in NATIVE_SHAPES:
-                shape = slide.shapes.add_shape(getattr(MSO_SHAPE, NATIVE_SHAPES[item["shape"]]),
-                                               _emu(x), _emu(y), _emu(w), _emu(h))
-                shape.fill.solid()
-                shape.fill.fore_color.rgb = _rgb(item.get("color", "#438de0"))
-                shape.line.fill.background()
+            elif kind == "shape" and not translucent and item.get("shape") in NATIVE_SHAPES and not _picture_effect(item):
+                radius = float(item.get("radius", 0) or 0) if item["shape"] in ("rectangle", "square") else 0
+                native = "ROUNDED_RECTANGLE" if radius > 0 else NATIVE_SHAPES[item["shape"]]
+                shape = slide.shapes.add_shape(getattr(MSO_SHAPE, native), _emu(x), _emu(y), _emu(w), _emu(h))
+                if radius > 0:
+                    shape.adjustments[0] = max(0.0, min(0.5, radius))
+                _shape_fill(shape, item)
+                width = float(item.get("outline_width", 0) or 0)
+                hollow = isinstance(item.get("effect"), dict) and item["effect"].get("kind") == "hollow"
+                if hollow:
+                    shape.fill.background()
+                    shape.line.color.rgb = _rgb(item.get("color", "#9A9EA6"))
+                    shape.line.width = _emu(float(item["effect"].get("thickness", 4)))
+                elif width > 0:
+                    shape.line.color.rgb = _rgb(item.get("outline_color") or "#2B2E34")
+                    shape.line.width = _emu(width)
+                else:
+                    shape.line.fill.background()
                 shape.shadow.inherit = False
+                _shape_shadow(shape, item)
+                _soft_edge(shape._element, item)
+                _shape_turn(shape, item)
                 if item.get("text"):
                     size, color = shape_caption(item)
                     _fill_text(shape.text_frame, {**item, "color": color}, size, "center")

@@ -1,5 +1,28 @@
 # Version history
 
+## 0.1.0 Beta 2
+
+### Added
+- PDF import: pages become editable slides with text boxes (per-word colour, weight and size), shapes, pictures and picture layers; picture-only pages are split into movable layers.
+- Open with for pictures (JPEG, PNG, GIF), PDF and PowerPoint files, with Shine Up file icons; a PDF or PowerPoint file opened this way is imported.
+- A text highlighter among the drawing tools, with a colour choice; kept in PowerPoint export and import.
+- Soft edges for pictures, videos and shapes, kept in PowerPoint.
+- Seventeen new shapes, new pens (pencil, marker, calligraphy, signature) and saved signatures.
+- An Effects drawer with shadow direction, glow, halo, neon and other effects, quick styles, gradient fill, outline, corner radius, rotation and flips.
+- Single-screen presenting for laptops and touch boards.
+- Undo and redo buttons, a pen palette for touch, and two-finger resize, turn and zoom.
+
+### Changed
+- The new violet Shine Up logo everywhere.
+- The update notice opens as its own tab with the changelog in the middle of the page.
+- Live Control previews and the second screen are drawn at the screen's real pixels, so they stay sharp on scaled displays.
+- The size readout while resizing sits beside the dragged handle.
+- Smoother pen lines; large photos are shrunk smoothly.
+
+### Fixed
+- PowerPoint import crashed on animated slides and lost see-through and rounded shapes.
+- Sideways text in PDFs was dropped.
+
 ## 0.1.0 Beta 1
 
 ### Added

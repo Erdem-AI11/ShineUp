@@ -7,7 +7,7 @@ from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import QLineEdit, QMessageBox, QTabBar
 
-from app.core import LIVE_TAB, menu_caption, msg, presentation_menu, write_text_atomic
+from app.core import LIVE_TAB, UPDATE_TAB, menu_caption, msg, presentation_menu, write_text_atomic
 
 
 class _RenameEditorKeys(QObject):
@@ -105,7 +105,7 @@ class TabsMixin:
     def rename_workspace_tab(self, index):
         """Edit a presentation tab's name in place, right on the tab."""
         tabs = self.workspace_tabs
-        if not 0 < index < tabs.count() or tabs.tabData(index) in (LIVE_TAB, "__home__"):
+        if not 0 < index < tabs.count() or tabs.tabData(index) in (LIVE_TAB, UPDATE_TAB, "__home__"):
             return None
         self.finish_tab_rename()
         key = tabs.tabData(index)
@@ -154,7 +154,7 @@ class TabsMixin:
         tabs = self.workspace_tabs
         name = " ".join(str(name).split())[:80]
         key = tabs.tabData(index)
-        if not name or name == tabs.tabText(index) or key in (LIVE_TAB, "__home__"):
+        if not name or name == tabs.tabText(index) or key in (LIVE_TAB, UPDATE_TAB, "__home__"):
             return False
         if key in self._scratch_tab_states:
             self._named_drafts.add(key)
@@ -244,7 +244,7 @@ class TabsMixin:
             if self.pages.currentWidget() is self.live_page:
                 self._live_tab_state = self._capture_editor_state()
             return
-        if tab_data in (None, "__home__"):
+        if tab_data in (None, "__home__", UPDATE_TAB):
             return
         folder = Path(tab_data) if tab_data else self.active_project_path
         index = self._project_tab_index(folder)
@@ -386,6 +386,14 @@ class TabsMixin:
         if not folder:
             return
         self._active_workspace_tab_data = folder
+        if folder == UPDATE_TAB:
+            if self.update_page is not None:
+                self._tab_switching = True
+                try:
+                    self.pages.setCurrentWidget(self.update_page)
+                finally:
+                    self._tab_switching = False
+            return
         if folder == LIVE_TAB:
             state = self._live_tab_state
             if state and (not state["project_path"] or Path(state["project_path"]).is_dir()):
@@ -502,7 +510,7 @@ class TabsMixin:
         elif page is self.create_page:
             self._active_project_view = "create"
             self._save_active_project_tab_state()
-        elif page is not self.live_project_picker_page and not self._tab_switching and self.workspace_tabs.currentIndex() != 0:
+        elif page is not self.live_project_picker_page and page is not self.update_page and not self._tab_switching and self.workspace_tabs.currentIndex() != 0:
             self._save_active_project_tab_state()
             self._tab_switching = True
             self.workspace_tabs.setCurrentIndex(0)
@@ -515,6 +523,10 @@ class TabsMixin:
             return
         folder_text = self.workspace_tabs.tabData(index)
         if not folder_text:
+            return
+        if folder_text == UPDATE_TAB:
+            # The update notice holds nothing to save, so it closes without asking.
+            self.close_update_tab()
             return
         if self._active_workspace_tab_data == folder_text:
             self._save_active_project_tab_state()
@@ -621,6 +633,10 @@ class TabsMixin:
         self._save_active_project_tab_state()
         for index in reversed(others):
             path = self.workspace_tabs.tabData(index)
+            if path == UPDATE_TAB:
+                self.workspace_tabs.removeTab(index)
+                self.discard_update_page()
+                continue
             if path == LIVE_TAB:
                 self._closed_project_tabs.append((LIVE_TAB, {}))
                 self.workspace_tabs.removeTab(index)
@@ -690,6 +706,8 @@ class TabsMixin:
         if not 0 < index < tabs.count():
             return
         key = tabs.tabData(index)
+        if key == UPDATE_TAB:
+            return
         if key == LIVE_TAB:
             self.raise_()
             self.activateWindow()

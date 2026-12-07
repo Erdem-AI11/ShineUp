@@ -30,14 +30,18 @@ from app.window.editor_text import EditorTextMixin
 from app.window.editor_deck import EditorDeckMixin
 from app.window.editor_charts import EditorChartsMixin
 from app.window.editor_tools import EditorToolsMixin
+from app.window.shape_effects import ShapeEffectsMixin
+from app.window.signatures import SignaturesMixin
+from app.window.pen_palette import PenPaletteMixin
 from app.window.export import ExportMixin
 from app.window.projects import ProjectsMixin
 from app.window.library import LibraryMixin
 from app.window.home import HomeMixin
 from app.window.live import LiveMixin
+from app.window.update_tab import UpdateTabMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, EditorChartsMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, UpdateTabMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
