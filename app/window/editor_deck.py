@@ -770,6 +770,25 @@ class EditorDeckMixin:
         QTimer.singleShot(0, ask_name)
         return key
 
+    def open_picture_file(self, path):
+        """A picture opened from Windows ("Open with Shine Up"): a new presentation with it on the slide."""
+        path = Path(path)
+        if not path.is_file():
+            return False
+        self.start_blank_slide()
+        canvas = self.slide_canvas
+        if not canvas.add_image(str(path)):
+            return False
+        item = canvas.items[-1]
+        # As large as the slide allows, keeping its shape.
+        source = canvas.image_cache.get(str(path))
+        if source is not None and not source.isNull() and source.width() and source.height():
+            scale = min(880 / source.width(), 480 / source.height())
+            item["w"], item["h"] = round(source.width() * scale), round(source.height() * scale)
+            item["x"], item["y"] = round((960 - item["w"]) / 2), round((540 - item["h"]) / 2)
+        canvas.update()
+        return True
+
     def open_create_slide(self):
         self._active_project_view = "create"
         self.projector_timer.stop()

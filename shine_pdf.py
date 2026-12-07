@@ -1854,6 +1854,34 @@ def page_picture_slide(render, number, size=None, document=None):
     return {"background": QColor("#e9eaee") if portrait else QColor("white"), "items": [item]}
 
 
+def split_page_slide(render, number, document):
+    """A picture-only page as layers: its colour as the background, flat boxes as shapes and
+    whatever sits on them as movable picture pieces. None when nothing could be told apart."""
+    import shine_split
+    from PIL import Image
+    point = document.pagePointSize(number)
+    size = (point.width(), point.height()) if point.width() > 0 else (612, 792)
+    scale = min(SLIDE_W / size[0], SLIDE_H / size[1])
+    image = render(number, size, scale * 2.2)
+    if image is None or image.isNull():
+        return None
+    image = image.convertToFormat(QImage.Format.Format_RGB888)
+    width, height, line = image.width(), image.height(), image.bytesPerLine()
+    picture = Image.frombuffer("RGB", (width, height), bytes(image.constBits()), "raw", "RGB", line, 1).copy()
+    w, h = size[0] * scale, size[1] * scale
+    place = ((SLIDE_W - w) / 2, (SLIDE_H - h) / 2, w, h)
+    background, items = shine_split.split_picture(picture, place)
+    if not items:
+        return None
+    portrait = abs(size[0] / size[1] - SLIDE_W / SLIDE_H) > .03
+    if portrait:
+        sheet = {"type": "shape", "shape": "rectangle", "x": place[0], "y": place[1], "w": w, "h": h,
+                 "color": QColor(background), "opacity": 100, "font": 36, "locked": True, "pdf_sheet": True}
+        items.insert(0, sheet)
+        background = QColor("#e9eaee") if background.lightness() > 128 else QColor("#1d1f23")
+    return {"background": background, "items": items, "pdf_split": True}
+
+
 def read_pdf(path, progress=None, pictures_only=False):
     """Slides for each page of the PDF: (pages, notes). Notes name pages that came in as pictures.
 
@@ -1862,7 +1890,7 @@ def read_pdf(path, progress=None, pictures_only=False):
     qt, qt_count = render_with_qt(path)
     render = qt[1] if qt else None
     document = qt[0] if qt else None
-    notes = []
+    notes, split = [], []
     doc, page_list, reason = None, [], ""
     if not pictures_only:
         try:
@@ -1892,6 +1920,14 @@ def read_pdf(path, progress=None, pictures_only=False):
             except (PdfError, RecursionError, ValueError, IndexError, KeyError, TypeError, ZeroDivisionError,
                     AttributeError, OverflowError, MemoryError):
                 slide = None
+        if slide is None and not pictures_only and render is not None and number < qt_count:
+            # A page that is only a picture: split it by colour into boxes and see-through pieces.
+            try:
+                slide = split_page_slide(render, number, document)
+            except Exception:
+                slide = None
+            if slide is not None:
+                split.append(str(number + 1))
         if slide is None and render is not None and number < qt_count:
             slide = page_picture_slide(render, number, document=document)
             if slide is not None and not pictures_only:
@@ -1900,7 +1936,7 @@ def read_pdf(path, progress=None, pictures_only=False):
             pages.append(slide)
         if progress is not None and progress(number + 1, total) is False:
             break
-    return pages, {"pictures": notes, "reason": reason}
+    return pages, {"pictures": notes, "split": split, "reason": reason}
 
 
 def _scanned(builder):

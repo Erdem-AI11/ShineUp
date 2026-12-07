@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 ACTIVATE = b"activate\n"
+OPEN = b"open "
 
 
 def server_name():
@@ -18,8 +19,8 @@ def server_name():
     return "ShineUp-" + (re.sub(r"[^A-Za-z0-9_-]", "_", user) or "user")
 
 
-def hand_over(name=None, timeout=500):
-    """If Shine Up is already running, ask it to come forward and return True."""
+def hand_over(name=None, timeout=500, files=()):
+    """If Shine Up is already running, ask it to come forward (and open `files`) and return True."""
     socket = QLocalSocket()
     socket.connectToServer(name or server_name())
     if not socket.waitForConnected(timeout):
@@ -28,7 +29,8 @@ def hand_over(name=None, timeout=500):
         import ctypes
         # This process was started by the user, so it may let the running copy take the foreground.
         ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
-    socket.write(ACTIVATE)
+    message = ACTIVATE + b"".join(OPEN + str(path).encode("utf-8") + b"\n" for path in files)
+    socket.write(message)
     socket.flush()
     socket.waitForBytesWritten(timeout)
     socket.disconnectFromServer()
@@ -39,6 +41,7 @@ class InstanceServer(QObject):
     """Listens for later launches and emits `activated` for each one."""
 
     activated = Signal()
+    opened = Signal(str)
 
     def __init__(self, name=None, parent=None):
         super().__init__(parent)
@@ -54,6 +57,7 @@ class InstanceServer(QObject):
     def _accept(self):
         while self.server.hasPendingConnections():
             socket = self.server.nextPendingConnection()
+            socket.pending = b""
             socket.readyRead.connect(lambda s=socket: self._read(s))
             socket.disconnected.connect(socket.deleteLater)
             if socket.bytesAvailable():
@@ -61,8 +65,14 @@ class InstanceServer(QObject):
                 self._read(socket)
 
     def _read(self, socket):
-        if ACTIVATE.strip() in bytes(socket.readAll()):
-            self.activated.emit()
+        data = getattr(socket, "pending", b"") + bytes(socket.readAll())
+        *lines, rest = data.split(b"\n")
+        socket.pending = rest
+        for line in lines:
+            if line == ACTIVATE.strip():
+                self.activated.emit()
+            elif line.startswith(OPEN):
+                self.opened.emit(line[len(OPEN):].decode("utf-8", "replace"))
 
 
 def bring_forward(window):

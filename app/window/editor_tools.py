@@ -180,7 +180,7 @@ class EditorToolsMixin:
         from shine_pdf import read_pdf
         mode = self.ask_pdf_mode(path)
         if mode is None:
-            return None, []
+            return None, [], []
         progress = QProgressDialog(str(msg("Reading {0}…", path.name)), str(msg("Cancel")), 0, 0, self)
         progress.setWindowTitle(str(msg("Import PDF")))
         progress.setWindowModality(Qt.WindowModality.WindowModal)
@@ -197,7 +197,9 @@ class EditorToolsMixin:
             pages, notes = read_pdf(str(path), step, pictures_only=mode == "pictures")
         finally:
             progress.close()
-        return pages, notes.get("pictures", []) if mode == "layers" else []
+        if mode != "layers":
+            return pages, [], []
+        return pages, notes.get("pictures", []), notes.get("split", [])
 
     def import_presentation(self):
         filenames, _ = QFileDialog.getOpenFileNames(self, msg("Import presentation"), "",
@@ -210,14 +212,19 @@ class EditorToolsMixin:
         warnings = []
         try:
             if len(paths) == 1 and paths[0].suffix.lower() == ".pdf":
-                pages, pictured = self.read_pdf_pages(paths[0])
+                pages, pictured, split = self.read_pdf_pages(paths[0])
                 if pages is None:
                     return
+                lines = []
+                if split:
+                    lines.append(str(msg("These pages are only pictures in the PDF. Their boxes and parts were "
+                                         "cut apart so you can move or delete them; their writing stays a picture "
+                                         "and cannot be retyped:")) + " " + ", ".join(split))
                 if pictured:
-                    warnings = []
-                    QMessageBox.information(self, msg("Import PDF"),
-                                            msg("These pages came in as pictures because they could not be taken apart:")
-                                            + " " + ", ".join(pictured))
+                    lines.append(str(msg("These pages came in as pictures because they could not be taken apart:"))
+                                 + " " + ", ".join(pictured))
+                if lines:
+                    QMessageBox.information(self, msg("Import PDF"), "\n\n".join(lines))
             elif len(paths) == 1 and paths[0].suffix.lower() == ".pptx":
                 from shine_import import read_presentation
                 pages, warnings = read_presentation(str(paths[0]))
