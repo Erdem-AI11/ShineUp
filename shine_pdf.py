@@ -1481,6 +1481,18 @@ class PageBuilder:
                      "locked": True, "pdf_sheet": True}
             items.insert(0, sheet)
             slide_background = QColor("#e9eaee") if background.lightness() > 128 else QColor("#1d1f23")
+        # Turned text (a sideways label) cannot be a text box: it comes in as a picture of itself.
+        turned = [g for g in interpreter.glyphs if abs(((g["angle"] + 180) % 360) - 180) >= 2 and g["alpha"] > .05]
+        if turned:
+            records = [{"shown": (min(g["x0"], g["x1"]), min(g["top"], g["bottom"], g["base"]) - g["size"],
+                                  max(g["x0"], g["x1"]) + g["size"], max(g["top"], g["bottom"], g["base"]) + g["size"]),
+                        "width": 0.0, "order": g["order"]} for g in turned]
+            for cluster in self.clusters(records):
+                box = (min(r["shown"][0] for r in cluster), min(r["shown"][1] for r in cluster),
+                       max(r["shown"][2] for r in cluster), max(r["shown"][3] for r in cluster))
+                picture = self.cropped(box)
+                if picture is not None and not picture.isNull():
+                    items.append(self.picture_item(picture, box, "image"))
         items += self.text_items(interpreter.glyphs)
         return {"background": slide_background, "items": items}
 
