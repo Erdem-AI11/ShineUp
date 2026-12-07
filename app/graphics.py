@@ -112,15 +112,94 @@ def append_ink_segment(path, previous, current):
     path.quadTo(previous,(previous+current)/2)
 
 
+def spline_segment(path, p0, p1, p2, p3):
+    """One centripetal Catmull–Rom span p1 → p2 as a cubic Bézier: the curve passes through every
+    point and, unlike the plain kind, neither kinks nor loops where points are unevenly spaced."""
+    d1 = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) ** .5
+    d2 = math.hypot(p2[0] - p1[0], p2[1] - p1[1]) ** .5
+    d3 = math.hypot(p3[0] - p2[0], p3[1] - p2[1]) ** .5
+    if d2 < 1e-6:
+        path.lineTo(p2[0], p2[1])
+        return
+    if d1 < 1e-6:
+        c1 = (p1[0] + (p2[0] - p1[0]) / 3, p1[1] + (p2[1] - p1[1]) / 3)
+    else:
+        a, b, c = d1 * d1, d2 * d2, 2 * d1 * d1 + 3 * d1 * d2 + d2 * d2
+        n = 3 * d1 * (d1 + d2)
+        c1 = tuple((a * p2[k] - b * p0[k] + c * p1[k]) / n for k in (0, 1))
+    if d3 < 1e-6:
+        c2 = (p2[0] + (p1[0] - p2[0]) / 3, p2[1] + (p1[1] - p2[1]) / 3)
+    else:
+        a, b, c = d3 * d3, d2 * d2, 2 * d3 * d3 + 3 * d3 * d2 + d2 * d2
+        n = 3 * d3 * (d3 + d2)
+        c2 = tuple((a * p1[k] - b * p3[k] + c * p2[k]) / n for k in (0, 1))
+    path.cubicTo(c1[0], c1[1], c2[0], c2[1], p2[0], p2[1])
+
+
 def ink_path(points):
-    previous = QPointF(*points[0])
-    path = QPainterPath(previous)
-    for point in points[1:]:
-        current = QPointF(*point)
-        append_ink_segment(path,previous,current)
-        previous = current
-    path.lineTo(previous)
+    """A smooth pen line through the points."""
+    points = [tuple(point) for point in points]
+    path = QPainterPath(QPointF(*points[0]))
+    if len(points) < 3:
+        for point in points[1:]:
+            path.lineTo(*point)
+        if len(points) == 1:
+            path.lineTo(points[0][0] + .01, points[0][1])
+        return path
+    padded = [points[0], *points, points[-1]]
+    for index in range(len(points) - 1):
+        spline_segment(path, *padded[index:index + 4])
     return path
+
+
+def steady_ink(points, spacing=.7):
+    """Pointer samples as a calm pen line: drops jitter closer than the spacing and evens out the
+    pixel steps of a mouse or touch board, keeping both ends where they were drawn."""
+    points = [tuple(map(float, point)) for point in points]
+    if len(points) < 3:
+        return points
+    kept = [points[0]]
+    for point in points[1:-1]:
+        if math.hypot(point[0] - kept[-1][0], point[1] - kept[-1][1]) >= spacing:
+            kept.append(point)
+    if math.hypot(points[-1][0] - kept[-1][0], points[-1][1] - kept[-1][1]) < spacing * .5 and len(kept) > 1:
+        kept.pop()
+    kept.append(points[-1])
+    for _ in range(2):
+        if len(kept) < 3:
+            break
+        kept = [kept[0], *[((a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4)
+                           for a, b, c in zip(kept, kept[1:], kept[2:])], kept[-1]]
+    return kept
+
+
+def simplify_ink(points, tolerance):
+    """Douglas–Peucker: keeps only the points the line really bends at, so the curve through them
+    loses the staircase of whole-pixel pointer positions. Nothing moves further than the tolerance."""
+    if len(points) < 3:
+        return list(points)
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    spans = [(0, len(points) - 1)]
+    while spans:
+        first, last = spans.pop()
+        (ax, ay), (bx, by) = points[first], points[last]
+        dx, dy = bx - ax, by - ay
+        length = math.hypot(dx, dy)
+        worst, far = -1.0, None
+        for index in range(first + 1, last):
+            px, py = points[index]
+            if length < 1e-9:
+                distance = math.hypot(px - ax, py - ay)
+            else:
+                t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (length * length)))
+                distance = math.hypot(px - ax - t * dx, py - ay - t * dy)
+            if distance > worst:
+                worst, far = distance, index
+        if far is not None and worst > tolerance:
+            keep[far] = True
+            spans += [(first, far), (far, last)]
+    return [point for point, kept in zip(points, keep) if kept]
 
 
 def shape_transform(item, flips=True):
@@ -903,6 +982,14 @@ def paint_stroke(painter, item):
         grain = QPen(QBrush(color, Qt.BrushStyle.Dense4Pattern), thickness * 1.1, Qt.PenStyle.SolidLine,
                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
         painter.strokePath(path, grain)
+        return
+    if tool == "highlighter":
+        # Real highlighter ink darkens what is under it instead of veiling it, so text stays readable.
+        painter.save()
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+        painter.strokePath(path, QPen(color, thickness, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                                      Qt.PenJoinStyle.RoundJoin))
+        painter.restore()
         return
     if tool == "marker":
         ink = QColor(color)

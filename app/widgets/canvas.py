@@ -39,7 +39,10 @@ from app.charts import CHART_KINDS, CHART_NAMES, draw_chart
 from app.core import LINES, PENS, SHAPES, SQUARE_SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
 from app.graphics import (
     animated_shape,
-    append_ink_segment,
+    ink_path,
+    spline_segment,
+    simplify_ink,
+    steady_ink,
     curve_tangents,
     glyph_outline,
     ink_pressure,
@@ -55,11 +58,15 @@ from app.graphics import (
     vector_hit,
     vector_path,
 )
+from app.widgets.canvas_touch import CanvasTouchMixin
 from app.widgets.common import CanvasSurface, InlineTextEdit, StudioCue
 
 
-class SlideCanvas(QWidget):
+class SlideCanvas(CanvasTouchMixin, QWidget):
     def wheelEvent(self,event):
+        # A pinch (Ctrl+wheel) over the selected object resizes it.
+        if event.modifiers() & Qt.ControlModifier and not self.stroke_points and self.wheel_pinch(event):
+            return
         # Pinch zoom (Ctrl+wheel) and, once zoomed in, two-finger panning belong to the surface.
         surface = self.parentWidget()
         if isinstance(surface,CanvasSurface) and (event.modifiers() & Qt.ControlModifier or surface.zoom > 1):
@@ -69,6 +76,11 @@ class SlideCanvas(QWidget):
 
     def event(self,event):
         surface = self.parentWidget()
+        if event.type() in (QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate, QEvent.Type.TouchEnd,
+                            QEvent.Type.TouchCancel):
+            return self.touch_event(event)
+        if event.type() == QEvent.Type.NativeGesture and self.native_pinch(event):
+            return True
         if event.type() == QEvent.Type.NativeGesture and isinstance(surface,CanvasSurface):
             return surface.event(event)
         return super().event(event)
@@ -105,6 +117,7 @@ class SlideCanvas(QWidget):
         self.drag_origin = None
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setup_touch()
 
         self.background = QColor("#172B43")
         self.background_image = ""
@@ -141,8 +154,12 @@ class SlideCanvas(QWidget):
                              for key,color,size,opacity in (("pen","#334155",3,100),("pencil","#3b3f46",3,100),
                                                            ("brush","#4338ca",8,100),("marker","#e5484d",10,100),
                                                            ("calligraphy","#1f2430",9,100),("signature","#1b2f5e",3,100),
-                                                           ("highlighter","#ffe028",20,40),("eraser","#ffffff",14,100))}
+                                                           ("highlighter","#ffe028",20,60),("eraser","#ffffff",14,100))}
         self.stroke_points = []
+        self.ink_raw = []
+        self.ink_steady = []
+        self.ink_backdrop = None
+        self.ink_done = 0
         self.erasing = False
         self.eraser_recorded = False
         self.clipboard_item = None
@@ -490,6 +507,7 @@ class SlideCanvas(QWidget):
         self.placing_text = False
         self.draw_tool = None
         self.stroke_points.clear()
+        self.ink_backdrop = None
         self.erasing = False
         was_editing = self.inline_editor is not None
         self.selected = self.hovered = -1
@@ -1363,18 +1381,7 @@ class SlideCanvas(QWidget):
             painter.restore()
 
         if show_selection and self.stroke_points and self.draw_tool in PENS:
-            settings = self.pen_settings[self.draw_tool]
-            painter.save()
-            painter.setOpacity(settings["opacity"]/100)
-            if self.draw_tool in ("pen", "brush", "highlighter"):
-                path = QPainterPath(self.ink_preview)
-                path.lineTo(*self.stroke_points[-1])
-                painter.strokePath(path,QPen(settings["color"],settings["thickness"],Qt.PenStyle.SolidLine,
-                                            Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
-            else:
-                paint_stroke(painter, {"type": "stroke", "tool": self.draw_tool, "smooth": True,
-                                       "x": 0, "y": 0, "w": 1, "h": 1, "points": self.stroke_points, **settings})
-            painter.restore()
+            self.draw_live_ink(painter)
 
         unit = self.handle_unit()
         if show_selection and self.selection_group:
@@ -1492,12 +1499,83 @@ class SlideCanvas(QWidget):
             self.entry_reveal.stop()
             self.update()
 
+    def draw_live_ink(self, painter):
+        """The line being drawn right now, in slide units."""
+        settings = self.pen_settings[self.draw_tool]
+        painter.save()
+        painter.setOpacity(settings["opacity"]/100)
+        if self.draw_tool in ("pen", "brush", "highlighter"):
+            path = QPainterPath(self.ink_preview)
+            done = self.ink_done
+            path.addPath(ink_path(self.stroke_points[max(0, done):]))
+            if self.draw_tool == "highlighter":
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+            painter.strokePath(path,QPen(settings["color"],settings["thickness"],Qt.PenStyle.SolidLine,
+                                        Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+        else:
+            paint_stroke(painter, {"type": "stroke", "tool": self.draw_tool, "smooth": True,
+                                   "x": 0, "y": 0, "w": 1, "h": 1, "points": self.stroke_points, **settings})
+        painter.restore()
+
+    def ink_spacing(self):
+        """About a screen pixel and a bit in slide units: closer pointer samples are only jitter."""
+        return 1.2 * 960 / max(1, self.width())
+
+    def start_ink(self, x, y):
+        self.ink_backdrop = None
+        if self.entry_reveal.state() != QVariantAnimation.State.Running:
+            # Everything under the pen stays put while drawing: paint it once, then only the new line.
+            self.ink_backdrop = self.grab()
+        self.ink_raw = [(x, y)]
+        self.ink_steady = [(x, y)]
+        self.ink_done = 0
+        self.stroke_points = [(x, y)]
+        self.ink_preview = QPainterPath(QPointF(x, y))
+
+    def add_ink(self, x, y):
+        """A new pointer sample: evens it out (two passes of a 1-2-1 average, as steady_ink does) and
+        grows the finished part of the curve, so each move only adds one short span."""
+        raw = self.ink_raw
+        last = raw[-1]
+        if math.hypot(x - last[0], y - last[1]) < self.ink_spacing():
+            self.stroke_points = self.ink_steady + raw[len(self.ink_steady):-1] + [(x, y)]
+            return
+        raw.append((x, y))
+        count = len(raw)
+
+        def first(index):
+            if index == 0 or index == count - 1:
+                return raw[index]
+            a, b, c = raw[index - 1], raw[index], raw[index + 1]
+            return ((a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4)
+
+        steady = self.ink_steady
+        while len(steady) <= count - 3:
+            index = len(steady)
+            a, b, c = first(index - 1), first(index), first(index + 1)
+            steady.append(((a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4))
+        # A span is final once the point after it is known.
+        while self.ink_done + 2 < len(steady):
+            index = self.ink_done
+            spline_segment(self.ink_preview, steady[max(0, index - 1)], steady[index], steady[index + 1],
+                           steady[index + 2])
+            self.ink_done += 1
+        self.stroke_points = steady + raw[len(steady):]
+
     def paintEvent(self, event):
         if self.motion and not getattr(self,"media_suspended",False):
             self.motion.sync(self.items)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        backdrop = self.ink_backdrop
+        if (self.stroke_points and self.draw_tool in PENS and backdrop is not None
+                and backdrop.deviceIndependentSize().toSize() == self.size()):
+            painter.drawPixmap(0, 0, backdrop)
+            painter.scale(self.width() / 960, self.height() / 540)
+            self.draw_live_ink(painter)
+            painter.end()
+            return
 
         painter.scale(
             self.width() / 960,
@@ -1836,8 +1914,7 @@ class SlideCanvas(QWidget):
                 self.eraser_recorded = False
                 self.erase_at(x,y)
             else:
-                self.stroke_points = [(x,y)]
-                self.ink_preview = QPainterPath(QPointF(x,y))
+                self.start_ink(x,y)
             return
 
         hit = self.item_at_point(x,y)
@@ -2024,8 +2101,7 @@ class SlideCanvas(QWidget):
             self.update()
             return
         if self.stroke_points:
-            append_ink_segment(self.ink_preview,QPointF(*self.stroke_points[-1]),QPointF(x,y))
-            self.stroke_points.append((x,y))
+            self.add_ink(x,y)
             self.update()
             return
         if self.erasing:
@@ -2236,8 +2312,12 @@ class SlideCanvas(QWidget):
             self.erasing = False
             return
         if event.button()==Qt.MouseButton.LeftButton and self.stroke_points:
-            points, self.stroke_points = self.stroke_points, []
-            points.append(self.scene_position(event.position()))
+            self.stroke_points = []
+            self.ink_backdrop = None
+            points = steady_ink(self.ink_raw + [self.scene_position(event.position())], self.ink_spacing())
+            if self.draw_tool != "signature":
+                # The signature pen reads pressure from point spacing, so its points stay as drawn.
+                points = simplify_ink(points, .6 * self.ink_spacing())
             if all(p==points[0] for p in points):
                 points.append((points[0][0]+.01,points[0][1]+.01))
             xs,ys = zip(*points)
