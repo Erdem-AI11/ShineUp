@@ -1,14 +1,15 @@
 """Shine Up's own installer window.
 
-The release's ShineUp-Setup-<version>-x64.exe is this program with the real (Inno Setup)
-installer packed inside it. It shows a violet window of its own (a welcome page with the
-install folder and shortcut choice, a progress page, a done page) and runs the packed
-installer silently underneath, reading its progress from the installer's log.
+The release's ShineUp-Setup-<version>-x64.exe is a plain Inno Setup installer (a format
+antivirus programs know well). When it starts without /SILENT it unpacks this small window
+into its temporary folder and runs it with /INNER="<the setup exe>" plus its own command line;
+the window shows a welcome page (install folder, desktop shortcut), a progress page and a done
+page, and runs that same setup exe again silently underneath, reading progress from its log.
+If this window cannot start, the setup shows its classic wizard instead.
 
-Command lines it understands, the same ones the Inno installer takes:
+Command lines it understands besides /INNER, the same ones the Inno installer takes:
   /DIR="folder" ...       an update started by Shine Up's updater: straight to the progress
                           page, Shine Up opens again when it is done
-  /SILENT, /VERYSILENT    no window at all: everything goes to the packed installer as it is
 """
 import json
 import locale
@@ -278,8 +279,8 @@ class SidePanel(QWidget):
 
     def version_label(self):
         v = self.version
-        if "-beta" in v:
-            v = v.split("-beta")[0] + " beta"
+        for stage in ("alpha", "beta", "rc"):
+            v = v.replace(f"-{stage}.", f" {stage} ")
         return ("Sürüm " if TR else "Version ") + v if v else ""
 
 
@@ -445,6 +446,9 @@ class Window(QWidget):
         override = os.environ.get("SHINEUP_SETUP_INNER")
         if override:
             return Path(override)
+        for argument in self.arguments:
+            if argument.upper().startswith("/INNER="):
+                return Path(argument[7:].strip('"'))
         return PAYLOAD / self.info["installer"] if self.info["installer"] else None
 
     def start(self):
@@ -453,7 +457,7 @@ class Window(QWidget):
             self.failed_text.setText(t("missing"))
             self.show_page(3)
             return
-        args = [a for a in self.arguments if not a.upper().startswith(("/LOG", "/LANG"))]
+        args = [a for a in self.arguments if not a.upper().startswith(("/LOG", "/LANG", "/INNER=", "/SP-"))]
         args = [a for a in args if a.upper() not in ("/RESTARTAPPLICATIONS",)]
         if not self.update_mode:
             args += ["/DIR=" + self.folder.text().strip(),
@@ -589,11 +593,6 @@ def silent(arguments):
 
 def main():
     arguments = sys.argv[1:]
-    try:
-        import pyi_splash  # noqa: F401  (only inside the packed setup)
-        pyi_splash.close()
-    except Exception:
-        pass
     if any(a.upper() in ("/SILENT", "/VERYSILENT") for a in arguments):
         sys.exit(silent(arguments))
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)

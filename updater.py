@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "0.1.1-beta.1"
+VERSION = "0.1.1-beta.2"
 
 
 def version_key(value):
@@ -298,6 +298,18 @@ class UpdateJob(QThread):
         self.asset = asset
 
     def run(self):
+        # A dropped connection or a slow mirror is tried again before the download counts as failed.
+        attempts = 3 if self.asset else 1
+        for attempt in range(attempts):
+            error = self.attempt()
+            if error is None or self.isInterruptionRequested():
+                return
+            if attempt + 1 == attempts or isinstance(error, ValueError):
+                self.failed.emit(str(error))
+                return
+
+    def attempt(self):
+        """One try; returns the error it met (None when it finished or was stopped)."""
         temporary = None
         try:
             url = self.asset["browser_download_url"] if self.asset else (
@@ -312,7 +324,7 @@ class UpdateJob(QThread):
                     if len(data) > 4 * 1024 * 1024:
                         raise ValueError("Release response too large")
                     self.result.emit(select_release(json.loads(data)))
-                    return
+                    return None
                 cache = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "ShineUp" / "updates"
                 cache.mkdir(parents=True, exist_ok=True)
                 checksum = hashlib.sha256()
@@ -321,7 +333,7 @@ class UpdateJob(QThread):
                     temporary = Path(stream.name)
                     while True:
                         if self.isInterruptionRequested():
-                            return
+                            return None
                         chunk = response.read(256 * 1024)
                         if not chunk:
                             break
@@ -333,13 +345,21 @@ class UpdateJob(QThread):
                         self.progress.emit(min(99, received * 100 // self.asset["size"]))
                 if received != self.asset["size"] or checksum.hexdigest().lower() != self.asset["digest"][7:].lower():
                     raise ValueError("Installer verification failed")
-                destination = cache / (checksum.hexdigest() + ".exe")
+                destination = cache / ("ShineUp-Setup-" + checksum.hexdigest()[:16] + ".exe")
                 os.replace(temporary, destination)
                 temporary = None
+                # Older downloads only take up room.
+                for old in cache.iterdir():
+                    if old != destination and old.suffix.lower() in (".exe", ".part"):
+                        try:
+                            old.unlink()
+                        except OSError:
+                            pass
                 self.progress.emit(100)
                 self.result.emit(destination)
+                return None
         except Exception as error:
-            self.failed.emit(str(error))
+            return error
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
@@ -448,6 +468,11 @@ class UpdateController:
         answer = QMessageBox.question(self.owner, tr("Updates"), tr("Install the update and close Shine Up? Open presentations will be backed up."))
         if answer != QMessageBox.Yes:
             return
+        if not Path(self.installer).exists():
+            # Antivirus software took the downloaded file away.
+            self.installer = None
+            self.blocked()
+            return
         try:
             checksum = hashlib.sha256()
             with self.installer.open("rb") as stream:
@@ -458,9 +483,35 @@ class UpdateController:
             self.prepare_install()
             arguments = subprocess.list2cmdline([
                 "/DIR=" + str(Path(sys.executable).parent), "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
-            os.startfile(str(self.installer), operation="runas", arguments=arguments)
+            try:
+                os.startfile(str(self.installer), operation="runas", arguments=arguments)
+            except OSError as error:
+                code = getattr(error, "winerror", None)
+                if code == 1223:
+                    # "No" in the Windows permission prompt: nothing went wrong, ask again next time.
+                    return
+                if code in (2, 3, 5, 225, 226, 1260) or isinstance(error, (FileNotFoundError, PermissionError)):
+                    # 225/226: Windows Security reports the file; 1260: a policy blocks it.
+                    self.installer = None
+                    self.blocked()
+                    return
+                raise
             # Windows skip their unsaved-changes prompt; the backups above cover open work.
             QApplication.instance().setProperty("shineup_installing", True)
             QApplication.quit()
         except Exception:
             self.error()
+
+    def blocked(self):
+        """The downloaded installer was removed or stopped by Windows Security or antivirus."""
+        tr = self.translate
+        box = QMessageBox(QMessageBox.Icon.Warning, tr("Updates"),
+                          tr("Windows Security or your antivirus stopped the downloaded update."), parent=self.owner)
+        box.setInformativeText(tr("You can download the installer from the Shine Up page on GitHub and run it yourself."))
+        open_page = box.addButton(tr("Open download page"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("Close"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is open_page:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl(f"https://github.com/{REPOSITORY}/releases/latest"))
