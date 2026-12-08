@@ -8,6 +8,18 @@ $Setup = (Resolve-Path $Setup).Path
 $out = Join-Path (Get-Location) "dist/check"
 New-Item -ItemType Directory -Force $out | Out-Null
 
+$script:steps = New-Object System.Collections.Generic.List[string]
+function Note($text) { Write-Host $text; $script:steps.Add($text) }
+trap {
+  # Shown on the run page (annotations need no sign-in): what failed, what passed before it,
+  # and the end of the newest setup log.
+  $logs = @(Get-ChildItem $out, $env:TEMP -Filter "*.log" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match "silent|Setup Log|ShineUp-Setup" } | Sort-Object LastWriteTime -Descending)
+  $tail = if ($logs) { "--- $($logs[0].Name)%0A" + ((Get-Content $logs[0].FullName -Tail 25) -join "%0A") } else { "" }
+  Write-Host "::error title=Setup check::$($_.Exception.Message)%0A$($script:steps -join '%0A')%0A$tail"
+  exit 1
+}
+
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 function Save-Screen($name) {
   try {
@@ -37,7 +49,7 @@ function Assert-Installed($folder, $what) {
   foreach ($file in @("ShineUp.exe", "unins000.exe", "_internal")) {
     if (-not (Test-Path (Join-Path $folder $file))) { throw "${what}: $file missing in $folder" }
   }
-  Write-Host "${what}: installed in $folder"
+  Note "${what}: installed in $folder"
 }
 
 function Remove-Install($folder) {
@@ -50,6 +62,7 @@ function Remove-Install($folder) {
 # 1. Silent install, as IT tools and older Shine Up updaters do it: the classic Inno path.
 $one = "C:\ShineUpCheck\Silent"
 $p = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "`"/DIR=$one`"", "`"/LOG=$out\silent.log`"" -PassThru
+$null = $p.Handle  # keeps ExitCode readable after the process ends
 Wait-Exit $p 300 "silent install"
 if ($p.ExitCode -ne 0) { throw "silent install exit code $($p.ExitCode)" }
 Assert-Installed $one "silent install"
@@ -59,6 +72,7 @@ Remove-Install $one
 #    window must open, install on its own and close.
 $two = "C:\ShineUpCheck\Update Test"
 $p = Start-Process $Setup -ArgumentList "`"/DIR=$two`" /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS" -PassThru
+$null = $p.Handle  # keeps ExitCode readable after the process ends
 $sawWindow = $false
 for ($i = 0; $i -lt 40 -and -not $p.HasExited; $i++) {
   Start-Sleep -Milliseconds 500
@@ -76,6 +90,7 @@ Remove-Install $two
 
 # 3. Double-clicking the downloaded file: the welcome page must show (not the classic wizard).
 $p = Start-Process $Setup -PassThru
+$null = $p.Handle  # keeps ExitCode readable after the process ends
 $sawWindow = $false
 for ($i = 0; $i -lt 40 -and -not $sawWindow; $i++) {
   Start-Sleep -Milliseconds 500
@@ -86,4 +101,4 @@ Save-Screen "welcome"
 Stop-Leftovers
 $p | Stop-Process -Force -ErrorAction SilentlyContinue
 if (-not $sawWindow) { throw "double-click: the Shine Up setup window never opened" }
-Write-Host "All setup checks passed"
+Note "All setup checks passed"
