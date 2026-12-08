@@ -654,7 +654,17 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.selectionChanged.emit(self.selected)
 
     def add_image(self, image_path):
+        """Put a picture or video on the slide. False when it cannot be added; image_refused then says
+        whether that was because it is too large (and the person was already told)."""
         video = Path(image_path).suffix.lower() in VIDEO_SUFFIXES
+        self.image_refused = False
+        if not video:
+            from app.limits import image_problem
+            problem = image_problem(image_path)
+            if problem:
+                self.image_refused = True
+                QMessageBox.warning(self.window(), msg("Add image"), problem)
+                return False
         pixmap = QPixmap(480,270) if video else QPixmap(str(image_path))
         if video:
             pixmap.fill(QColor("#24202b"))
@@ -1887,6 +1897,11 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 path,_ = QFileDialog.getOpenFileName(self,msg("Replace image"),str(Path.home()),
                                                      msg("{0} (*.png *.jpg *.jpeg *.webp *.bmp)",msg("Images")))
                 if path:
+                    from app.limits import image_problem
+                    problem = image_problem(path)
+                    if problem:
+                        QMessageBox.warning(self, msg("Replace image"), problem)
+                        return
                     pix = QPixmap(path)
                     if pix.isNull():
                         QMessageBox.warning(self,msg("Replace image"),msg("This image could not be opened."))

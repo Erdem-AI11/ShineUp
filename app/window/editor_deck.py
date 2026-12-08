@@ -482,6 +482,9 @@ class EditorDeckMixin:
         menu.deleteLater()
 
     def duplicate_design_page(self,row):
+        from app.limits import room_for_slides
+        if not room_for_slides(self, len(self.design_pages)):
+            return
         self.slide_canvas.finish_inline_edit()
         self.capture_design_page()
         clone = deepcopy(self.design_pages[row])
@@ -531,6 +534,9 @@ class EditorDeckMixin:
         """Add a slide built from `layout`, in the theme of the slide that is open."""
         if layout == "blank":
             self.insert_design_page()
+            return
+        from app.limits import room_for_slides
+        if not room_for_slides(self, len(self.design_pages)):
             return
         self.slide_canvas.finish_inline_edit()
         self.capture_design_page()
@@ -689,6 +695,9 @@ class EditorDeckMixin:
         self.run_solo_show(pages, 0, screen)
 
     def insert_design_page(self):
+        from app.limits import room_for_slides
+        if not room_for_slides(self, len(self.design_pages)):
+            return
         self.slide_canvas.finish_inline_edit()
         self.capture_design_page()
         index = self.design_index+1

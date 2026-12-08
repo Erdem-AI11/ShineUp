@@ -156,7 +156,7 @@ class EditorToolsMixin:
             self,msg("Import media"),start,
             f"{msg('Import media')} ({formats});;{msg('All files')} (*)"
         )
-        if filename and not self.slide_canvas.add_image(filename):
+        if filename and not self.slide_canvas.add_image(filename) and not self.slide_canvas.image_refused:
             QMessageBox.warning(self, msg('Add image'), msg('This image could not be opened.'))
         self.refresh_layer_list()
 
@@ -171,7 +171,11 @@ class EditorToolsMixin:
 
     def read_pdf_pages(self, path):
         from app.import_dialogs import ImportProgress
+        from app.limits import check_import
         from shine_pdf import read_pdf
+        limit = check_import(self, path, "Import PDF")
+        if limit is None:
+            return None, [], []
         mode = self.ask_pdf_mode(path)
         if mode is None:
             return None, [], []
@@ -179,7 +183,7 @@ class EditorToolsMixin:
         progress.show()
         progress.pump()
         try:
-            pages, notes = read_pdf(str(path), progress.step, pictures_only=mode == "pictures")
+            pages, notes = read_pdf(str(path), progress.step, pictures_only=mode == "pictures", limit=limit)
             if progress.cancelled:
                 return None, [], []
         finally:
@@ -217,7 +221,11 @@ class EditorToolsMixin:
             elif len(paths) == 1 and paths[0].suffix.lower() == ".pptx":
                 from shine_import import read_presentation
                 from app.import_dialogs import run_with_progress
-                result = run_with_progress(self, paths[0], lambda: read_presentation(str(paths[0])))
+                from app.limits import check_import
+                limit = check_import(self, paths[0], "Import presentation")
+                if limit is None:
+                    return
+                result = run_with_progress(self, paths[0], lambda: read_presentation(str(paths[0]), limit))
                 if result is None:
                     return
                 pages, warnings = result
@@ -225,6 +233,11 @@ class EditorToolsMixin:
                 def page_order(path):
                     return [int(v) if v.isdigit() else v.casefold() for v in re.split(r"(\d+)", path.name)]
                 paths.sort(key=page_order)
+                from app.limits import MAX_SLIDES, ask_first_pages
+                if len(paths) > MAX_SLIDES:
+                    if not ask_first_pages(self, "Import presentation", len(paths)):
+                        return
+                    paths = paths[:MAX_SLIDES]
                 pages = [dict(background=QColor("black"), items=[dict(type="image", path=str(p),
                          fit_video=True,video_autoplay=True,x=0,y=0,w=960,h=540,
                          opacity=100,font=36,color=QColor("white"))]) for p in paths]
@@ -790,6 +803,11 @@ class EditorToolsMixin:
         path,_ = QFileDialog.getOpenFileName(self,msg("Background image"),str(Path.home()),
                                              msg("{0} (*.png *.jpg *.jpeg *.webp *.bmp)",msg("Images")))
         if not path:
+            return
+        from app.limits import image_problem
+        problem = image_problem(path)
+        if problem:
+            QMessageBox.warning(self, msg("Background image"), problem)
             return
         reader = QImageReader(path)
         reader.setAutoTransform(True)
