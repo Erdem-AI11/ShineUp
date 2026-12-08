@@ -215,6 +215,33 @@ class ShellMixin:
         self.menu_button.update()
         self.place_command_panel()
 
+    def show_status(self, message, timeout=5000):
+        """A short message floating over the bottom of the window; it takes no room and goes away by itself.
+        (QMainWindow's status bar would stay as an empty strip at the bottom once shown.)"""
+        host = self.centralWidget()
+        if host is None or not str(message or "").strip():
+            return
+        toast = getattr(self, "status_toast", None)
+        if toast is None or toast.parent() is not host:
+            toast = self.status_toast = QLabel(host)
+            toast.setObjectName("statusToast")
+            toast.setWordWrap(True)
+            toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            toast.setStyleSheet("QLabel#statusToast { background: rgba(30, 26, 40, 235); color: #F2EFF8;"
+                                " border: 1px solid #3A3150; border-radius: 10px; padding: 9px 16px; font-size: 10pt; }")
+            self.status_toast_timer = QTimer(toast, singleShot=True, timeout=toast.hide)
+        toast.setText(str(message))
+        toast.ensurePolished()   # so the measurements below use the style sheet's font
+        widest = max(200, min(640, host.width() - 48))
+        toast.setFixedWidth(min(widest, toast.fontMetrics().horizontalAdvance(str(message)) + 44))
+        lines = toast.fontMetrics().boundingRect(QRect(0, 0, toast.width() - 34, 10000),
+                                                 int(Qt.TextFlag.TextWordWrap), str(message))
+        toast.setFixedHeight(lines.height() + 22)   # the style sheet's padding and border
+        toast.move((host.width() - toast.width()) // 2, host.height() - toast.height() - 24)
+        toast.raise_()
+        toast.show()
+        self.status_toast_timer.start(max(1500, int(timeout)))
+
     def place_command_panel(self):
         host = self.centralWidget()
         if host is None:
@@ -235,66 +262,9 @@ class ShellMixin:
 
 
     def build_help_page(self):
-        page = QWidget()
-        page.setObjectName("helpPage")
-        page.setStyleSheet("""
-            QWidget#helpPage { background: #121316; color: #e2e8f0; }
-            QLabel#helpTitle { font-size: 24px; font-weight: 600; }
-            QToolButton#helpTopic { background: transparent; color: #e2e8f0; border: none; padding: 8px; text-align: left; }
-            QToolButton#helpTopic:hover, QToolButton#helpTopic:focus { background: #292b30; }
-            QLabel#helpBody { color: #c6cbd3; padding: 2px 12px 10px 22px; }
-        """)
-        layout = QVBoxLayout(page)
-        heading = QHBoxLayout()
-        title = localized_widget(QLabel, msg("Help"))
-        title.setObjectName("helpTitle")
-        heading.addWidget(title)
-        heading.addStretch()
-        back = localized_widget(QPushButton, msg("Back"))
-        back.clicked.connect(lambda: self.pages.setCurrentWidget(self.help_origin))
-        heading.addWidget(back)
-        layout.addLayout(heading)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        content = QWidget()
-        guide = QVBoxLayout(content)
-        guide.setSpacing(2)
-        topics = (
-            ("New slide", "Start a blank slide with Ctrl+Shift+N. Use the slide strip to add another page or switch pages. Press Ctrl+S and name the project the first time you save."),
-            ("Text", "Click once to select an object. Double-click text or a shape to type inside it. Enter starts a new line. Esc ends editing and releases the selection."),
-            ("Layers", "Ctrl-click objects to select several. Ctrl+G groups them and Ctrl+Shift+G ungroups them. Use the layer menu to change stacking order or unlock an object you cannot select on the slide."),
-            ("Import media", "Import an image, GIF or video into the current slide. A background image must be 16:9, for example 1920 × 1080. For other proportions, import the picture as an object and resize it on the slide."),
-            ("Slide music", "Add or remove tracks in the slide playlist. Play, pause or seek in Live Control."),
-            ("Preview", "Preview starts at the first slide included in the presentation. Use the slide card menu to skip a draft. Export saves the current slide as a 1920 × 1080 PNG. Save the project to keep editing later."),
-            ("Launch Slide", "Open Live Control and choose a saved presentation. Choose your monitor for the controls and the audience display for the slides. With one screen, choose the preview in Live Control. Use ← and → to change slides, H to freeze the output and B to switch blackout on or off."),
-            ("Timers", "Open the timer tools to add another stopwatch. Pause keeps the elapsed time. Lap records the current reading while the clock runs. Reset clears the time and laps for that stopwatch."),
-            ("Recycle bin", "Double-click a project in All presentations to open it. To remove it, select it, press Delete and confirm. Restore it from the recycle bin if needed. Emptying the bin permanently deletes its contents."),
-            ("Settings", "Open Settings with Ctrl+, to change language, theme or shortcuts. On the canvas, Ctrl+Z undoes an edit and Ctrl+D duplicates the selection. While typing, Ctrl+Z undoes typing. Ctrl+H opens this guide when shortcuts are enabled."),
-        )
-        for index, (subject, instructions) in enumerate(topics):
-            button = QToolButton()
-            set_caption(button, "setText", msg(subject))
-            button.setObjectName("helpTopic")
-            button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            button.setCheckable(True)
-            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            body = localized_widget(QLabel, msg(instructions))
-            body.setObjectName("helpBody")
-            body.setWordWrap(True)
-            body.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            body.setMaximumWidth(850)
-            guide.addWidget(button)
-            guide.addWidget(body)
-            button.toggled.connect(body.setVisible)
-            button.toggled.connect(lambda opened, b=button: b.setArrowType(Qt.DownArrow if opened else Qt.RightArrow))
-            button.setArrowType(Qt.RightArrow)
-            body.hide()
-            button.setChecked(index == 0)
-        guide.addStretch()
-        scroll.setWidget(content)
-        layout.addWidget(scroll)
-        return page
+        """The Help center: topics, search and detailed guides (text in app/help_content.py)."""
+        from app.help_center import HelpCenter
+        return HelpCenter(self)
 
     def open_feedback(self):
         """Rate Shine Up and leave a comment; it lands with the website's feedback."""
@@ -1024,12 +994,12 @@ class ShellMixin:
         self.live_renderer.motion = SlideMotion(self.live_renderer)
         self.live_renderer.motion.changed.connect(self.draw_live_motion)
         self.live_renderer.shape_animation.valueChanged.connect(lambda _: self.draw_live_motion())
-        self.live_renderer.motion.failed.connect(lambda message:self.statusBar().showMessage(message,8000))
+        self.live_renderer.motion.failed.connect(lambda message:self.show_status(message,8000))
         self.live_motion_key = None
         self.live_transport = VideoTransport(self.live_renderer.motion)
         root.addWidget(self.live_transport)
         self.live_music = SlideMusic(self)
-        self.live_music.failed.connect(lambda error:self.statusBar().showMessage(error,8000))
+        self.live_music.failed.connect(lambda error:self.show_status(error,8000))
         self.music_button = self.make_button(msg("Play / pause music"),"secondary",self.live_music.toggle)
         self.live_music_bar = QFrame()
         self.live_music_bar.setObjectName("controlDeck")

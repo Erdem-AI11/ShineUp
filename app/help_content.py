@@ -1,0 +1,563 @@
+"""The text of Shine Up's Help center, in English and Turkish.
+
+Each section has an id, a title, a one-line summary and blocks:
+  ("p", text)            a paragraph          ("h", text)      a sub-heading
+  ("steps", [text...])   numbered steps       ("list", [...])  bullet points
+  ("keys", [(keys, what)...])  a shortcut table
+  ("tip", text)          a highlighted tip    ("warn", text)   a highlighted warning
+Text may use <b> and <i>. Languages other than these two show the English text.
+"""
+
+EN = [
+    {"id": "start", "title": "Getting started", "summary": "What Shine Up does and how to make your first presentation.",
+     "blocks": [
+         ("p", "Shine Up is a presentation app for Windows. You design slides, then present them on a second screen "
+               "(a projector, TV or monitor) while you keep the controls, the next slide and your timers on your own screen."),
+         ("h", "The main areas"),
+         ("list", [
+             "<b>Home</b> (Ctrl+1): your recent presentations, and buttons to create, open or import one.",
+             "<b>All slides</b> (Ctrl+2): every saved presentation, with search, pinning and the recycle bin.",
+             "<b>Launch Slide</b> (Ctrl+3 or F5): Live Control, where you present.",
+             "<b>Logo menu</b>: click the Shine Up logo at the top left for every command, settings, help and updates.",
+         ]),
+         ("h", "Make your first presentation"),
+         ("steps", [
+             "Press <b>Ctrl+N</b> (or <b>Create presentation</b> on Home).",
+             "Choose <b>Blank</b>, pick a ready-made <b>template</b>, or <b>import</b> a PowerPoint, Google Slides or PDF file.",
+             "Edit the slides: click an object to select it, double-click text to type.",
+             "Press <b>Ctrl+S</b> and give the presentation a name. Later saves keep the same name.",
+             "Press <b>F5</b> to present it.",
+         ]),
+         ("tip", "Every presentation opens in its own tab, like a web browser. Ctrl+Tab moves to the next tab, "
+                 "Ctrl+W closes one and Ctrl+Shift+T reopens the last one you closed."),
+     ]},
+    {"id": "edit", "title": "Editing slides", "summary": "The editor, selecting, moving, aligning and undoing.",
+     "blocks": [
+         ("p", "The editor has three parts: the <b>slide list</b> on the left, the <b>canvas</b> in the middle and the "
+               "<b>Properties / Layers</b> panel on the right. The <b>insert bar</b> sits right under the canvas."),
+         ("h", "Slides"),
+         ("list", [
+             "Add a blank slide with <b>Ctrl+Shift+N</b> or the add button in the slide list.",
+             "Click a slide in the list to edit it. Its menu lets you duplicate, delete or skip it in the show.",
+             "A skipped slide stays in the file but is not shown while presenting: handy for drafts and spare slides.",
+         ]),
+         ("h", "Selecting and changing objects"),
+         ("list", [
+             "Click once to select an object. <b>Ctrl+click</b> adds more objects to the selection.",
+             "Drag to move; drag a corner or side handle to resize.",
+             "The <b>Properties</b> panel changes colour, outline, size, font, effects and more for the selection.",
+             "The <b>Layers</b> panel changes the stacking order and unlocks objects you cannot click on the slide.",
+             "<b>Ctrl+G</b> groups the selection, <b>Ctrl+Shift+G</b> ungroups it.",
+             "<b>Ctrl+C</b>, <b>Ctrl+V</b> and <b>Ctrl+D</b> copy, paste and duplicate. <b>Delete</b> removes the selection.",
+             "<b>Ctrl+Z</b> undoes, <b>Ctrl+Y</b> or <b>Ctrl+Shift+Z</b> redoes.",
+         ]),
+         ("h", "Precise placement"),
+         ("list", [
+             "Guides appear while you drag, to line objects up with each other and with the slide's centre and edges.",
+             "A readout shows the exact position and size.",
+             "Hold <b>Shift</b> while dragging to move along one axis only.",
+             "Hold <b>Alt</b> while dragging to move freely, without snapping to guides.",
+             "The <b>arrow keys</b> nudge the selection.",
+         ]),
+         ("h", "Zoom and touchpad"),
+         ("p", "<b>Ctrl+=</b> and <b>Ctrl+-</b> zoom in and out, <b>Ctrl+0</b> fits the slide again. On a touchpad, pinch to zoom "
+               "and move two fingers to pan."),
+     ]},
+    {"id": "content", "title": "Text, shapes and drawing", "summary": "Typing, shapes, lines, pens and shape effects.",
+     "blocks": [
+         ("h", "Text"),
+         ("list", [
+             "Add a text box from the insert bar, or double-click a shape to type inside it.",
+             "<b>Enter</b> starts a new line. <b>Esc</b> ends typing and keeps the object selected; Esc again clears the selection.",
+             "While you type, Ctrl+Z undoes your typing; outside the text it undoes whole edits.",
+             "Font, size, colour, bold, italic and alignment are in the Properties panel.",
+         ]),
+         ("h", "Shapes and lines"),
+         ("p", "<b>Shapes</b> in the insert bar offers rectangles, circles, stars, arrows, speech bubbles and more. "
+               "<b>Lines</b> offers straight, elbow and curved lines and arrows. New shapes start grey; change the fill and "
+               "outline in the Properties panel."),
+         ("h", "Drawing"),
+         ("p", "<b>Drawing</b> gives you pens, a pencil, brush, marker, highlighter and an eraser. Draw with a mouse, a pen "
+               "or a touch screen; each stroke becomes an object you can move or delete."),
+         ("h", "Shape effects"),
+         ("p", "Give an object an entrance effect in the Properties panel: <b>Fade</b>, <b>Rise</b>, <b>Grow</b>, "
+               "<b>Slide in</b> or <b>Typewriter</b> (text appears letter by letter). Effects play while you present."),
+     ]},
+    {"id": "media", "title": "Pictures, video and music", "summary": "Adding pictures, GIFs and videos, backgrounds and slide music.",
+     "blocks": [
+         ("list", [
+             "Drag a picture or video file from File Explorer onto a slide, or use the insert bar.",
+             "Pictures (PNG, JPG and more), animated GIFs and videos (MP4, MOV, WEBM, MKV, AVI, WMV) are supported.",
+             "A <b>background picture</b> fills the whole slide, so it should be 16:9 (for example 1920 × 1080). "
+             "For other proportions, add the picture as an object and resize it.",
+         ]),
+         ("h", "Slide music"),
+         ("steps", [
+             "Choose <b>Music</b> in the insert bar.",
+             "Add one or more tracks to the slide's playlist; remove them the same way.",
+             "While presenting, play, pause and seek the music in Live Control.",
+         ]),
+         ("tip", "Each slide can have its own music, so a song can start exactly when a slide appears."),
+     ]},
+    {"id": "charts", "title": "Charts", "summary": "Column, bar, line, pie and donut charts with the data editor.",
+     "blocks": [
+         ("steps", [
+             "Choose <b>Chart</b> in the insert bar and pick a type: column, bar, line, pie or donut.",
+             "Type your numbers and labels in the data editor; the chart updates as you type.",
+             "Double-click the chart later to change the data.",
+         ]),
+         ("p", "Charts are exported to PowerPoint as real PowerPoint charts, so they stay editable there, and PowerPoint "
+               "charts are turned back into Shine Up charts when you import."),
+     ]},
+    {"id": "design", "title": "Themes, templates and transitions", "summary": "The look of a presentation and how slides change.",
+     "blocks": [
+         ("list", [
+             "<b>Themes</b> set the colours and fonts of the whole presentation. Shine Up has 8 presentation themes.",
+             "<b>Templates</b> are ready-made presentations to start from: business pitch, lesson, quiz night, report, event and portfolio.",
+             "<b>Layouts</b> give a new slide a ready arrangement of title, text and picture areas.",
+         ]),
+         ("h", "Slide transitions"),
+         ("p", "Choose how a slide appears: <b>Push</b>, <b>Slide in</b>, <b>Slide right</b> or <b>Zoom</b>. Use the switch to "
+               "give every slide the same transition. Transitions are kept when you export to PowerPoint."),
+     ]},
+    {"id": "present", "title": "Presenting", "summary": "Live Control, the audience screen, keys during a show and timers.",
+     "blocks": [
+         ("h", "Start a show"),
+         ("steps", [
+             "Connect the projector, TV or second monitor. In Windows, set the screens to <b>Extend</b> (Windows key + P).",
+             "Press <b>F5</b> (or <b>Start presentation</b>). Live Control opens.",
+             "Choose the saved presentation and the <b>audience screen</b>. Shine Up shows the real names of your screens; "
+             "a screen plugged in later appears in the list too.",
+             "The slides appear full screen on the audience screen; your screen shows the controls and the next slide.",
+         ]),
+         ("tip", "With only one screen, choose the preview in Live Control to rehearse."),
+         ("h", "Keys during a show"),
+         ("keys", [
+             ("→  ·  Page Down", "Next slide"),
+             ("←  ·  Page Up", "Previous slide"),
+             ("B", "Black screen; press B again to bring the slide back"),
+             ("W", "White screen; press W again to bring the slide back"),
+             ("H", "Freeze the audience screen while you look at other slides"),
+             ("Esc", "Show the current slide again on the audience screen"),
+         ]),
+         ("h", "Timers"),
+         ("p", "Live Control has stopwatches for your talk. Add another stopwatch with the timer tools. <b>Pause</b> keeps the time, "
+               "<b>Lap</b> notes the current time while the clock runs, <b>Reset</b> clears the time and laps."),
+         ("p", "<b>Presentation history</b> in the logo menu lists the shows you have given."),
+     ]},
+    {"id": "remote", "title": "Presenter remote", "summary": "Using a clicker and choosing what its buttons do.",
+     "blocks": [
+         ("p", "Most presenter remotes (clickers) work straight away: they send Page Down / Page Up, the arrow keys, B, W or F5, "
+               "which Shine Up already understands. Plug in the remote's USB receiver; no driver is needed."),
+         ("steps", [
+             "Open <b>Settings</b> (Ctrl+,) and go to <b>Presenter remote</b>.",
+             "Press a button on your remote: Shine Up shows which key it sends and what it does.",
+             "Assign a different action to any key if you like. <b>Default keys</b> brings back the usual setup.",
+         ]),
+         ("tip", "During a show, the remote's start button brings the slide back after a black or white screen. F5 still starts the show."),
+     ]},
+    {"id": "files", "title": "Import and export", "summary": "PowerPoint, Google Slides, PDF and pictures.",
+     "blocks": [
+         ("h", "Import"),
+         ("steps", [
+             "Press <b>Ctrl+Shift+O</b> (or <b>PowerPoint / Google Slides / PDF</b> on Home).",
+             "Choose a <b>.pptx</b> file, a Google Slides presentation downloaded as PowerPoint, or a <b>PDF</b>.",
+             "Shine Up turns it into a new presentation: text stays editable, and pictures, shapes, charts and notes come along.",
+         ]),
+         ("warn", "If a font used in the file is not installed on your computer, Windows shows a similar font, so lines can wrap a little differently."),
+         ("h", "Export"),
+         ("list", [
+             "<b>Export to PowerPoint</b> saves a .pptx file, with charts and transitions.",
+             "<b>Export to Google Slides</b> saves a .pptx file for Google: in Google Slides choose <i>File › Import slides</i>, "
+             "or upload the file to Google Drive and open it with Google Slides.",
+             "<b>This slide as image</b> saves the current slide as a 1920 × 1080 PNG picture.",
+         ]),
+     ]},
+    {"id": "safe", "title": "Saving, recovery and the recycle bin", "summary": "How your work is kept safe.",
+     "blocks": [
+         ("list", [
+             "<b>Ctrl+S</b> saves. The first time, you name the presentation.",
+             "While you work, Shine Up keeps a draft in the background. If Shine Up or Windows closes unexpectedly, you are "
+             "offered the draft (<b>Recover draft</b>) the next time Shine Up starts.",
+             "Deleting a presentation in <b>All slides</b> moves it to the <b>recycle bin</b>, where you can restore it.",
+         ]),
+         ("warn", "Emptying the recycle bin deletes its presentations permanently."),
+     ]},
+    {"id": "settings", "title": "Settings", "summary": "Theme, language, interface size and behaviour.",
+     "blocks": [
+         ("p", "Open Settings with <b>Ctrl+,</b> or from the logo menu."),
+         ("list", [
+             "<b>App theme</b>: light, dark, or follow Windows.",
+             "<b>Language</b>: Turkish, English, German, French, Spanish, Italian, Portuguese or Dutch.",
+             "<b>Interface size</b>: make text and controls smaller to fit more on the screen (also in the logo menu).",
+             "<b>Startup page</b> and <b>Open last presentation at startup</b>: what you see when Shine Up opens.",
+             "<b>Default slide color</b>: the background of new slides.",
+             "<b>Use animations</b>, <b>Enable keyboard shortcuts</b>, <b>Confirm before deleting</b> and <b>Confirm before closing a tab</b>.",
+             "<b>Presenter remote</b>: see <i>Presenter remote</i> in this help.",
+         ]),
+     ]},
+    {"id": "updates", "title": "Updates and feedback", "summary": "Getting new versions and telling us what you think.",
+     "blocks": [
+         ("p", "Shine Up checks for a new version when it starts. When one is ready, an update tab shows the version and "
+               "what changed; one click downloads and installs it. Your settings and presentations stay where they are."),
+         ("list", [
+             "Check by hand: logo menu › <b>Help</b> › <b>Check for updates</b>.",
+             "If Windows asks for permission, choose <b>Yes</b> to let the update install.",
+             "If Windows Security or your antivirus stops the download, Shine Up offers the download page on GitHub instead.",
+         ]),
+         ("h", "Send feedback"),
+         ("p", "Logo menu › <b>Help</b> › <b>Send feedback</b>: pick a face from 😞 to 😍 and write a few words. "
+               "We read every message."),
+     ]},
+    {"id": "keys", "title": "Keyboard shortcuts", "summary": "Every shortcut in one place.",
+     "blocks": [
+         ("p", "Shortcuts can be turned off in Settings › <b>Enable keyboard shortcuts</b>."),
+         ("h", "Presentations and windows"),
+         ("keys", [
+             ("Ctrl+N", "Create a presentation"),
+             ("Ctrl+O", "Open a saved presentation"),
+             ("Ctrl+Shift+O", "Import PowerPoint, Google Slides or PDF"),
+             ("Ctrl+S", "Save"),
+             ("Ctrl+1", "Home"),
+             ("Ctrl+2", "All slides"),
+             ("Ctrl+3  ·  F5", "Start presenting (Live Control)"),
+             ("Ctrl+,", "Settings"),
+             ("Ctrl+H", "Help"),
+             ("Ctrl+Tab  ·  Ctrl+Shift+Tab", "Next / previous tab"),
+             ("Ctrl+W  ·  Ctrl+Shift+W", "Close the tab / close the other tabs"),
+             ("Ctrl+Shift+T", "Reopen the last closed tab"),
+             ("F11", "Full screen on or off"),
+         ]),
+         ("h", "Editing"),
+         ("keys", [
+             ("Ctrl+Shift+N", "New slide"),
+             ("Ctrl+Z  ·  Ctrl+Y", "Undo / redo"),
+             ("Ctrl+C  ·  Ctrl+V  ·  Ctrl+D", "Copy / paste / duplicate"),
+             ("Delete", "Delete the selection"),
+             ("Ctrl+G  ·  Ctrl+Shift+G", "Group / ungroup"),
+             ("Shift + drag", "Move along one axis"),
+             ("Alt + drag", "Move without snapping"),
+             ("Ctrl+=  ·  Ctrl+-  ·  Ctrl+0", "Zoom in / out / fit"),
+             ("Esc", "Stop typing, then clear the selection"),
+         ]),
+         ("h", "During a show"),
+         ("keys", [
+             ("→  ·  ←  ·  Page Down  ·  Page Up", "Next / previous slide"),
+             ("B  ·  W", "Black / white screen (again to return)"),
+             ("H", "Freeze the audience screen"),
+             ("Esc", "Show the current slide again"),
+         ]),
+     ]},
+    {"id": "trouble", "title": "Troubleshooting", "summary": "Answers to the most common problems.",
+     "blocks": [
+         ("h", "“Windows protected your PC” when installing"),
+         ("p", "Shine Up is new and not yet digitally signed, so Windows may show this for the installer. Click <b>More info</b>, "
+               "then <b>Run anyway</b>. Download Shine Up only from its GitHub releases page or its website."),
+         ("h", "The audience screen stays empty or shows my desktop"),
+         ("list", [
+             "Press Windows key + P and choose <b>Extend</b>; with <i>Duplicate</i> both screens show the same picture.",
+             "In Live Control, choose the right screen as the audience screen.",
+             "Plugged the screen in after opening Live Control? It appears in the list after a moment.",
+         ]),
+         ("h", "Keys or the remote do nothing"),
+         ("list", [
+             "Check Settings › <b>Enable keyboard shortcuts</b>.",
+             "Shortcuts do not run while you are typing in a text box: press Esc first.",
+             "Remote keys act only on the Live Control page. Test the remote in Settings › <b>Presenter remote</b>.",
+         ]),
+         ("h", "An imported file looks a little different"),
+         ("p", "Install the fonts the file uses, then import it again. Very complex PowerPoint effects are simplified."),
+         ("h", "The update did not install"),
+         ("p", "Download the newest installer from the GitHub releases page and run it; it installs over your current version and keeps your work."),
+         ("h", "Still stuck?"),
+         ("p", "Send us a message with logo menu › Help › <b>Send feedback</b>, or open an issue on GitHub. Tell us what you did "
+               "and what happened."),
+     ]},
+]
+
+
+TR = [
+    {"id": "start", "title": "Başlarken", "summary": "Shine Up ne yapar ve ilk sunumunu nasıl hazırlarsın.",
+     "blocks": [
+         ("p", "Shine Up, Windows için bir sunum uygulamasıdır. Slaytlarını tasarlarsın, sonra onları ikinci bir ekranda "
+               "(projeksiyon, televizyon ya da monitör) sunarsın; kontroller, sıradaki slayt ve zamanlayıcılar senin ekranında kalır."),
+         ("h", "Ana bölümler"),
+         ("list", [
+             "<b>Ana ekran</b> (Ctrl+1): son sunumların ve sunum oluşturma, açma ya da içe aktarma düğmeleri.",
+             "<b>Tüm slaytlar</b> (Ctrl+2): kayıtlı tüm sunumlar; arama, sabitleme ve geri dönüşüm kutusu.",
+             "<b>Sunumu başlat</b> (Ctrl+3 ya da F5): sunum yaptığın Canlı Kontrol.",
+             "<b>Logo menüsü</b>: sol üstteki Shine Up logosuna tıkla; tüm komutlar, ayarlar, yardım ve güncellemeler buradadır.",
+         ]),
+         ("h", "İlk sunumunu hazırla"),
+         ("steps", [
+             "<b>Ctrl+N</b>'ye bas (ya da Ana ekranda <b>Sunum oluştur</b>'a tıkla).",
+             "<b>Boş</b> başla, hazır bir <b>şablon</b> seç ya da bir PowerPoint, Google Slaytlar veya PDF dosyasını <b>içe aktar</b>.",
+             "Slaytları düzenle: bir nesneyi seçmek için tıkla, yazı yazmak için metne çift tıkla.",
+             "<b>Ctrl+S</b>'ye bas ve sunuma bir ad ver. Sonraki kayıtlar aynı adı kullanır.",
+             "Sunmak için <b>F5</b>'e bas.",
+         ]),
+         ("tip", "Her sunum, tarayıcıdaki gibi kendi sekmesinde açılır. Ctrl+Tab sonraki sekmeye geçer, Ctrl+W sekmeyi kapatır, "
+                 "Ctrl+Shift+T son kapattığın sekmeyi yeniden açar."),
+     ]},
+    {"id": "edit", "title": "Slaytları düzenleme", "summary": "Düzenleyici, seçme, taşıma, hizalama ve geri alma.",
+     "blocks": [
+         ("p", "Düzenleyicinin üç bölümü vardır: solda <b>slayt listesi</b>, ortada <b>tuval</b>, sağda <b>Özellikler / Katmanlar</b> "
+               "paneli. <b>Ekleme çubuğu</b> tuvalin hemen altındadır."),
+         ("h", "Slaytlar"),
+         ("list", [
+             "<b>Ctrl+Shift+N</b> ya da slayt listesindeki ekle düğmesiyle boş bir slayt ekle.",
+             "Düzenlemek için listedeki slayta tıkla. Slaytın menüsünden kopyalayabilir, silebilir ya da sunumda atlayabilirsin.",
+             "Atlanan slayt dosyada kalır ama sunumda gösterilmez: taslaklar ve yedek slaytlar için kullanışlıdır.",
+         ]),
+         ("h", "Nesneleri seçme ve değiştirme"),
+         ("list", [
+             "Bir nesneyi seçmek için bir kez tıkla. <b>Ctrl+tıklama</b> seçime başka nesneler ekler.",
+             "Taşımak için sürükle; boyutlandırmak için köşe ya da kenar tutamağını sürükle.",
+             "<b>Özellikler</b> paneli seçimin rengini, çerçevesini, boyutunu, yazı tipini, efektlerini ve daha fazlasını değiştirir.",
+             "<b>Katmanlar</b> paneli üst üste sırayı değiştirir ve slaytta tıklayamadığın nesnelerin kilidini açar.",
+             "<b>Ctrl+G</b> seçimi gruplar, <b>Ctrl+Shift+G</b> grubu çözer.",
+             "<b>Ctrl+C</b>, <b>Ctrl+V</b> ve <b>Ctrl+D</b> kopyalar, yapıştırır ve çoğaltır. <b>Delete</b> seçimi siler.",
+             "<b>Ctrl+Z</b> geri alır, <b>Ctrl+Y</b> ya da <b>Ctrl+Shift+Z</b> yineler.",
+         ]),
+         ("h", "Hassas yerleştirme"),
+         ("list", [
+             "Sürüklerken kılavuz çizgileri çıkar; nesneleri birbirine ve slaytın ortasına, kenarlarına hizalar.",
+             "Bir gösterge tam konumu ve boyutu gösterir.",
+             "Sürüklerken <b>Shift</b>'e basılı tutarsan nesne yalnızca tek eksende hareket eder.",
+             "Sürüklerken <b>Alt</b>'a basılı tutarsan kılavuzlara yapışmadan serbestçe taşırsın.",
+             "<b>Ok tuşları</b> seçimi küçük adımlarla kaydırır.",
+         ]),
+         ("h", "Yakınlaştırma ve touchpad"),
+         ("p", "<b>Ctrl+=</b> ve <b>Ctrl+-</b> yakınlaştırır ve uzaklaştırır, <b>Ctrl+0</b> slaytı yeniden sığdırır. Touchpad'de iki "
+               "parmakla sıkıştırarak yakınlaştırır, iki parmakla kaydırarak gezinirsin."),
+     ]},
+    {"id": "content", "title": "Metin, şekiller ve çizim", "summary": "Yazı yazma, şekiller, çizgiler, kalemler ve şekil efektleri.",
+     "blocks": [
+         ("h", "Metin"),
+         ("list", [
+             "Ekleme çubuğundan bir metin kutusu ekle ya da içine yazmak için bir şekle çift tıkla.",
+             "<b>Enter</b> yeni satır başlatır. <b>Esc</b> yazmayı bitirir ve nesneyi seçili bırakır; ikinci Esc seçimi kaldırır.",
+             "Yazarken Ctrl+Z yazdıklarını geri alır; metnin dışında tüm düzenlemeyi geri alır.",
+             "Yazı tipi, boyut, renk, kalın, italik ve hizalama Özellikler panelindedir.",
+         ]),
+         ("h", "Şekiller ve çizgiler"),
+         ("p", "Ekleme çubuğundaki <b>Şekiller</b>; dikdörtgen, daire, yıldız, ok, konuşma balonu ve daha fazlasını sunar. "
+               "<b>Çizgiler</b>; düz, dirsekli ve eğri çizgiler ile oklar sunar. Yeni şekiller gri gelir; dolguyu ve çerçeveyi "
+               "Özellikler panelinden değiştir."),
+         ("h", "Çizim"),
+         ("p", "<b>Çizim</b>; kalem, kurşun kalem, fırça, işaretleyici, vurgulayıcı ve silgi sunar. Fareyle, kalemle ya da "
+               "dokunmatik ekranla çiz; her çizgi taşıyabileceğin ya da silebileceğin bir nesne olur."),
+         ("h", "Şekil efektleri"),
+         ("p", "Özellikler panelinden bir nesneye giriş efekti ver: <b>Soldurma</b>, <b>Yüksel</b>, <b>Büyü</b>, "
+               "<b>Kayarak gel</b> ya da <b>Daktilo</b> (metin harf harf çıkar). Efektler sunum sırasında oynar."),
+     ]},
+    {"id": "media", "title": "Resim, video ve müzik", "summary": "Resim, GIF ve video ekleme, arka planlar ve slayt müziği.",
+     "blocks": [
+         ("list", [
+             "Dosya Gezgini'nden bir resim ya da video dosyasını slayta sürükle veya ekleme çubuğunu kullan.",
+             "Resimler (PNG, JPG ve diğerleri), hareketli GIF'ler ve videolar (MP4, MOV, WEBM, MKV, AVI, WMV) desteklenir.",
+             "<b>Arka plan resmi</b> tüm slaytı kapladığı için 16:9 olmalıdır (örneğin 1920 × 1080). Başka oranlardaki resimleri "
+             "nesne olarak ekleyip boyutlandır.",
+         ]),
+         ("h", "Slayt müziği"),
+         ("steps", [
+             "Ekleme çubuğunda <b>Müzik</b>'i seç.",
+             "Slaytın çalma listesine bir ya da daha fazla parça ekle; aynı yerden kaldırabilirsin.",
+             "Sunum sırasında müziği Canlı Kontrol'den oynat, duraklat ve ileri-geri sar.",
+         ]),
+         ("tip", "Her slaytın kendi müziği olabilir; böylece bir şarkı tam slayt göründüğünde başlar."),
+     ]},
+    {"id": "charts", "title": "Grafikler", "summary": "Veri düzenleyiciyle sütun, çubuk, çizgi, pasta ve halka grafikler.",
+     "blocks": [
+         ("steps", [
+             "Ekleme çubuğunda <b>Grafik</b>'i seç ve bir tür belirle: sütun, çubuk, çizgi, pasta ya da halka.",
+             "Sayılarını ve etiketlerini veri düzenleyiciye yaz; grafik sen yazarken güncellenir.",
+             "Verileri sonra değiştirmek için grafiğe çift tıkla.",
+         ]),
+         ("p", "Grafikler PowerPoint'e gerçek PowerPoint grafikleri olarak aktarılır, orada da düzenlenebilir kalır. İçe "
+               "aktarırken PowerPoint grafikleri yeniden Shine Up grafiğine dönüşür."),
+     ]},
+    {"id": "design", "title": "Temalar, şablonlar ve geçişler", "summary": "Sunumun görünümü ve slaytların nasıl değiştiği.",
+     "blocks": [
+         ("list", [
+             "<b>Temalar</b> tüm sunumun renklerini ve yazı tiplerini belirler. Shine Up'ta 8 sunum teması vardır.",
+             "<b>Şablonlar</b> başlangıç için hazır sunumlardır: iş sunumu, ders, bilgi yarışması, rapor, etkinlik ve portfolyo.",
+             "<b>Düzenler</b> yeni bir slayta başlık, metin ve resim alanlarının hazır yerleşimini verir.",
+         ]),
+         ("h", "Slayt geçişleri"),
+         ("p", "Slaytın nasıl geleceğini seç: <b>İtme</b>, <b>Kayarak gel</b>, <b>Sağa kaydır</b> ya da <b>Yakınlaştır</b>. "
+               "Tüm slaytlara aynı geçişi vermek için anahtarı kullan. Geçişler PowerPoint'e aktarırken korunur."),
+     ]},
+    {"id": "present", "title": "Sunum yapma", "summary": "Canlı Kontrol, seyirci ekranı, sunum sırasında tuşlar ve zamanlayıcılar.",
+     "blocks": [
+         ("h", "Sunumu başlat"),
+         ("steps", [
+             "Projeksiyonu, televizyonu ya da ikinci monitörü bağla. Windows'ta ekranları <b>Genişlet</b> olarak ayarla (Windows tuşu + P).",
+             "<b>F5</b>'e bas (ya da <b>Sunumu başlat</b>'a tıkla). Canlı Kontrol açılır.",
+             "Kayıtlı sunumu ve <b>seyirci ekranını</b> seç. Shine Up ekranlarının gerçek adlarını gösterir; sonradan takılan ekran da listede çıkar.",
+             "Slaytlar seyirci ekranında tam ekran görünür; senin ekranında kontroller ve sıradaki slayt bulunur.",
+         ]),
+         ("tip", "Tek ekranın varsa prova için Canlı Kontrol'de önizlemeyi seç."),
+         ("h", "Sunum sırasında tuşlar"),
+         ("keys", [
+             ("→  ·  Page Down", "Sonraki slayt"),
+             ("←  ·  Page Up", "Önceki slayt"),
+             ("B", "Siyah ekran; slaytı geri getirmek için yine B"),
+             ("W", "Beyaz ekran; slaytı geri getirmek için yine W"),
+             ("H", "Sen başka slaytlara bakarken seyirci ekranını dondurur"),
+             ("Esc", "Geçerli slaytı seyirci ekranında yeniden gösterir"),
+         ]),
+         ("h", "Zamanlayıcılar"),
+         ("p", "Canlı Kontrol'de konuşman için kronometreler vardır. Zamanlayıcı araçlarından yeni kronometre ekle. <b>Durdur</b> "
+               "süreyi korur, <b>Tur</b> saat çalışırken o anki süreyi not eder, <b>Sıfırla</b> süreyi ve turları temizler."),
+         ("p", "Logo menüsündeki <b>Sunum geçmişi</b> yaptığın sunumları listeler."),
+     ]},
+    {"id": "remote", "title": "Sunum kumandası", "summary": "Kumanda kullanma ve düğmelerinin ne yapacağını seçme.",
+     "blocks": [
+         ("p", "Çoğu sunum kumandası (clicker) hemen çalışır: Page Down / Page Up, ok tuşları, B, W ya da F5 gönderir ve "
+               "Shine Up bunları zaten tanır. Kumandanın USB alıcısını tak; sürücü gerekmez."),
+         ("steps", [
+             "<b>Ayarlar</b>'ı aç (Ctrl+,) ve <b>Sunum kumandası</b>'na git.",
+             "Kumandandaki bir düğmeye bas: Shine Up hangi tuşu gönderdiğini ve ne yaptığını gösterir.",
+             "İstersen herhangi bir tuşa başka bir işlem ata. <b>Varsayılan tuşlar</b> her zamanki düzeni geri getirir.",
+         ]),
+         ("tip", "Sunum sırasında kumandanın başlat düğmesi siyah ya da beyaz ekrandan sonra slaytı geri getirir. F5 yine sunumu başlatır."),
+     ]},
+    {"id": "files", "title": "İçe ve dışa aktarma", "summary": "PowerPoint, Google Slaytlar, PDF ve resimler.",
+     "blocks": [
+         ("h", "İçe aktarma"),
+         ("steps", [
+             "<b>Ctrl+Shift+O</b>'ya bas (ya da Ana ekranda <b>PowerPoint / Google Slides / PDF</b>'e tıkla).",
+             "Bir <b>.pptx</b> dosyası, PowerPoint olarak indirilmiş bir Google Slaytlar sunumu ya da bir <b>PDF</b> seç.",
+             "Shine Up onu yeni bir sunuma çevirir: metinler düzenlenebilir kalır; resimler, şekiller, grafikler ve notlar da gelir.",
+         ]),
+         ("warn", "Dosyadaki bir yazı tipi bilgisayarında yüklü değilse Windows benzer bir yazı tipi gösterir; satırlar biraz farklı kırılabilir."),
+         ("h", "Dışa aktarma"),
+         ("list", [
+             "<b>PowerPoint olarak dışa aktar</b> grafikler ve geçişlerle birlikte bir .pptx dosyası kaydeder.",
+             "<b>Google Slides için dışa aktar</b> Google için bir .pptx dosyası kaydeder: Google Slaytlar'da <i>Dosya › Slayt içe aktar</i>'ı "
+             "seç ya da dosyayı Google Drive'a yükleyip Google Slaytlar ile aç.",
+             "<b>Bu slaytı resim olarak (PNG)</b> geçerli slaytı 1920 × 1080 PNG resmi olarak kaydeder.",
+         ]),
+     ]},
+    {"id": "safe", "title": "Kaydetme, kurtarma ve geri dönüşüm kutusu", "summary": "Çalışmalarının nasıl güvende tutulduğu.",
+     "blocks": [
+         ("list", [
+             "<b>Ctrl+S</b> kaydeder. İlk kayıtta sunuma bir ad verirsin.",
+             "Sen çalışırken Shine Up arka planda bir taslak tutar. Shine Up ya da Windows beklenmedik şekilde kapanırsa, "
+             "Shine Up bir sonraki açılışta taslağı geri yüklemeyi önerir (<b>Taslağı kurtar</b>).",
+             "<b>Tüm slaytlar</b>'da silinen sunum <b>geri dönüşüm kutusuna</b> taşınır; oradan geri yükleyebilirsin.",
+         ]),
+         ("warn", "Geri dönüşüm kutusunu boşaltmak içindeki sunumları kalıcı olarak siler."),
+     ]},
+    {"id": "settings", "title": "Ayarlar", "summary": "Tema, dil, arayüz boyutu ve davranış.",
+     "blocks": [
+         ("p", "Ayarlar'ı <b>Ctrl+,</b> ile ya da logo menüsünden aç."),
+         ("list", [
+             "<b>Uygulama teması</b>: açık, koyu ya da cihaza göre (Windows'a uyar).",
+             "<b>Dil</b>: Türkçe, İngilizce, Almanca, Fransızca, İspanyolca, İtalyanca, Portekizce ya da Felemenkçe.",
+             "<b>Arayüz boyutu</b>: ekrana daha fazlası sığsın diye yazıları ve düğmeleri küçültür (logo menüsünde de var).",
+             "<b>Açılış sayfası</b> ve <b>Açılışta son sunumu aç</b>: Shine Up açıldığında ne göreceğin.",
+             "<b>Varsayılan slayt rengi</b>: yeni slaytların arka planı.",
+             "<b>Animasyonları kullan</b>, <b>Klavye kısayollarını etkinleştir</b>, <b>Silmeden önce onay iste</b> ve "
+             "<b>Sekme kapatırken onay iste</b>.",
+             "<b>Sunum kumandası</b>: bu yardımdaki <i>Sunum kumandası</i> bölümüne bak.",
+         ]),
+     ]},
+    {"id": "updates", "title": "Güncellemeler ve geri bildirim", "summary": "Yeni sürümleri almak ve düşüncelerini bize iletmek.",
+     "blocks": [
+         ("p", "Shine Up açılırken yeni sürüm olup olmadığını kontrol eder. Yeni sürüm hazır olduğunda bir güncelleme sekmesi "
+               "sürümü ve yenilikleri gösterir; tek tıkla indirilip kurulur. Ayarların ve sunumların yerinde kalır."),
+         ("list", [
+             "Elle kontrol: logo menüsü › <b>Yardım</b> › <b>Güncellemeleri kontrol et</b>.",
+             "Windows izin isterse güncellemenin kurulması için <b>Evet</b>'i seç.",
+             "Windows Güvenliği ya da antivirüs programın indirmeyi durdurursa Shine Up bunun yerine GitHub'daki indirme sayfasını önerir.",
+         ]),
+         ("h", "Geri bildirim gönder"),
+         ("p", "Logo menüsü › <b>Yardım</b> › <b>Geri bildirim gönder</b>: 😞'dan 😍'a bir yüz seç ve birkaç kelime yaz. "
+               "Her mesajı okuyoruz."),
+     ]},
+    {"id": "keys", "title": "Klavye kısayolları", "summary": "Tüm kısayollar tek yerde.",
+     "blocks": [
+         ("p", "Kısayollar Ayarlar › <b>Klavye kısayollarını etkinleştir</b> ile kapatılabilir."),
+         ("h", "Sunumlar ve pencereler"),
+         ("keys", [
+             ("Ctrl+N", "Sunum oluştur"),
+             ("Ctrl+O", "Kayıtlı bir sunumu aç"),
+             ("Ctrl+Shift+O", "PowerPoint, Google Slaytlar ya da PDF içe aktar"),
+             ("Ctrl+S", "Kaydet"),
+             ("Ctrl+1", "Ana ekran"),
+             ("Ctrl+2", "Tüm slaytlar"),
+             ("Ctrl+3  ·  F5", "Sunumu başlat (Canlı Kontrol)"),
+             ("Ctrl+,", "Ayarlar"),
+             ("Ctrl+H", "Yardım"),
+             ("Ctrl+Tab  ·  Ctrl+Shift+Tab", "Sonraki / önceki sekme"),
+             ("Ctrl+W  ·  Ctrl+Shift+W", "Sekmeyi kapat / diğer sekmeleri kapat"),
+             ("Ctrl+Shift+T", "Son kapatılan sekmeyi aç"),
+             ("F11", "Tam ekranı aç / kapat"),
+         ]),
+         ("h", "Düzenleme"),
+         ("keys", [
+             ("Ctrl+Shift+N", "Yeni slayt"),
+             ("Ctrl+Z  ·  Ctrl+Y", "Geri al / yinele"),
+             ("Ctrl+C  ·  Ctrl+V  ·  Ctrl+D", "Kopyala / yapıştır / çoğalt"),
+             ("Delete", "Seçimi sil"),
+             ("Ctrl+G  ·  Ctrl+Shift+G", "Grupla / grubu çöz"),
+             ("Shift + sürükle", "Tek eksende taşı"),
+             ("Alt + sürükle", "Yapışmadan taşı"),
+             ("Ctrl+=  ·  Ctrl+-  ·  Ctrl+0", "Yakınlaştır / uzaklaştır / sığdır"),
+             ("Esc", "Yazmayı bitir, sonra seçimi kaldır"),
+         ]),
+         ("h", "Sunum sırasında"),
+         ("keys", [
+             ("→  ·  ←  ·  Page Down  ·  Page Up", "Sonraki / önceki slayt"),
+             ("B  ·  W", "Siyah / beyaz ekran (geri dönmek için yine bas)"),
+             ("H", "Seyirci ekranını dondur"),
+             ("Esc", "Geçerli slaytı yeniden göster"),
+         ]),
+     ]},
+    {"id": "trouble", "title": "Sorun giderme", "summary": "En sık karşılaşılan sorunların çözümleri.",
+     "blocks": [
+         ("h", "Kurarken “Windows bilgisayarınızı korudu” uyarısı"),
+         ("p", "Shine Up yeni olduğu ve henüz dijital olarak imzalanmadığı için Windows kurulum dosyasında bu uyarıyı gösterebilir. "
+               "<b>Ek bilgi</b>'ye, ardından <b>Yine de çalıştır</b>'a tıkla. Shine Up'ı yalnızca GitHub sürümler sayfasından ya da "
+               "kendi sitesinden indir."),
+         ("h", "Seyirci ekranı boş kalıyor ya da masaüstümü gösteriyor"),
+         ("list", [
+             "Windows tuşu + P'ye bas ve <b>Genişlet</b>'i seç; <i>Çoğalt</i> seçiliyken iki ekran aynı görüntüyü gösterir.",
+             "Canlı Kontrol'de doğru ekranı seyirci ekranı olarak seç.",
+             "Ekranı Canlı Kontrol açıldıktan sonra mı taktın? Kısa süre içinde listede görünür.",
+         ]),
+         ("h", "Tuşlar ya da kumanda bir şey yapmıyor"),
+         ("list", [
+             "Ayarlar › <b>Klavye kısayollarını etkinleştir</b> açık mı, kontrol et.",
+             "Bir metin kutusuna yazarken kısayollar çalışmaz: önce Esc'ye bas.",
+             "Kumanda tuşları yalnızca Canlı Kontrol sayfasında çalışır. Kumandayı Ayarlar › <b>Sunum kumandası</b>'nda dene.",
+         ]),
+         ("h", "İçe aktarılan dosya biraz farklı görünüyor"),
+         ("p", "Dosyanın kullandığı yazı tiplerini yükle ve dosyayı yeniden içe aktar. Çok karmaşık PowerPoint efektleri sadeleştirilir."),
+         ("h", "Güncelleme kurulmadı"),
+         ("p", "En yeni kurulum dosyasını GitHub sürümler sayfasından indirip çalıştır; mevcut sürümün üzerine kurulur ve çalışmaların korunur."),
+         ("h", "Hâlâ çözemedin mi?"),
+         ("p", "Logo menüsü › Yardım › <b>Geri bildirim gönder</b> ile bize yaz ya da GitHub'da bir kayıt (issue) aç. "
+               "Ne yaptığını ve ne olduğunu anlat."),
+     ]},
+]
+
+HELP = {"en": EN, "tr": TR}
+
+# The words around the content, in every language the app has.
+CHROME = {
+    "en": ("Help center", "Guides, shortcuts and answers for Shine Up.", "Search help", "No topic matches your search.",
+           "On this page", "Tip", "Note", "Shortcut", "What it does", "Back"),
+    "tr": ("Yardım merkezi", "Shine Up için rehberler, kısayollar ve yanıtlar.", "Yardımda ara", "Aramanla eşleşen konu yok.",
+           "Bu sayfada", "İpucu", "Not", "Kısayol", "Ne yapar", "Geri"),
+}
+
+
+def sections(language):
+    return HELP.get((language or "en")[:2].lower(), EN)
+
+
+def chrome(language):
+    return CHROME.get((language or "en")[:2].lower(), CHROME["en"])

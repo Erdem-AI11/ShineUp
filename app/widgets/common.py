@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core import BRAND_DIR, RELEASE, brand_logo, brand_wordmark, msg, set_caption
+from app.core import BRAND_DIR, RELEASE, brand_logo, brand_scaled, brand_wordmark, msg, set_caption
 from app.graphics import paint_flat_logo
 from app.touchpad import scroll_pixels, zoom_factor
 
@@ -62,7 +62,11 @@ class StartupSplash(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.scale(self.width() / 520, self.height() / 300)
         painter.drawPixmap(QRect(0, 0, 520, 300), self.cover)
-        painter.drawPixmap(QRect(29, 97, 170, 55), self.wordmark)
+        size = round(170 * self.width() / 520 * self.devicePixelRatioF())
+        if getattr(self, "_wordmark_size", None) != size:
+            self._wordmark_size = size
+            self._wordmark_small = brand_scaled(self.wordmark, 170, 55, size / 170)
+        painter.drawPixmap(QRect(29, 97, 170, 55), self._wordmark_small)
         font = QFont("Segoe UI")
         font.setPixelSize(12)
         painter.setFont(font)
@@ -344,10 +348,8 @@ class LogoButton(QToolButton):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAutoFillBackground(False)
         self.progress = 0.0
-        symbol = brand_wordmark().copy(0, 0, 310, 300)
-        self.marks = {}
-        for light, ink in ((True, "#363b42"), (False, "#dce1e7")):
-            self.marks[light] = symbol
+        self.symbol = brand_wordmark().copy(0, 0, 310, 300)
+        self.marks = {}   # pixel ratio -> the mark shrunk for it
         self.setFixedSize(42, 48)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -357,8 +359,10 @@ class LogoButton(QToolButton):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.translate(self.width() / 2, self.height() / 2)
         painter.rotate(360 * self.progress)
-        light = getattr(self.window(), "_theme_is_light", False)
-        painter.drawPixmap(QRect(-16, -16, 32, 32), self.marks[light])
+        ratio = self.devicePixelRatioF()
+        if ratio not in self.marks:
+            self.marks[ratio] = brand_scaled(self.symbol, 32, 32, ratio)
+        painter.drawPixmap(QRect(-16, -16, 32, 32), self.marks[ratio])
 
 
 class StudioBackdrop(QWidget):

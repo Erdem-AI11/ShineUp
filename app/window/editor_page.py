@@ -407,7 +407,7 @@ class EditorPageMixin:
         preview_panel.canvas = self.slide_canvas
         self.slide_canvas.motion = SlideMotion(self.slide_canvas)
         self.slide_canvas.motion.changed.connect(self.slide_canvas.editor_media_frame)
-        self.slide_canvas.motion.failed.connect(lambda message:self.statusBar().showMessage(message,8000))
+        self.slide_canvas.motion.failed.connect(lambda message:self.show_status(message,8000))
         self.editor_transport = VideoTransport(self.slide_canvas.motion,self.slide_canvas)
         self.slide_canvas.selectionChanged.connect(self.select_editor_video)
         self.slide_canvas.motion.tracksChanged.connect(lambda:self.select_editor_video(self.slide_canvas.selected))

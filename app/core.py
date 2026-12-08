@@ -148,20 +148,35 @@ BRAND_DIR = APP_DIR / "assets" / "brand"
 def transparent_brand_region(region):
     source = QImage(str(BRAND_DIR / "shineup-new.jpg")).copy(region)
     source = source.convertToFormat(QImage.Format.Format_ARGB32)
-    # The supplied JPEG has a near-black matte. Remove it when drawing
-    # the brand over application surfaces, including antialiased edges.
+    # The supplied JPEG has a near-black matte with a faint violet glow around the mark (brightness up
+    # to about 55). The edge itself runs from about 70 to 245 over a few pixels: that ramp becomes the
+    # alpha, so edges stay smooth, and the glow is dropped so it does not thicken the mark at small sizes.
+    low, high = 58, 242
     for y in range(source.height()):
         for x in range(source.width()):
             color = source.pixelColor(x, y)
             brightness = max(color.red(), color.green(), color.blue())
-            if brightness > 28:
+            if brightness > low:
                 # Un-mix the black matte so soft edges keep the logo's colour instead of going dark.
                 lift = 255 / max(brightness, 1)
                 color.setRgb(min(255, round(color.red() * lift)), min(255, round(color.green() * lift)),
                              min(255, round(color.blue() * lift)))
-            color.setAlpha(max(0, min(255, round((brightness - 28) * 255 / 42))))
+            color.setAlpha(max(0, min(255, round((brightness - low) * 255 / (high - low)))))
             source.setPixelColor(x, y, color)
     return QPixmap.fromImage(source)
+
+
+def brand_scaled(pixmap, width, height, ratio=1.0):
+    """The brand pixmap shrunk ahead of time with area averaging, for the screen's pixel ratio.
+    Drawing the large source straight into a small rectangle samples only a few pixels per dot and
+    leaves jagged, grainy edges."""
+    ratio = max(1.0, float(ratio or 1.0))
+    image = pixmap.toImage().scaled(max(1, round(width * ratio)), max(1, round(height * ratio)),
+                                    Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    scaled = QPixmap.fromImage(image)
+    scaled.setDevicePixelRatio(ratio)
+    return scaled
+
 
 
 def brand_logo():

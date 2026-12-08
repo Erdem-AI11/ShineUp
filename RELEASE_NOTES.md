@@ -17,6 +17,14 @@ This release fixes installing and updating. If the update to 0.1.1 beta 1 did no
 
 - Rate us and help us improve with a comment: open **Help → Send feedback** in the Shine Up logo menu, pick a face from 😞 to 😍 and write a few words. The same form is on the website.
 
+## Also new
+
+- **Help center**: open **Help** in the logo menu (Ctrl+H) for step-by-step guides, every shortcut and answers to common problems, with search.
+- **Importing** PowerPoint, Google Slides and PDF files shows a clear choice for PDF pages and a new loading window with progress and Cancel.
+- **Fonts**: the font list now offers 21 well-chosen fonts instead of every font on the computer.
+- Sharper logo in the title bar and the menu, and sharper text in the setup window on 125 % and 150 % screens.
+- An empty strip that could stay at the bottom of the window is gone.
+
 ## Also since 0.1.1
 
 Presenter remote support with key assignment, four sliding slide transitions, Shine Up's own setup window and much more faithful PowerPoint, Google Slides and PDF import. See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md).

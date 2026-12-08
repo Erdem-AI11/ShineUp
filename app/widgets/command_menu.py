@@ -7,7 +7,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QFrame, QWidget
 
-from app.core import brand_wordmark, msg, set_caption
+from app.core import brand_scaled, brand_wordmark, msg, set_caption
 from app.graphics import ui_icon_pixmap
 
 RADIUS = 14
@@ -84,6 +84,7 @@ class MenuHeader(QWidget):
         super().__init__()
         self.version, self.author = version, author
         self.mark = brand_wordmark().copy(0, 0, 310, 300)
+        self.marks = {}   # pixel ratio -> the mark shrunk for it
         self.setFixedHeight(64)
 
     def paintEvent(self, event):
@@ -95,7 +96,10 @@ class MenuHeader(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(colors["tile"]))
         painter.drawRoundedRect(tile, 10, 10)
-        painter.drawPixmap(tile.adjusted(5, 5, -5, -5).toRect(), self.mark)
+        ratio = self.devicePixelRatioF()
+        if ratio not in self.marks:
+            self.marks[ratio] = brand_scaled(self.mark, 26, 26, ratio)
+        painter.drawPixmap(tile.adjusted(5, 5, -5, -5).toRect(), self.marks[ratio])
         painter.setFont(_font(self, 15, QFont.Weight.DemiBold))
         painter.setPen(QColor(colors["ink"]))
         painter.drawText(QRectF(60, 13, self.width() - 70, 22), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,

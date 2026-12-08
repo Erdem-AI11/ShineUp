@@ -4,6 +4,17 @@
 
 ### Added
 - Feedback: rate Shine Up with an emoji and leave a comment from Help → Send feedback in the logo menu, or on the website. Both arrive in the same place.
+- A Help center: topics, search and detailed guides with every shortcut and a troubleshooting section.
+
+### Changed
+- Importing: a clearer choice for PDF pages and a new loading window with progress and Cancel.
+- The font list offers 21 distinct fonts instead of every font on the computer.
+- Sharper Shine Up logo in the title bar and menu; sharper text and logo in the setup window on scaled screens.
+- The setup window always suggests a folder named Shine Up.
+- The website is in English only.
+
+### Fixed
+- An empty strip could stay at the bottom of the window after a background message.
 
 ### Fixed
 - Updating to 0.1.1 Beta 1 could fail, and browsers or antivirus programs could report the downloaded installer: the installer is a standard Inno Setup exe again, with Shine Up's setup window inside it.

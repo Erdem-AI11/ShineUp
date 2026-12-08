@@ -162,41 +162,29 @@ class EditorToolsMixin:
 
     def ask_pdf_mode(self, path):
         """Editable layers (text, boxes and pictures apart) or each page as one picture."""
-        box = QMessageBox(self)
-        box.setWindowTitle(str(msg("Import PDF")))
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setText(str(msg("How should the pages of {0} come in?", path.name)))
-        box.setInformativeText(str(msg("Editable: text, boxes and pictures become separate layers you can change. "
-                                       "Pictures: every page stays exactly as printed.")))
-        editable = box.addButton(str(msg("Editable layers")), QMessageBox.ButtonRole.AcceptRole)
-        pictures = box.addButton(str(msg("Pages as pictures")), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(editable)
-        box.exec()
-        return "layers" if box.clickedButton() is editable else "pictures" if box.clickedButton() is pictures else None
+        from app.import_dialogs import PdfModeDialog
+        dialog = PdfModeDialog(self, path)
+        try:
+            return dialog.choose()
+        finally:
+            dialog.deleteLater()
 
     def read_pdf_pages(self, path):
-        from PySide6.QtWidgets import QApplication, QProgressDialog
+        from app.import_dialogs import ImportProgress
         from shine_pdf import read_pdf
         mode = self.ask_pdf_mode(path)
         if mode is None:
             return None, [], []
-        progress = QProgressDialog(str(msg("Reading {0}…", path.name)), str(msg("Cancel")), 0, 0, self)
-        progress.setWindowTitle(str(msg("Import PDF")))
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-        progress.setMinimumDuration(400)
-
-        def step(done, total):
-            progress.setMaximum(total)
-            progress.setValue(done)
-            progress.setLabelText(str(msg("Page {0} of {1}", done, total)))
-            QApplication.processEvents()
-            return not progress.wasCanceled()
-
+        progress = ImportProgress(self, path)
+        progress.show()
+        progress.pump()
         try:
-            pages, notes = read_pdf(str(path), step, pictures_only=mode == "pictures")
+            pages, notes = read_pdf(str(path), progress.step, pictures_only=mode == "pictures")
+            if progress.cancelled:
+                return None, [], []
         finally:
             progress.close()
+            progress.deleteLater()
         if mode != "layers":
             return pages, [], []
         return pages, notes.get("pictures", []), notes.get("split", [])
@@ -228,7 +216,11 @@ class EditorToolsMixin:
                     QMessageBox.information(self, msg("Import PDF"), "\n\n".join(lines))
             elif len(paths) == 1 and paths[0].suffix.lower() == ".pptx":
                 from shine_import import read_presentation
-                pages, warnings = read_presentation(str(paths[0]))
+                from app.import_dialogs import run_with_progress
+                result = run_with_progress(self, paths[0], lambda: read_presentation(str(paths[0])))
+                if result is None:
+                    return
+                pages, warnings = result
             elif all(p.suffix.lower() == ".mp4" for p in paths):
                 def page_order(path):
                     return [int(v) if v.isdigit() else v.casefold() for v in re.split(r"(\d+)", path.name)]

@@ -406,7 +406,7 @@ class StageAudio(QFrame):
         super().__init__()
         self.setObjectName("controlDeck")
         self.audio = SlideMusic(self)
-        self.audio.failed.connect(lambda error:window.statusBar().showMessage(error,8000))
+        self.audio.failed.connect(lambda error:window.show_status(error,8000))
         self.fade = QVariantAnimation(self)
         self.fade.valueChanged.connect(lambda value:self.audio.output.setVolume(float(value)))
         self.fade.finished.connect(self.finish_fade)

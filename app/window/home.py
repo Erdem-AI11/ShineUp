@@ -347,8 +347,9 @@ class HomeMixin:
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         logo = brand_logo()
         if not logo.isNull():
-            mark.setPixmap(logo.scaled(68, 68, Qt.AspectRatioMode.KeepAspectRatio,
-                                       Qt.TransformationMode.SmoothTransformation))
+            from app.core import brand_scaled
+            screen = QApplication.primaryScreen()
+            mark.setPixmap(brand_scaled(logo, 68, 68, screen.devicePixelRatio() if screen else 1.0))
         empty_column.addWidget(mark)
         welcome = localized_widget(QLabel, msg("Create presentation"))
         welcome.setObjectName("homeEmptyTitle")
