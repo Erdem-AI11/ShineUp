@@ -17,6 +17,23 @@ def numbers(version):
     return tuple(int(part or 0) for part in match.groups())
 
 
+def msix_version(version):
+    """The Store package version: a.b.(patch*1000 + stage*100 + n).0.
+
+    The Store needs the last number to be 0 and each upload to be higher than the one before, so the
+    stage and its number move into the third: 0.1.3-beta.1 -> 0.1.3201.0, 0.1.3 -> 0.1.3900.0
+    (alpha 1xx, beta 2xx, rc 3xx, the final release 900)."""
+    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?", version)
+    if not match:
+        raise SystemExit(f"Unsupported version: {version}")
+    major, minor, patch, stage, number = match.groups()
+    number = int(number or 0)
+    if number > 99 or int(patch) > 64:
+        raise SystemExit(f"Version {version} does not fit a Store package version")
+    third = int(patch) * 1000 + ({"alpha": 100, "beta": 200, "rc": 300}.get(stage, 900)) + number
+    return f"{int(major)}.{int(minor)}.{third}.0"
+
+
 def main():
     version, output, description, original = sys.argv[1:5]
     four = numbers(version)
