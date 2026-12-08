@@ -88,6 +88,20 @@ TEXT = {
 }
 
 
+TRACE = Path(tempfile.gettempdir()) / "ShineUpSetup-trace.txt"
+
+
+def trace(text):
+    """A few lines about each run (pages, the installer's command line and exit code) for support."""
+    try:
+        import time
+        with TRACE.open("a", encoding="utf-8") as stream:
+            stream.write(time.strftime("%H:%M:%S ") + str(text) + "
+")
+    except OSError:
+        pass
+
+
 def t(key, *args):
     text = TEXT[key][0 if TR else 1]
     return text.format(*args) if args else text
@@ -288,6 +302,7 @@ class Window(QWidget):
     def __init__(self, info, arguments):
         super().__init__()
         self.info, self.arguments = info, arguments
+        trace(f"setup window {info.get('version')} started with {arguments}")
         self.update_mode = any(a.upper().startswith("/DIR=") for a in arguments)
         self.relaunch = self.update_mode or any(a.upper() == "/RESTARTAPPLICATIONS" for a in arguments)
         self.process = None
@@ -457,7 +472,8 @@ class Window(QWidget):
             self.failed_text.setText(t("missing"))
             self.show_page(3)
             return
-        args = [a for a in self.arguments if not a.upper().startswith(("/LOG", "/LANG", "/INNER=", "/SP-"))]
+        # /SL5 is Inno's own hand-over between its loader and setup; it must not travel on.
+        args = [a for a in self.arguments if not a.upper().startswith(("/LOG", "/LANG", "/INNER=", "/SP-", "/SL"))]
         args = [a for a in args if a.upper() not in ("/RESTARTAPPLICATIONS",)]
         if not self.update_mode:
             args += ["/DIR=" + self.folder.text().strip(),
@@ -481,6 +497,7 @@ class Window(QWidget):
         else:
             self.process.setProgram(str(inner))
             self.process.setArguments(args)
+        trace(f"run {self.process.program()} {self.process.arguments()}")
         self.process.start()
         self.poll.start()
 
@@ -498,6 +515,7 @@ class Window(QWidget):
         self.percent.setText(f"{round((0.03 + 0.92 * share) * 100)}%")
 
     def finished(self, code, status):
+        trace(f"installer finished: exit code {code}")
         self.poll.stop()
         self.close_button.setEnabled(True)
         if code == 0:
@@ -512,6 +530,7 @@ class Window(QWidget):
             self.show_page(3)
 
     def show_page(self, index):
+        trace(f"page {('welcome', 'progress', 'done', 'failed')[index]}")
         self.pages.setCurrentIndex(index)
         self.side.set_step({0: 0, 1: 1, 2: 3, 3: 1}[index])
 
