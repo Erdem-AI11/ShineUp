@@ -5,7 +5,6 @@ publishable key, meant to be public: it can only add rows (row level security an
 allow insert and nothing else); reading the feedback needs the Supabase dashboard.
 """
 import json
-import platform
 import sys
 from urllib.request import Request, urlopen
 
@@ -13,6 +12,7 @@ from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
+from app.about import windows_name
 from app.core import msg
 
 FEEDBACK_URL = "https://fiykzrspqpibppsijkvk.supabase.co/rest/v1/feedback"
@@ -30,7 +30,7 @@ def send_feedback(rating, comment, language, source="app", timeout=15):
         VERSION = ""
     body = {"source": source, "rating": rating, "comment": (comment or "").strip()[:LIMIT] or None,
             "language": (language or "")[:10] or None, "app_version": VERSION[:40] or None,
-            "platform": f"{platform.system()} {platform.release()} {platform.version()}"[:80]}
+            "platform": windows_name()[:80]}
     request = Request(FEEDBACK_URL, data=json.dumps(body).encode("utf-8"), method="POST", headers={
         "apikey": FEEDBACK_KEY, "Content-Type": "application/json", "Prefer": "return=minimal",
         "User-Agent": "ShineUp-Feedback"})
