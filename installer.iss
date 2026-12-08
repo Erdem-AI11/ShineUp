@@ -84,7 +84,9 @@ begin
   { The window gets this exe's path, to run it again silently, and everything it was started with. }
   Result := AddQuotes('/INNER=' + ExpandConstant('{srcexe}'));
   for I := 1 to ParamCount do
-    Result := Result + ' ' + AddQuotes(ParamStr(I));
+    { /SL5="..." is Inno's own hand-over from its loader to this process: keep it here. }
+    if CompareText(Copy(ParamStr(I), 1, 3), '/SL') <> 0 then
+      Result := Result + ' ' + AddQuotes(ParamStr(I));
 end;
 
 function InitializeSetup(): Boolean;

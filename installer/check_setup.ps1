@@ -6,6 +6,7 @@ param([Parameter(Mandatory = $true)][string]$Setup)
 $ErrorActionPreference = "Stop"
 $Setup = (Resolve-Path $Setup).Path
 $out = Join-Path (Get-Location) "dist/check"
+Remove-Item (Join-Path $env:TEMP "ShineUpSetup-trace.txt") -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $out | Out-Null
 
 $script:steps = New-Object System.Collections.Generic.List[string]
@@ -13,9 +14,15 @@ function Note($text) { Write-Host $text; $script:steps.Add($text) }
 trap {
   # Shown on the run page (annotations need no sign-in): what failed, what passed before it,
   # and the end of the newest setup log.
-  $logs = @(Get-ChildItem $out, $env:TEMP -Filter "*.log" -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match "silent|Setup Log|ShineUp-Setup" } | Sort-Object LastWriteTime -Descending)
-  $tail = if ($logs) { "--- $($logs[0].Name)%0A" + ((Get-Content $logs[0].FullName -Tail 25) -join "%0A") } else { "" }
+  $tail = ""
+  $trace = Join-Path $env:TEMP "ShineUpSetup-trace.txt"
+  if (Test-Path $trace) { $tail += "--- setup window trace%0A" + ((Get-Content $trace -Tail 20) -join "%0A") + "%0A" }
+  $logs = @(Get-ChildItem $out, $env:TEMP -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match "^(silent\.log|Setup Log .*\.txt|ShineUp-Setup-\d+\.log)$" } |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 2)
+  foreach ($log in $logs) { $tail += "--- $($log.Name)%0A" + ((Get-Content $log.FullName -Tail 15) -join "%0A") + "%0A" }
+  $running = (Get-Process | Where-Object { $_.Name -match "ShineUp|\.tmp$|is-" } | ForEach-Object { $_.Name }) -join ", "
+  $tail += "--- running: $running"
   Write-Host "::error title=Setup check::$($_.Exception.Message)%0A$($script:steps -join '%0A')%0A$tail"
   exit 1
 }
@@ -81,7 +88,7 @@ for ($i = 0; $i -lt 40 -and -not $p.HasExited; $i++) {
     $sawWindow = $true
   }
 }
-Wait-Exit $p 300 "update install"
+Wait-Exit $p 180 "update install"
 if (-not $sawWindow) { throw "update install: the Shine Up setup window never opened" }
 Assert-Installed $two "update install"
 Start-Sleep -Seconds 3
