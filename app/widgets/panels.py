@@ -343,12 +343,33 @@ class PinBurst(QWidget):
             painter.drawLine(tip, tip-direction*(2+6*(1-t)))
 
 
+# The fonts offered for text: 21 that ship with Windows, read Turkish, keep a normal line height
+# (no symbol fonts, none whose tall lines throw a text box off) and do not look alike.
+# Sans serif, serif, monospaced, display, then handwriting.
+TEXT_FONTS = ("Segoe UI", "Arial", "Calibri", "Verdana", "Trebuchet MS", "Bahnschrift", "Franklin Gothic Medium",
+              "Candara", "Century Gothic", "Times New Roman", "Georgia", "Cambria", "Constantia", "Palatino Linotype",
+              "Consolas", "Courier New", "Impact", "Arial Black", "Comic Sans MS", "Ink Free", "Segoe Script")
+# Used, in this order, for any of the above a computer does not have, so the list stays 21 long.
+SPARE_FONTS = ("Sitka Text", "Rockwell", "Lucida Console", "Gill Sans MT", "Tahoma")
+
+
+def text_fonts():
+    from PySide6.QtGui import QFontDatabase
+    installed = set(QFontDatabase.families())
+    chosen = [f for f in TEXT_FONTS if f in installed]
+    for spare in SPARE_FONTS:
+        if len(chosen) >= len(TEXT_FONTS):
+            break
+        if spare in installed and spare not in chosen:
+            chosen.append(spare)
+    return chosen or ["Segoe UI"]
+
+
 class FontPicker(QComboBox):
     aboutToOpen = Signal()
 
     def __init__(self):
         super().__init__()
-        from PySide6.QtGui import QFontDatabase
         from PySide6.QtWidgets import QListView
         view = QListView()
         view.installEventFilter(self)
@@ -357,9 +378,9 @@ class FontPicker(QComboBox):
         view.setMinimumWidth(295)
         self.setView(view)
         view.setItemDelegate(FontPreviewDelegate(view))
-        self.setMaxVisibleItems(10)
+        self.setMaxVisibleItems(12)
         self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.addItems(QFontDatabase.families())
+        self.addItems(text_fonts())
 
     def eventFilter(self,watched,event):
         if event.type()==QEvent.ShortcutOverride and event.key()==Qt.Key_Escape:
