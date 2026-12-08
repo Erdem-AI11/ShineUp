@@ -6,6 +6,7 @@
     "nav.features": "Features",
     "nav.screens": "Screens",
     "nav.releases": "Release notes",
+    "nav.feedback": "Feedback",
     "nav.download": "Download",
     "hero.eyebrow": "Presentation app for Windows",
     "hero.title": "Build your slides.<br><em>Shine on stage.</em>",
@@ -65,6 +66,22 @@
     "note.t": "Seeing \"Windows protected your PC\"?",
     "note.d": "Shine Up is not digitally signed yet, so Windows may show this warning for new apps. To continue installing, click <b>More info</b>, then <b>Run anyway</b>. The installer is downloaded straight from Shine Up's GitHub releases.",
     "title": "Shine Up — Make your presentations shine",
+    "fb.kicker": "Feedback",
+    "fb.title": "Rate us and help us improve with a comment",
+    "fb.lead": "How do you find Shine Up? Pick a face and tell us what's on your mind in a few words. We read every piece of feedback.",
+    "fb.rate": "Your rating",
+    "fb.label": "Your comment",
+    "fb.r1": "Very bad",
+    "fb.r2": "Bad",
+    "fb.r3": "Okay",
+    "fb.r4": "Good",
+    "fb.r5": "Great",
+    "fb.placeholder": "What did you like? What should we improve?",
+    "fb.send": "Send",
+    "fb.empty": "Pick a face or write a few words.",
+    "fb.sending": "Sending…",
+    "fb.done": "Thank you! Your feedback reached us.",
+    "fb.error": "Could not send. Check your internet connection and try again.",
   };
 
   const tr = {};
@@ -75,6 +92,11 @@
   tr["cap.create"] = "Boş başla, bir PowerPoint dosyası içe aktar ya da hazır bir şablon seç.";
   tr["cap.home"] = "Oluştur, aç, içe aktar ya da ara — her başlangıç bir kısayol uzağında.";
   tr["cap.settings"] = "Tema, dil, arayüz boyutu ve açılış sayfası tek yerde.";
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { tr[el.dataset.i18nPlaceholder] = el.placeholder; });
+  tr["fb.empty"] = "Bir yüz seç ya da birkaç kelime yaz.";
+  tr["fb.sending"] = "Gönderiliyor…";
+  tr["fb.done"] = "Teşekkürler! Geri bildirimin bize ulaştı.";
+  tr["fb.error"] = "Gönderilemedi. İnternet bağlantını kontrol edip tekrar dene.";
   const strings = { tr, en };
 
   let lang = localStorage.getItem("shineup-lang") ||
@@ -92,6 +114,9 @@
       if (t[key]) el.innerHTML = t[key];
     });
     document.querySelectorAll("[data-i18n-alt]").forEach((el) => { el.alt = t[el.dataset.i18nAlt]; });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t[el.dataset.i18nPlaceholder]; });
+    document.querySelectorAll("[data-i18n-label]").forEach((el) => { el.setAttribute("aria-label", t[el.dataset.i18nLabel]); });
+    if (feedbackStatus) feedbackStatus();
     document.querySelectorAll("[data-shot]").forEach((img) => { img.src = `img/${img.dataset.shot}-${lang}.webp`; });
     document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
   }
@@ -145,6 +170,59 @@
       }
     })
     .catch(() => { /* Offline or rate-limited: the buttons keep linking to the releases page. */ });
+
+  // Feedback: the same Supabase table the app's Help > Send feedback writes to. The key is the
+  // project's publishable key; row level security lets it add rows and nothing else.
+  const FEEDBACK_URL = "https://fiykzrspqpibppsijkvk.supabase.co/rest/v1/feedback";
+  const FEEDBACK_KEY = "sb_publishable_wIQdfLv8dTfVJxAgIZrRGw_QO9HQ2hA";
+  const form = document.getElementById("feedback-form");
+  const faces = [...form.querySelectorAll("[data-rating]")];
+  const comment = document.getElementById("fb-comment");
+  const count = document.getElementById("fb-count");
+  const send = document.getElementById("fb-send");
+  const status = document.getElementById("fb-status");
+  let rating = null;
+  let state = "";   // "", "sending", "done" or "error"
+
+  function feedbackStatus() {
+    const t = strings[lang];
+    const text = comment.value.trim();
+    count.textContent = `${comment.value.length} / 2000`;
+    send.disabled = state === "sending" || state === "done" || (rating === null && !text);
+    status.dataset.kind = state;
+    status.textContent = state === "sending" ? t["fb.sending"] : state === "done" ? t["fb.done"] :
+      state === "error" ? t["fb.error"] : (rating === null && !text ? t["fb.empty"] : "");
+  }
+  faces.forEach((face) => face.addEventListener("click", () => {
+    const value = Number(face.dataset.rating);
+    rating = rating === value ? null : value;
+    faces.forEach((f) => f.setAttribute("aria-pressed", String(Number(f.dataset.rating) === rating)));
+    if (state !== "sending") state = "";
+    feedbackStatus();
+  }));
+  comment.addEventListener("input", () => { if (state !== "sending") state = ""; feedbackStatus(); });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = comment.value.trim().slice(0, 2000);
+    if (state === "sending" || (rating === null && !text)) return;
+    state = "sending";
+    feedbackStatus();
+    fetch(FEEDBACK_URL, {
+      method: "POST",
+      headers: { apikey: FEEDBACK_KEY, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ source: "website", rating, comment: text || null, language: lang }),
+    })
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); })
+      .then(() => {
+        state = "done";
+        rating = null;
+        comment.value = "";
+        faces.forEach((f) => f.setAttribute("aria-pressed", "false"));
+        feedbackStatus();
+        setTimeout(() => { if (state === "done") { state = ""; feedbackStatus(); } }, 6000);
+      })
+      .catch(() => { state = "error"; feedbackStatus(); });
+  });
 
   setLang(lang);
 })();
