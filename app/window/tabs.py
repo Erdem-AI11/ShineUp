@@ -117,7 +117,7 @@ class TabsMixin:
         editor.setText(tabs.tabText(index))
         editor.setMaxLength(80)
         editor.selectAll()
-        light = self.settings.get("theme_mode") == "light"
+        light = getattr(self, "_theme_is_light", self.settings.get("theme_mode") == "light")
         editor.setStyleSheet(
             "QLineEdit#tabRenameEditor {background:%s;color:%s;border:1px solid #8f78ad;border-radius:6px;"
             "padding:0 6px;selection-background-color:#644c88;selection-color:white;font-weight:600;}"

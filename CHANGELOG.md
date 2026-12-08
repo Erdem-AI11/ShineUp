@@ -13,10 +13,12 @@
 - Size limits: up to 200 slides per presentation (longer files can come in with their first 200), 200 MB per imported PPTX or PDF, 50 MB and 50 megapixels per picture, each with a clear message.
 - The font list offers 21 distinct fonts instead of every font on the computer.
 - Sharper Shine Up logo in the title bar and menu; sharper text and logo in the setup window on scaled screens.
+- On a new installation Shine Up follows the Windows light or dark setting.
 - The setup window always suggests a folder named Shine Up.
 - The website is in English only.
 
 ### Fixed
+- After switching from the light to the dark theme, a light strip stayed beside the left bar.
 - An empty strip could stay at the bottom of the window after a background message.
 
 ### Fixed

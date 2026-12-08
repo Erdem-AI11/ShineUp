@@ -61,7 +61,7 @@ class SettingsMixin:
 
     def load_settings(self):
         defaults = {
-            "reopen_last_project": True, "theme_mode": "light", "language": "tr",
+            "reopen_last_project": True, "theme_mode": "system", "language": "tr",
             "ui_scale": 100, "startup_page": "home", "animations_enabled": True,
             "shortcuts_enabled": True, "confirm_before_delete": True, "confirm_close_tab": True,
             "default_slide_color": "#FFFFFF",
@@ -199,7 +199,7 @@ class SettingsMixin:
         return re.sub(r"font-size\s*:\s*(\d+(?:\.\d+)?)(px|pt)", lambda m: f"font-size: {max(7, float(m.group(1))*factor):.1f}{m.group(2)}", stylesheet, flags=re.I)
 
     def apply_theme(self):
-        mode=self.settings.get("theme_mode","light")
+        mode=self.settings.get("theme_mode","system")
         light=mode=="light"
         if mode=="system":
             app=QApplication.instance()
@@ -227,6 +227,11 @@ class SettingsMixin:
             themed=self._scaled_stylesheet(themed)
             if current != themed or widget.objectName() in ("workspaceChrome", "homeRail"):
                 widget.setStyleSheet(themed)
+            elif "sparkleLightTheme" in themed:
+                # Same style sheet, but its [sparkleLightTheme] rules must be matched again.
+                widget.style().unpolish(widget)
+                widget.style().polish(widget)
+                widget.update()
             widget.setProperty("_sparkleAppliedStyleSheet",themed)
         if studio is not None:
             ink = "#282c32" if light else "#e2e8f0"
@@ -488,7 +493,7 @@ class SettingsMixin:
 
         group = section("Appearance")
         self.theme_selector = choice(QComboBox(), [("Dark", "dark"), ("Light", "light"), ("Use device setting", "system")],
-                                     "theme_mode", "light")
+                                     "theme_mode", "system")
         row(group, "App theme", "Choose how Shine Up looks.", self.theme_selector)
         self.language_selector = QComboBox()
         for code, name in LANGUAGE_NAMES.items():

@@ -26,6 +26,7 @@ This release fixes installing and updating. If the update to 0.1.1 beta 1 did no
 - **Fonts**: the font list now offers 21 well-chosen fonts instead of every font on the computer.
 - Sharper logo in the title bar and the menu, and sharper text in the setup window on 125 % and 150 % screens.
 - An empty strip that could stay at the bottom of the window is gone.
+- A new installation follows the Windows light or dark setting, and no light strip stays beside the left bar after switching to the dark theme.
 
 ## Also since 0.1.1
 
