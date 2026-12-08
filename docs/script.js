@@ -116,4 +116,33 @@
   });
 
   feedbackStatus();
+
+  // Live visitors: every open page joins one Supabase Realtime presence channel; the pill shows
+  // how many pages are in it. Nothing is stored and no table is needed.
+  const online = document.getElementById("online");
+  const onlineCount = document.getElementById("online-count");
+  const onlineLabel = document.getElementById("online-label");
+  function showOnline(count) {
+    const n = Math.max(1, count);
+    if (onlineCount.textContent !== String(n)) {
+      onlineCount.textContent = String(n);
+      online.classList.remove("bump");
+      void online.offsetWidth;   // restart the little highlight
+      online.classList.add("bump");
+    }
+    onlineLabel.textContent = "online now";
+    online.title = n === 1 ? "You are the only one on this website right now" : `${n} people are on this website right now`;
+    online.hidden = false;
+  }
+  function joinPresence() {
+    if (!window.supabase || !window.supabase.createClient) return;
+    const client = window.supabase.createClient(FEEDBACK_URL.replace("/rest/v1/feedback", ""), FEEDBACK_KEY,
+      { auth: { persistSession: false, autoRefreshToken: false } });
+    const me = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
+    const channel = client.channel("site-online", { config: { presence: { key: me } } });
+    channel
+      .on("presence", { event: "sync" }, () => showOnline(Object.keys(channel.presenceState()).length))
+      .subscribe((state) => { if (state === "SUBSCRIBED") channel.track({ since: Date.now() }); });
+  }
+  joinPresence();
 })();

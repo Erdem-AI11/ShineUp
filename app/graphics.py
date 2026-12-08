@@ -1418,6 +1418,10 @@ def _ui_icon_path(kind):
         path.cubicTo(9.6, 6.6, 14.6, 6.6, 14.6, 9.6)
         path.cubicTo(14.6, 11.6, 12, 11.6, 12, 13.8)
         fills.addEllipse(QPointF(12, 16.9), 1.15, 1.15)
+    elif kind == "info":
+        path.addEllipse(QPointF(12, 12), 8.5, 8.5)
+        line((12, 11), (12, 16.5))
+        fills.addEllipse(QPointF(12, 7.9), 1.15, 1.15)
     elif kind == "feedback":
         # A speech bubble with a small heart: say what you think.
         path.moveTo(6, 4.5)

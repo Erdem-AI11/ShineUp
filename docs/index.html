@@ -26,6 +26,10 @@
         <a href="#feedback">Feedback</a>
       </nav>
       <div class="nav-actions">
+        <span class="online" id="online" hidden title="People on this website right now">
+          <span class="online-dot" aria-hidden="true"></span>
+          <span><strong id="online-count">1</strong> <span id="online-label">online now</span></span>
+        </span>
         <a class="btn btn-small" href="#download">Download</a>
       </div>
     </div>
@@ -223,6 +227,7 @@
     <span>Feedback</span>
   </a>
 
-  <script src="script.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+  <script src="script.js" defer></script>
 </body>
 </html>
