@@ -12,37 +12,61 @@
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+# Every tool's output also goes to build.log; on a failure its last lines become a GitHub
+# annotation, which shows on the run page without signing in.
+$log = Join-Path (Get-Location) "build.log"
+Set-Content $log ""
+function Invoke-Step([string]$what, [scriptblock]$command) {
+  Write-Host "== $what"
+  Add-Content $log "== $what"
+  & $command 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log -Append | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" }
+}
+trap {
+  $tail = (Get-Content $log -Tail 40 -ErrorAction SilentlyContinue) -join "%0A"
+  Write-Host "::error title=Installer build::$($_.Exception.Message)%0A$tail"
+  exit 1
+}
+
 $version = python -c "from updater import VERSION; print(VERSION)"
 $numeric = python -c "import sys; sys.path.insert(0, 'installer'); from version_info import numbers; print('.'.join(map(str, numbers('$version'))))"
 Write-Host "Building Shine Up $version ($numeric)"
 
 # PyInstaller with a launcher compiled here (needs the MSVC build tools the runner has).
-python -m pip install --upgrade pip wheel setuptools
-pip install -r requirements.txt
+Invoke-Step "pip tools" { python -m pip install --upgrade pip wheel setuptools }
+Invoke-Step "requirements" { pip install -r requirements.txt }
 $env:PYINSTALLER_COMPILE_BOOTLOADER = "1"
-pip install --force-reinstall --no-binary pyinstaller "pyinstaller==6.22.3"
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller with a compiled launcher could not be installed" }
+& pip install --force-reinstall --no-binary pyinstaller "pyinstaller==6.22.3" 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log -Append | Out-Host
+if ($LASTEXITCODE -ne 0) {
+  # Better a build with the ready-made launcher than no build at all; say so on the run page.
+  Write-Host "::warning title=PyInstaller launcher::Could not compile the launcher from source; using the ready-made one"
+  Remove-Item Env:PYINSTALLER_COMPILE_BOOTLOADER
+  Invoke-Step "pyinstaller (ready-made launcher)" { pip install "pyinstaller==6.22.3" }
+}
 
 New-Item -ItemType Directory -Force installer/payload | Out-Null
-python installer/version_info.py $version installer/payload/app_version.txt "Shine Up" ShineUp.exe
-python installer/version_info.py $version installer/payload/version_info.txt "Shine Up Setup" ShineUpSetup.exe
+Invoke-Step "version info" {
+  python installer/version_info.py $version installer/payload/app_version.txt "Shine Up" ShineUp.exe
+  python installer/version_info.py $version installer/payload/version_info.txt "Shine Up Setup" ShineUpSetup.exe
+}
 
-pyinstaller --noconfirm --clean --windowed --onedir `
-  --name ShineUp --icon assets/ShineUp.ico `
-  --version-file installer/payload/app_version.txt `
-  --add-data "assets;assets" `
-  --hidden-import PySide6.QtMultimedia `
-  --hidden-import PySide6.QtMultimediaWidgets `
-  --hidden-import PySide6.QtPdf `
-  main.py
-if ($LASTEXITCODE -ne 0) { throw "App build failed" }
+Invoke-Step "app" {
+  pyinstaller --noconfirm --clean --windowed --onedir `
+    --name ShineUp --icon assets/ShineUp.ico `
+    --version-file installer/payload/app_version.txt `
+    --add-data "assets;assets" `
+    --hidden-import PySide6.QtMultimedia `
+    --hidden-import PySide6.QtMultimediaWidgets `
+    --hidden-import PySide6.QtPdf `
+    main.py
+}
 
 # The setup window: knows the version and how many files the installer writes (for its progress bar).
 Copy-Item assets/brand/icon.png installer/payload/icon.png
 $files = (Get-ChildItem dist/ShineUp -Recurse -File).Count
 @{ version = $version; files = $files } | ConvertTo-Json | Set-Content -Encoding utf8 installer/payload/payload.json
-pyinstaller --noconfirm --clean --distpath dist --workpath build/setupui installer/setup_front.spec
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path dist/ShineUpSetup/ShineUpSetup.exe)) { throw "Setup window build failed" }
+Invoke-Step "setup window" { pyinstaller --noconfirm --clean --distpath dist --workpath build/setupui installer/setup_front.spec }
+if (-not (Test-Path dist/ShineUpSetup/ShineUpSetup.exe)) { throw "Setup window build failed" }
 
 # Optional code signing: a signed installer is what really ends "unknown publisher" and false alarms.
 $sign = $null
@@ -61,8 +85,7 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(
           "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
   Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup compiler not found" }
-& $iscc "/DAppRelease=$version" "/DAppNumeric=$numeric" "/DSetupUI" installer.iss
-if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+Invoke-Step "installer" { & $iscc "/DAppRelease=$version" "/DAppNumeric=$numeric" "/DSetupUI" installer.iss }
 $setup = "dist/ShineUp-Setup-$version-x64.exe"
 if (-not (Test-Path $setup)) { throw "$setup was not built" }
 if ($sign) { & $sign $setup }
