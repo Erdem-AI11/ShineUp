@@ -130,7 +130,7 @@ class RecoveryMixin:
                 raise OSError(out.errorString())
             self.recovery_last[key] = data
         except OSError as error:
-            self.statusBar().showMessage(str(error), 5000)
+            self.show_status(str(error), 5000)
 
     @staticmethod
     def _draft_is_empty(draft):

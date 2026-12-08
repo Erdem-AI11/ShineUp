@@ -19,9 +19,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPoint, QProcess, QPropertyAnimation, QRectF, Qt, QTimer, Property
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QProcess, QPropertyAnimation, QRectF, Qt, QTimer, Property
 from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QHBoxLayout, QLabel,
                                QLineEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 APP_ID = "{2E49A52A-CBCB-4E8D-B0DF-B3E546EE1A61}"
@@ -126,8 +126,14 @@ def installed_folder():
 
 
 def default_folder():
-    return installed_folder() or str(Path(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles")
-                                         or r"C:\Program Files") / "Shine Up")
+    """The folder the setup window suggests: always one named "Shine Up". An earlier install is reused
+    only when its folder already has that name (a copy put in some other folder, such as a test
+    install, is not offered again); otherwise Program Files\Shine Up."""
+    installed = installed_folder()
+    if installed and Path(installed).name.casefold() == "shine up":
+        return installed
+    return str(Path(os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles")
+                    or r"C:\Program Files") / "Shine Up")
 
 
 VIOLET = "#8B5CF6"
@@ -239,6 +245,7 @@ class SidePanel(QWidget):
         self.step = 0
         self.version = version
         self.logo = QPixmap(str(PAYLOAD / "icon.png"))
+        self.logo_small = {}   # pixel ratio -> the logo shrunk for it
 
     def set_step(self, step):
         self.step = step
@@ -266,7 +273,16 @@ class SidePanel(QWidget):
         glow2.setColorAt(1, QColor(236, 72, 153, 0))
         p.fillRect(r, glow2)
         if not self.logo.isNull():
-            p.drawPixmap(QRectF(32, 44, 64, 64), self.logo, QRectF(self.logo.rect()))
+            # Shrunk ahead of time with area averaging for this screen: drawing the 512 px picture
+            # straight into 64 px leaves a grainy, stepped outline.
+            ratio = max(1.0, self.devicePixelRatioF())
+            if ratio not in self.logo_small:
+                side = round(64 * ratio)
+                small = QPixmap.fromImage(self.logo.toImage().scaled(
+                    side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                small.setDevicePixelRatio(ratio)
+                self.logo_small[ratio] = small
+            p.drawPixmap(QPointF(32, 44), self.logo_small[ratio])
         p.setPen(QColor("white"))
         p.setFont(QFont("Segoe UI Variable Display", 20, QFont.Weight.DemiBold))
         p.drawText(QRectF(32, 120, 200, 40), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Shine Up")
@@ -316,9 +332,8 @@ class Window(QWidget):
         self.card = QWidget(self)
         self.card.setObjectName("card")
         self.card.setGeometry(20, 20, 780, 480)
-        shadow = QGraphicsDropShadowEffect(self.card, blurRadius=40, offset=QPoint(0, 10))
-        shadow.setColor(QColor(10, 0, 30, 150))
-        self.card.setGraphicsEffect(shadow)
+        # The shadow is painted by paintEvent. A QGraphicsDropShadowEffect would draw the whole card
+        # through an offscreen picture, which blurs every text in it on 125 % and 150 % screens.
         outer = QHBoxLayout(self.card)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -582,6 +597,13 @@ class Window(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # A soft shadow: rounded rectangles growing out from under the card, each a little more faint.
+        p.setPen(Qt.PenStyle.NoPen)
+        card = QRectF(self.card.geometry()).translated(0, 6)
+        steps = 18
+        for i in range(steps, 0, -1):
+            p.setBrush(QColor(10, 0, 30, round(20 * (1 - i / (steps + 1)) ** 2) + 1))
+            p.drawRoundedRect(card.adjusted(-i, -i * .6, i, i), 16 + i, 16 + i)
         p.setPen(QPen(QColor(255, 255, 255, 18), 1))
         p.setBrush(QColor(CARD))
         p.drawRoundedRect(QRectF(self.card.geometry()).adjusted(.5, .5, -.5, -.5), 16, 16)
@@ -609,15 +631,46 @@ def silent(arguments):
     return subprocess.call([inner, *arguments])
 
 
+def sharp_on_scaled_screens():
+    """Draw at the screen's real resolution. If anything in the process settles the DPI mode before
+    Qt does (the packed launcher, for one), Windows draws the window at 100 % and stretches it,
+    which blurs the text and the logo on 125 % or 150 % screens."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        if not user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):   # per monitor, version 2
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
+
+
+def dpi_mode():
+    """How Windows draws this process: 0 unaware (stretched), 1 system, 2 per monitor."""
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.GetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        user32.GetAwarenessFromDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        return user32.GetAwarenessFromDpiAwarenessContext(user32.GetThreadDpiAwarenessContext())
+    except Exception:
+        return "?"
+
+
 def main():
     arguments = sys.argv[1:]
     if any(a.upper() in ("/SILENT", "/VERYSILENT") for a in arguments):
         sys.exit(silent(arguments))
+    sharp_on_scaled_screens()
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv[:1])
     app.setStyleSheet(STYLE.replace("CHECK", check_image()))
     window = Window(payload(), arguments)
     window.show()
+    screen = window.screen()
+    trace(f"screen scale {window.devicePixelRatioF():g} ({screen.name() if screen else '?'}), dpi mode {dpi_mode()}")
     shot = os.environ.get("SHINEUP_SETUP_SHOT")
     if shot:  # checking a build: save a picture of the window and leave
         QTimer.singleShot(1500, lambda: (window.grab().save(shot), app.quit()))

@@ -661,7 +661,7 @@ class LiveMixin:
             if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
                 raise OSError(output.errorString())
         except (OSError, ValueError, TypeError, AttributeError) as error:
-            self.statusBar().showMessage(str(error), 8000)
+            self.show_status(str(error), 8000)
 
     def show_presentation_history(self):
         import json

@@ -48,12 +48,6 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .nav-links a { color: var(--muted); font-size: 15px; }
 .nav-links a:hover { color: var(--ink); text-decoration: none; }
 .nav-actions { display: flex; align-items: center; gap: 12px; }
-.lang { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; padding: 2px; }
-.lang button {
-  background: transparent; color: var(--muted); border: 0; border-radius: 7px;
-  font: 600 12px/1 inherit; font-family: inherit; padding: 7px 9px; cursor: pointer;
-}
-.lang button[aria-pressed="true"] { background: #2a2338; color: var(--ink); }
 
 /* Buttons */
 .btn {
