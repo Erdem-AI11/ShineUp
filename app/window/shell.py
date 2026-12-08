@@ -152,6 +152,7 @@ class ShellMixin:
         column.addWidget(settings_row)
 
         group("Help", [("help", "Help", "Ctrl+H", self.open_help),
+                       ("feedback", "Send feedback", "", self.open_feedback),
                        ("refresh", "Check for updates", "", lambda: self.updater.check())])
 
         outer.addWidget(MenuDivider(8))
@@ -294,6 +295,13 @@ class ShellMixin:
         scroll.setWidget(content)
         layout.addWidget(scroll)
         return page
+
+    def open_feedback(self):
+        """Rate Shine Up and leave a comment; it lands with the website's feedback."""
+        from app.feedback import FeedbackDialog
+        dialog = FeedbackDialog(self, self.settings.get("language", "tr"))
+        dialog.exec()
+        dialog.deleteLater()
 
     def open_help(self):
         if self.pages.currentWidget() is not self.help_page:

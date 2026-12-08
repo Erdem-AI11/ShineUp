@@ -127,7 +127,7 @@ class MenuHeading(QWidget):
     def __init__(self, caption):
         super().__init__()
         self.caption = caption
-        self.setFixedHeight(26)
+        self.setFixedHeight(23)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -135,7 +135,7 @@ class MenuHeading(QWidget):
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.4)
         painter.setFont(font)
         painter.setPen(QColor(menu_palette(self)["muted"]))
-        painter.drawText(QRectF(12, 7, self.width() - 24, 17), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+        painter.drawText(QRectF(12, 5, self.width() - 24, 17), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          str(msg(self.caption)).upper())
 
 
@@ -279,7 +279,7 @@ class MenuScaleRow(QWidget):
         self.caption = caption
         self.value_label = value_label
         column = QVBoxLayout(self)
-        column.setContentsMargins(40, 30, 14, 8)
+        column.setContentsMargins(40, 27, 14, 5)
         column.setSpacing(0)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -287,7 +287,7 @@ class MenuScaleRow(QWidget):
         column.addLayout(row)
         value_label.setParent(self)
         value_label.hide()
-        self.setFixedHeight(64)
+        self.setFixedHeight(58)
 
     def paintEvent(self, event):
         colors = menu_palette(self)

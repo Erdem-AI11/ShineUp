@@ -13,6 +13,10 @@ This release fixes installing and updating. If the update to 0.1.1 beta 1 did no
 - Answering **No** in the Windows permission prompt no longer reports a failed update.
 - If Windows Security or an antivirus program stops the downloaded update, Shine Up says so and offers the download page on GitHub instead of a general error.
 
+## New: feedback
+
+- Rate us and help us improve with a comment: open **Help → Send feedback** in the Shine Up logo menu, pick a face from 😞 to 😍 and write a few words. The same form is on the website.
+
 ## Also since 0.1.1
 
 Presenter remote support with key assignment, four sliding slide transitions, Shine Up's own setup window and much more faithful PowerPoint, Google Slides and PDF import. See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md).

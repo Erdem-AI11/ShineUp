@@ -2,6 +2,9 @@
 
 ## 0.1.2 Beta 1
 
+### Added
+- Feedback: rate Shine Up with an emoji and leave a comment from Help → Send feedback in the logo menu, or on the website. Both arrive in the same place.
+
 ### Fixed
 - Updating to 0.1.1 Beta 1 could fail, and browsers or antivirus programs could report the downloaded installer: the installer is a standard Inno Setup exe again, with Shine Up's setup window inside it.
 - Answering No in the Windows permission prompt during an update was reported as a failed update.
