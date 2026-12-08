@@ -40,14 +40,34 @@
     });
   });
 
+  // Total downloads: every installer of every published release, as GitHub counts them.
+  function showDownloads(releases) {
+    const total = releases.filter((r) => !r.draft)
+      .flatMap((r) => r.assets || [])
+      .filter((a) => /\.(exe|msi)$/i.test(a.name))
+      .reduce((sum, a) => sum + (a.download_count || 0), 0);
+    const box = document.getElementById("stat-downloads");
+    const out = document.getElementById("stat-downloads-count");
+    if (!box || !out) return;
+    box.hidden = false;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const start = performance.now(), length = still ? 0 : 900;
+    (function tick(now) {
+      const t = length ? Math.min(1, (now - start) / length) : 1;
+      out.textContent = Math.round(total * (1 - Math.pow(1 - t, 3))).toLocaleString("en-US");
+      if (t < 1) requestAnimationFrame(tick);
+    })(start);
+  }
+
   // The app ships as beta pre-releases, which /releases/latest skips, so list releases instead.
   function label(tag) {
     const m = /(alpha|beta|rc)\.?(\d+)/i.exec(tag);
     return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + " " + m[2] : tag.replace(/^v/, "");
   }
-  fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`, { headers: { Accept: "application/vnd.github+json" } })
+  fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers: { Accept: "application/vnd.github+json" } })
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((releases) => {
+      showDownloads(releases);
       const release = releases.find((r) => !r.draft);
       if (!release) return;
       document.querySelectorAll("[data-version]").forEach((el) => { el.textContent = label(release.tag_name); });
@@ -133,6 +153,12 @@
     onlineLabel.textContent = "online now";
     online.title = n === 1 ? "You are the only one on this website right now" : `${n} people are on this website right now`;
     online.hidden = false;
+    const stat = document.getElementById("stat-online");
+    if (stat) {
+      document.getElementById("stat-online-count").textContent = n.toLocaleString("en-US");
+      stat.title = online.title;
+      stat.hidden = false;
+    }
   }
   function joinPresence() {
     if (!window.supabase || !window.supabase.createClient) return;
