@@ -28,8 +28,11 @@ trap {
   exit 1
 }
 
-$version = python -c "from updater import VERSION; print(VERSION)"
+# Read without importing updater.py (it needs PySide6, which is not installed yet).
+$version = [regex]::Match((Get-Content updater.py -Raw), '(?m)^VERSION = "([^"]+)"').Groups[1].Value
+if (-not $version) { throw "VERSION not found in updater.py" }
 $numeric = python -c "import sys; sys.path.insert(0, 'installer'); from version_info import numbers; print('.'.join(map(str, numbers('$version'))))"
+if ($LASTEXITCODE -ne 0 -or -not $numeric) { throw "Version $version is not in the a.b.c-beta.n form" }
 Write-Host "Building Shine Up $version ($numeric)"
 
 # PyInstaller with a launcher compiled here (needs the MSVC build tools the runner has).
