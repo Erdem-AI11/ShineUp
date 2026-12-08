@@ -19,6 +19,7 @@ This release fixes installing and updating. If the update to 0.1.1 beta 1 did no
 
 ## Also new
 
+- **About Shine Up**: a new window under **Help** in the logo menu shows the version, your system and who makes Shine Up, with a button that copies these details for a problem report.
 - **Help center**: open **Help** in the logo menu (Ctrl+H) for step-by-step guides, every shortcut and answers to common problems, with search.
 - **Importing** PowerPoint, Google Slides and PDF files shows a clear choice for PDF pages and a new loading window with progress and Cancel.
 - **Fonts**: the font list now offers 21 well-chosen fonts instead of every font on the computer.

@@ -172,10 +172,10 @@ class MenuRow(_HoverButton):
         set_caption(self, "setAccessibleName", msg(caption))
         if shortcut:
             set_caption(self, "setToolTip", msg("{0} ({1})", msg(caption), shortcut))
-        self.setFixedHeight(30)
+        self.setFixedHeight(28)
 
     def sizeHint(self):
-        return QSize(240, 30)
+        return QSize(240, 28)
 
     def trailing_width(self):
         if not self.shortcut:

@@ -4,6 +4,8 @@
 
 ### Added
 - Feedback: rate Shine Up with an emoji and leave a comment from Help → Send feedback in the logo menu, or on the website. Both arrive in the same place.
+- About Shine Up under Help in the logo menu: version, system, maker and a Copy details button.
+- The website shows how many people are on it right now.
 - A Help center: topics, search and detailed guides with every shortcut and a troubleshooting section.
 
 ### Changed

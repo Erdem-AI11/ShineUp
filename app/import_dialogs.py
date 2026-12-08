@@ -154,9 +154,16 @@ class _Card(QDialog):
         return layout
 
     def showEvent(self, event):
+        # As tall as the content needs at this width; style sheet fonts are only known once polished.
+        for child in self.findChildren(QWidget):
+            child.ensurePolished()
+        if self.layout() is not None:
+            self.layout().invalidate()
+            self.layout().activate()
+            height = self.layout().totalHeightForWidth(self.width())
+            self.setFixedHeight(max(height, self.layout().totalMinimumSize().height()))
         parent = self.parentWidget()
         if parent is not None:
-            self.adjustSize()
             frame = parent.window().frameGeometry()
             self.move(frame.center().x() - self.width() // 2, frame.center().y() - self.height() // 2)
         super().showEvent(event)

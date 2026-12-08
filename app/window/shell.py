@@ -152,6 +152,7 @@ class ShellMixin:
         column.addWidget(settings_row)
 
         group("Help", [("help", "Help", "Ctrl+H", self.open_help),
+                       ("info", "About Shine Up", "", self.open_about),
                        ("feedback", "Send feedback", "", self.open_feedback),
                        ("refresh", "Check for updates", "", lambda: self.updater.check())])
 
@@ -265,6 +266,13 @@ class ShellMixin:
         """The Help center: topics, search and detailed guides (text in app/help_content.py)."""
         from app.help_center import HelpCenter
         return HelpCenter(self)
+
+    def open_about(self):
+        """Who makes Shine Up, the version and the legal lines."""
+        from app.about import AboutDialog
+        dialog = AboutDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def open_feedback(self):
         """Rate Shine Up and leave a comment; it lands with the website's feedback."""
