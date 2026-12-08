@@ -1,5 +1,10 @@
 // Shine Up website: screenshot tabs, the latest GitHub release and the feedback form.
 (function () {
+  // Never run inside someone else's frame (a hidden copy of the page could trick clicks).
+  if (window.top !== window.self) {
+    try { window.top.location.replace(window.self.location.href); } catch (_) { document.documentElement.hidden = true; }
+    return;
+  }
   const REPO = "Erdem-AI11/ShineUp";
 
   const t = {
@@ -11,6 +16,7 @@
     "fb.sending": "Sending…",
     "fb.done": "Thank you! Your feedback reached us.",
     "fb.error": "Could not send. Check your internet connection and try again.",
+    "fb.busy": "You've sent a lot of feedback in a short time. Please try again in a few minutes.",
   };
   // The visitor's browser language, kept with each piece of feedback so we know who writes.
   const lang = (navigator.language || "en").slice(0, 10);
@@ -18,15 +24,29 @@
   const screen = document.getElementById("screen-img");
   const caption = document.getElementById("screen-caption");
   const tabs = [...document.querySelectorAll("[data-tab]")];
+  // Load every screenshot up front, so switching is instant and never waits on the network.
+  const shots = {};
+  tabs.forEach((b) => { const img = new Image(); img.src = `img/${b.dataset.tab}-en.webp`; shots[b.dataset.tab] = img; });
+  let switching = 0;
   function selectTab(button) {
     const tab = button.dataset.tab;
-    tabs.forEach((b) => b.setAttribute("aria-selected", String(b === button)));
+    tabs.forEach((b) => {
+      b.setAttribute("aria-selected", String(b === button));
+      b.tabIndex = b === button ? 0 : -1;
+    });
+    if (screen.dataset.shot === tab) return;
+    const ticket = ++switching;
     screen.classList.add("fading");
     setTimeout(() => {
+      if (ticket !== switching) return;          // a later click won
+      const show = () => { if (ticket === switching) screen.classList.remove("fading"); };
+      screen.onload = show;
+      screen.onerror = show;
       screen.dataset.shot = tab;
       screen.src = `img/${tab}-en.webp`;
-      caption.innerHTML = t["cap." + tab];
-      screen.onload = () => screen.classList.remove("fading");
+      caption.textContent = t["cap." + tab];
+      if (screen.complete) show();               // already in the cache: no load event comes
+      setTimeout(show, 1500);                    // never leave the picture hidden
     }, 160);
   }
   tabs.forEach((b, i) => {
@@ -102,7 +122,7 @@
     send.disabled = state === "sending" || state === "done" || (rating === null && !text);
     status.dataset.kind = state;
     status.textContent = state === "sending" ? t["fb.sending"] : state === "done" ? t["fb.done"] :
-      state === "error" ? t["fb.error"] : (rating === null && !text ? t["fb.empty"] : "");
+      state === "error" ? t["fb.error"] : state === "busy" ? t["fb.busy"] : (rating === null && !text ? t["fb.empty"] : "");
   }
   faces.forEach((face) => face.addEventListener("click", () => {
     const value = Number(face.dataset.rating);
@@ -123,7 +143,7 @@
       headers: { apikey: FEEDBACK_KEY, "Content-Type": "application/json", Prefer: "return=minimal" },
       body: JSON.stringify({ source: "website", rating, comment: text || null, language: lang }),
     })
-      .then((r) => { if (!r.ok) throw new Error(String(r.status)); })
+      .then((r) => { if (!r.ok) throw new Error(r.status === 400 ? "busy" : String(r.status)); })
       .then(() => {
         state = "done";
         rating = null;
@@ -132,7 +152,7 @@
         feedbackStatus();
         setTimeout(() => { if (state === "done") { state = ""; feedbackStatus(); } }, 6000);
       })
-      .catch(() => { state = "error"; feedbackStatus(); });
+      .catch((error) => { state = error.message === "busy" ? "busy" : "error"; feedbackStatus(); });
   });
 
   feedbackStatus();
