@@ -241,6 +241,7 @@ h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 700; letter-spacing: -.015e
 .feedback-status { margin: 0 auto 0 0; color: var(--muted); font-size: 14px; }
 .feedback-status[data-kind="done"] { color: #8fe0b0; }
 .feedback-status[data-kind="error"] { color: #ff9a9a; }
+.feedback-status[data-kind="busy"] { color: #f5c97a; }
 .feedback-count { color: #7e7690; font-size: 13px; font-variant-numeric: tabular-nums; }
 .feedback-foot .btn[disabled] { background: var(--line); color: var(--muted); box-shadow: none; cursor: default; }
 .feedback-fab {

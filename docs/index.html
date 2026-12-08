@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- Only this site's own files run here; data goes only to GitHub (releases) and Supabase (feedback, visitors). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src https://api.github.com https://fiykzrspqpibppsijkvk.supabase.co wss://fiykzrspqpibppsijkvk.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Shine Up — Make your presentations shine</title>
   <meta name="description" content="Shine Up: a presentation app for Windows to design slides and present live. Templates, charts, PowerPoint import and export, and multi-screen presenting.">
@@ -237,7 +240,7 @@
     <span>Feedback</span>
   </a>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+  <script src="vendor/supabase-2.120.0.min.js" defer></script>
   <script src="script.js" defer></script>
 </body>
 </html>
