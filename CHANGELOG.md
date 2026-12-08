@@ -1,6 +1,6 @@
 # Version history
 
-## 0.1.2 Beta 1
+## 0.1.3 Beta 1
 
 ### Added
 - Feedback: rate Shine Up with an emoji and leave a comment from Help → Send feedback in the logo menu, or on the website. Both arrive in the same place.

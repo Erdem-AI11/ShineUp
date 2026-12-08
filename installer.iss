@@ -5,10 +5,10 @@
 ; exe again silently to do the work. If that window cannot start, the classic wizard shows.
 [Setup]
 #ifndef AppRelease
-#define AppRelease "0.1.2-beta.1"
+#define AppRelease "0.1.3-beta.1"
 #endif
 #ifndef AppNumeric
-#define AppNumeric "0.1.2.1"
+#define AppNumeric "0.1.3.1"
 #endif
 AppId={{2E49A52A-CBCB-4E8D-B0DF-B3E546EE1A61}
 AppName=Shine Up

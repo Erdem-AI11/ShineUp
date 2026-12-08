@@ -1,6 +1,6 @@
-# Shine Up 0.1.2-beta.1
+# Shine Up 0.1.3-beta.1
 
-Download **ShineUp-Setup-0.1.2-beta.1-x64.exe** from the assets below. If you already run Shine Up, it offers this update the next time it starts, or open **Help → Check for updates** in the Shine Up logo menu. Your settings and presentations stay where they are.
+Download **ShineUp-Setup-0.1.3-beta.1-x64.exe** from the assets below. If you already run Shine Up, it offers this update the next time it starts, or open **Help → Check for updates** in the Shine Up logo menu. Your settings and presentations stay where they are.
 
 This release fixes installing and updating. If the update to 0.1.1 beta 1 did not install for you, or your browser or antivirus reported the downloaded file, this version solves it.
 
