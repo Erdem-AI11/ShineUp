@@ -1,5 +1,15 @@
 # Version history
 
+## 0.1.2 Beta 1
+
+### Fixed
+- Updating to 0.1.1 Beta 1 could fail, and browsers or antivirus programs could report the downloaded installer: the installer is a standard Inno Setup exe again, with Shine Up's setup window inside it.
+- Answering No in the Windows permission prompt during an update was reported as a failed update.
+
+### Changed
+- Installers are installed automatically on a clean Windows machine before each release, and carry version details.
+- Update downloads are retried up to three times; old downloads are removed; a blocked installer gets a clear message and a link to the download page.
+
 ## 0.1.1 Beta 1
 
 ### Added
