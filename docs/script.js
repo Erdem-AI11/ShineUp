@@ -157,8 +157,9 @@
 
   feedbackStatus();
 
-  // Live visitors: every open page joins one Supabase Realtime presence channel; the pill shows
-  // how many pages are in it. Nothing is stored and no table is needed.
+  // Live visitors: each open page checks in with the server every 20 seconds. The server counts one
+  // visitor per internet address seen in the last minute, so extra tabs or scripted connections from
+  // one place cannot raise the number. It keeps only a hash of the address, for a few minutes.
   const online = document.getElementById("online");
   const onlineCount = document.getElementById("online-count");
   const onlineLabel = document.getElementById("online-label");
@@ -180,15 +181,22 @@
       stat.hidden = false;
     }
   }
-  function joinPresence() {
-    if (!window.supabase || !window.supabase.createClient) return;
-    const client = window.supabase.createClient(FEEDBACK_URL.replace("/rest/v1/feedback", ""), FEEDBACK_KEY,
-      { auth: { persistSession: false, autoRefreshToken: false } });
-    const me = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
-    const channel = client.channel("site-online", { config: { presence: { key: me } } });
-    channel
-      .on("presence", { event: "sync" }, () => showOnline(Object.keys(channel.presenceState()).length))
-      .subscribe((state) => { if (state === "SUBSCRIBED") channel.track({ since: Date.now() }); });
+  const HEARTBEAT_URL = FEEDBACK_URL.replace("/rest/v1/feedback", "/rest/v1/rpc/site_heartbeat");
+  let beating = false;
+  function heartbeat() {
+    if (beating || document.hidden) return;
+    beating = true;
+    fetch(HEARTBEAT_URL, {
+      method: "POST",
+      headers: { apikey: FEEDBACK_KEY, "Content-Type": "application/json" },
+      body: "{}",
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((count) => { if (Number.isFinite(count)) showOnline(count); })
+      .catch(() => { /* Offline: keep the last number. */ })
+      .finally(() => { beating = false; });
   }
-  joinPresence();
+  heartbeat();
+  setInterval(heartbeat, 20000);
+  document.addEventListener("visibilitychange", heartbeat);
 })();
