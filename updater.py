@@ -381,6 +381,14 @@ class UpdateController:
             self.job.wait()
 
     def check(self, manual=True):
+        from app.packaged import STORE_UPDATES_URL, store_package
+        if store_package():
+            # The Microsoft Store updates a Store copy; asked by hand, open its updates page.
+            if manual:
+                from PySide6.QtCore import QUrl
+                from PySide6.QtGui import QDesktopServices
+                QDesktopServices.openUrl(QUrl(STORE_UPDATES_URL))
+            return
         if self.job and self.job.isRunning():
             return
         if self.installer:

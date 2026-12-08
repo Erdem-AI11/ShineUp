@@ -17,7 +17,10 @@ def __getattr__(name):
 if __name__ == "__main__":
     from app.single_instance import InstanceServer, bring_forward, hand_over
 
-    if sys.platform == "win32":
+    from app.packaged import store_package
+
+    if sys.platform == "win32" and not store_package():
+        # A Store copy already has its own app identity from the package.
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ShineUp.Desktop")
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_CompressHighFrequencyEvents, False)
@@ -52,5 +55,7 @@ if __name__ == "__main__":
     from PySide6.QtCore import QTimer
 
     # Offer Shine Up in Windows' "Open with" list for pictures (after the window is up, so start stays quick).
-    QTimer.singleShot(2500, register_open_with)
+    # A Store copy gets its file types from the package manifest instead.
+    if not store_package():
+        QTimer.singleShot(2500, register_open_with)
     sys.exit(app.exec())

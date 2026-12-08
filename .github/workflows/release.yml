@@ -46,6 +46,23 @@ jobs:
       - name: Check the installer installs
         shell: pwsh
         run: ./installer/check_setup.ps1 "dist/ShineUp-Setup-$env:APP_RELEASE-x64.exe"
+      - name: Pack the Microsoft Store package
+        # The Store package must never hold back the regular release.
+        continue-on-error: true
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
+        run: ./installer/build_msix.ps1
+      - name: Keep the Store package for upload to Partner Center
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-package
+          path: dist/*.msix
+          if-no-files-found: error
       - name: Keep the setup check screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4
