@@ -96,8 +96,7 @@ def trace(text):
     try:
         import time
         with TRACE.open("a", encoding="utf-8") as stream:
-            stream.write(time.strftime("%H:%M:%S ") + str(text) + "
-")
+            print(time.strftime("%H:%M:%S"), text, file=stream)
     except OSError:
         pass
 
