@@ -10,6 +10,7 @@
 
 ### Changed
 - Importing: a clearer choice for PDF pages and a new loading window with progress and Cancel.
+- Size limits: up to 200 slides per presentation (longer files can come in with their first 200), 200 MB per imported PPTX or PDF, 50 MB and 50 megapixels per picture, each with a clear message.
 - The font list offers 21 distinct fonts instead of every font on the computer.
 - Sharper Shine Up logo in the title bar and menu; sharper text and logo in the setup window on scaled screens.
 - The setup window always suggests a folder named Shine Up.

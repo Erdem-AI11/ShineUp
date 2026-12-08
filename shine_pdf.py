@@ -2056,10 +2056,11 @@ def split_page_slide(render, number, document):
     return {"background": background, "items": items, "pdf_split": True}
 
 
-def read_pdf(path, progress=None, pictures_only=False):
+def read_pdf(path, progress=None, pictures_only=False, limit=None):
     """Slides for each page of the PDF: (pages, notes). Notes name pages that came in as pictures.
 
-    progress(done, total) is called after each page and may return False to stop early."""
+    progress(done, total) is called after each page and may return False to stop early. limit: the most
+    pages to take, from the start."""
     data = open(path, "rb").read()
     qt, qt_count = render_with_qt(path)
     render = qt[1] if qt else None
@@ -2077,6 +2078,8 @@ def read_pdf(path, progress=None, pictures_only=False):
         if doc is not None and not page_list:
             reason = "unreadable"
     total = len(page_list) if page_list else qt_count
+    if limit:
+        total = min(total, limit)
     if not total:
         raise PdfError("This PDF could not be opened.")
     pages = []

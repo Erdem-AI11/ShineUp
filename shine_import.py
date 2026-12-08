@@ -790,7 +790,7 @@ def _background(slide, style):
     return style.scheme("bg1"), None
 
 
-def read_presentation(path):
+def read_presentation(path, limit=None):
     global _STYLE
     from pptx import Presentation
     from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -960,6 +960,8 @@ def read_presentation(path):
         return items
 
     for number, slide in enumerate(deck.slides, 1):
+        if limit and number > limit:
+            break
         try:
             style.use_master(slide.slide_layout.slide_master)
         except Exception:
