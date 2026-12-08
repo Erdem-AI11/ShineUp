@@ -43,6 +43,9 @@ SolidCompression=yes
 CloseApplications=force
 RestartApplications=no
 SetupLogging=yes
+; The language follows Windows; no "Select Setup Language" box before the setup window.
+ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
