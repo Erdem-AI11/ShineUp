@@ -200,7 +200,7 @@ class ShapeEffectsMixin:
         button = self.effects_button = QPushButton()
         button.setObjectName("effectsButton")
         button.setCheckable(True)
-        button.setFixedHeight(36)
+        button.setFixedHeight(38)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(self.toggle_effects_drawer)
         set_caption(button, "setAccessibleName", msg("Effects"))
@@ -478,7 +478,7 @@ class ShapeEffectsMixin:
             self._fx_dial.update()
         self.effects_button.setStyleSheet(f"""
             QPushButton#effectsButton {{background:{'#eceef1' if light else '#26282e'};color:{ink};border:0;
-                border-radius:8px;padding:0 12px;text-align:left;font:600 13px "Segoe UI";}}
+                border-radius:8px;padding:0 12px;text-align:left;font:600 12px "Segoe UI";min-height:36px;max-height:36px;}}
             QPushButton#effectsButton:hover {{background:{'#e1e4e8' if light else '#30323a'};}}
             QPushButton#effectsButton:checked {{background:#644c88;color:#ffffff;}}
         """)

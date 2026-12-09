@@ -1,0 +1,177 @@
+"""Controls for the design inspector (the right-hand panel): a labelled slider with its value,
+and small line icons for the panel's action rows."""
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
+
+from app.core import localized_widget, msg
+
+
+class SliderField(QWidget):
+    """Caption on the left, the value on the right, a slider below: one setting, at a glance.
+
+    Speaks the QSpinBox calls the inspector uses (value, setValue, setRange, setMaximum,
+    valueChanged), so it drops in where a number box used to be."""
+
+    valueChanged = Signal(int)
+
+    def __init__(self, caption, minimum, maximum, suffix="", parent=None):
+        super().__init__(parent)
+        self.setObjectName("sliderField")
+        self.suffix = suffix
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        self.caption = localized_widget(QLabel, msg(caption))
+        self.caption.setObjectName("sectionTitle")
+        self.readout = QLabel()
+        self.readout.setObjectName("fieldValue")
+        self.readout.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.caption, 1)
+        top.addWidget(self.readout)
+        layout.addLayout(top)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(minimum, maximum)
+        self.slider.setMinimumHeight(22)
+        self.slider.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.slider.setAccessibleName(str(msg(caption)))
+        self.slider.valueChanged.connect(self._moved)
+        layout.addWidget(self.slider)
+        self._show(self.slider.value())
+
+    def _show(self, value):
+        self.readout.setText(f"{value}{self.suffix}")
+
+    def _moved(self, value):
+        self._show(value)
+        self.valueChanged.emit(value)
+
+    def value(self):
+        return self.slider.value()
+
+    def setValue(self, value):
+        blocked = self.slider.blockSignals(self.signalsBlocked())
+        self.slider.setValue(int(round(float(value))))
+        self.slider.blockSignals(blocked)
+        self._show(self.slider.value())
+
+    def setRange(self, minimum, maximum):
+        self.slider.setRange(minimum, maximum)
+        self._show(self.slider.value())
+
+    def setMaximum(self, maximum):
+        self.slider.setMaximum(maximum)
+        self._show(self.slider.value())
+
+    def maximum(self):
+        return self.slider.maximum()
+
+
+def inspector_icon(kind, color, size=18):
+    """Thin line icons for the inspector's rows, in the panel's ink colour."""
+    pix = QPixmap(size * 2, size * 2)
+    pix.setDevicePixelRatio(2)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.scale(size / 18, size / 18)
+    pen = QPen(QColor(color), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if kind == "background":
+        p.drawRoundedRect(QRectF(2.5, 3.5, 13, 11), 2, 2)
+        p.setBrush(QColor(color))
+        tri = QPainterPath(QPointF(2.5, 14.5))
+        tri.lineTo(15.5, 3.5)
+        tri.lineTo(15.5, 12.5)
+        tri.quadTo(15.5, 14.5, 13.5, 14.5)
+        tri.closeSubpath()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawPath(tri)
+    elif kind == "image":
+        p.drawRoundedRect(QRectF(2.5, 3.5, 13, 11), 2, 2)
+        p.drawEllipse(QPointF(6.5, 7.3), 1.4, 1.4)
+        hill = QPainterPath(QPointF(3, 13.5))
+        hill.lineTo(7.5, 9.5)
+        hill.lineTo(10, 11.5)
+        hill.lineTo(12.5, 8.8)
+        hill.lineTo(15, 11.5)
+        p.drawPath(hill)
+    elif kind == "settings":
+        for y, knob in ((5, 11.5), (9, 6), (13, 10)):
+            p.drawLine(QPointF(2.5, y), QPointF(15.5, y))
+            p.setBrush(QColor(color))
+            p.drawEllipse(QPointF(knob, y), 1.6, 1.6)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+    elif kind == "music":
+        p.drawLine(QPointF(7, 13), QPointF(7, 3.5))
+        p.drawLine(QPointF(7, 3.5), QPointF(14, 2.5))
+        p.drawLine(QPointF(14, 2.5), QPointF(14, 11.5))
+        p.setBrush(QColor(color))
+        p.drawEllipse(QPointF(5.2, 13.2), 2, 1.6)
+        p.drawEllipse(QPointF(12.2, 11.8), 2, 1.6)
+    elif kind == "size":
+        p.drawRoundedRect(QRectF(2, 5, 9, 9), 1.5, 1.5)
+        p.drawRoundedRect(QRectF(12, 3, 4, 12), 1.2, 1.2)
+    elif kind == "theme":
+        blob = QPainterPath(QPointF(9, 2.5))
+        blob.cubicTo(13.5, 2.5, 16, 5.5, 15.5, 9)
+        blob.cubicTo(15, 12, 11.5, 11, 11, 13)
+        blob.cubicTo(10.5, 15.5, 8, 15.5, 6.5, 15)
+        blob.cubicTo(3.5, 14, 2, 11.5, 2.5, 8)
+        blob.cubicTo(3, 5, 5.5, 2.5, 9, 2.5)
+        p.drawPath(blob)
+        p.setBrush(QColor(color))
+        p.setPen(Qt.PenStyle.NoPen)
+        for x, y in ((6, 7), (9.5, 5.5), (12.5, 7.5)):
+            p.drawEllipse(QPointF(x, y), 1.2, 1.2)
+    elif kind == "align":
+        p.drawLine(QPointF(3, 2.5), QPointF(3, 15.5))
+        p.drawRoundedRect(QRectF(5.5, 4, 9.5, 3.6), 1, 1)
+        p.drawRoundedRect(QRectF(5.5, 10.4, 6, 3.6), 1, 1)
+    elif kind == "group":
+        p.drawRoundedRect(QRectF(2.5, 2.5, 8, 8), 1.5, 1.5)
+        p.drawRoundedRect(QRectF(7.5, 7.5, 8, 8), 1.5, 1.5)
+    elif kind == "chart":
+        p.drawLine(QPointF(2.5, 15.5), QPointF(15.5, 15.5))
+        for x, top in ((4.5, 9), (8.5, 4.5), (12.5, 7)):
+            p.drawRoundedRect(QRectF(x - 1.4, top, 2.8, 15.5 - top - 1.5), .8, .8)
+    elif kind == "animation":
+        p.drawEllipse(QPointF(9, 9), 6.5, 6.5)
+        play = QPainterPath(QPointF(7.5, 6))
+        play.lineTo(12, 9)
+        play.lineTo(7.5, 12)
+        play.closeSubpath()
+        p.setBrush(QColor(color))
+        p.drawPath(play)
+    elif kind == "swap":
+        p.drawLine(QPointF(3, 6), QPointF(14, 6))
+        p.drawLine(QPointF(11, 3), QPointF(14, 6))
+        p.drawLine(QPointF(15, 12), QPointF(4, 12))
+        p.drawLine(QPointF(7, 15), QPointF(4, 12))
+    elif kind == "pen":
+        body = QPainterPath(QPointF(3.5, 14.5))
+        body.lineTo(4.3, 11.4)
+        body.lineTo(12, 3.7)
+        body.lineTo(14.3, 6)
+        body.lineTo(6.6, 13.7)
+        body.closeSubpath()
+        p.drawPath(body)
+    p.end()
+    return QIcon(pix)
+
+
+def swatch_icon(color, size=18):
+    """A round colour chip for a "Color" row."""
+    pix = QPixmap(size * 2, size * 2)
+    pix.setDevicePixelRatio(2)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor(128, 132, 148, 200), 1))
+    p.setBrush(QColor(color))
+    p.drawEllipse(QRectF(1.5, 1.5, size - 3, size - 3))
+    p.end()
+    return QIcon(pix)

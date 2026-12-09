@@ -10,7 +10,7 @@ on:
       tag:
         description: Existing release tag to build and update
         required: true
-        default: v0.1.4-beta.1
+        default: v0.1.5-beta.1
 
 permissions:
   contents: write
@@ -33,7 +33,7 @@ jobs:
       - name: Verify release version
         shell: pwsh
         env:
-          BUILD_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.4-beta.1') || github.ref_name }}
+          BUILD_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.5-beta.1') || github.ref_name }}
         run: |
           $version = [regex]::Match((Get-Content updater.py -Raw), '(?m)^VERSION = "([^"]+)"').Groups[1].Value
           if ($env:BUILD_TAG -ne "v$version") { throw "Release tag ($env:BUILD_TAG) and updater version ($version) must match" }
@@ -73,7 +73,7 @@ jobs:
       - name: Create or update GitHub release and upload installer
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.4-beta.1') || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.1.5-beta.1') || github.ref_name }}
         shell: pwsh
         run: |
           gh release view "$env:RELEASE_TAG" 2>$null

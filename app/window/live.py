@@ -1001,6 +1001,56 @@ class LiveMixin:
             self.refresh_slide_list()
             self.update_interface()
 
+    # ----- presenter toolbox on the live slide ---------------------------------------------------
+    @staticmethod
+    def shown_slide_rect(label):
+        """Where a QLabel shows its (centred, fitted) slide picture."""
+        from PySide6.QtCore import QRectF
+        pixmap = label.pixmap()
+        area = QRectF(label.contentsRect())
+        if pixmap is None or pixmap.isNull():
+            return QRectF()
+        size = pixmap.deviceIndependentSize()
+        rect = QRectF(0, 0, size.width(), size.height())
+        rect.moveCenter(area.center())
+        return rect
+
+    def show_live_output_menu(self, position):
+        menu = presentation_menu(self.current_view)
+        tools = getattr(self, "live_tools", None)
+        opened = tools is not None and tools.is_open()
+        toolbox = menu.addAction(str(msg("Close toolbox" if opened else "Open toolbox")))
+        toolbox.setEnabled(bool(self.output_path) or opened)
+        menu.addSeparator()
+        menu.addAction(str(msg("Next slide")), self.next_slide)
+        menu.addAction(str(msg("Previous slide")), self.previous_slide)
+        menu.addAction(str(msg("Black screen")), lambda: self.blank_screen(False))
+        menu.addAction(str(msg("White screen")), lambda: self.blank_screen(True))
+        chosen = menu.exec(self.current_view.mapToGlobal(position))
+        if chosen is toolbox:
+            self.close_live_toolbox() if opened else self.open_live_toolbox()
+        menu.deleteLater()
+
+    def open_live_toolbox(self):
+        from app.widgets.toolbox import PresenterTools
+        tools = getattr(self, "live_tools", None)
+        if tools is not None and tools.is_open():
+            return tools
+        view = self.current_view
+        mirrors = []
+        if self.has_projector:
+            # The audience screen shows the same ink, laser dot and spotlight.
+            label = self.projector.label
+            mirrors.append((label, lambda: self.shown_slide_rect(label), lambda: self.projector.pixmap))
+        self.live_tools = PresenterTools(view, lambda: self.shown_slide_rect(view), lambda: view.original, mirrors)
+        return self.live_tools
+
+    def close_live_toolbox(self):
+        tools = getattr(self, "live_tools", None)
+        if tools is not None and tools.is_open():
+            tools.close()
+        self.live_tools = None
+
     def show_slide_context_menu(self, position):
         item = self.slide_list.itemAt(position)
         if item is None:
@@ -1230,6 +1280,9 @@ class LiveMixin:
             self.session_output = self.slides[index]
         self.output_index = index
         self.output_path = self.slides[index]
+        tools = getattr(self, "live_tools", None)
+        if tools is not None and tools.is_open():
+            tools.new_slide()
         self.mark_live_slide(index)
         self.sync_live_music(self.output_path)
         self.sync_live_motion(self.output_path)

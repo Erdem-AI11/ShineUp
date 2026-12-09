@@ -1,5 +1,21 @@
 # Version history
 
+## 0.1.5 Beta 1
+
+### Added
+- Presenter toolbox on the showing slide (Live Control and full-screen show): pen, highlighter, laser pointer, spotlight, magnifier, clear drawings, stopwatch; Live Control mirrors it on the audience screen.
+- Three eraser modes: area, rubbing (cuts lines where it touches) and whole line, with an eraser size.
+- Turn handle for text, pictures, charts and drawings; turned text and pictures stay turned in PowerPoint export.
+- Portrait 9:16 slides.
+- Taskbar Jump List with tasks and recent presentations.
+- Feedback button beside Help.
+
+### Changed
+- Slides render at the screen's resolution (up to 4K).
+- New text fits the zoom; text boxes can be made much smaller.
+- Redesigned design panel: icon rows, value sliders, no duplicate pen colour.
+- Card-style message windows; no empty bottom band; leaner logo menu.
+
 ## 0.1.4 Beta 1
 
 ### Fixed

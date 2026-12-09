@@ -47,6 +47,7 @@ from app.graphics import music_action_icon, page_tool_icon, workshop_icon
 from app.widgets.common import CanvasSurface, FrostedSidebar, StudioBackdrop, studio_tool
 from app.widgets.media import SlideMotion, VideoTransport
 from app.widgets.canvas import SlideCanvas
+from app.widgets.inspector_controls import SliderField, inspector_icon
 from app.widgets.panels import FontPicker, LayerList, SlideStrip, SlideThumbDelegate, TypographySizeBox
 
 
@@ -132,21 +133,40 @@ class EditorPageMixin:
         self.artwork_row.setSpacing(4)
         header.insertWidget(0,self.artwork_swatches,0,Qt.AlignTop)
         self.artwork_swatches.hide()
+        # Every action row of the panel: same height, an icon in the ink colour, text on the left.
+        self._inspector_icons = []
+
+        def action_row(button, icon_kind):
+            button.setObjectName("inspectorAction")
+            button.setFixedHeight(38)
+            button.setIconSize(QSize(18,18))
+            if icon_kind:
+                self._inspector_icons.append((button, icon_kind))
+            return button
+
         self.swap_button = self.make_button(msg("Swap images"),"secondary",self.swap_images)
+        action_row(self.swap_button, "swap")
         header.addWidget(self.swap_button)
         self.swap_button.hide()
         self.context_color = self.make_button(msg("Color"),"secondary",self.pick_tool_color)
+        action_row(self.context_color, None)
         header.addWidget(self.context_color)
+        # While a pen is in hand its colours and sizes are on the pen itself: say so here.
+        self.pen_hint = localized_widget(QLabel, msg("Tap the pen again for its colours, size and opacity."))
+        self.pen_hint.setObjectName("inspectorHint")
+        self.pen_hint.setWordWrap(True)
+        header.addWidget(self.pen_hint)
+        self.pen_hint.hide()
         self.chart_data_button = self.make_button(msg("Edit chart data"),"secondary",self.edit_selected_chart)
-        self.chart_data_button.setFixedHeight(34)
+        action_row(self.chart_data_button, "chart")
         header.addWidget(self.chart_data_button)
         self.chart_data_button.hide()
         self.shape_effect_button = self.make_button(msg("Animation"), "secondary", self.choose_shape_animation)
         self.shape_effect_button.setObjectName("shapeAnimationButton")
-        self.shape_effect_button.setFixedHeight(34)
+        self.shape_effect_button.setFixedHeight(38)
         self.shape_effect_button.setFocusPolicy(Qt.StrongFocus)
-        self.shape_effect_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
-        self.shape_effect_button.setIconSize(QSize(16,16))
+        self.shape_effect_button.setIconSize(QSize(18,18))
+        self._inspector_icons.append((self.shape_effect_button, "animation"))
         context_layout.insertWidget(0, self.shape_effect_button)
         self.shape_effect_button.hide()
         self.context_controls = {}
@@ -154,25 +174,31 @@ class EditorPageMixin:
             group = QWidget()
             group.setObjectName("contextField")
             layout = QVBoxLayout(group)
-            layout.setContentsMargins(0,0,0,0)
-            layout.addWidget(localized_widget(QLabel,msg(caption)))
-            control = QComboBox() if field=="dash" else QSpinBox()
+            layout.setContentsMargins(0,2,0,2)
+            layout.setSpacing(5)
+            if field=="dash":
+                label = localized_widget(QLabel,msg(caption))
+                label.setObjectName("sectionTitle")
+                layout.addWidget(label)
+                control = QComboBox()
+                control.setFixedHeight(34)
+            else:
+                control = SliderField(caption, 0 if field in ("opacity","soft_edge") else 1, 100,
+                                      "%" if field in ("opacity","soft_edge") else " px")
             if field=="dash":
                 for style in DASHES:
                     control.addItem(msg(style),style)
                     control.setItemData(control.count()-1,style,Qt.ItemDataRole.UserRole+1)
                 control.currentIndexChanged.connect(lambda _: self.change_tool_property("dash",self.context_controls["dash"][1].currentData()))
             else:
-                control.setRange(0 if field in ("opacity","soft_edge") else 1,100)
-                control.setSuffix("%" if field in ("opacity","soft_edge") else " px")
                 control.valueChanged.connect(lambda value,key=field: self.change_tool_property(key,value))
             layout.addWidget(control)
             self.context_controls[field] = group, control
             header.addWidget(group)
             group.hide()
-        self.arrange_button = self.make_button(msg("Align"),"secondary",self.open_arrange_menu)
+        self.arrange_button = action_row(self.make_button(msg("Align"),"secondary",self.open_arrange_menu), "align")
         header.addWidget(self.arrange_button)
-        self.group_button = self.make_button(msg("Group"),"secondary",self.toggle_active_group)
+        self.group_button = action_row(self.make_button(msg("Group"),"secondary",self.toggle_active_group), "group")
         header.addWidget(self.group_button)
         self.arrange_button.hide()
         self.group_button.hide()
@@ -277,7 +303,7 @@ class EditorPageMixin:
                 set_caption(tool,"setToolTip",msg(kind.title()))
                 set_caption(tool,"setAccessibleName",msg(kind.title()))
                 tool.setFixedSize(44,42)
-                tool.setIcon(workshop_icon(kind))
+                tool.setIcon(workshop_icon("eraser:stroke" if kind == "eraser" else kind))
                 tool.setIconSize(QSize(28,28))
                 tool.setCursor(Qt.CursorShape.PointingHandCursor)
                 self.dock_tools.append(tool)
@@ -786,15 +812,13 @@ class EditorPageMixin:
         slide_layout = QVBoxLayout(self.slide_section)
         slide_layout.setContentsMargins(0, 0, 0, 0)
         slide_layout.setSpacing(6)
-        for caption, callback in (("Background color", self.choose_slide_background),
-                                  ("Background image", self.choose_background_image),
-                                  ("Slide settings", self.slide_options),
-                                  ("Slide music", self.edit_slide_music),
-                                  ("Slide size", self.choose_slide_size),
-                                  ("Presentation theme", self.choose_deck_palette)):
-            button = self.make_button(msg(caption), "secondary", callback)
-            button.setObjectName("inspectorAction")
-            button.setFixedHeight(34)
+        for caption, callback, icon_kind in (("Background color", self.choose_slide_background, "background"),
+                                             ("Background image", self.choose_background_image, "image"),
+                                             ("Slide settings", self.slide_options, "settings"),
+                                             ("Slide music", self.edit_slide_music, "music"),
+                                             ("Slide size", self.choose_slide_size, "size"),
+                                             ("Presentation theme", self.choose_deck_palette, "theme")):
+            button = action_row(self.make_button(msg(caption), "secondary", callback), icon_kind)
             slide_layout.addWidget(button)
         self.inspector_layout.addWidget(self.context_title)
         self.inspector_layout.addWidget(self.slide_section)
@@ -1302,7 +1326,10 @@ class EditorPageMixin:
         self.slide_strip.setStyleSheet(f"QListWidget {{background:transparent;color:{muted};border:0;outline:0;}}")
         self.slide_strip.itemDelegate().set_colors(ink=ink, muted=muted, hover=hover, edge=edge, accent="#9785aa")
         self.slide_strip.viewport().update()
+        self._dock_ink = ink
         for button, kind in zip(self.dock_tools, [*SHAPES, *PENS, *LINES]):
+            if kind == "eraser":
+                kind = f"eraser:{self.slide_canvas.eraser_mode()}"
             button.setIcon(workshop_icon(kind, ink))
             button.setStyleSheet(f"QToolButton {{background:transparent;border:1px solid transparent;border-radius:6px;}}"
                                  f" QToolButton:hover {{background:{hover};}}"
@@ -1428,7 +1455,9 @@ class EditorPageMixin:
             QLabel {{background:transparent;color:{ink};border:0;}}
             QLabel#inspectorTitle {{font-size:14px;font-weight:700;padding:2px 0 0 0;}}
             QLabel#sectionTitle {{color:{muted};font-size:11px;font-weight:600;padding:0;letter-spacing:0px;}}
-            QLabel#toolbarValuePill {{color:{muted};font-size:11px;font-weight:400;}}
+            QLabel#toolbarValuePill,QLabel#fieldValue {{color:{ink};font-size:11px;font-weight:600;}}
+            QLabel#inspectorHint {{color:{muted};font-size:11px;background:{field};border:1px dashed {edge};
+                                   border-radius:8px;padding:8px 10px;}}
             QPushButton,QToolButton,QComboBox,QSpinBox {{color:{ink};background:{field};border:1px solid {edge};
                                                          border-radius:6px;padding:2px 6px;font-size:12px;}}
             QPushButton:hover,QToolButton:hover,QComboBox:hover,QSpinBox:hover {{background:{hover};border-color:{muted};}}
@@ -1438,7 +1467,10 @@ class EditorPageMixin:
             QPushButton#secondary:hover,QPushButton#inspectorAction:hover {{background:{hover};border-color:{muted};}}
             QPushButton:checked,QPushButton#textEmphasisToggle:checked {{background:{accent};color:white;border-color:{accent};}}
             QPushButton:disabled,QToolButton:disabled,QComboBox:disabled,QSpinBox:disabled {{color:{muted};}}
-            QPushButton#inspectorAction,QPushButton#shapeAnimationButton {{text-align:left;padding:0 12px;font-weight:600;}}
+            QPushButton#inspectorAction,QPushButton#shapeAnimationButton {{text-align:left;padding:0 12px;font-weight:600;
+                                                                          border-radius:8px;font-size:12px;
+                                                                          min-height:36px;max-height:36px;}}
+            QComboBox {{min-height:30px;border-radius:8px;padding:2px 10px;}}
             QComboBox::drop-down {{background:transparent;border:0;width:22px;}}
             QComboBox::down-arrow {{image:none;border:0;width:0;height:0;}}
             QSpinBox::up-button,QSpinBox::down-button {{width:16px;border:0;background:transparent;}}
@@ -1453,6 +1485,8 @@ class EditorPageMixin:
             QScrollBar::handle:vertical:hover {{background:{muted};}}
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{height:0;background:transparent;}}
         """
+        for button, kind in self._inspector_icons:
+            button.setIcon(inspector_icon(kind, ink))
         self.inspector_stack.setStyleSheet("QStackedWidget#inspectorStack {background:transparent;border:0;}")
         self.inspector_stack.widget(0).setStyleSheet(sheet)
         self.typography_toolbar.setStyleSheet("")
