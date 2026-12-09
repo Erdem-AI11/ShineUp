@@ -1,5 +1,15 @@
 # Version history
 
+## 0.1.4 Beta 1
+
+### Fixed
+- Lock position locks the whole selection, not just the object right-clicked, so a locked layout cannot come apart.
+- Feedback from Windows 11 reports Windows 11.
+
+### Added
+- Lock all positions and Unlock all positions on the slide's right-click menu.
+- Microsoft Store package in the release build (not in the Store yet); a Store copy leaves updates and file types to the Store.
+
 ## 0.1.3 Beta 1
 
 ### Added
