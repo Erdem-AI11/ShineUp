@@ -1,0 +1,120 @@
+"""Every question and notice window (QMessageBox, QInputDialog) as a Shine Up card.
+
+Plain message boxes looked like bare Windows panels next to the import windows: flat text buttons,
+no frame. One application-wide event filter gives all of them, wherever they are made, the same
+rounded card with a soft shadow, a title line and real buttons, following the light or dark theme.
+"""
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QMessageBox
+
+from app.import_dialogs import colors_for
+
+SHADOW = 18
+TITLE_ROOM = 34
+
+
+def _theme_source(box):
+    parent = box.parentWidget()
+    if parent is not None:
+        return parent
+    return QApplication.activeWindow()
+
+
+def _style_sheet(c):
+    return f"""
+        QMessageBox, QInputDialog {{ background: transparent; }}
+        QLabel {{ color: {c['ink']}; background: transparent; font-size: 10.5pt; }}
+        QLabel#cardBoxTitle {{ font-size: 13pt; font-weight: 600; }}
+        QPushButton {{ background: transparent; color: {c['ink']}; border: 1px solid {c['line']};
+            border-radius: 9px; padding: 7px 20px; min-width: 64px; min-height: 20px; max-height: 20px;
+            font-size: 10pt; }}
+        QPushButton:hover {{ border-color: #9B87FF; }}
+        QPushButton:focus {{ border-color: #9B87FF; }}
+        QPushButton:default {{ background: {c['accent']}; color: white; border: 1px solid {c['accent']};
+            font-weight: 600; }}
+        QPushButton:default:hover {{ background: {c['accent_hi']}; border-color: {c['accent_hi']}; }}
+        QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {{ background: {c['card']}; color: {c['ink']};
+            border: 1px solid {c['line']}; border-radius: 8px; padding: 6px 8px; font-size: 10.5pt;
+            selection-background-color: {c['accent']}; }}
+        QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: #9B87FF; }}
+        QComboBox QAbstractItemView {{ background: {c['back']}; color: {c['ink']}; border: 1px solid {c['line']};
+            selection-background-color: {c['pick']}; }}
+        QCheckBox {{ color: {c['ink']}; background: transparent; }}
+    """
+
+
+class MessageCards(QObject):
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if not isinstance(obj, (QMessageBox, QInputDialog)):
+            return False
+        if kind == QEvent.Type.Polish and not obj.property("shineCard"):
+            self.dress(obj)
+        elif kind == QEvent.Type.Paint and obj.property("shineCard"):
+            self.paint(obj)
+        elif kind in (QEvent.Type.Resize, QEvent.Type.Show) and obj.property("shineCard"):
+            self.place_title(obj)
+            if kind == QEvent.Type.Show:
+                self.centre(obj)
+        return False
+
+    def dress(self, box):
+        box.setProperty("shineCard", True)
+        colors = colors_for(_theme_source(box))
+        # Kept on the Qt object: a box made inside QMessageBox.warning() has no lasting Python wrapper.
+        box.setProperty("shineBack", colors["back"])
+        box.setProperty("shineLine", colors["line"])
+        box.setWindowFlags(box.windowFlags() | Qt.WindowType.FramelessWindowHint)
+        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        box.setStyleSheet(_style_sheet(colors))
+        title = box.windowTitle().strip()
+        if title and title.casefold() != "shine up":
+            label = QLabel(title, box)
+            label.setObjectName("cardBoxTitle")
+            label.setProperty("shineTitle", True)
+        layout = box.layout()
+        if layout is not None:
+            room = TITLE_ROOM if box.findChild(QLabel, "cardBoxTitle") else 0
+            layout.setContentsMargins(SHADOW + 24, SHADOW + 20 + room, SHADOW + 24, SHADOW + 18)
+            layout.setSpacing(max(layout.spacing(), 12))
+        for button in box.findChildren(QObject):
+            if hasattr(button, "setCursor") and button.metaObject().className() == "QPushButton":
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def place_title(self, box):
+        label = box.findChild(QLabel, "cardBoxTitle")
+        if label is not None:
+            label.setGeometry(SHADOW + 24, SHADOW + 18, max(10, box.width() - 2 * SHADOW - 48), 28)
+            label.raise_()
+
+    def centre(self, box):
+        parent = box.parentWidget()
+        window = parent.window() if parent is not None else QApplication.activeWindow()
+        if window is not None and window is not box and window.isVisible():
+            frame = window.frameGeometry()
+            box.move(frame.center().x() - box.width() // 2, frame.center().y() - box.height() // 2)
+
+    def paint(self, box):
+        back, line = box.property("shineBack") or "#17131F", box.property("shineLine") or "#302841"
+        p = QPainter(box)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        s = SHADOW
+        card = QRectF(box.rect()).adjusted(s, s, -s, -s)
+        p.setPen(Qt.PenStyle.NoPen)
+        for i in range(s, 0, -1):
+            p.setBrush(QColor(0, 0, 0, round(30 * (1 - i / (s + 1)) ** 2) + 1))
+            p.drawRoundedRect(card.adjusted(-i, -i * .5, i, i * 1.2), 14 + i, 14 + i)
+        p.setBrush(QColor(back))
+        p.setPen(QPen(QColor(line), 1))
+        p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 14, 14)
+        p.end()
+
+
+def install_message_cards(app=None):
+    """Once per application: dress every message box and input dialog as a card."""
+    app = app or QApplication.instance()
+    if app is None or getattr(app, "_shine_message_cards", None) is not None:
+        return
+    app._shine_message_cards = MessageCards(app)
+    app.installEventFilter(app._shine_message_cards)

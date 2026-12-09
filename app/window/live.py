@@ -1183,11 +1183,19 @@ class LiveMixin:
         page = next((p for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))
                      if name==path.name),None)
         animate = self.settings.get("animations_enabled", True)
-        if page and any(motion_item(i) or (animate and animated_shape(i)) for i in page["items"]):
+        if not page:
+            return
+        # Every designed slide is drawn live, at the audience screen's own resolution: the saved
+        # picture is full HD and would look soft on a 4K smart board.
+        try:
             self.load_motion_paths(page,self.active_project_path)
             renderer.items = self.unpack_page(page)["items"]
             renderer.background = QColor(page["background"])
-            renderer.background_image = page.get("background_image","")
+        except (KeyError, TypeError, ValueError):
+            renderer.items = []
+            return
+        renderer.background_image = page.get("background_image","")
+        if any(motion_item(i) or (animate and animated_shape(i)) for i in renderer.items):
             renderer.motion.sync(renderer.items)
             if animate:
                 renderer.play_shape_entrance()
@@ -1196,11 +1204,13 @@ class LiveMixin:
         renderer = self.live_renderer
         if not renderer.items or self.is_black or self.held or self.pages.currentWidget() is not self.live_page:
             return
-        # As many pixels as the sharpest view needs (the projector on a 1080p screen: full HD).
+        # As many pixels as the sharpest view needs: the projector's real resolution (4K on a
+        # smart board). Moving pictures are capped lower so every frame still keeps up.
         needed = [self.current_view.width() * self.current_view.devicePixelRatioF()]
         if self.has_projector:
             needed.append(self.projector.width() * self.projector.devicePixelRatioF())
-        width = max(960, min(1920, round(max(needed))))
+        moving = any(motion_item(i) for i in renderer.items) or renderer.shape_animation.state() == renderer.shape_animation.State.Running
+        width = max(960, min(2560 if moving else 3840, round(max(needed))))
         frame = QPixmap.fromImage(self.create_slide_image(width, round(width * 9 / 16), renderer))
         self.current_view.original = frame
         self.current_view.refresh()
