@@ -27,8 +27,11 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     from app.file_types import opened_files, register_open_with
 
+    from app.jump_list import parse_arguments
+
     pictures = opened_files(sys.argv[1:])
-    if hand_over(files=pictures):
+    jump_task, jump_project = parse_arguments(sys.argv[1:])
+    if hand_over(files=pictures, task=jump_task, project=jump_project):
         # Shine Up is already open: it comes to the front instead of a second copy starting.
         sys.exit(0)
     instance = InstanceServer()
@@ -50,9 +53,21 @@ if __name__ == "__main__":
     splash.deleteLater()
     instance.activated.connect(lambda: bring_forward(window))
     instance.opened.connect(window.open_picture_file)
+    instance.task.connect(window.run_jump_task)
+    instance.project.connect(window.open_jump_project)
     for picture in pictures:
         window.open_picture_file(picture)
     from PySide6.QtCore import QTimer
+
+    if jump_task:
+        QTimer.singleShot(0, lambda: window.run_jump_task(jump_task))
+    if jump_project:
+        QTimer.singleShot(0, lambda: window.open_jump_project(jump_project))
+    if not store_package():
+        # The taskbar button's menu (Jump List): tasks and recent presentations. A Store copy
+        # would point its entries at a protected folder, so it keeps Windows' plain menu.
+        app.setProperty("shineJumpList", True)
+        QTimer.singleShot(1500, window.refresh_jump_list)
 
     # Offer Shine Up in Windows' "Open with" list for pictures (after the window is up, so start stays quick).
     # A Store copy gets its file types from the package manifest instead.

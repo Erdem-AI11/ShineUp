@@ -327,7 +327,9 @@ def write_presentation(path, pages, render_item, shape_caption):
     from pptx.enum.text import MSO_ANCHOR
 
     deck = Presentation()
-    deck.slide_width, deck.slide_height = _emu(960), _emu(540)
+    portrait = bool(pages) and pages[0].get("size") == "portrait"
+    slide_w, slide_h = (540, 960) if portrait else (960, 540)
+    deck.slide_width, deck.slide_height = _emu(slide_w), _emu(slide_h)
     blank = deck.slide_layouts[6]
     pictures = 0
 
@@ -347,7 +349,7 @@ def write_presentation(path, pages, render_item, shape_caption):
         fill.solid()
         fill.fore_color.rgb = _rgb(page.get("background", "#ffffff"))
         if page.get("background_image"):
-            add_picture(slide, base64.b64decode(page["background_image"]), 0, 0, 960, 540)
+            add_picture(slide, base64.b64decode(page["background_image"]), 0, 0, slide_w, slide_h)
         if page.get("skipped"):
             slide._element.set("show", "0")
         if page.get("speaker_notes"):

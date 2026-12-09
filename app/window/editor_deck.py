@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, QTimer, Qt
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from app.core import APP_DIR, add_choice, localized_widget, menu_caption, msg, presentation_menu, set_caption
 from app.graphics import TRANSITIONS, motion_item
+from app.slide_size import is_portrait, refit_items, slide_size
 from app.themes import LAYOUT_NAMES, LAYOUTS, THEMES, build_layout, derived_theme, restyle_page
 from app.widgets.common import StudioCue
 from app.widgets.media import SlidePlaylist
@@ -34,7 +35,7 @@ from app.widgets.panels import DesignPreview
 class EditorDeckMixin:
     @staticmethod
     def page_metadata(page):
-        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout") if k in page}
+        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size") if k in page}
 
     @staticmethod
     def snapshot_page(page):
@@ -375,7 +376,7 @@ class EditorDeckMixin:
                     continue
                 issues = []
                 box = QRectF(item["x"],item["y"],item["w"],item["h"]).normalized()
-                if not QRectF(0,0,960,540).contains(box):
+                if not QRectF(0,0,*slide_size(page)).contains(box):
                     issues.append("Outside slide")
                 if item.get("type")=="image" and (not Path(item.get("path","")).is_file() or (not motion_item(item) and QImage(str(item.get("path",""))).isNull())):
                     issues.append("Missing image")
@@ -405,10 +406,46 @@ class EditorDeckMixin:
 
     def blank_design_page(self):
         theme_id = self.current_theme_id()
+        size = {"size": "portrait"} if self.deck_is_portrait() else {}
         if theme_id in THEMES:
             # A new slide in a themed presentation starts in that theme.
-            return {"background":QColor(THEMES[theme_id]["background"]),"items":[],"theme":theme_id}
-        return {"background":QColor(self.settings_default_color),"items":[]}
+            return {"background":QColor(THEMES[theme_id]["background"]),"items":[],"theme":theme_id,**size}
+        return {"background":QColor(self.settings_default_color),"items":[],**size}
+
+    def deck_is_portrait(self):
+        pages = getattr(self, "design_pages", None) or []
+        index = getattr(self, "design_index", 0)
+        return bool(pages) and is_portrait(pages[min(max(0, index), len(pages) - 1)])
+
+    def set_deck_portrait(self, portrait):
+        """Turn the whole presentation to portrait (9:16) or landscape (16:9), refitting every slide."""
+        if portrait == self.deck_is_portrait() or not self.design_pages:
+            return
+        self.slide_canvas.finish_inline_edit()
+        self.capture_design_page()
+        new = slide_size(portrait)
+        for page in self.design_pages:
+            old = slide_size(page)
+            refit_items(page["items"], old, new)
+            page["undo"], page["redo"] = [], []
+            if portrait:
+                page["size"] = "portrait"
+            else:
+                page.pop("size", None)
+        self.show_design_page(self.design_index)
+        self.rebuild_slide_strip()
+        self.save_recovery_copy()
+
+    def choose_slide_size(self):
+        menu = presentation_menu(self)
+        portrait = self.deck_is_portrait()
+        wide = menu.addAction(("✓ " if not portrait else "    ") + str(msg("Landscape (16:9)")))
+        tall = menu.addAction(("✓ " if portrait else "    ") + str(msg("Portrait (9:16)")))
+        chosen = menu.exec(QCursor.pos())
+        if chosen is wide:
+            self.set_deck_portrait(False)
+        elif chosen is tall:
+            self.set_deck_portrait(True)
 
     def capture_design_page(self):
         c = self.slide_canvas
@@ -431,6 +468,15 @@ class EditorDeckMixin:
         self.design_index = index
         state = self.design_pages[index]
         self.refresh_music_badge()
+        if (c.slide_w, c.slide_h) != slide_size(state):
+            c.set_slide_size(state)
+            stage = c.parentWidget()
+            if hasattr(stage, "fit_slide"):
+                stage.fit_slide()
+        delegate = self.slide_strip.itemDelegate()
+        if getattr(delegate, "portrait", False) != is_portrait(state):
+            delegate.portrait = is_portrait(state)
+            self.slide_strip.doItemsLayout()
         c.items = [dict(item) for item in state["items"]]
         c.background = QColor(state["background"])
         c.background_image = state.get("background_image","")
@@ -544,6 +590,9 @@ class EditorDeckMixin:
         theme_id = current.get("theme")
         palette = THEMES.get(theme_id) or derived_theme(current["background"])
         new_page = build_layout(theme_id, layout, t=palette)
+        if self.deck_is_portrait():
+            refit_items(new_page["items"], slide_size(False), slide_size(True))
+            new_page["size"] = "portrait"
         new_page.pop("transition", None)
         if theme_id not in THEMES:
             new_page.pop("theme", None)
@@ -732,6 +781,7 @@ class EditorDeckMixin:
             row.setIcon(QIcon(QPixmap.fromImage(image)))
 
     def render_design_page(self,page,width,height):
+        self.page_renderer.set_slide_size(page)
         self.page_renderer.items = page["items"]
         self.page_renderer.background = page["background"]
         self.page_renderer.background_image = page.get("background_image","")
@@ -787,6 +837,12 @@ class EditorDeckMixin:
         QTimer.singleShot(0, ask_name)
         return key
 
+    def start_portrait_slide(self):
+        """A new presentation with a tall 9:16 slide."""
+        key = self.start_blank_slide()
+        self.set_deck_portrait(True)
+        return key
+
     def open_picture_file(self, path):
         """A picture opened from Windows ("Open with Shine Up"): a new presentation with it on the slide."""
         path = Path(path)
@@ -804,9 +860,9 @@ class EditorDeckMixin:
         # As large as the slide allows, keeping its shape.
         source = canvas.image_cache.get(str(path))
         if source is not None and not source.isNull() and source.width() and source.height():
-            scale = min(880 / source.width(), 480 / source.height())
+            scale = min((canvas.slide_w - 80) / source.width(), (canvas.slide_h - 60) / source.height())
             item["w"], item["h"] = round(source.width() * scale), round(source.height() * scale)
-            item["x"], item["y"] = round((960 - item["w"]) / 2), round((540 - item["h"]) / 2)
+            item["x"], item["y"] = round((canvas.slide_w - item["w"]) / 2), round((canvas.slide_h - item["h"]) / 2)
         canvas.update()
         return True
 

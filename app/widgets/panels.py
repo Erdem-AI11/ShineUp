@@ -10,6 +10,7 @@ from PySide6.QtCore import (
     QRect,
     QRectF,
     QSize,
+    QSizeF,
     QVariantAnimation,
     Qt,
     Signal,
@@ -475,6 +476,7 @@ class DesignPreview(QDialog):
         if self.editor.settings.get("animations_enabled",True):
             transition_overlay(self,self.pages[self.index].get("transition"))
         page = self.pages[self.index]
+        self.renderer.set_slide_size(page)
         self.renderer.motion.sync([])
         self.renderer.items = page["items"]
         self.renderer.background = page["background"]
@@ -486,10 +488,12 @@ class DesignPreview(QDialog):
 
     def render_frame(self):
         # Drawn at the screen's real resolution, so a 4K smart board shows a sharp slide.
-        width = round(self.width() * max(1.0, self.devicePixelRatioF()))
+        ratio = max(1.0, self.devicePixelRatioF())
         moving = self.renderer.shape_animation.state() == self.renderer.shape_animation.State.Running
-        width = max(1280, min(2560 if moving else 3840, width))
-        image = self.editor.create_slide_image(width, round(width * 9 / 16), self.renderer)
+        limit = 2560 if moving else 3840
+        width = max(1280, min(limit, round(self.width() * ratio)))
+        height = max(1280, min(limit, round(self.height() * ratio)))
+        image = self.editor.create_slide_image(width, height, self.renderer)
         self.pixmap = QPixmap.fromImage(image)
         self.update()
 
@@ -574,8 +578,18 @@ class SlideThumbDelegate(QStyledItemDelegate):
         view = self.parent()
         return max(60, view.viewport().width() - self.NUMBER - 14)
 
+    portrait = False
+
+    def thumb_box(self, rect):
+        width = self.thumb_width()
+        if self.portrait:
+            tall = round(width * .62 * 16 / 9)
+            narrow = round(tall * 9 / 16)
+            return QRectF(rect.left() + self.NUMBER + 4 + (width - narrow) / 2, rect.top() + 7, narrow, tall)
+        return QRectF(rect.left() + self.NUMBER + 4, rect.top() + 7, width, round(width * 9 / 16))
+
     def sizeHint(self, option, index):
-        return QSize(self.thumb_width() + self.NUMBER + 10, round(self.thumb_width() * 9 / 16) + 14)
+        return QSize(self.thumb_width() + self.NUMBER + 10, round(self.thumb_box(QRect()).height()) + 14)
 
     def paint(self, painter, option, index):
         painter.save()
@@ -584,8 +598,7 @@ class SlideThumbDelegate(QStyledItemDelegate):
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         skipped = bool(index.data(Qt.ItemDataRole.FontRole) and index.data(Qt.ItemDataRole.FontRole).strikeOut())
         rect = option.rect
-        width = self.thumb_width()
-        thumb = QRectF(rect.left() + self.NUMBER + 4, rect.top() + 7, width, round(width * 9 / 16))
+        thumb = self.thumb_box(rect)
         number = QRect(rect.left(), round(thumb.top()), self.NUMBER, 18)
         font = QFont(option.font)
         font.setPixelSize(11)
@@ -602,7 +615,7 @@ class SlideThumbDelegate(QStyledItemDelegate):
             painter.setClipPath(frame)
             if skipped:
                 painter.setOpacity(.4)
-            painter.drawPixmap(thumb.toRect(), icon.pixmap(QSize(256, 144)))
+            painter.drawPixmap(thumb.toRect(), icon.pixmap(QSize(144, 256) if self.portrait else QSize(256, 144)))
             painter.restore()
         if selected:
             painter.setPen(QPen(self.colors["accent"], 2.2))
@@ -933,7 +946,15 @@ class LaunchCardDelegate(QStyledItemDelegate):
         painter.setClipPath(frame)
         pixmap = index.data(self.THUMB)
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
-            painter.drawPixmap(thumb, pixmap, QRectF(pixmap.rect()))
+            if abs(pixmap.width() / max(1, pixmap.height()) - thumb.width() / max(1., thumb.height())) > .05:
+                # A portrait slide on a landscape card: shown whole, on a dark mat.
+                painter.fillPath(frame, QColor("#101114"))
+                fitted = QSizeF(pixmap.size()).scaled(thumb.size(), Qt.AspectRatioMode.KeepAspectRatio)
+                target = QRectF(QPointF(), fitted)
+                target.moveCenter(thumb.center())
+                painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
+            else:
+                painter.drawPixmap(thumb, pixmap, QRectF(pixmap.rect()))
         else:
             painter.fillPath(frame, self.colors["placeholder"])
         painter.restore()
@@ -976,6 +997,43 @@ class LaunchCardDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+class ChoiceGrid(QWidget):
+    """The starting-point cards: one row of four on a wide window, two rows of two on a narrow one."""
+
+    WIDE = 4 * 230 + 3 * 18
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cards = []
+        self.columns = 0
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(18)
+        self.grid.setVerticalSpacing(18)
+
+    def add(self, card):
+        self.cards.append(card)
+        self.columns = 0
+        self.arrange()
+
+    def arrange(self):
+        columns = 4 if self.width() >= self.WIDE or not self.isVisible() and self.width() == 0 else 2
+        columns = min(columns, max(1, len(self.cards)))
+        if columns == self.columns:
+            return
+        self.columns = columns
+        for card in self.cards:
+            self.grid.removeWidget(card)
+        for index, card in enumerate(self.cards):
+            self.grid.addWidget(card, index // columns, index % columns)
+        for column in range(4):
+            self.grid.setColumnStretch(column, 1 if column < columns else 0)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.arrange()
+
+
 class CreateChoiceCard(QAbstractButton):
     """A starting point on the create screen: drawn preview, title, description and shortcut."""
 
@@ -984,14 +1042,14 @@ class CreateChoiceCard(QAbstractButton):
         self.kind, self.title, self.body, self.shortcut = kind, title, body, shortcut
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setMinimumSize(230, 300)
+        self.setMinimumSize(190, 300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(316)
+        self.setFixedHeight(350)
         set_caption(self, "setAccessibleName", title)
         set_caption(self, "setToolTip", body)
 
     def sizeHint(self):
-        return QSize(290, 316)
+        return QSize(290, 350)
 
     def palette_colors(self):
         light = getattr(self.window(), "_theme_is_light", False)
@@ -1039,6 +1097,30 @@ class CreateChoiceCard(QAbstractButton):
             painter.setPen(pen)
             painter.drawLine(QPointF(centre.x() - 7, centre.y()), QPointF(centre.x() + 7, centre.y()))
             painter.drawLine(QPointF(centre.x(), centre.y() - 7), QPointF(centre.x(), centre.y() + 7))
+        elif self.kind == "portrait":
+            # A tall 9:16 slide beside a faint wide one: the turn from landscape to portrait.
+            wide = QRectF(centre.x() - 66, centre.y() - 14, 92, 52)
+            faint = QColor(c["sheet"])
+            faint.setAlpha(90)
+            slide(wide, faint, c["line"], dashed=True)
+            tall = QRectF(centre.x() + 2, centre.y() - 54, 56, 100)
+            slide(tall, c["sheet"], c["line"])
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(accent)
+            painter.drawRoundedRect(QRectF(tall.left() + 9, tall.top() + 14, 30, 7), 3.5, 3.5)
+            painter.setBrush(QColor(c["line"]))
+            painter.drawRoundedRect(QRectF(tall.left() + 9, tall.top() + 30, 38, 34), 4, 4)
+            for row, length in enumerate((36, 28)):
+                painter.drawRoundedRect(QRectF(tall.left() + 9, tall.top() + 72 + row * 10, length, 4), 2, 2)
+            pen = QPen(accent, 2.2)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            turn = QPainterPath(QPointF(wide.left() + 10, wide.top() - 8))
+            turn.quadTo(wide.left() + 26, wide.top() - 34, tall.left() - 6, tall.top() + 6)
+            painter.drawPath(turn)
+            painter.drawLine(QPointF(tall.left() - 6, tall.top() + 6), QPointF(tall.left() - 15, tall.top() + 4))
+            painter.drawLine(QPointF(tall.left() - 6, tall.top() + 6), QPointF(tall.left() - 9, tall.top() + 14))
         else:
             rect = QRectF(centre.x() - 36, centre.y() - 50, 72, 92)
             page = QPainterPath()
@@ -1107,7 +1189,7 @@ class CreateChoiceCard(QAbstractButton):
         painter.setFont(font)
         painter.setPen(QColor(c["muted"]))
         body = self.body.render() if hasattr(self.body, "render") else str(self.body)
-        painter.drawText(QRectF(left, stage.bottom() + 46, width, 40),
+        painter.drawText(QRectF(left, stage.bottom() + 46, width, 76),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, body)
 
         footer_y = card.bottom() - 34

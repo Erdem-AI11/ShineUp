@@ -797,9 +797,12 @@ def read_presentation(path, limit=None):
     from pptx.enum.dml import MSO_FILL_TYPE
     deck = Presentation(path)
     style = _STYLE = DeckStyle(deck)
-    scale = min(960 / deck.slide_width, 540 / deck.slide_height)
-    dx = (960 - deck.slide_width * scale) / 2
-    dy = (540 - deck.slide_height * scale) / 2
+    # A portrait deck (taller than wide) comes in as portrait 540 x 960 slides.
+    portrait = deck.slide_height > deck.slide_width
+    slide_w, slide_h = (540, 960) if portrait else (960, 540)
+    scale = min(slide_w / deck.slide_width, slide_h / deck.slide_height)
+    dx = (slide_w - deck.slide_width * scale) / 2
+    dy = (slide_h - deck.slide_height * scale) / 2
     pages, warnings = [], []
     shapes = {"RECTANGLE":"rectangle", "ROUNDED_RECTANGLE":"rectangle", "OVAL":"ellipse",
               "ISOSCELES_TRIANGLE":"triangle", "RIGHT_ARROW":"arrow", "STAR_5_POINT":"star",
@@ -1023,4 +1026,7 @@ def read_presentation(path, limit=None):
         if partial:
             warnings.append(str(number))
     _STYLE = None
+    if portrait:
+        for page in pages:
+            page["size"] = "portrait"
     return pages, warnings

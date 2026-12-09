@@ -1187,6 +1187,7 @@ class LiveMixin:
             return
         # Every designed slide is drawn live, at the audience screen's own resolution: the saved
         # picture is full HD and would look soft on a 4K smart board.
+        renderer.set_slide_size(page)
         try:
             self.load_motion_paths(page,self.active_project_path)
             renderer.items = self.unpack_page(page)["items"]
@@ -1206,12 +1207,12 @@ class LiveMixin:
             return
         # As many pixels as the sharpest view needs: the projector's real resolution (4K on a
         # smart board). Moving pictures are capped lower so every frame still keeps up.
-        needed = [self.current_view.width() * self.current_view.devicePixelRatioF()]
-        if self.has_projector:
-            needed.append(self.projector.width() * self.projector.devicePixelRatioF())
+        views = [self.current_view] + ([self.projector] if self.has_projector else [])
         moving = any(motion_item(i) for i in renderer.items) or renderer.shape_animation.state() == renderer.shape_animation.State.Running
-        width = max(960, min(2560 if moving else 3840, round(max(needed))))
-        frame = QPixmap.fromImage(self.create_slide_image(width, round(width * 9 / 16), renderer))
+        limit = 2560 if moving else 3840
+        width = max(960, min(limit, round(max(v.width() * v.devicePixelRatioF() for v in views))))
+        height = max(960, min(limit, round(max(v.height() * v.devicePixelRatioF() for v in views))))
+        frame = QPixmap.fromImage(self.create_slide_image(width, height, renderer))
         self.current_view.original = frame
         self.current_view.refresh()
         if self.has_projector and not self.projector.loading:

@@ -90,7 +90,18 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         return super().event(event)
 
     layerLocked = Signal(int)
-    inner_frame = QRectF(48,27,864,486)
+    # The slide's own size in canvas units: 960 x 540 (16:9) or, for a portrait deck, 540 x 960.
+    slide_w, slide_h = 960, 540
+
+    @property
+    def inner_frame(self):
+        """The safe area guide: 5 % in from every edge."""
+        return QRectF(self.slide_w * .05, self.slide_h * .05, self.slide_w * .9, self.slide_h * .9)
+
+    def set_slide_size(self, page_or_portrait):
+        """Landscape or portrait, from a page dict (its \"size\") or a bool."""
+        from app.slide_size import slide_size
+        self.slide_w, self.slide_h = slide_size(page_or_portrait)
     selectionChanged = Signal(int)
     previewChanged = Signal()
     imageRequested = Signal()
@@ -240,7 +251,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
         if not ungroup:
             box = self.selection_bounds()
-            scale = QTransform.fromScale(self.width()/960, self.height()/540)
+            scale = QTransform.fromScale(self.width()/self.slide_w, self.height()/self.slide_h)
             StudioCue.play(self, "group", scale.mapRect(box).toAlignedRect())
 
     def cue_center_guides(self):
@@ -423,10 +434,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 self.update()
                 return
             self.sync_empty_timers()
-            required = max(self.required_text_height(item), editor.document().size().height() * 540 / max(1, self.height()))
+            required = max(self.required_text_height(item), editor.document().size().height() * self.slide_h / max(1, self.height()))
             if max(50, math.ceil(required)) != item["h"]:
                 item["h"] = max(50, math.ceil(required))
-                editor.resize(editor.width(), math.ceil(item["h"] * self.height() / 540))
+                editor.resize(editor.width(), math.ceil(item["h"] * self.height() / self.slide_h))
             editor.verticalScrollBar().setValue(0)
             self.update()
         editor.textChanged.connect(update_text)
@@ -440,7 +451,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             return
         if item.get("type")=="shape":
             item,_ = self.shape_caption(item)
-        scale_x, scale = self.width() / 960, self.height() / 540
+        scale_x, scale = self.width() / self.slide_w, self.height() / self.slide_h
         editor.setGeometry(round(item["x"] * scale_x), round(item["y"] * scale),
                            max(1, round(item["w"] * scale_x)), max(1, round(item["h"] * scale)))
         font = QFont(item.get("font_family", "Segoe UI"))
@@ -694,8 +705,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         item = {
             "type": "image",
             "path": str(Path(image_path)),
-            "x": int((960 - width) / 2),
-            "y": int((540 - height) / 2),
+            "x": int((self.slide_w - width) / 2),
+            "y": int((self.slide_h - height) / 2),
             "w": width, "h": height, "font": 36,
             "color": QColor("#FFFFFF"),
             "opacity": 100,
@@ -786,8 +797,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def scene_position(self, position):
         return (
-            position.x() * 960 / self.width(),
-            position.y() * 540 / self.height()
+            position.x() * self.slide_w / self.width(),
+            position.y() * self.slide_h / self.height()
         )
 
     def snap_axis(self, position, size, other_positions):
@@ -823,7 +834,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 item = self.items[index]
                 rect = rect.united(QRectF(item["x"],item["y"],item["w"],item["h"]).normalized())
         guide = self.inner_frame
-        if rect.isEmpty() or rect.contains(QRectF(0,0,960,540)):
+        if rect.isEmpty() or rect.contains(QRectF(0,0,self.slide_w,self.slide_h)):
             return False
         limit = self.snap_distance
         for x in (guide.left(),guide.right()):
@@ -836,8 +847,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def get_snap_targets(self, index):
         frame = self.inner_frame
-        x_targets = [0,480,960,frame.left(),frame.right()]
-        y_targets = [0,270,540,frame.top(),frame.bottom()]
+        x_targets = [0,self.slide_w/2,self.slide_w,frame.left(),frame.right()]
+        y_targets = [0,self.slide_h/2,self.slide_h,frame.top(),frame.bottom()]
         excluded = set(self.selection_group) | {index}
 
         for other_index, other in enumerate(self.items):
@@ -861,7 +872,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def handle_unit(self):
         """Slide units per screen pixel, so handles keep one on-screen size at any zoom."""
-        return 960 / self.width() if self.width() > 0 else 1.0
+        return self.slide_w / self.width() if self.width() > 0 else 1.0
 
     def get_resize_handles(self, item):
         if item.get("locked"):
@@ -1300,8 +1311,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def draw_scene(self, painter, show_selection=False):
         painter.save()
-        painter.setClipRect(QRectF(0, 0, 960, 540))
-        paper = QRectF(0,0,960,540)
+        painter.setClipRect(QRectF(0, 0, self.slide_w, self.slide_h))
+        paper = QRectF(0,0,self.slide_w,self.slide_h)
         painter.fillRect(paper,self.background)
         if self._background_source != self.background_image:
             from PySide6.QtCore import QByteArray
@@ -1595,7 +1606,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def ink_spacing(self):
         """About a screen pixel and a bit in slide units: closer pointer samples are only jitter."""
-        return 1.2 * 960 / max(1, self.width())
+        return 1.2 * self.slide_w / max(1, self.width())
 
     def start_ink(self, x, y):
         self.ink_backdrop = None
@@ -1648,14 +1659,14 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         if (self.stroke_points and self.draw_tool in PENS and backdrop is not None
                 and backdrop.deviceIndependentSize().toSize() == self.size()):
             painter.drawPixmap(0, 0, backdrop)
-            painter.scale(self.width() / 960, self.height() / 540)
+            painter.scale(self.width() / self.slide_w, self.height() / self.slide_h)
             self.draw_live_ink(painter)
             painter.end()
             return
 
         painter.scale(
-            self.width() / 960,
-            self.height() / 540
+            self.width() / self.slide_w,
+            self.height() / self.slide_h
         )
 
         revealing = self.entry_reveal.state() == QVariantAnimation.State.Running
@@ -1668,7 +1679,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         if revealing:
             veil = QColor("#e4e5e8" if getattr(self.window(), "_theme_is_light", False) else "#18191c")
             veil.setAlphaF(0.16 * remaining)
-            painter.fillRect(QRectF(0, 0, 960, 540), veil)
+            painter.fillRect(QRectF(0, 0, self.slide_w, self.slide_h), veil)
         if self.transfer and self.transfer["point"]:
             item = self.transfer["item"]
             painter.setOpacity(.78)
@@ -1765,7 +1776,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 rects.append(rect)
                 lined_up = True
         if not lined_up or not rects:
-            return 0, 960 if orientation == "h" else 540
+            return 0, self.slide_w if orientation == "h" else self.slide_h
         if orientation == "v":
             return min(r.top() for r in rects) - 10, max(r.bottom() for r in rects) + 10
         return min(r.left() for r in rects) - 10, max(r.right() for r in rects) + 10
@@ -1773,7 +1784,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     def draw_measure(self, painter, center, value):
         """A small pill with a distance in slide pixels, drawn in slide coordinates."""
         painter.save()
-        unit = 960 / max(1, self.width())
+        unit = self.slide_w / max(1, self.width())
         font = painter.font()
         font.setPixelSize(max(1, round(11 * unit)))
         font.setBold(True)
@@ -1979,7 +1990,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.placing_text = False
         self.unsetCursor()
         x,y = max(0,min(740,x)),max(0,min(480,y))
-        point = QPoint(round(x*self.width()/960),round(y*self.height()/540))
+        point = QPoint(round(x*self.width()/self.slide_w),round(y*self.height()/self.slide_h))
         sample = self.grab(QRect(point,QSize(1,1))).toImage()
         self.add_text(str(msg("New text")),x,y,220,60,36)
         item = self.items[self.selected]
@@ -2145,8 +2156,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.set_selection([index])
         host.capture_design_page()
         host.update_current_thumbnail()
-        area = QRect(round(item["x"]*self.width()/960),round(item["y"]*self.height()/540),
-                     round(item["w"]*self.width()/960),round(item["h"]*self.height()/540))
+        area = QRect(round(item["x"]*self.width()/self.slide_w),round(item["y"]*self.height()/self.slide_h),
+                     round(item["w"]*self.width()/self.slide_w),round(item["h"]*self.height()/self.slide_h))
         StudioCue.play(self,"save",area.intersected(self.rect()))
 
     def mouseMoveEvent(self, event):
@@ -2462,7 +2473,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             item["_auto_base_w"] = item["w"]
             item["_auto_base_x"] = item["x"]
 
-            slide_rect = QRectF(0, 0, 960, 540)
+            slide_rect = QRectF(0, 0, self.slide_w, self.slide_h)
             object_rect = QRectF(
                 item["x"], item["y"], item["w"], item["h"]
             )

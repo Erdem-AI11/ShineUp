@@ -8,6 +8,8 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 ACTIVATE = b"activate\n"
 OPEN = b"open "
+TASK = b"task "
+PROJECT = b"project "
 
 
 def server_name():
@@ -19,7 +21,7 @@ def server_name():
     return "ShineUp-" + (re.sub(r"[^A-Za-z0-9_-]", "_", user) or "user")
 
 
-def hand_over(name=None, timeout=500, files=()):
+def hand_over(name=None, timeout=500, files=(), task=None, project=None):
     """If Shine Up is already running, ask it to come forward (and open `files`) and return True."""
     socket = QLocalSocket()
     socket.connectToServer(name or server_name())
@@ -30,6 +32,10 @@ def hand_over(name=None, timeout=500, files=()):
         # This process was started by the user, so it may let the running copy take the foreground.
         ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
     message = ACTIVATE + b"".join(OPEN + str(path).encode("utf-8") + b"\n" for path in files)
+    if task:
+        message += TASK + task.encode("utf-8") + b"\n"
+    if project:
+        message += PROJECT + str(project).encode("utf-8") + b"\n"
     socket.write(message)
     socket.flush()
     socket.waitForBytesWritten(timeout)
@@ -42,6 +48,8 @@ class InstanceServer(QObject):
 
     activated = Signal()
     opened = Signal(str)
+    task = Signal(str)       # a taskbar Jump List task: new, open, import, present, feedback
+    project = Signal(str)    # a presentation picked from the Jump List
 
     def __init__(self, name=None, parent=None):
         super().__init__(parent)
@@ -73,6 +81,10 @@ class InstanceServer(QObject):
                 self.activated.emit()
             elif line.startswith(OPEN):
                 self.opened.emit(line[len(OPEN):].decode("utf-8", "replace"))
+            elif line.startswith(TASK):
+                self.task.emit(line[len(TASK):].decode("utf-8", "replace"))
+            elif line.startswith(PROJECT):
+                self.project.emit(line[len(PROJECT):].decode("utf-8", "replace"))
 
 
 def bring_forward(window):

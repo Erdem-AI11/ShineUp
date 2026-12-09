@@ -1,6 +1,7 @@
 """Window chrome: build_interface, title bar events, command panel, help, loading overlay."""
 import sys
 import time
+from pathlib import Path
 
 from PySide6.QtCore import (
     QEasingCurve,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidget,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -116,19 +118,15 @@ class ShellMixin:
                 row.clicked.connect(run(callback))
                 column.addWidget(row)
 
-        group("View", [("home", "Home", "Ctrl+1", self.go_home),
-                       ("presentations", "All slides", "Ctrl+2", self.open_projects)])
-        group("File", [("slide-plus", "New slide", "Ctrl+Shift+N", self.start_blank_slide),
-                       ("save", "Save", "Ctrl+S", self.save_project_from_page),
-                       ("history", "Presentation history", "", self.show_presentation_history)])
+        # Only what the top bar and the side rail do not already offer: Home, All slides, File, View
+        # and Help live up there (Help also holds About and Check for updates).
         group("Tab", [("chevron-left", "Previous tab", "Ctrl+Shift+Tab", self.previous_workspace_tab),
                       ("chevron-right", "Next tab", "Ctrl+Tab", self.next_workspace_tab),
                       ("close", "Close tab", "Ctrl+W", lambda: self.close_workspace_tab(self.workspace_tabs.currentIndex())),
                       ("close-others", "Close other tabs", "Ctrl+Shift+W", self.close_other_workspace_tabs),
                       ("reopen", "Reopen closed tab", "Ctrl+Shift+T", self.reopen_last_workspace_tab)])
         group("Window", [("center", "Center window", "", self.center_window),
-                         ("window", "Default size", "", self.restore_window_size),
-                         ("fullscreen", "Toggle full screen", "F11", self.toggle_window_fullscreen)])
+                         ("window", "Default size", "", self.restore_window_size)])
 
         column.addWidget(MenuHeading("Interface"))
         self.confirm_tab_close_action = ToggleSwitch(msg("Confirm before closing a tab"))
@@ -151,10 +149,6 @@ class ShellMixin:
         settings_row.clicked.connect(run(self.open_settings))
         column.addWidget(settings_row)
 
-        group("Help", [("help", "Help", "Ctrl+H", self.open_help),
-                       ("info", "About Shine Up", "", self.open_about),
-                       ("feedback", "Send feedback", "", self.open_feedback),
-                       ("refresh", "Check for updates", "", lambda: self.updater.check())])
 
         outer.addWidget(MenuDivider(8))
         quit_row = MenuRow("power", "Quit Shine Up", "", danger=True)
@@ -273,6 +267,45 @@ class ShellMixin:
         dialog = AboutDialog(self)
         dialog.exec()
         dialog.deleteLater()
+
+    # ----- taskbar Jump List ---------------------------------------------------------------------
+    def run_jump_task(self, task):
+        """A task picked from the taskbar button's menu (also when Shine Up was already open)."""
+        from app.single_instance import bring_forward
+        bring_forward(self)
+        actions = {"new": lambda: self.create_project(copy_current_slides=False),
+                   "open": self.open_projects,
+                   "import": self.import_presentation,
+                   "present": self.open_live_control,
+                   "feedback": self.open_feedback}
+        action = actions.get(task)
+        if action is not None:
+            QTimer.singleShot(0, action)
+
+    def open_jump_project(self, folder):
+        from app.single_instance import bring_forward
+        bring_forward(self)
+        folder = Path(folder)
+        if (folder / "project.json").is_file():
+            QTimer.singleShot(0, lambda: self.open_home_project(folder))
+        else:
+            QMessageBox.information(self, msg("Recent presentations"),
+                                    msg("This presentation is no longer there. It may have been moved or deleted."))
+            self.refresh_jump_list()
+
+    def refresh_jump_list(self):
+        """Rewrite the taskbar menu: tasks and the presentations opened last (only in the real app)."""
+        if not QApplication.instance().property("shineJumpList"):
+            return
+        from PySide6.QtCore import QStandardPaths
+        from app.jump_list import update_jump_list
+        recent = []
+        for name in list(getattr(self, "pinned_projects", [])) + list(getattr(self, "home_recent", [])):
+            folder = self.projects_dir / name
+            if (folder / "project.json").is_file() and all(f != str(folder) for _, f in recent):
+                recent.append((folder.name, str(folder)))
+        icons = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)) / "jumplist"
+        update_jump_list(recent, lambda text: str(msg(text)), icons)
 
     def open_feedback(self):
         """Rate Shine Up and leave a comment; it lands with the website's feedback."""
@@ -549,6 +582,7 @@ class ShellMixin:
             ("Slide music", self.edit_slide_music, True),
             ("Slide settings", self.slide_options, True),
             ("Presentation theme", self.choose_deck_palette, True),
+            ("Slide size", self.choose_slide_size, True),
             ("New slide", self.insert_design_page, True),
             ("Duplicate", lambda: self.duplicate_design_page(self.design_index), True),
             ("Preview", self.preview_design, True),
@@ -560,7 +594,9 @@ class ShellMixin:
             ("All presentations", self.open_projects, False),
             ("Toggle full screen", self.toggle_window_fullscreen, False),
         ])
-        add_menu("Help", [("Help", self.open_help, False)])
+        add_menu("Help", [("Help", self.open_help, False),
+                          ("Check for updates", lambda: self.updater.check(), False),
+                          ("About Shine Up", self.open_about, False)])
         # Feedback one click away, right beside Help, instead of deep in the logo menu.
         self.chrome_feedback = QToolButton()
         self.chrome_feedback.setObjectName("presentationMenu")

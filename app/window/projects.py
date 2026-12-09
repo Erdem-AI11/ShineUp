@@ -443,7 +443,7 @@ class ProjectsMixin:
                 self.store_motion_paths(designs[-1],folder,stored)
                 buffer = QBuffer()
                 buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-                if not self.render_design_page(page,1920,1080).save(buffer,"PNG"):
+                if not self.render_design_page(page,1920,1920).save(buffer,"PNG"):
                     raise OSError("PNG")
                 data = bytes(buffer.data())
                 filename = f"slide-{number}-{hashlib.sha256(data).hexdigest()[:20]}.png"
