@@ -63,10 +63,10 @@ class EditorToolsMixin:
         for item in choices:
             item["h"] = canvas.required_text_height(item)
         height = sum(item["h"] for item in choices) + 8*(len(choices)-1)
-        if height > 540:
+        if height > canvas.slide_h:
             QMessageBox.information(self, msg("Add answer choices"), msg("Choices exceed slide height"))
             return
-        y = (540-height)/2
+        y = (canvas.slide_h-height)/2
         canvas.push_history()
         canvas.release_selection()
         for item in choices:
@@ -117,7 +117,7 @@ class EditorToolsMixin:
             canvas.release_selection()
             first = len(canvas.items)
             for item in items:
-                item["y"] += (540-height)/2
+                item["y"] += (canvas.slide_h-height)/2
             canvas.items.extend(items)
             canvas.set_selection([first])
             canvas.update()
@@ -628,7 +628,7 @@ class EditorToolsMixin:
                     box = QRectF(left, top, tall * width / height, tall)
                 except Exception:
                     pass
-            visible = box.intersected(QRectF(0, 0, 960, 540))
+            visible = box.intersected(QRectF(0, 0, self.slide_canvas.slide_w, self.slide_canvas.slide_h))
             if visible.width() > 1 and visible.height() > 1:
                 box = visible
             renderer = self.page_renderer
@@ -843,6 +843,9 @@ class EditorToolsMixin:
 
     def create_slide_image(self, width, height, canvas=None):
         canvas = self.slide_canvas if canvas is None else canvas
+        from app.slide_size import fit
+        # width x height is a box: a portrait slide comes out tall inside it, a landscape one wide.
+        width, height = fit((canvas.slide_w, canvas.slide_h), width, height)
         image = QImage(
             width, height, QImage.Format.Format_RGB32
         )
@@ -851,7 +854,7 @@ class EditorToolsMixin:
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        painter.scale(width / 960, height / 540)
+        painter.scale(width / canvas.slide_w, height / canvas.slide_h)
 
         canvas.draw_scene(painter, False)
 

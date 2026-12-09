@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -539,6 +539,8 @@ class HomeMixin:
         name = Path(folder).name
         self.home_recent = [name]+[n for n in self.home_recent if n!=name][:31]
         self.save_home_preferences()
+        if hasattr(self, "refresh_jump_list"):
+            QTimer.singleShot(300, self.refresh_jump_list)
 
     def save_home_preferences(self):
         try:

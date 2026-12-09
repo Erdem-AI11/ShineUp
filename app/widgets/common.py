@@ -493,7 +493,9 @@ class CanvasSurface(QFrame):
     def fitted_size(self):
         w = max(1, self.width() - 48)
         h = max(1, self.height() - 48)
-        return QSize(960, 540).scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio)
+        canvas = getattr(self, "canvas", None)
+        shape = QSize(getattr(canvas, "slide_w", 960), getattr(canvas, "slide_h", 540))
+        return shape.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

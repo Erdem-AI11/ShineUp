@@ -69,8 +69,8 @@ class EditorPageMixin:
             elif path.suffix.lower() in IMAGE_EXTENSIONS | MOTION_SUFFIXES:
                 if self.slide_canvas.add_image(str(path)):
                     item = self.slide_canvas.items[self.slide_canvas.selected]
-                    item["x"] = max(0, min(960 - item["w"], int(x - item["w"] / 2)))
-                    item["y"] = max(0, min(540 - item["h"], int(y - item["h"] / 2)))
+                    item["x"] = max(0, min(self.slide_canvas.slide_w - item["w"], int(x - item["w"] / 2)))
+                    item["y"] = max(0, min(self.slide_canvas.slide_h - item["h"], int(y - item["h"] / 2)))
                     self.slide_canvas.update()
                     self.queue_thumbnail()
         self.refresh_layer_list()
@@ -790,6 +790,7 @@ class EditorPageMixin:
                                   ("Background image", self.choose_background_image),
                                   ("Slide settings", self.slide_options),
                                   ("Slide music", self.edit_slide_music),
+                                  ("Slide size", self.choose_slide_size),
                                   ("Presentation theme", self.choose_deck_palette)):
             button = self.make_button(msg(caption), "secondary", callback)
             button.setObjectName("inspectorAction")

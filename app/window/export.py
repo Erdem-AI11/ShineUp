@@ -20,7 +20,7 @@ class ExportMixin:
             path = Path(name)
             output = QSaveFile(str(path if path.suffix.lower() == ".png" else path.with_suffix(".png")))
             if (not output.open(QIODevice.OpenModeFlag.WriteOnly)
-                    or not self.create_slide_image(1920, 1080).save(output, "PNG")
+                    or not self.create_slide_image(1920, 1920).save(output, "PNG")
                     or not output.commit()):
                 QMessageBox.warning(self, msg("Save error"), output.errorString())
 
@@ -34,7 +34,7 @@ class ExportMixin:
             from app.graphics import effect_reach, vector_path
             rect = vector_path(item).boundingRect()
             pad += effect_reach(item)
-        rect = rect.adjusted(-pad, -pad, pad, pad).intersected(QRectF(0, 0, 960, 540))
+        rect = rect.adjusted(-pad, -pad, pad, pad).intersected(QRectF(0, 0, self.slide_canvas.slide_w, self.slide_canvas.slide_h))
         if rect.isEmpty():
             return None, 0, 0, 0, 0
         image = QImage(max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale)),

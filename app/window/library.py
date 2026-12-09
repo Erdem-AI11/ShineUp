@@ -35,7 +35,7 @@ from app.core import (
 )
 from app.graphics import ui_icon_pixmap
 from app.themes import TEMPLATES, THEMES, build_template
-from app.widgets.panels import CreateChoiceCard, ProjectRows, TemplateCard
+from app.widgets.panels import ChoiceGrid, CreateChoiceCard, ProjectRows, TemplateCard
 
 
 class LibraryMixin:
@@ -194,22 +194,23 @@ class LibraryMixin:
         content.addWidget(description)
         content.addSpacing(30)
 
-        choices = QHBoxLayout()
-        choices.setSpacing(18)
+        choices = ChoiceGrid()
         self.create_choices = []
         for kind, title_key, body_key, shortcut, callback in (
             ("presentation", 'New presentation', 'Start with an empty project for a new presentation.', "",
              lambda: self.create_project(copy_current_slides=False)),
             ("slide", 'New slide', 'Start with a blank slide and add your content.', "Ctrl+Shift+N",
              self.start_blank_slide),
+            ("portrait", 'Portrait slide', 'A tall 9:16 slide for phones, stories and vertical screens.', "",
+             self.start_portrait_slide),
             ("import", 'Import presentation', 'Open a PowerPoint (.pptx), Google Slides or PDF file and keep editing it here.',
              "", self.import_presentation),
         ):
             card = CreateChoiceCard(kind, msg(title_key), msg(body_key), shortcut)
             card.clicked.connect(callback)
-            choices.addWidget(card, 1)
+            choices.add(card)
             self.create_choices.append(card)
-        content.addLayout(choices)
+        content.addWidget(choices)
         content.addSpacing(40)
 
         heading = localized_widget(QLabel, msg('Start from a template'))
