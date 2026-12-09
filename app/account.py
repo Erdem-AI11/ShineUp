@@ -155,6 +155,12 @@ def _call(method, path, body=None, token=None, headers=None, raw=None, timeout=3
     return payload
 
 
+def sign_in_options():
+    """{provider: switched on} as the sign-in server reports it."""
+    settings = _call("GET", "/auth/v1/settings", timeout=10)
+    return dict((settings or {}).get("external", {}))
+
+
 def provider_enabled(provider):
     """Whether the sign-in server has Google / Microsoft switched on (asked before opening the browser)."""
     settings = _call("GET", "/auth/v1/settings", timeout=10)

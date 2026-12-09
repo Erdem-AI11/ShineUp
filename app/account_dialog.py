@@ -233,6 +233,11 @@ class AccountDialog(QDialog):
         layout.addSpacing(4)
         layout.addLayout(links)
         layout.addSpacing(12)
+        # Google / Microsoft show only once the sign-in server has them switched on.
+        self.provider_box = QWidget()
+        box = QVBoxLayout(self.provider_box)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(8)
         divider = QHBoxLayout()
         divider.setSpacing(10)
         for part in ("line", "or", "line"):
@@ -243,17 +248,28 @@ class AccountDialog(QDialog):
             line.setObjectName("accountRule")
             line.setFixedHeight(1)
             divider.addWidget(line, 1)
-        layout.addLayout(divider)
-        layout.addSpacing(12)
+        box.addLayout(divider)
+        box.addSpacing(4)
+        self.provider_buttons = {}
         for provider, caption in (("google", "Continue with Google"), ("azure", "Continue with Microsoft")):
             button = self.button(caption, "accountProvider", lambda checked=False, p=provider: self.browser_sign_in(p))
             button.setIcon(QIcon(self.provider_mark(provider)))
             button.setIconSize(QSize(18, 18))
-            layout.addWidget(button)
-            layout.addSpacing(8)
+            button.hide()
+            box.addWidget(button)
+            self.provider_buttons[provider] = button
+        self.provider_box.hide()
+        layout.addWidget(self.provider_box)
+        from app.account import sign_in_options
+        self.jobs.append(run_async(self, sign_in_options, self.show_providers, lambda _text: None))
         layout.addStretch(1)
         self.pages.addWidget(page)
         self.set_mode(False)
+
+    def show_providers(self, switched_on):
+        for provider, button in self.provider_buttons.items():
+            button.setVisible(bool(switched_on.get(provider)))
+        self.provider_box.setVisible(any(switched_on.get(p) for p in self.provider_buttons))
 
     @staticmethod
     def provider_mark(provider):
