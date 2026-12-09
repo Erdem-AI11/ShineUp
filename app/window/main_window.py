@@ -46,6 +46,8 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
         super().__init__()
+        from app.message_style import install_message_cards
+        install_message_cards()
         self.live_window = live_window
         if secondary:
             self.setAttribute(Qt.WA_DeleteOnClose)

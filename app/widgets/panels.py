@@ -465,6 +465,7 @@ class DesignPreview(QDialog):
         self.renderer.motion = SlideMotion(self.renderer)
         self.renderer.motion.changed.connect(self.render_frame)
         self.renderer.shape_animation.valueChanged.connect(lambda _: self.render_frame())
+        self.renderer.shape_animation.finished.connect(self.render_frame)  # last frame at full sharpness
         self.finished.connect(lambda _: self.renderer.shape_animation.stop())
         self.finished.connect(lambda _:self.renderer.motion.sync([]))
         self.pixmap = QPixmap()
@@ -484,9 +485,18 @@ class DesignPreview(QDialog):
         self.render_frame()
 
     def render_frame(self):
-        image = self.editor.create_slide_image(1280,720,self.renderer)
+        # Drawn at the screen's real resolution, so a 4K smart board shows a sharp slide.
+        width = round(self.width() * max(1.0, self.devicePixelRatioF()))
+        moving = self.renderer.shape_animation.state() == self.renderer.shape_animation.State.Running
+        width = max(1280, min(2560 if moving else 3840, width))
+        image = self.editor.create_slide_image(width, round(width * 9 / 16), self.renderer)
         self.pixmap = QPixmap.fromImage(image)
         self.update()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.pages:
+            self.render_frame()
 
     def paintEvent(self,event):
         painter = QPainter(self)

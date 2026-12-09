@@ -448,7 +448,7 @@ class TabsMixin:
             action.setVisible(current is self.create_page)
         narrow = self.width() < 940
         self.compact_menu.setVisible(narrow)
-        for button in [self.window_name, self.chrome_create]:
+        for button in [self.window_name, self.chrome_create, self.chrome_feedback]:
             button.setVisible(not narrow)
         for button in self.presentation_menus:
             useful = any(action.isVisible() for action in button.menu().actions() if not action.isSeparator())

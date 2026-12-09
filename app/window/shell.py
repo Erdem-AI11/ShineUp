@@ -561,6 +561,15 @@ class ShellMixin:
             ("Toggle full screen", self.toggle_window_fullscreen, False),
         ])
         add_menu("Help", [("Help", self.open_help, False)])
+        # Feedback one click away, right beside Help, instead of deep in the logo menu.
+        self.chrome_feedback = QToolButton()
+        self.chrome_feedback.setObjectName("presentationMenu")
+        set_caption(self.chrome_feedback, "setText", msg("Feedback"))
+        set_caption(self.chrome_feedback, "setToolTip", msg("Send feedback"))
+        self.chrome_feedback.setFocusPolicy(Qt.StrongFocus)
+        self.chrome_feedback.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chrome_feedback.clicked.connect(self.open_feedback)
+        chrome_row.addWidget(self.chrome_feedback)
         self.compact_menu = QToolButton(chrome)
         self.compact_menu.setText("☰")
         self.compact_menu.setAccessibleName(str(msg("Shine Up menu")))
@@ -572,6 +581,7 @@ class ShellMixin:
         compact.addAction(str(msg("Save project")), self.save_project_from_page)
         compact.addAction(str(msg("Export to PowerPoint")), lambda: self.export_presentation(False))
         compact.addAction(str(msg("Export to Google Slides")), lambda: self.export_presentation(True))
+        compact.addAction(str(msg("Send feedback")), self.open_feedback)
         self.compact_menu.setMenu(compact)
         self.compact_menu.setPopupMode(QToolButton.InstantPopup)
         chrome_row.addWidget(self.compact_menu)
@@ -691,7 +701,7 @@ class ShellMixin:
         page_scroll.installEventFilter(self)
         shell_layout.addWidget(self.library_frame, 2, 1)
         self.library_footer = QWidget(shell)
-        self.library_footer.setFixedHeight(18)
+        self.library_footer.setFixedHeight(2)  # the same thin edge as on the right, no empty band
         shell_layout.addWidget(self.library_footer, 3, 0, 1, 2)
         self.setCentralWidget(shell)
 
@@ -1002,6 +1012,7 @@ class ShellMixin:
         self.live_renderer.motion = SlideMotion(self.live_renderer)
         self.live_renderer.motion.changed.connect(self.draw_live_motion)
         self.live_renderer.shape_animation.valueChanged.connect(lambda _: self.draw_live_motion())
+        self.live_renderer.shape_animation.finished.connect(self.draw_live_motion)
         self.live_renderer.motion.failed.connect(lambda message:self.show_status(message,8000))
         self.live_motion_key = None
         self.live_transport = VideoTransport(self.live_renderer.motion)
