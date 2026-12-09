@@ -263,11 +263,106 @@ class PenPalette(QFrame):
         self.move(x, y)
 
 
+ERASER_MODES = (("area", "Area eraser", "Draw round a region: the ink inside it is erased."),
+                ("rub", "Rubbing eraser", "Rub over ink like a real eraser: only what you touch goes."),
+                ("stroke", "Line eraser", "Touch a line to erase the whole line at once."))
+
+
+class EraserPalette(PenPalette):
+    """Tap the eraser again: how it erases (three ways) and how wide it is."""
+
+    def __init__(self, window):
+        QFrame.__init__(self, window, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setObjectName("penPalette")
+        self.window_ = window
+        self.tool = "eraser"
+        self.light = bool(getattr(window, "_theme_is_light", False))
+        self.settings = window.slide_canvas.pen_settings["eraser"]
+        ink = "#30343b" if self.light else "#e2e6ec"
+        card = QFrame(self)
+        card.setObjectName("penPaletteCard")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(card)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(14, 12, 14, 14)
+        layout.setSpacing(10)
+        head = QHBoxLayout()
+        self.head_icon = QLabel()
+        head.addWidget(self.head_icon)
+        title = localized_widget(QLabel, msg("Eraser"))
+        title.setObjectName("penPaletteTitle")
+        head.addWidget(title)
+        head.addStretch()
+        layout.addLayout(head)
+        self.mode_buttons = {}
+        for mode, caption, hint in ERASER_MODES:
+            button = QPushButton()
+            button.setObjectName("eraserMode")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setMinimumHeight(54)
+            button.setIcon(workshop_icon(f"eraser:{mode}", ink))
+            button.setIconSize(QSize(30, 30))
+            set_caption(button, "setText", msg(caption))
+            set_caption(button, "setToolTip", msg(hint))
+            set_caption(button, "setAccessibleName", msg(caption))
+            button.clicked.connect(lambda _=False, value=mode: self.pick_mode(value))
+            self.mode_buttons[mode] = button
+            layout.addWidget(button)
+        self.hint = QLabel()
+        self.hint.setObjectName("penPaletteLabel")
+        self.hint.setWordWrap(True)
+        self.hint.setMinimumWidth(260)
+        layout.addWidget(self.hint)
+        self.weight = self.slider_row(layout, "Eraser size", 4, 80, int(round(self.settings["thickness"])),
+                                      lambda value: self.set_value("thickness", value))
+        stop = localized_widget(QPushButton, msg("Stop drawing"))
+        stop.setObjectName("penStop")
+        stop.setCursor(Qt.CursorShape.PointingHandCursor)
+        stop.setMinimumHeight(40)
+        stop.clicked.connect(self.stop_drawing)
+        layout.addWidget(stop)
+        self.style_palette()
+        self.setStyleSheet(self.styleSheet() +
+                           " QPushButton#eraserMode {text-align:left;padding:6px 12px;}"
+                           " QPushButton#eraserMode:checked {border:2px solid #8b5ca5;}")
+        self.show_mode()
+
+    def set_value(self, key, value):
+        self.settings[key] = value
+        self.window_.pen_settings_changed()
+
+    def pick_mode(self, mode):
+        self.settings["mode"] = mode
+        self.show_mode()
+        self.window_.refresh_eraser_button()
+        self.window_.pen_settings_changed()
+
+    def show_mode(self):
+        mode = self.window_.slide_canvas.eraser_mode()
+        for value, button in self.mode_buttons.items():
+            button.setChecked(value == mode)
+        hint = next(text for value, _, text in ERASER_MODES if value == mode)
+        set_caption(self.hint, "setText", msg(hint))
+        self.head_icon.setPixmap(workshop_icon(f"eraser:{mode}", "#30343b" if self.light else "#e2e6ec").pixmap(26, 26))
+        self.weight.setEnabled(mode != "area")
+
+
 class PenPaletteMixin:
+    def refresh_eraser_button(self):
+        """The eraser in the tool menu wears the badge of the way it erases now."""
+        button = getattr(self, "pen_buttons", {}).get("eraser")
+        if button is not None:
+            ink = getattr(self, "_dock_ink", "#f6f5fc")
+            button.setIcon(workshop_icon(f"eraser:{self.slide_canvas.eraser_mode()}", ink))
+
     def tap_pen(self, name, checked):
-        """First tap picks the pen; tapping the pen already in hand opens its colours instead of
-        putting it away."""
-        if not checked and self.slide_canvas.draw_tool == name and name != "eraser":
+        """First tap picks the pen; tapping the pen already in hand opens its colours (for the
+        eraser: its three ways of erasing and its size) instead of putting it away."""
+        if not checked and self.slide_canvas.draw_tool == name:
             self.pen_buttons[name].setChecked(True)
             QTimer.singleShot(0, lambda: self.open_pen_palette(name))
             return
@@ -275,7 +370,7 @@ class PenPaletteMixin:
 
     def open_pen_palette(self, tool=None):
         tool = tool or self.slide_canvas.draw_tool
-        if not tool or tool == "eraser":
+        if not tool:
             return None
         old = getattr(self, "pen_palette", None)
         if old is not None:
@@ -283,7 +378,7 @@ class PenPaletteMixin:
                 old.close()
             except RuntimeError:
                 pass
-        palette = self.pen_palette = PenPalette(self, tool)
+        palette = self.pen_palette = EraserPalette(self) if tool == "eraser" else PenPalette(self, tool)
         anchor = getattr(self, "draw_menu_button", None)
         if anchor is not None and anchor.isVisible():
             palette.place(anchor)

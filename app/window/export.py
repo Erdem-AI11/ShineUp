@@ -34,6 +34,11 @@ class ExportMixin:
             from app.graphics import effect_reach, vector_path
             rect = vector_path(item).boundingRect()
             pad += effect_reach(item)
+        else:
+            from app.graphics import item_turn
+            turn = item_turn(item)
+            if turn is not None:
+                rect = turn.mapRect(rect)   # a turned object takes more room
         rect = rect.adjusted(-pad, -pad, pad, pad).intersected(QRectF(0, 0, self.slide_canvas.slide_w, self.slide_canvas.slide_h))
         if rect.isEmpty():
             return None, 0, 0, 0, 0

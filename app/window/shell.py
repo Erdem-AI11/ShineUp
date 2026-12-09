@@ -915,6 +915,9 @@ class ShellMixin:
 
         self.current_view = ImageView(msg('No slide selected'))
         self.current_view.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
+        # Right-click the live slide: the presenter toolbox (pen, laser, spotlight...) and more.
+        self.current_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.current_view.customContextMenuRequested.connect(self.show_live_output_menu)
         program_layout.addWidget(self.current_view, 1)
 
         navigation = QHBoxLayout()

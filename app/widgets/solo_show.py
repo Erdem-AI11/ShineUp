@@ -249,8 +249,35 @@ class SoloShow(DesignPreview):
         white.setCheckable(True)
         white.setChecked(self.screen_mode == "white")
         menu.addSeparator()
+        tools = getattr(self, "tools", None)
+        if tools is not None and tools.is_open():
+            menu.addAction(str(msg("Close toolbox")), self.close_toolbox)
+        else:
+            menu.addAction(str(msg("Open toolbox")), self.open_toolbox)
+        menu.addSeparator()
         menu.addAction(str(msg("Exit presentation")), self.reject)
         return menu
+
+    # ----- presenter toolbox -------------------------------------------------------------------
+    def slide_rect(self):
+        size = self.pixmap.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        rect = QRectF(0, 0, size.width(), size.height())
+        rect.moveCenter(QRectF(self.rect()).center())
+        return rect
+
+    def open_toolbox(self):
+        from app.widgets.toolbox import PresenterTools
+        tools = getattr(self, "tools", None)
+        if tools is not None and tools.is_open():
+            return tools
+        self.tools = PresenterTools(self, self.slide_rect, lambda: self.pixmap)
+        return self.tools
+
+    def close_toolbox(self):
+        tools = getattr(self, "tools", None)
+        if tools is not None and tools.is_open():
+            tools.close()
+        self.tools = None
 
     def open_menu(self, global_point):
         self.hold_timer.stop()
@@ -302,4 +329,7 @@ class SoloShow(DesignPreview):
 
     def show_page(self):
         self.at_end = False
+        tools = getattr(self, "tools", None)
+        if tools is not None and tools.is_open():
+            tools.new_slide()
         super().show_page()

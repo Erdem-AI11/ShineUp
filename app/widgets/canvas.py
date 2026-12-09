@@ -54,6 +54,9 @@ from app.graphics import (
     recolored_pixmap,
     soft_edge_amount,
     shape_transform,
+    item_turn,
+    draw_turn_handle,
+    turn_cursor,
     resolved_text_alignment,
     store_line_nodes,
     text_weight,
@@ -623,8 +626,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             "text": text,
             "x": x,
             "y": y,
-            "w": max(100, int(width)),
-            "h": max(50, int(height)),
+            "w": max(12, int(width)),
+            "h": max(8, int(height)),
             "font": font_size,
             "color": self._auto_text_color(),
             "font_family": "Segoe UI",
@@ -895,17 +898,21 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             handles.update(n=(x + w / 2, y), s=(x + w / 2, y + h))
         if box.height() >= 44 * unit:
             handles.update(e=(x + w, y + h / 2), w=(x, y + h / 2))
-        if item.get("type") == "shape":
-            handles["rotate"] = (box.center().x(), y - 24 * unit)
+        # The turn handle sits above the top middle, on a short stem; below when the object
+        # touches the top of the slide, so it never falls outside.
+        if y - 30 * unit >= 0 or item_turn(item) is not None:
+            handles["rotate"] = (box.center().x(), y - 30 * unit)
+        else:
+            handles["rotate"] = (box.center().x(), y + h + 30 * unit)
         return handles
 
     def hit_resize_handle(self, item, x, y):
         unit = self.handle_unit()
-        turn = shape_transform(item, flips=False)
+        turn = item_turn(item)
         if turn is not None:
             x, y = turn.inverted()[0].map(QPointF(x, y)).toTuple()
         for name, (hx, hy) in self.get_resize_handles(item).items():
-            half_w, half_h = (5, 9) if name in ("e", "w") else (9, 5) if name in ("n", "s") else (7, 7)
+            half_w, half_h = (5, 9) if name in ("e", "w") else (9, 5) if name in ("n", "s") else                 (11, 11) if name == "rotate" else (7, 7)
             if abs(x - hx) <= half_w * unit and abs(y - hy) <= half_h * unit:
                 return name
         return None
@@ -922,8 +929,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             "s": Qt.CursorShape.SizeVerCursor,
             "e": Qt.CursorShape.SizeHorCursor,
             "w": Qt.CursorShape.SizeHorCursor,
-            "rotate": Qt.CursorShape.PointingHandCursor,
         }
+        if handle == "rotate":
+            return turn_cursor()
         return cursors.get(handle, Qt.CursorShape.ArrowCursor)
 
     def calculate_resized_geometry(
@@ -940,7 +948,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         if handle in ("e", "w"):
             new_w = sw + dx * (1 if handle == "e" else -1)
 
-            min_width = 50
+            min_width = 12
             if 0 <= self.selected < len(self.items):
                 selected_item = self.items[self.selected]
                 if selected_item.get("type", "text") == "text":
@@ -951,7 +959,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 and self.items[self.selected].get("type") == "image"
             )
             if is_image:
-                min_scale = max(50 / sw, 50 / sh)
+                min_scale = max(12 / sw, 12 / sh)
                 max_scale = min(10.0, 9600 / sw, 9600 / sh)
                 scale = max(min_scale, min(max_scale, new_w / sw))
                 new_w, new_h = sw * scale, sh * scale
@@ -966,13 +974,13 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
         elif handle in ("n", "s"):
             new_h = sh + dy * (-1 if handle == "n" else 1)
-            new_h = max(50, min(9600, new_h))
+            new_h = max(8, min(9600, new_h))
             is_image = (
                 0 <= self.selected < len(self.items)
                 and self.items[self.selected].get("type") == "image"
             )
             if is_image:
-                min_scale = max(50 / sw, 50 / sh)
+                min_scale = max(12 / sw, 12 / sh)
                 max_scale = min(10.0, 9600 / sw, 9600 / sh)
                 scale = max(min_scale, min(max_scale, new_h / sh))
                 new_w, new_h = sw * scale, sh * scale
@@ -994,7 +1002,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
             scale = (scale_x + scale_y) / 2
 
-        min_scale = max(100 / sw, 50 / sh, 8 / max(1, sf))
+        min_scale = max(12 / sw, 8 / sh, 3 / max(1, sf))
         scale = max(min_scale, min(10.0, scale))
 
         def geometry_for(value):
@@ -1021,7 +1029,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
         return (
             nx, ny, nw, nh,
-            max(8, min(1000, int(round(sf * scale))))
+            max(3, min(1000, int(round(sf * scale))))
         )
 
     def _resize_axis_candidates(self, current_pos, current_size, start_pos,
@@ -1110,7 +1118,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
         horizontal_side = "w" if handle in ("nw", "sw") else "e"
         vertical_side = "n" if handle in ("nw", "ne") else "s"
-        min_scale = max(100 / sw, 50 / sh, 8 / max(1, sf))
+        min_scale = max(12 / sw, 8 / sh, 3 / max(1, sf))
         choices = self._resize_axis_candidates(
             nx, nw, sx, sw, horizontal_side, x_targets, sw * min_scale
         )
@@ -1125,7 +1133,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         nw, nh = sw * scale, sh * scale
         nx = sx + sw - nw if horizontal_side == "w" else sx
         ny = sy + sh - nh if vertical_side == "n" else sy
-        nf = max(8, min(1000, int(round(sf * scale))))
+        nf = max(3, min(1000, int(round(sf * scale))))
         guides.append((chosen["orientation"], chosen["target"]))
 
         for candidate in choices:
@@ -1296,6 +1304,13 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 if vector_hit(item,x,y):
                     return index
                 continue
+            turn = item_turn(item)
+            if turn is not None:
+                # A turned object is tested in its own upright frame.
+                local = turn.inverted()[0].map(QPointF(x, y))
+                if rect.contains(local):
+                    return index
+                continue
             if not rect.contains(x, y):
                 continue
             if item.get("type") == "text":
@@ -1333,6 +1348,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 continue
             item_type = item.get("type", "text")
             painter.save()
+            turn = item_turn(item) if item_type != "shape" else None
+            if turn is not None:
+                # Shapes turn inside paint_shape; everything else turns here, about its centre.
+                painter.setTransform(turn, True)
             painter.setOpacity(
                 max(0, min(80 if item.get("tool")=="highlighter" else 100, int(item.get("opacity", 100)))) / 100.0
             )
@@ -1437,7 +1456,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             item = self.items[self.selected]
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
             painter.save()
-            turn = shape_transform(item, flips=False)
+            turn = item_turn(item)
             if turn is not None:
                 painter.setTransform(turn, True)
             painter.setPen(QPen(QColor("#48A5FF"), 1.5 * unit))
@@ -1447,16 +1466,14 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             handles = self.get_resize_handles(item)
             if "rotate" in handles:
                 hx, hy = handles["rotate"]
-                painter.drawLine(QPointF(hx, rect.normalized().top()), QPointF(hx, hy + 5 * unit))
+                edge = rect.normalized().top() if hy < rect.normalized().top() else rect.normalized().bottom()
+                painter.drawLine(QPointF(hx, edge), QPointF(hx, hy + (9 if hy < edge else -9) * unit))
             # Handles are drawn in screen pixels: 9 px dots and 5 x 13 px pills at every zoom level.
             for handle_name, (hx, hy) in handles.items():
                 painter.setPen(QPen(QColor("#286BC5"), 1.2 * unit))
                 painter.setBrush(QColor("#FFFFFF"))
                 if handle_name == "rotate":
-                    painter.drawEllipse(QPointF(hx, hy), 5 * unit, 5 * unit)
-                    arc = QRectF(hx - 2.6 * unit, hy - 2.6 * unit, 5.2 * unit, 5.2 * unit)
-                    painter.setPen(QPen(QColor("#286BC5"), 1.1 * unit))
-                    painter.drawArc(arc, 30 * 16, 270 * 16)
+                    draw_turn_handle(painter, QPointF(hx, hy), unit)
                 elif handle_name in ("e", "w"):
                     handle_rect = QRectF(hx - 2.5 * unit, hy - 6.5 * unit, 5 * unit, 13 * unit)
                     painter.drawRoundedRect(handle_rect, 2.5 * unit, 2.5 * unit)
@@ -1673,13 +1690,14 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         if revealing:
             remaining = 1.0 - self.entry_reveal.currentValue()
             scale = 1.0 - 0.01 * remaining
-            painter.translate(480 * (1.0 - scale), 270 * (1.0 - scale))
+            painter.translate(self.slide_w / 2 * (1.0 - scale), self.slide_h / 2 * (1.0 - scale))
             painter.scale(scale, scale)
         self.draw_scene(painter, True)
         if revealing:
             veil = QColor("#e4e5e8" if getattr(self.window(), "_theme_is_light", False) else "#18191c")
             veil.setAlphaF(0.16 * remaining)
             painter.fillRect(QRectF(0, 0, self.slide_w, self.slide_h), veil)
+        self.draw_eraser_overlay(painter)
         if self.transfer and self.transfer["point"]:
             item = self.transfer["item"]
             painter.setOpacity(.78)
@@ -1973,6 +1991,93 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.selectionChanged.emit(self.selected)
         self.update()
 
+    def eraser_mode(self):
+        mode = self.pen_settings["eraser"].get("mode", "stroke")
+        return mode if mode in ("area", "rub", "stroke") else "stroke"
+
+    def start_erase(self, x, y):
+        self.erasing = True
+        self.eraser_recorded = False
+        mode = self.eraser_mode()
+        if mode == "area":
+            self.eraser_outline = [(x, y)]
+            self.update()
+        elif mode == "rub":
+            self.eraser_last = (x, y)
+            self.rub_to(x, y)
+        else:
+            self.erase_at(x, y)
+
+    def continue_erase(self, x, y):
+        mode = self.eraser_mode()
+        if mode == "area":
+            outline = getattr(self, "eraser_outline", None)
+            if outline is not None and (not outline or math.hypot(x - outline[-1][0], y - outline[-1][1]) >= 2):
+                outline.append((x, y))
+                self.update()
+        elif mode == "rub":
+            self.rub_to(x, y)
+        else:
+            self.erase_at(x, y)
+
+    def finish_erase(self):
+        self.erasing = False
+        outline = getattr(self, "eraser_outline", None)
+        self.eraser_outline = None
+        if outline and len(outline) >= 3:
+            from app.ink_erase import erase, inside_area
+            gone = inside_area(outline)
+            before = [dict(item) for item in self.items]
+            if erase(self.items, lambda item: gone):
+                # The history step holds the slide as it was before the area went.
+                current, self.items = self.items, before
+                self.push_history()
+                self.items = current
+                self.selectionChanged.emit(-1)
+        self.update()
+
+    def rub_to(self, x, y):
+        """The rubbing eraser: ink under its path from the last spot to (x, y) goes."""
+        from app.ink_erase import erase, near_segment
+        start = getattr(self, "eraser_last", None) or (x, y)
+        self.eraser_last = (x, y)
+        reach = float(self.pen_settings["eraser"]["thickness"]) / 2
+        if not self.eraser_recorded:
+            snapshot = [dict(item) for item in self.items]
+        if erase(self.items, lambda item: near_segment(start, (x, y), reach + float(item.get("thickness", 3)) / 2)):
+            if not self.eraser_recorded:
+                current, self.items = self.items, snapshot
+                self.push_history()
+                self.items = current
+                self.eraser_recorded = True
+            self.selectionChanged.emit(-1)
+        self.eraser_hover = (x, y)
+        self.update()
+
+    def draw_eraser_overlay(self, painter):
+        if self.draw_tool != "eraser":
+            return
+        outline = getattr(self, "eraser_outline", None)
+        accent = QColor("#8b5ca5")
+        if outline and len(outline) > 1:
+            fill = QColor(accent)
+            fill.setAlpha(36)
+            path = QPainterPath(QPointF(*outline[0]))
+            for point in outline[1:]:
+                path.lineTo(*point)
+            path.closeSubpath()
+            painter.fillPath(path, fill)
+            pen = QPen(accent, 1.6 * self.slide_w / max(1, self.width()), Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            painter.drawPath(path)
+            return
+        hover = getattr(self, "eraser_hover", None)
+        if hover is not None and self.eraser_mode() == "rub":
+            reach = float(self.pen_settings["eraser"]["thickness"]) / 2
+            painter.setBrush(QColor(255, 255, 255, 70))
+            painter.setPen(QPen(QColor(90, 90, 100, 200), 1.2 * self.slide_w / max(1, self.width())))
+            painter.drawEllipse(QPointF(*hover), reach, reach)
+
     def erase_at(self,x,y):
         radius = self.pen_settings["eraser"]["thickness"]
         for index in range(len(self.items)-1,-1,-1):
@@ -1989,10 +2094,13 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     def place_text(self,x,y):
         self.placing_text = False
         self.unsetCursor()
-        x,y = max(0,min(740,x)),max(0,min(480,y))
+        # Zoomed in, a new text box comes in at a size that looks normal at that zoom, not a giant one.
+        zoom = max(1.0, float(getattr(self.parentWidget(), "zoom", 1.0) or 1.0))
+        width, height, size = 220 / zoom, 60 / zoom, max(4, round(36 / zoom))
+        x,y = max(0,min(self.slide_w-width,x)),max(0,min(self.slide_h-height,y))
         point = QPoint(round(x*self.width()/self.slide_w),round(y*self.height()/self.slide_h))
         sample = self.grab(QRect(point,QSize(1,1))).toImage()
-        self.add_text(str(msg("New text")),x,y,220,60,36)
+        self.add_text(str(msg("New text")),x,y,width,height,size)
         item = self.items[self.selected]
         if not sample.isNull():
             item["color"] = self._auto_text_color(sample.pixelColor(0,0))
@@ -2022,9 +2130,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 self.start_text_mark(x,y)
                 return
             if self.draw_tool == "eraser":
-                self.erasing = True
-                self.eraser_recorded = False
-                self.erase_at(x,y)
+                self.start_erase(x,y)
             else:
                 self.start_ink(x,y)
             return
@@ -2221,13 +2327,16 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             self.update()
             return
         if self.erasing:
-            self.erase_at(x,y)
+            self.continue_erase(x,y)
             return
         if self.placing_text:
             self.setCursor(Qt.IBeamCursor)
             return
         if self.draw_tool:
             self.setCursor(Qt.CursorShape.CrossCursor)
+            if self.draw_tool == "eraser" and self.eraser_mode() == "rub":
+                self.eraser_hover = (x, y)
+                self.update()
             return
         if self.dragging and 0 <= self.selected < len(self.items):
             item = self.items[self.selected]
@@ -2314,7 +2423,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 self.update()
                 self.selectionChanged.emit(self.selected)
                 return
-            angle = float(item.get("rotation", 0) or 0) if item.get("type") == "shape" else 0
+            angle = float(item.get("rotation", 0) or 0) if item.get("type") != "line" else 0
             if angle:
                 # Resize in the shape's own frame, then keep the opposite side where it was on the slide.
                 back = QTransform().translate(start_centre.x(), start_centre.y()).rotate(-angle).translate(
@@ -2428,7 +2537,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             self.finish_text_mark()
             return
         if event.button()==Qt.MouseButton.LeftButton and self.erasing:
-            self.erasing = False
+            self.finish_erase()
             return
         if event.button()==Qt.MouseButton.LeftButton and self.stroke_points:
             self.stroke_points = []

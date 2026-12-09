@@ -361,17 +361,24 @@ def write_presentation(path, pages, render_item, shape_caption):
             x, y, w, h = (float(item.get(k, 0)) for k in ("x", "y", "w", "h"))
             w, h = max(1.0, w), max(1.0, h)
             translucent = int(item.get("opacity", 100)) < 100
+            # Turned text and pictures keep their turn in PowerPoint (shapes do it in _shape_turn).
+            turned = float(item.get("rotation", 0) or 0) % 360 if kind != "line" else 0
             if kind == "text" and not translucent:
                 box = slide.shapes.add_textbox(_emu(x), _emu(y), _emu(w), _emu(h))
                 alignment = item.get("alignment", "center")
                 _fill_text(box.text_frame, item, item.get("font", 36), "center" if alignment == "auto" else alignment)
+                if turned:
+                    box.rotation = turned
             elif kind == "image" and not translucent and not item.get("image_colors"):
                 data = _image_stream(item)
                 if data:
-                    _soft_edge(add_picture(slide, data, x, y, w, h)._element, item)
+                    picture = add_picture(slide, data, x, y, w, h)
+                    if turned:
+                        picture.rotation = turned
+                    _soft_edge(picture._element, item)
                 else:
                     add_raster(slide, item)
-            elif kind == "chart" and not translucent:
+            elif kind == "chart" and not translucent and not turned:
                 try:
                     exported = _add_chart(slide, item, x, y, w, h, page.get("background", "#FFFFFF"))
                 except Exception:

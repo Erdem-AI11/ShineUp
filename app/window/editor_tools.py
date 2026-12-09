@@ -457,29 +457,20 @@ class EditorToolsMixin:
         self.shape_effect_button.setVisible(bool(item) and not pen)
         if is_shape:
             self.shape_effect_button.setToolTip(str(msg(SHAPE_EFFECTS.get(item.get("entry_effect"), "None"))))
-        self.context_color.setFixedHeight(32 if is_shape else 44)
-        opacity_layout = self.context_controls["opacity"][0].layout()
-        opacity_layout.setDirection(QHBoxLayout.Direction.LeftToRight if is_shape else QVBoxLayout.Direction.TopToBottom)
-        opacity_layout.setSpacing(6 if is_shape else 0)
         self.shape_effect_button.setEnabled(bool(item and not item.get("locked")))
-        self.context_color.setVisible(bool(ink))
+        # A pen in hand keeps its colour, size and opacity on the pen (tap it again): no copies here.
+        self.context_color.setVisible(bool(ink) and not pen)
+        self.pen_hint.setVisible(bool(pen))
         self.chart_data_button.setVisible(kind == "chart" and not pen)
         self.chart_data_button.setEnabled(bool(item and not item.get("locked")))
-        if ink:
-            swatch = QPixmap(26,20)
-            swatch.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(swatch)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setPen(QPen(QColor("#808494"),1))
-            painter.setBrush(target["color"])
-            painter.drawRoundedRect(QRectF(1,1,24,18),4,4)
-            painter.end()
-            self.context_color.setIcon(QIcon(swatch))
-            self.context_color.setIconSize(QSize(26,20))
+        if ink and not pen:
+            from app.widgets.inspector_controls import swatch_icon
+            self.context_color.setIcon(swatch_icon(target["color"]))
+            self.context_color.setIconSize(QSize(18,18))
             set_caption(self.context_color,"setText",msg("Color"))
             self.context_color.setToolTip(target["color"].name().upper())
         for field,(group,control) in self.context_controls.items():
-            show = {"opacity":bool(ink or kind in ("image","chart")), "thickness":bool(pen or kind in ("line","stroke")),
+            show = {"opacity":not pen and bool(ink or kind in ("image","chart")), "thickness":not pen and kind in ("line","stroke"),
                     "dash":kind=="line", "soft_edge":not pen and kind in ("image","shape")}[field]
             group.setVisible(show)
             if show:

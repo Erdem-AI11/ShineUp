@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSizeF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import (
     QColor,
+    QCursor,
     QFont,
     QIcon,
     QBrush,
@@ -16,6 +17,7 @@ from PySide6.QtGui import (
     QPainterPathStroker,
     QPen,
     QPixmap,
+    QPolygonF,
     QRadialGradient,
     QTransform,
 )
@@ -218,6 +220,18 @@ def shape_transform(item, flips=True):
     transform.scale(-1 if flip_h else 1, -1 if flip_v else 1)
     transform.translate(-centre.x(), -centre.y())
     return transform
+
+
+def item_turn(item):
+    """Rotation of any object (text, picture, chart, drawing, shape) about its centre, without
+    mirroring, or None when it is upright. Lines turn by moving their end points instead."""
+    if item.get("type") == "line":
+        return None
+    angle = float(item.get("rotation", 0) or 0)
+    if not angle:
+        return None
+    centre = QRectF(item["x"], item["y"], item["w"], item["h"]).center()
+    return QTransform().translate(centre.x(), centre.y()).rotate(angle).translate(-centre.x(), -centre.y())
 
 
 def vector_path(item):
@@ -519,7 +533,42 @@ def _poly_path(points):
     return path
 
 
+def eraser_badge(painter, mode):
+    """The small purple mark at the eraser's top left that tells its three ways apart."""
+    painter.save()
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#8b5ca5"))
+    painter.drawEllipse(QPointF(7.5, 7.5), 7, 7)
+    white = QPen(QColor("#ffffff"), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    if mode == "area":
+        # a dashed frame: everything inside goes
+        white.setStyle(Qt.PenStyle.CustomDashLine)
+        white.setDashPattern([1.6, 1.4])
+        white.setCapStyle(Qt.PenCapStyle.FlatCap)
+        painter.setPen(white)
+        painter.drawRect(QRectF(3.6, 3.8, 7.8, 7.4))
+    elif mode == "rub":
+        # a rubbing trail: a gap rubbed out of a line
+        painter.setPen(white)
+        painter.drawLine(QPointF(3.2, 9.6), QPointF(5.6, 8.4))
+        painter.drawLine(QPointF(9.4, 6.6), QPointF(11.8, 5.4))
+        painter.setBrush(QColor("#ffffff"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(7.5, 7.5), 1.3, 1.3)
+    else:
+        # one whole line at a time: a squiggle struck through
+        painter.setPen(white)
+        wave = QPainterPath(QPointF(3.4, 8.6))
+        wave.cubicTo(5, 4.8, 7, 11, 8.6, 7.2)
+        wave.cubicTo(9.6, 5, 11, 6, 11.8, 6.6)
+        painter.drawPath(wave)
+        painter.drawLine(QPointF(4.2, 11.4), QPointF(10.8, 3.6))
+    painter.restore()
+
+
 def workshop_icon(kind, color="#f6f5fc"):
+    kind, _, badge = str(kind).partition(":")
     pix = QPixmap(64,64)
     pix.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pix)
@@ -560,6 +609,8 @@ def workshop_icon(kind, color="#f6f5fc"):
         if kind=="eraser":
             painter.drawLine(12,13,21,21)
             painter.drawLine(18,27,28,27)
+            if badge:
+                eraser_badge(painter, badge)
         elif kind=="brush":
             tip = QPainterPath(QPointF(13,21))
             tip.cubicTo(14,29,6,29,3,28)
@@ -1107,6 +1158,10 @@ def paint_stroke(painter, item):
 
 
 def vector_hit(item, x, y, tolerance=8):
+    if item["type"] == "stroke":
+        turn = item_turn(item)
+        if turn is not None:
+            x, y = turn.inverted()[0].map(QPointF(x, y)).toTuple()
     path = vector_path(item)
     if item["type"] == "shape":
         return path.contains(QPointF(x,y))
@@ -1491,3 +1546,50 @@ def ui_icon_pixmap(kind, color, size=20, ratio=1.0, weight=1.7):
 
 def ui_icon(kind, color, size=20, ratio=1.0):
     return QIcon(ui_icon_pixmap(kind, color, size, ratio))
+
+def draw_turn_handle(painter, centre, unit):
+    """The turn handle: a white disc with a circular arrow, like a refresh sign."""
+    painter.save()
+    painter.setPen(QPen(QColor("#286BC5"), 1.2 * unit))
+    painter.setBrush(QColor("#FFFFFF"))
+    painter.drawEllipse(centre, 8.5 * unit, 8.5 * unit)
+    _turn_arrow(painter, centre, 4.4 * unit, 1.5 * unit, QColor("#286BC5"))
+    painter.restore()
+
+
+def _turn_arrow(painter, centre, radius, width, color):
+    """An open circle (300 degrees) ending in an arrow head, turning clockwise."""
+    arc = QRectF(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius)
+    painter.setPen(QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawArc(arc, 120 * 16, 290 * 16)
+    # The head sits where the arc ends (at 50 degrees), pointing along it.
+    end = math.radians(50)
+    tip = QPointF(centre.x() + radius * math.cos(end), centre.y() - radius * math.sin(end))
+    along = QPointF(-math.sin(end), -math.cos(end))     # clockwise direction on screen
+    side = QPointF(math.cos(end), -math.sin(end))
+    size = width * 2.1
+    head = QPolygonF([tip + along * size * 1.1,
+                      tip - along * size * .35 + side * size,
+                      tip - along * size * .35 - side * size])
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    painter.drawPolygon(head)
+
+
+_TURN_CURSOR = []
+
+
+def turn_cursor():
+    """A circular arrow cursor for turning an object."""
+    if not _TURN_CURSOR:
+        pix = QPixmap(64, 64)
+        pix.setDevicePixelRatio(2)
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        _turn_arrow(p, QPointF(16, 16), 9, 4.6, QColor("#FFFFFF"))
+        _turn_arrow(p, QPointF(16, 16), 9, 2.2, QColor("#1F2937"))
+        p.end()
+        _TURN_CURSOR.append(QCursor(pix, 16, 16))
+    return _TURN_CURSOR[0]
