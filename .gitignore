@@ -31,3 +31,5 @@ signatures.json
 
 # Built by the release workflow for the setup window
 installer/payload/
+account.bin
+account.tmp

@@ -664,6 +664,8 @@ class ShellMixin:
         chrome_row.addWidget(self.project_save_button)
         self.export_button.hide()
         chrome_row.addWidget(self.export_button)
+        # Signed in: your picture; otherwise a plain person sign. Opens the account window.
+        self.build_account_button(chrome_row)
 
         self.window_controls = []
         if sys.platform == "win32":

@@ -395,6 +395,7 @@ class SettingsMixin:
         try:
             write_text_atomic(self.settings_file, json.dumps(self.settings,ensure_ascii=False,indent=2),encoding="utf-8")
             if hasattr(self,"settings_status"): set_caption(self.settings_status, 'setText', msg('Settings saved'))
+            if hasattr(self,"schedule_settings_push"): self.schedule_settings_push()
         except OSError as error:
             set_caption(self.settings_status, 'setText', msg("{0}: {1}", msg("Could not save settings"), error))
 
