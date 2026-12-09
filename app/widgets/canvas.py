@@ -249,12 +249,25 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             StudioCue.play(self, axis, self.rect())
         self._centered_guides = centered
 
+    def lock_targets(self, index):
+        """What Lock position acts on: the whole selection when `index` is part of it, else its layer."""
+        chosen = self.selection_group if len(self.selection_group) > 1 and index in self.selection_group else [index]
+        targets = set()
+        for i in chosen:
+            targets.update(self.layer_members(i))
+        return sorted(targets)
+
     def toggle_item_lock(self, index):
+        targets = self.lock_targets(index)
+        self.set_locked(targets, not any(self.items[i].get("locked") for i in targets))
+
+    def set_locked(self, indices, locked):
+        """Lock or unlock these objects together, so a locked set can never be pulled apart."""
+        indices = [i for i in indices if 0 <= i < len(self.items)]
+        if not indices:
+            return
         self.push_history()
-        item = self.items[index]
-        members = self.layer_members(index)
-        locked = not any(self.items[i].get("locked") for i in members)
-        for i in members:
+        for i in indices:
             self.items[i]["locked"] = locked
         if locked:
             self.release_selection()
@@ -262,7 +275,11 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             self.selectionChanged.emit(self.selected)
         self.update()
         if locked:
-            self.layerLocked.emit(index)
+            self.layerLocked.emit(indices[0])
+
+    def lock_all(self, locked):
+        """Lock (or unlock) every object on the slide."""
+        self.set_locked([i for i, item in enumerate(self.items) if bool(item.get("locked")) != locked], locked)
 
     def layer_locked(self,index):
         item = self.items[index]
@@ -1840,7 +1857,17 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             background = menu.addAction(msg("Background color"))
             picture = menu.addAction(msg("Change background image" if self.background_image else "Background image"))
             remove_bg = menu.addAction(msg("Remove background image")) if self.background_image else None
+            lock_all = unlock_all = None
+            if self.items:
+                menu.addSeparator()
+                if not all(item.get("locked") for item in self.items):
+                    lock_all = menu.addAction("🔒 " + str(msg("Lock all positions")))
+                if any(item.get("locked") for item in self.items):
+                    unlock_all = menu.addAction("🔓 " + str(msg("Unlock all positions")))
             choice = menu.exec(global_pos)
+            if choice is not None and choice in (lock_all, unlock_all):
+                self.lock_all(choice == lock_all)
+                return
             if paste_here is not None and choice==paste_here:
                 self.paste_items(self.clipboard_item,x,y)
                 self.setFocus()
@@ -1869,7 +1896,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 action.setChecked(item.get("chart") == kind)
                 action.triggered.connect(lambda checked=False, name=kind: self.set_chart_kind(item, name))
         if item.get("type") in ("text","shape","line","image","stroke","chart"):
-            locked = self.layer_locked(index)
+            locked = any(self.items[i].get("locked") for i in self.lock_targets(index))
             lock = menu.addAction(("🔓 " if locked else "🔒 ") +
                                   str(msg("Unlock position" if locked else "Lock position")))
             lock.triggered.connect(lambda: self.toggle_item_lock(index))
