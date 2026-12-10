@@ -27,6 +27,19 @@ PANEL_WIDTH = 380
 KEEP = 60           # notifications kept
 
 
+def see_through(widget):
+    """No square background behind a widget that paints its own round shape.
+
+    The window's style sheet gives every QWidget a dark background; behind a rounded card or a
+    round button that showed as dark square corners."""
+    name = widget.objectName() or "seeThrough"
+    widget.setObjectName(name)
+    widget.setStyleSheet((widget.styleSheet() or "") +
+                         f" #{name} {{ background: transparent; border: none; }}")
+    widget.setAutoFillBackground(False)
+    return widget
+
+
 def _colors(widget):
     from app.import_dialogs import colors_for
     return colors_for(widget)
@@ -179,6 +192,7 @@ class NotificationBell(QWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self.setObjectName("notificationBell")
+        see_through(self)
         self.setFixedSize(BELL, BELL)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
@@ -288,6 +302,7 @@ class NotificationToast(_Card):
         super().__init__(parent, 14)
         self.item = item
         self.setObjectName("notificationToast")
+        see_through(self)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedWidth(TOAST_WIDTH)
         self.setAccessibleName(item["title"])
@@ -295,7 +310,9 @@ class NotificationToast(_Card):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(16, 14, 10, 18)
         layout.setSpacing(12)
-        self.mark = QWidget()
+        self.mark = see_through(QWidget())
+        self.mark.setObjectName("notificationMark")
+        see_through(self.mark)
         self.mark.setFixedSize(32, 32)
         self.mark.paintEvent = self._paint_mark
         layout.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
@@ -348,6 +365,8 @@ class NotificationRow(QFrame):
 
     def __init__(self, item, colors):
         super().__init__()
+        self.setObjectName("notificationRow")
+        see_through(self)
         self.item = item
         self.c = colors
         self.hover = False
@@ -358,6 +377,8 @@ class NotificationRow(QFrame):
         layout.setContentsMargins(12, 12, 8, 12)
         layout.setSpacing(12)
         self.mark = QWidget()
+        self.mark.setObjectName("notificationMark")
+        see_through(self.mark)
         self.mark.setFixedSize(30, 30)
         self.mark.paintEvent = self._paint_mark
         layout.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
@@ -429,6 +450,7 @@ class NotificationPanel(_Card):
     def __init__(self, parent):
         super().__init__(parent, 16)
         self.setObjectName("notificationPanel")
+        see_through(self)
         self.setAccessibleName(str(msg("Notifications")))
         self.setFixedWidth(PANEL_WIDTH)
         self.hide()
@@ -513,6 +535,8 @@ class NotificationPanel(_Card):
             box.setContentsMargins(10, 60, 10, 10)
             box.setSpacing(8)
             mark = QWidget()
+            mark.setObjectName("notificationMark")
+            see_through(mark)
             mark.setFixedSize(52, 52)
 
             def paint(event, mark=mark):
