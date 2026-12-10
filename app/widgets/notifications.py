@@ -424,6 +424,7 @@ class NotificationPanel(_Card):
     """The notification window: slides in from the right with every notification."""
     opened = Signal(dict)
     checkUpdates = Signal()
+    slid = Signal()          # moved while sliding in or out
 
     def __init__(self, parent):
         super().__init__(parent, 16)
@@ -590,11 +591,13 @@ class NotificationPanel(_Card):
     def _move(self, value):
         rect = self.target_rect()
         self.move(rect.x() + round(float(value)), rect.y())
+        self.slid.emit()
 
     def _moved(self):
         if self.closing:
             self.hide()
             self.closing = False
+            self.slid.emit()
             QApplication.instance().removeEventFilter(self.parentWidget().notifications)
 
     def keyPressEvent(self, event):
@@ -623,6 +626,7 @@ class NotificationLayer(QObject):
         self.panel = NotificationPanel(window)
         self.panel.opened.connect(self.open_from_panel)
         self.panel.checkUpdates.connect(check_updates)
+        self.panel.slid.connect(self.follow_panel)
         self.toast = None
         self.toast_offset = 0.0   # 0 = in place, 1 = off to the right
         self.toast_motion = QVariantAnimation(self)
@@ -657,14 +661,24 @@ class NotificationLayer(QObject):
             self.bell.move(self.bell_home())
         if self.panel.isVisible():
             self.panel.place()
+            self.follow_panel()
         self.raise_all()
 
     def raise_all(self):
         if self.toast is not None:
             self.toast.raise_()
-        self.bell.raise_()
         if self.panel.isVisible():
             self.panel.raise_()
+        self.bell.raise_()
+
+    def follow_panel(self):
+        """The notification window carries the bell like a notice does: on its bottom-left corner."""
+        home = self.bell_home()
+        if self.panel.isVisible():
+            centre = min(home.x() + BELL // 2, self.panel.x())
+            self.bell.move(centre - BELL // 2, home.y())
+        elif self.toast is None:
+            self.bell.move(home)
 
     def set_enabled(self, enabled):
         if enabled != self.enabled:
