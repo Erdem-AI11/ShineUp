@@ -669,14 +669,16 @@ class NotificationLayer(QObject):
         """The notification window carries the bell like a notice does: on its bottom-left corner."""
         home = self.bell_home()
         if self.panel.isVisible():
-            # Untouched until the window's left edge, plus the inset, reaches it; then carried inside.
-            left = self.panel.x() + BELL_INSET
-            x = min(home.x(), left)
-            inside = self.panel.geometry().bottom() + 1 - BELL_INSET - BELL
-            final = self.panel.target_rect().x() + BELL_INSET
-            span = max(1, home.x() - final)
-            share = max(0.0, min(1.0, (home.x() - x) / span))
-            self.bell.move(x, round(home.y() + (inside - home.y()) * share))
+            # The bell rises to its row while the window comes in, so it is already inside when the
+            # window's edge reaches it; from then on it rides along in the bottom-left corner.
+            target = self.panel.target_rect()
+            start = target.x() + target.width() + 24
+            pickup = home.x() - BELL_INSET
+            rise = max(0.0, min(1.0, (start - self.panel.x()) / max(1, start - pickup)))
+            rise = 1 - (1 - rise) ** 2
+            inside = target.bottom() + 1 - BELL_INSET - BELL
+            x = min(home.x(), self.panel.x() + BELL_INSET)
+            self.bell.move(x, round(home.y() + (inside - home.y()) * rise))
         elif self.toast is None:
             self.bell.move(home)
 
