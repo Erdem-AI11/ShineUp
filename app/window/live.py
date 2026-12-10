@@ -1193,11 +1193,6 @@ class LiveMixin:
             self.send_to_output(self.selected_index)
         self.update_prepared_view()
 
-    def set_live_volume(self,value):
-        self.live_volume_value.setText(f"{value}%")
-        if self.live_music.player:
-            self.live_music.output.setVolume(value/100)
-
     def sync_live_music(self,path):
         if self.pages.currentWidget() is not self.live_page:
             return
@@ -1206,17 +1201,15 @@ class LiveMixin:
             self.live_music.clear()
             self.live_music_bar.hide()
             return
-        self.playlist_launcher.setVisible(bool(self.project_playlist))
+        manifest = self._project_manifest(self.active_project_path)
+        tracks = self.presentation_tracks(manifest)
+        self.playlist_launcher.setVisible(bool(tracks))
         if self.live_music.key != path:
-            manifest = self._project_manifest(self.active_project_path)
             page = next((p for filename,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))
                          if filename==path.name),{})
-            track = page.get("slide_audio")
-            self.live_music.enter(path,{**track,"autoplay":False} if track else None,self.active_project_path)
-            self.live_music_bar.setVisible(bool(track))
-            if track:
-                self.live_volume.setValue(max(0,min(100,track.get("volume",70))))
-        if self.project_playlist and getattr(self,"playlist_window",None) is None:
+            # A slide's own music starts with its slide, as it was set up in the editor.
+            self.live_music.enter(path,page.get("slide_audio"),self.active_project_path)
+        if tracks and getattr(self,"playlist_window",None) is None and not getattr(self,"_playlist_dismissed",False):
             self.show_live_playlist()
 
     def sync_live_motion(self,path):

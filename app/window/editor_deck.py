@@ -80,21 +80,32 @@ class EditorDeckMixin:
         self.save_recovery_copy()
 
     def show_live_playlist(self):
+        """The presentation music in its own window. With two screens it sits on the control screen."""
+        from app.widgets.music_player import PlaylistPlayer
+        self._playlist_dismissed = False
         panel = getattr(self,"playlist_window",None)
-        if panel is None and self.project_playlist:
-            panel = self.playlist_window = SlidePlaylist(self,self.project_playlist)
-        if panel:
-            panel.showNormal()
-            panel.raise_()
-            panel.activateWindow()
+        if panel is None:
+            folder = self.active_project_path
+            tracks = self.presentation_tracks(self._project_manifest(folder)) if folder else self.project_playlist
+            if not tracks:
+                return
+            panel = self.playlist_window = PlaylistPlayer(self,tracks,folder)
+            panel.rejected.connect(lambda: setattr(self,"_playlist_dismissed",True))
+            area = self.frameGeometry()
+            panel.move(area.right()-panel.width()-40,area.top()+110)
+        panel.showNormal()
+        panel.raise_()
+        panel.activateWindow()
 
     def close_live_playlist(self):
         self.playlist_launcher.hide()
         panel = getattr(self,"playlist_window",None)
         if panel:
+            panel.stop()
             panel.close()
             panel.deleteLater()
             self.playlist_window = None
+        self._playlist_dismissed = False
 
     def refresh_music_badge(self):
         self.music_clearance.hide()
@@ -682,9 +693,10 @@ class EditorDeckMixin:
             return
         # Start at the slide being edited (or the next one shown).
         start = next((n for n,i in enumerate(visible) if i >= self.design_index), 0)
-        self.run_solo_show([pages[i] for i in visible], start)
+        self.run_solo_show([pages[i] for i in visible], start, playlist=self.project_playlist,
+                           folder=self.active_project_path)
 
-    def run_solo_show(self, pages, start=0, screen=None):
+    def run_solo_show(self, pages, start=0, screen=None, playlist=None, folder=None):
         """Full screen on one screen: tap right for the next slide, left for the previous, hold for the menu."""
         from app.widgets.solo_show import SoloShow
         editing = self.pages.currentWidget() is getattr(self, "create_page", None)
@@ -692,7 +704,7 @@ class EditorDeckMixin:
             self.slide_canvas.motion.sync([])
             self.slide_canvas.media_suspended = True
         screen = screen or self.screen()
-        show = SoloShow(self,pages,start)
+        show = SoloShow(self,pages,start,playlist,folder)
         show.setScreen(screen)
         show.setGeometry(screen.geometry())
         enabled = [shortcut for shortcut in self.shortcuts if shortcut.isEnabled()]
@@ -741,7 +753,8 @@ class EditorDeckMixin:
         if not pages:
             QMessageBox.information(self, msg("Present on this screen"), msg("This presentation has no slides to show."))
             return
-        self.run_solo_show(pages, 0, screen)
+        self.run_solo_show(pages, 0, screen, playlist=self.presentation_tracks(self._project_manifest(Path(folder))),
+                           folder=Path(folder))
 
     def insert_design_page(self):
         from app.limits import room_for_slides
