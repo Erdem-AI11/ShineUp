@@ -32,3 +32,6 @@ dist/
 
 # Built by the release workflow for the setup window
 installer/payload/
+account.bin
+account.tmp
+notifications.json

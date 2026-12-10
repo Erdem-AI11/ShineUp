@@ -55,6 +55,10 @@ IID_IShellLinkW = GUID.of("000214f9-0000-0000-c000-000000000046")
 IID_IPropertyStore = GUID.of("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")
 PKEY_Title = PROPERTYKEY(GUID.of("f29f85e0-4ff9-1068-ab91-08002b27b3d9"), 2)
 PKEY_Separator = PROPERTYKEY(GUID.of("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"), 6)
+PKEY_AppUserModel_ID = PROPERTYKEY(GUID.of("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"), 5)
+PKEY_RelaunchCommand = PROPERTYKEY(GUID.of("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"), 2)
+PKEY_RelaunchIcon = PROPERTYKEY(GUID.of("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"), 3)
+PKEY_RelaunchDisplayName = PROPERTYKEY(GUID.of("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"), 4)
 CLSCTX_INPROC_SERVER = 1
 VT_BOOL, VT_LPWSTR = 11, 31
 
@@ -258,6 +262,34 @@ def update_jump_list(recent=(), translate=str, icon_folder=None):
             link.release()
         if destination is not None:
             destination.release()
+
+
+def brand_window(window):
+    """Give a window Shine Up's identity on the taskbar: its app ID, icon and relaunch command.
+
+    With an explicit app ID (needed for the Jump List) Windows takes the taskbar button's icon from a
+    shortcut carrying that ID; started from main.py there is none, and the button showed the
+    system's blank program icon. The same details stored on the window itself fix that."""
+    if sys.platform != "win32":
+        return False
+    try:
+        from app.file_types import icon_path
+        store_ptr = c_void_p()
+        hwnd = c_void_p(int(window.winId()))
+        ctypes.windll.shell32.SHGetPropertyStoreForWindow(hwnd, byref(IID_IPropertyStore), byref(store_ptr))
+        store = _Com(store_ptr)
+        program, lead = launch_target()
+        icon = str(icon_path())
+        _set_text_property(store, PKEY_AppUserModel_ID, APP_ID)
+        _set_text_property(store, PKEY_RelaunchCommand, f'"{program}" {lead}'.strip())
+        _set_text_property(store, PKEY_RelaunchDisplayName, "Shine Up")
+        if Path(icon).is_file():
+            _set_text_property(store, PKEY_RelaunchIcon, f"{icon},0")
+        store.call(7)                                                         # Commit
+        store.release()
+        return True
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def parse_arguments(arguments):

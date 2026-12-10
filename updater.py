@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "0.1.5-beta.1"
+VERSION = "0.1.6-beta.1"
 
 
 def version_key(value):
@@ -370,6 +370,7 @@ class UpdateController:
         self.owner, self.translate = owner, translate
         self.prepare_install, self.live_active = prepare_install, live_active
         self.job = None
+        self.pending = None          # (tag, notes, asset) of a version found on its own
         self.progress_dialog = None
         self.installer = None
         self.expected_digest = None
@@ -418,6 +419,11 @@ class UpdateController:
         if self.live_active() and not manual:
             return
         _, tag, asset, notes = release
+        announce = getattr(self.owner, "notify_update", None)
+        if announce and not manual:
+            # Found on its own: a notification (bell and notice), not a tab opening by itself.
+            announce(tag, notes, asset)
+            return
         show_tab = getattr(self.owner, "show_update_tab", None)
         if show_tab:
             # The window opens the notice as a tab of its own; "Update now" there starts the download.

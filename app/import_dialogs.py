@@ -122,15 +122,15 @@ class ProgressBar(QWidget):
 
 
 class _Card(QDialog):
-    """A frameless rounded card with a soft shadow, centred on its window."""
+    """A frameless rounded card, centred on its window."""
 
     def __init__(self, parent, width):
         super().__init__(parent)
         self.colors = colors_for(parent)
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setModal(True)
-        self.shadow = 18
+        self.shadow = 1        # no painted shadow round the card: it showed as a dark halo
         self.setFixedWidth(width + self.shadow * 2)
         c = self.colors
         self.setStyleSheet(f"""
@@ -173,10 +173,6 @@ class _Card(QDialog):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         s = self.shadow
         card = QRectF(self.rect()).adjusted(s, s, -s, -s)
-        p.setPen(Qt.PenStyle.NoPen)
-        for i in range(s, 0, -1):
-            p.setBrush(QColor(0, 0, 0, round(30 * (1 - i / (s + 1)) ** 2) + 1))
-            p.drawRoundedRect(card.adjusted(-i, -i * .5, i, i * 1.2), 14 + i, 14 + i)
         p.setBrush(QColor(self.colors["back"]))
         p.setPen(QPen(QColor(self.colors["line"]), 1))
         p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 14, 14)

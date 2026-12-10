@@ -504,6 +504,7 @@ class ProjectsMixin:
         self.discard_recovery_copy(saved_key)
         self.save_feedback_timer.start(1000)
         StudioCue.play(self.project_save_button,"save",self.project_save_button.rect())
+        self.schedule_cloud_backup(folder)
         return True
 
     def remove_stale_slide_images(self, folder, keep):

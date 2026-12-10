@@ -39,9 +39,11 @@ from app.window.library import LibraryMixin
 from app.window.home import HomeMixin
 from app.window.live import LiveMixin
 from app.window.update_tab import UpdateTabMixin
+from app.window.account_link import AccountMixin
+from app.window.notify_link import NotificationsMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, UpdateTabMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
@@ -254,3 +256,9 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
             QTimer.singleShot(0, self.open_startup_page)
             if getattr(sys, "frozen", False):
                 QTimer.singleShot(8000, lambda: self.updater.check(manual=False))
+                # Looked for again now and then, so a long-open Shine Up hears about new versions too.
+                self.update_poll = QTimer(self)
+                self.update_poll.setInterval(6 * 60 * 60 * 1000)
+                self.update_poll.timeout.connect(lambda: self.updater.check(manual=False))
+                self.update_poll.start()
+        self.build_notifications()

@@ -16,7 +16,11 @@ HINT_MS = 2600         # guides fade after this long without input
 
 
 class SoloShow(DesignPreview):
-    def __init__(self, editor, pages, start=0):
+    def __init__(self, editor, pages, start=0, playlist=None, folder=None):
+        self.playlist_tracks = [t for t in (playlist or []) if t and t.get("path")]
+        self.music_folder = folder     # where a saved presentation keeps its audio
+        self.slide_music = None        # made on the first slide with its own music
+        self.playlist_window = None
         self.screen_mode = ""          # "", "black" or "white"
         self.at_end = False
         self._press = None
@@ -47,6 +51,7 @@ class SoloShow(DesignPreview):
         self.flash.valueChanged.connect(lambda _: self.update())
         self.hint_idle.start()
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.finished.connect(lambda _: self.stop_music())
 
     # ----- guides ------------------------------------------------------------------------
     def _set_hint(self, value):
@@ -83,6 +88,7 @@ class SoloShow(DesignPreview):
         if target >= len(self.pages):
             self.at_end = True
             self.renderer.motion.sync([])
+            self.sync_slide_music()
             self.update()
             return
         if 0 <= target != self.index:
@@ -223,6 +229,9 @@ class SoloShow(DesignPreview):
     def build_menu(self):
         menu = QMenu(self)
         menu.setObjectName("soloMenu")
+        # Rounded corners need a see-through window, and no square Windows shadow round it.
+        menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         menu.setStyleSheet("""
             QMenu#soloMenu {background:#1d1e23;color:#eceef2;border:1px solid #3a3c44;border-radius:14px;padding:8px;}
             QMenu#soloMenu::item {padding:13px 40px 13px 22px;border-radius:9px;font:600 16px "Segoe UI";}
@@ -248,6 +257,17 @@ class SoloShow(DesignPreview):
         white = menu.addAction(str(msg("White screen")), lambda: self.set_screen_mode("white"))
         white.setCheckable(True)
         white.setChecked(self.screen_mode == "white")
+        if self.current_slide_track() is not None:
+            menu.addSeparator()
+            menu.addAction(str(msg("Pause slide music" if self.slide_music_playing() else "Play slide music")),
+                           self.toggle_slide_music)
+        if self.playlist_tracks:
+            if self.current_slide_track() is None:
+                menu.addSeparator()
+            if self.playlist_window is not None and self.playlist_window.isVisible():
+                menu.addAction(str(msg("Close playlist")), self.close_playlist)
+            else:
+                menu.addAction(str(msg("Open playlist")), self.open_playlist)
         menu.addSeparator()
         tools = getattr(self, "tools", None)
         if tools is not None and tools.is_open():
@@ -333,3 +353,60 @@ class SoloShow(DesignPreview):
         if tools is not None and tools.is_open():
             tools.new_slide()
         super().show_page()
+        self.sync_slide_music()
+
+    # ----- music ---------------------------------------------------------------------------------
+    def current_slide_track(self):
+        if getattr(self, "at_end", False) or not self.pages:
+            return None
+        track = self.pages[self.index].get("slide_audio")
+        return track if track and track.get("path") else None
+
+    def sync_slide_music(self):
+        """A slide's own music plays while that slide is shown, and stops when it leaves."""
+        if not hasattr(self, "playlist_tracks"):
+            return
+        track = self.current_slide_track()
+        if track is None and self.slide_music is None:
+            return
+        if self.slide_music is None:
+            from app.widgets.media import SlideMusic
+            self.slide_music = SlideMusic(self)
+        key = (self.index, track.get("path")) if track else None
+        try:
+            self.slide_music.enter(key, track, self.music_folder)
+        except ValueError:
+            self.slide_music.clear()
+
+    def slide_music_playing(self):
+        player = self.slide_music.player if self.slide_music else None
+        return bool(player and player.isPlaying())
+
+    def toggle_slide_music(self):
+        if self.slide_music is not None:
+            self.slide_music.toggle()
+
+    def open_playlist(self):
+        from app.widgets.music_player import PlaylistPlayer
+        if self.playlist_window is None:
+            panel = self.playlist_window = PlaylistPlayer(self, self.playlist_tracks, self.music_folder)
+            area = self.geometry()
+            panel.move(area.right() - panel.width() - 36, area.bottom() - panel.height() - 60)
+        self.playlist_window.showNormal()
+        self.playlist_window.raise_()
+        self.playlist_window.activateWindow()
+        return self.playlist_window
+
+    def close_playlist(self):
+        if self.playlist_window is not None:
+            self.playlist_window.stop()
+            self.playlist_window.close()
+            self.playlist_window.deleteLater()
+            self.playlist_window = None
+        self.activateWindow()
+        self.setFocus()
+
+    def stop_music(self):
+        if self.slide_music is not None:
+            self.slide_music.clear()
+        self.close_playlist()

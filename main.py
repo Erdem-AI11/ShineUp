@@ -49,6 +49,9 @@ if __name__ == "__main__":
     window.setScreen(screen)
     splash.advance(4)
     window.showMaximized()
+    if sys.platform == "win32" and not store_package():
+        from app.jump_list import brand_window
+        brand_window(window)
     splash.hide()
     splash.deleteLater()
     instance.activated.connect(lambda: bring_forward(window))

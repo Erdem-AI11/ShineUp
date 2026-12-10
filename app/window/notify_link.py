@@ -1,0 +1,100 @@
+"""The notification bell on every Shine Up window, and what each notification opens."""
+from PySide6.QtCore import QPoint, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QApplication
+
+from app.core import msg
+from app.widgets.notifications import NotificationLayer, store
+
+
+class NotificationsMixin:
+    def build_notifications(self):
+        self.notifications = NotificationLayer(self, self.run_notification)
+        store().posted.connect(self.notification_posted)
+        self.refresh_notification_visibility()
+        QTimer.singleShot(3500, self.announce_installed_version)
+
+    def announce_installed_version(self):
+        """The first start of a new version says so once, with a link to what changed."""
+        import sys
+        from updater import REPOSITORY, VERSION
+        if not getattr(sys, "frozen", False) or self.notification_host() is not self:
+            return
+        self.notify("update", msg("Shine Up {0} is installed", VERSION),
+                    msg("New: music in every show, a bigger playlist, and notifications. Click to see everything."),
+                    "url", {"url": f"https://github.com/{REPOSITORY}/releases/tag/v{VERSION}"},
+                    key=f"installed:{VERSION}")
+
+    def notify(self, kind, title, body="", action="", data=None, key=""):
+        """Post a notification: the bell counts it and a notice slides in on the window in use."""
+        return store().post(kind, title, body, action, data, key)
+
+    def notification_top(self):
+        """The notification window starts below the tab strip, over the page itself."""
+        pages = getattr(self, "pages", None)
+        if pages is None:
+            return 12
+        return max(12, pages.mapTo(self, QPoint(0, 0)).y() + 8)
+
+    def reserve_notification_room(self, width):
+        """Narrow the pages from the right, so the notification window sits beside them, not over them."""
+        layout = getattr(self, "shell_layout", None)
+        if layout is not None and layout.columnMinimumWidth(2) != width:
+            layout.setColumnMinimumWidth(2, width)
+
+    def notification_host(self):
+        """The one window that shows a new notice: the active one, else the first one open."""
+        from app.window.main_window import StageOne
+        active = QApplication.activeWindow()
+        windows = [w for w in QApplication.topLevelWidgets()
+                   if isinstance(w, StageOne) and w.isVisible() and getattr(w, "notifications", None)
+                   and w.notifications.enabled]
+        if active in windows:
+            return active
+        return windows[0] if windows else None
+
+    def notification_posted(self, item):
+        if self.notification_host() is self:
+            self.notifications.show_toast(item)
+
+    def refresh_notification_visibility(self):
+        layer = getattr(self, "notifications", None)
+        if layer is None:
+            return
+        # Not over a running show: the live control and its window keep the corner for themselves.
+        live = bool(getattr(self, "live_window", False)) or self.pages.currentWidget() is getattr(self, "live_page", None)
+        layer.set_enabled(not live and not self.isFullScreen())
+
+    # ----- what a notification opens -----------------------------------------------------------
+    def run_notification(self, item):
+        action, data = item.get("action", ""), item.get("data") or {}
+        if action == "update":
+            pending = getattr(self.updater, "pending", None)
+            if pending and pending[0] == data.get("tag"):
+                tag, notes, asset = pending
+                self.show_update_tab(tag, notes, lambda: self.updater.start_download(asset))
+            else:
+                self.updater.check(manual=True)
+        elif action == "project" and data.get("folder"):
+            from pathlib import Path
+            folder = Path(data["folder"])
+            if (folder / "project.json").is_file():
+                self.open_project(folder)
+        elif action == "account" and hasattr(self, "open_account"):
+            self.open_account()
+        elif action == "url" and data.get("url", "").startswith("https://"):
+            QDesktopServices.openUrl(QUrl(data["url"]))
+
+    def notify_update(self, tag, notes, asset):
+        """A new version was found on its own: a notification instead of a tab opening by itself."""
+        self.updater.pending = (tag, notes, asset)
+        version = str(tag).lstrip("v")
+        item = self.notify("update", msg("A new version is ready: {0}", version),
+                           msg("Click to see what's new and update."), "update", {"tag": tag}, key=f"update:{tag}")
+        if item is None:
+            # Already announced on an earlier run and still not installed: show the notice again.
+            known = next((i for i in store().items if i.get("key") == f"update:{tag}"), None)
+            if known is not None and not known.get("read"):
+                host = self.notification_host()
+                if host is not None:
+                    host.notifications.show_toast(known)

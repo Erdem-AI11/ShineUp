@@ -2,7 +2,7 @@
 
 Plain message boxes looked like bare Windows panels next to the import windows: flat text buttons,
 no frame. One application-wide event filter gives all of them, wherever they are made, the same
-rounded card with a soft shadow, a title line and real buttons, following the light or dark theme.
+rounded card, a title line and real buttons, following the light or dark theme.
 """
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QMessageBox
 
 from app.import_dialogs import colors_for
 
-SHADOW = 18
+SHADOW = 1        # no painted shadow round the card: it showed as a dark halo
 TITLE_ROOM = 34
 
 
@@ -56,6 +56,7 @@ class MessageCards(QObject):
         elif kind in (QEvent.Type.Resize, QEvent.Type.Show) and obj.property("shineCard"):
             self.place_title(obj)
             if kind == QEvent.Type.Show:
+                round_corners(obj)
                 self.centre(obj)
         return False
 
@@ -65,8 +66,9 @@ class MessageCards(QObject):
         # Kept on the Qt object: a box made inside QMessageBox.warning() has no lasting Python wrapper.
         box.setProperty("shineBack", colors["back"])
         box.setProperty("shineLine", colors["line"])
+        # The box is already a real window by now, so it cannot turn see-through (its round
+        # corners showed black): it stays solid and Windows 11 rounds its corners instead.
         box.setWindowFlags(box.windowFlags() | Qt.WindowType.FramelessWindowHint)
-        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         box.setStyleSheet(_style_sheet(colors))
         title = box.windowTitle().strip()
         if title and title.casefold() != "shine up":
@@ -98,17 +100,25 @@ class MessageCards(QObject):
     def paint(self, box):
         back, line = box.property("shineBack") or "#17131F", box.property("shineLine") or "#302841"
         p = QPainter(box)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        s = SHADOW
-        card = QRectF(box.rect()).adjusted(s, s, -s, -s)
-        p.setPen(Qt.PenStyle.NoPen)
-        for i in range(s, 0, -1):
-            p.setBrush(QColor(0, 0, 0, round(30 * (1 - i / (s + 1)) ** 2) + 1))
-            p.drawRoundedRect(card.adjusted(-i, -i * .5, i, i * 1.2), 14 + i, 14 + i)
-        p.setBrush(QColor(back))
+        p.fillRect(box.rect(), QColor(back))
         p.setPen(QPen(QColor(line), 1))
-        p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 14, 14)
+        p.drawRect(QRectF(box.rect()).adjusted(.5, .5, -.5, -.5))
         p.end()
+
+
+def round_corners(window):
+    """Smooth round corners drawn by Windows 11 itself (Windows 10 keeps square ones)."""
+    import sys
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        preference = ctypes.c_int(2)          # DWMWCP_ROUND
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(int(window.winId())), 33,
+                                                   ctypes.byref(preference), ctypes.sizeof(preference))
+    except (OSError, AttributeError):
+        pass
 
 
 def install_message_cards(app=None):

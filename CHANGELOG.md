@@ -1,5 +1,19 @@
 # Version history
 
+## 0.1.6 Beta 1
+
+### Added
+- Notifications: a small bell at the bottom right with an unread count. A new notice slides in from the right and carries the bell; the notification window slides in from the right, makes room beside the pages and lists everything that arrived.
+- New versions arrive as a notification (checked at startup and every 6 hours) instead of a tab opening by itself; the first start of a new version says so once.
+- Music in a show on one screen: a slide's own music plays with its slide, and the right-click menu has Open playlist and Play / pause slide music.
+- New presentation music window: bigger, with the track list, 10 s back and forward, previous and next, mute and volume buttons, repeat once or twice more, and a mini player.
+
+### Changed
+- Live Control's slide music bar shows the track name, a seek line and the time; slide music starts with its slide.
+- The presentation playlist in Live Control comes from the saved presentation.
+- Message and question windows have smooth round corners; no dark edges round cards, popups and the show menu.
+- Shine Up's own logo on the taskbar button.
+
 ## 0.1.5 Beta 1
 
 ### Added

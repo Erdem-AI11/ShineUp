@@ -1,24 +1,21 @@
-# Shine Up 0.1.5-beta.1
+# Shine Up 0.1.6-beta.1
 
-Download **ShineUp-Setup-0.1.5-beta.1-x64.exe** from the assets below. If you already run Shine Up, it offers this update the next time it starts, or open **Help → Check for updates** at the top of the window. Your settings and presentations stay where they are.
+Download **ShineUp-Setup-0.1.6-beta.1-x64.exe** from the assets below. If you already run Shine Up, it offers this update the next time it starts, or open **Help → Check for updates** at the top of the window. Your settings and presentations stay where they are.
 
 ## New
 
-- **Presenter toolbox.** Right-click the showing slide in Live Control or in a full-screen show and choose **Open toolbox**. A round Shine Up button appears at the top right; tap it for a pen, highlighter, laser pointer, spotlight, magnifier, clear drawings and a stopwatch. Live Control shows the ink and pointer on the audience screen too.
-- **Three erasers.** Tap the eraser again to choose: **Area eraser** (draw round the ink to remove), **Rubbing eraser** (rubs out only what it touches, like a real eraser) and **Line eraser** (removes a whole line at once). Each has its own badge, and the eraser size can be set.
-- **Turn anything.** Text, pictures, charts and drawings now turn with the handle above them, as shapes did. The handle has a clearer turning-arrow sign.
-- **Portrait slides (9:16)**: choose **Slide size** in the panel or the Slide menu.
-- **Taskbar Jump List**: right-click Shine Up on the taskbar for New presentation, Open, Import, Present and your recent presentations.
-- **Feedback** button beside Help at the top.
+- **Notifications.** A small bell sits at the bottom right. When something new arrives, a notice slides in from the right and takes the bell along on its corner; click the notice to open what it is about. Click the bell for the notification window, which slides in beside your presentations with everything that has arrived.
+- **Updates come to you.** Shine Up looks for new versions at startup and every few hours and tells you with a notification; click it to see what's new and update. No more pressing Check for updates to find out.
+- **Music in every show.** In a show on one screen, a slide's own music plays while that slide is shown. Right-click for **Open playlist** to play the presentation music, and **Pause slide music** when a slide has its own.
+- **A new playlist player.** Bigger, with the track list, 10 seconds back and forward, previous and next, mute and volume buttons, **repeat** (once more, or twice more) and a **mini player** that keeps just the buttons on top.
 
 ## Better
 
-- Sharp slides on 4K screens and smart boards: shows render at the screen's own resolution.
-- Text added while zoomed in comes in at a size that suits the zoom, and text boxes shrink much smaller.
-- A cleaner design panel: every row has an icon and the same height, and sliders show their value. While a pen is in hand, its colours stay on the pen itself.
-- Message and question windows are calm cards that match the app.
-- No empty band at the bottom of the window; a shorter logo menu.
+- Live Control's slide music bar shows the track, its time and a seek line, and the music starts with its slide.
+- The playlist in Live Control always matches the saved presentation.
+- Smooth round corners on question windows, no dark edges round cards and popups.
+- Shine Up's own logo on the taskbar.
 
-## Since 0.1.4
+## Since 0.1.5
 
-Lock position holds for a whole selection, and Lock all positions on the slide menu. See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md).
+Presenter toolbox, three erasers, turning for every object, portrait slides and the taskbar Jump List. See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md).

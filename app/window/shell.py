@@ -664,6 +664,8 @@ class ShellMixin:
         chrome_row.addWidget(self.project_save_button)
         self.export_button.hide()
         chrome_row.addWidget(self.export_button)
+        # Signed in: your picture; otherwise a plain person sign. Opens the account window.
+        self.build_account_button(chrome_row)
 
         self.window_controls = []
         if sys.platform == "win32":
@@ -687,7 +689,7 @@ class ShellMixin:
         shell = QWidget()
         shell.setObjectName("workspaceShell")
         shell.setStyleSheet('QWidget#workspaceShell {background:rgb(25,26,29);} QWidget#workspaceShell[sparkleLightTheme="true"] {background:rgb(246,247,248);}')
-        shell_layout = QGridLayout(shell)
+        shell_layout = self.shell_layout = QGridLayout(shell)
         self.rail_stack = QStackedWidget()
         self.rail_stack.setStyleSheet("QStackedWidget {background:transparent;border:none;}")
         self.rail_stack.setFixedWidth(58)
@@ -696,7 +698,8 @@ class ShellMixin:
         shell_layout.setRowStretch(2, 1)
         shell_layout.setContentsMargins(0, 0, 0, 0)
         shell_layout.setSpacing(0)
-        shell_layout.addWidget(chrome, 0, 0, 1, 2)
+        # Column 2 stays empty: it opens up to make room beside the pages for the notification window.
+        shell_layout.addWidget(chrome, 0, 0, 1, 3)
         self.tab_strip = QWidget(shell)
         self.tab_strip.setObjectName("documentTabStrip")
         self.tab_strip.setStyleSheet("""
@@ -718,7 +721,7 @@ class ShellMixin:
         tab_row.setContentsMargins(8, 0, 8, 0)
         tab_row.addWidget(self.workspace_tabs, 1)
         self.workspace_tabs.setUsesScrollButtons(True)
-        shell_layout.addWidget(self.tab_strip, 1, 0, 1, 2)
+        shell_layout.addWidget(self.tab_strip, 1, 0, 1, 3)
         self.command_panel.setParent(shell)
         self.pages = WorkspacePages()
         self.pages.currentChanged.connect(lambda _: self.pages.updateGeometry())
@@ -738,7 +741,7 @@ class ShellMixin:
         shell_layout.addWidget(self.library_frame, 2, 1)
         self.library_footer = QWidget(shell)
         self.library_footer.setFixedHeight(2)  # the same thin edge as on the right, no empty band
-        shell_layout.addWidget(self.library_footer, 3, 0, 1, 2)
+        shell_layout.addWidget(self.library_footer, 3, 0, 1, 3)
         self.setCentralWidget(shell)
 
         self.home_page = self.build_home_page()
@@ -1056,23 +1059,10 @@ class ShellMixin:
         self.live_motion_key = None
         self.live_transport = VideoTransport(self.live_renderer.motion)
         root.addWidget(self.live_transport)
-        self.live_music = SlideMusic(self)
-        self.live_music.failed.connect(lambda error:self.show_status(error,8000))
-        self.music_button = self.make_button(msg("Play / pause music"),"secondary",self.live_music.toggle)
-        self.live_music_bar = QFrame()
-        self.live_music_bar.setObjectName("controlDeck")
-        music_row = QHBoxLayout(self.live_music_bar)
-        music_row.addWidget(self.music_button)
-        music_row.addWidget(localized_widget(QLabel,msg("Volume")))
-        self.live_volume = QSlider(Qt.Horizontal)
-        self.live_volume.setRange(0,100)
-        self.live_volume.setMinimumWidth(150)
-        set_caption(self.live_volume,"setAccessibleName",msg("Volume"))
-        self.live_volume_value = QLabel()
-        music_row.addWidget(self.live_volume,1)
-        music_row.addWidget(self.live_volume_value)
-        self.live_volume.valueChanged.connect(self.set_live_volume)
-        self.live_music_bar.hide()
+        # The slide's own music: name, play / pause, seek and volume, shown while that slide is on air.
+        from app.widgets.music_player import DARK, SlideMusicBar
+        self.live_music = self.live_music_bar = SlideMusicBar(DARK)
+        self.live_music.audio.failed.connect(lambda error:self.show_status(error,8000))
         root.addWidget(self.live_music_bar)
         self.stage_audio = StageAudio(self)
         music_tools = QWidget()
