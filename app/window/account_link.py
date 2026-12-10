@@ -23,6 +23,8 @@ class AccountMixin:
                                           " QToolButton#accountButton:hover {background:rgba(150,130,200,60);}")
         self.account_button.clicked.connect(self.open_account)
         row.addWidget(self.account_button)
+        from app.account import ACCOUNTS_ENABLED
+        self.account_button.setVisible(ACCOUNTS_ENABLED)
         self._account_profile = {}
         self._backup_queue = set()
         self.backup_timer = QTimer(self)
@@ -39,8 +41,8 @@ class AccountMixin:
 
     def account_start(self):
         """Signed in from an earlier run: pick up the profile picture and newer settings."""
-        from app.account import account, run_async
-        if not account().signed_in:
+        from app.account import ACCOUNTS_ENABLED, account, run_async
+        if not ACCOUNTS_ENABLED or not account().signed_in:
             return
         run_async(self, account().profile, self._got_profile, lambda _text: None)
         if self.settings.get("account_sync_settings", True):

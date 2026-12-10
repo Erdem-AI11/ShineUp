@@ -32,6 +32,10 @@ from PySide6.QtCore import QObject, QThread, Signal
 
 from app.core import USER_DATA_DIR
 
+# Off until the sign-in emails go out through Shine Up's own mail server (custom SMTP in Supabase):
+# the account button stays hidden and nothing is synced.
+ACCOUNTS_ENABLED = False
+
 PROJECT_URL = "https://fiykzrspqpibppsijkvk.supabase.co"
 PUBLIC_KEY = "sb_publishable_wIQdfLv8dTfVJxAgIZrRGw_QO9HQ2hA"
 SESSION_FILE = USER_DATA_DIR / "account.bin"
