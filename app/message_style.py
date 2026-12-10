@@ -2,15 +2,15 @@
 
 Plain message boxes looked like bare Windows panels next to the import windows: flat text buttons,
 no frame. One application-wide event filter gives all of them, wherever they are made, the same
-rounded card with a soft shadow, a title line and real buttons, following the light or dark theme.
+rounded card, a title line and real buttons, following the light or dark theme.
 """
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QMessageBox
 
-from app.import_dialogs import colors_for
+from app.import_dialogs import card_mask, colors_for
 
-SHADOW = 18
+SHADOW = 1        # no painted shadow round the card: it showed as a dark halo
 TITLE_ROOM = 34
 
 
@@ -54,6 +54,7 @@ class MessageCards(QObject):
         elif kind == QEvent.Type.Paint and obj.property("shineCard"):
             self.paint(obj)
         elif kind in (QEvent.Type.Resize, QEvent.Type.Show) and obj.property("shineCard"):
+            card_mask(obj, 0, 14.5)
             self.place_title(obj)
             if kind == QEvent.Type.Show:
                 self.centre(obj)
@@ -101,10 +102,6 @@ class MessageCards(QObject):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         s = SHADOW
         card = QRectF(box.rect()).adjusted(s, s, -s, -s)
-        p.setPen(Qt.PenStyle.NoPen)
-        for i in range(s, 0, -1):
-            p.setBrush(QColor(0, 0, 0, round(30 * (1 - i / (s + 1)) ** 2) + 1))
-            p.drawRoundedRect(card.adjusted(-i, -i * .5, i, i * 1.2), 14 + i, 14 + i)
         p.setBrush(QColor(back))
         p.setPen(QPen(QColor(line), 1))
         p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 14, 14)

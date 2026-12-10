@@ -121,8 +121,16 @@ class ProgressBar(QWidget):
         p.drawRoundedRect(fill, radius, radius)
 
 
+def card_mask(widget, inset=1, radius=14):
+    """Cut the window to its rounded card, so nothing dark can show round it."""
+    from PySide6.QtGui import QPainterPath, QRegion
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(widget.rect()).adjusted(inset, inset, -inset, -inset), radius, radius)
+    widget.setMask(QRegion(path.toFillPolygon().toPolygon()))
+
+
 class _Card(QDialog):
-    """A frameless rounded card with a soft shadow, centred on its window."""
+    """A frameless rounded card, centred on its window."""
 
     def __init__(self, parent, width):
         super().__init__(parent)
@@ -130,7 +138,7 @@ class _Card(QDialog):
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setModal(True)
-        self.shadow = 18
+        self.shadow = 1        # no painted shadow round the card: it showed as a dark halo
         self.setFixedWidth(width + self.shadow * 2)
         c = self.colors
         self.setStyleSheet(f"""
@@ -168,15 +176,15 @@ class _Card(QDialog):
             self.move(frame.center().x() - self.width() // 2, frame.center().y() - self.height() // 2)
         super().showEvent(event)
 
+    def resizeEvent(self, event):
+        card_mask(self, 0, 14.5)
+        super().resizeEvent(event)
+
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         s = self.shadow
         card = QRectF(self.rect()).adjusted(s, s, -s, -s)
-        p.setPen(Qt.PenStyle.NoPen)
-        for i in range(s, 0, -1):
-            p.setBrush(QColor(0, 0, 0, round(30 * (1 - i / (s + 1)) ** 2) + 1))
-            p.drawRoundedRect(card.adjusted(-i, -i * .5, i, i * 1.2), 14 + i, 14 + i)
         p.setBrush(QColor(self.colors["back"]))
         p.setPen(QPen(QColor(self.colors["line"]), 1))
         p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 14, 14)
