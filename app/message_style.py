@@ -56,6 +56,7 @@ class MessageCards(QObject):
         elif kind in (QEvent.Type.Resize, QEvent.Type.Show) and obj.property("shineCard"):
             self.place_title(obj)
             if kind == QEvent.Type.Show:
+                round_corners(obj)
                 self.centre(obj)
         return False
 
@@ -65,8 +66,9 @@ class MessageCards(QObject):
         # Kept on the Qt object: a box made inside QMessageBox.warning() has no lasting Python wrapper.
         box.setProperty("shineBack", colors["back"])
         box.setProperty("shineLine", colors["line"])
-        box.setWindowFlags(box.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
-        box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # The box is already a real window by now, so it cannot turn see-through (its round
+        # corners showed black): it stays solid and Windows 11 rounds its corners instead.
+        box.setWindowFlags(box.windowFlags() | Qt.WindowType.FramelessWindowHint)
         box.setStyleSheet(_style_sheet(colors))
         title = box.windowTitle().strip()
         if title and title.casefold() != "shine up":
@@ -98,13 +100,25 @@ class MessageCards(QObject):
     def paint(self, box):
         back, line = box.property("shineBack") or "#17131F", box.property("shineLine") or "#302841"
         p = QPainter(box)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        s = SHADOW
-        card = QRectF(box.rect()).adjusted(s, s, -s, -s)
-        p.setBrush(QColor(back))
+        p.fillRect(box.rect(), QColor(back))
         p.setPen(QPen(QColor(line), 1))
-        p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 14, 14)
+        p.drawRect(QRectF(box.rect()).adjusted(.5, .5, -.5, -.5))
         p.end()
+
+
+def round_corners(window):
+    """Smooth round corners drawn by Windows 11 itself (Windows 10 keeps square ones)."""
+    import sys
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        preference = ctypes.c_int(2)          # DWMWCP_ROUND
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(int(window.winId())), 33,
+                                                   ctypes.byref(preference), ctypes.sizeof(preference))
+    except (OSError, AttributeError):
+        pass
 
 
 def install_message_cards(app=None):
