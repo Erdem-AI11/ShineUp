@@ -689,7 +689,7 @@ class ShellMixin:
         shell = QWidget()
         shell.setObjectName("workspaceShell")
         shell.setStyleSheet('QWidget#workspaceShell {background:rgb(25,26,29);} QWidget#workspaceShell[sparkleLightTheme="true"] {background:rgb(246,247,248);}')
-        shell_layout = QGridLayout(shell)
+        shell_layout = self.shell_layout = QGridLayout(shell)
         self.rail_stack = QStackedWidget()
         self.rail_stack.setStyleSheet("QStackedWidget {background:transparent;border:none;}")
         self.rail_stack.setFixedWidth(58)
@@ -698,7 +698,8 @@ class ShellMixin:
         shell_layout.setRowStretch(2, 1)
         shell_layout.setContentsMargins(0, 0, 0, 0)
         shell_layout.setSpacing(0)
-        shell_layout.addWidget(chrome, 0, 0, 1, 2)
+        # Column 2 stays empty: it opens up to make room beside the pages for the notification window.
+        shell_layout.addWidget(chrome, 0, 0, 1, 3)
         self.tab_strip = QWidget(shell)
         self.tab_strip.setObjectName("documentTabStrip")
         self.tab_strip.setStyleSheet("""
@@ -720,7 +721,7 @@ class ShellMixin:
         tab_row.setContentsMargins(8, 0, 8, 0)
         tab_row.addWidget(self.workspace_tabs, 1)
         self.workspace_tabs.setUsesScrollButtons(True)
-        shell_layout.addWidget(self.tab_strip, 1, 0, 1, 2)
+        shell_layout.addWidget(self.tab_strip, 1, 0, 1, 3)
         self.command_panel.setParent(shell)
         self.pages = WorkspacePages()
         self.pages.currentChanged.connect(lambda _: self.pages.updateGeometry())
@@ -740,7 +741,7 @@ class ShellMixin:
         shell_layout.addWidget(self.library_frame, 2, 1)
         self.library_footer = QWidget(shell)
         self.library_footer.setFixedHeight(2)  # the same thin edge as on the right, no empty band
-        shell_layout.addWidget(self.library_footer, 3, 0, 1, 2)
+        shell_layout.addWidget(self.library_footer, 3, 0, 1, 3)
         self.setCentralWidget(shell)
 
         self.home_page = self.build_home_page()

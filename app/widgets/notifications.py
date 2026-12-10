@@ -667,6 +667,13 @@ class NotificationLayer(QObject):
 
     def follow_panel(self):
         """The notification window carries the bell like a notice does: on its bottom-left corner."""
+        reserve = getattr(self.window, "reserve_notification_room", None)
+        if reserve is not None:
+            # The pages make room as the window comes in, so it sits beside them with a clear gap.
+            room = 0
+            if self.panel.isVisible():
+                room = max(0, min(PANEL_WIDTH + 24, self.window.width() - self.panel.x() + 12))
+            reserve(room)
         home = self.bell_home()
         if self.panel.isVisible():
             # The bell rises to its row while the window comes in, so it is already inside when the

@@ -24,6 +24,12 @@ class NotificationsMixin:
             return 12
         return max(12, pages.mapTo(self, QPoint(0, 0)).y() + 8)
 
+    def reserve_notification_room(self, width):
+        """Narrow the pages from the right, so the notification window sits beside them, not over them."""
+        layout = getattr(self, "shell_layout", None)
+        if layout is not None and layout.columnMinimumWidth(2) != width:
+            layout.setColumnMinimumWidth(2, width)
+
     def notification_host(self):
         """The one window that shows a new notice: the active one, else the first one open."""
         from app.window.main_window import StageOne
