@@ -9,7 +9,7 @@ from app.widgets.notifications import NotificationLayer, store
 
 class NotificationsMixin:
     def build_notifications(self):
-        self.notifications = NotificationLayer(self, self.run_notification, self.check_updates_from_notifications)
+        self.notifications = NotificationLayer(self, self.run_notification)
         store().posted.connect(self.notification_posted)
         self.refresh_notification_visibility()
 
@@ -46,10 +46,6 @@ class NotificationsMixin:
         # Not over a running show: the live control and its window keep the corner for themselves.
         live = bool(getattr(self, "live_window", False)) or self.pages.currentWidget() is getattr(self, "live_page", None)
         layer.set_enabled(not live and not self.isFullScreen())
-
-    def check_updates_from_notifications(self):
-        self.notifications.panel.slide_out()
-        self.updater.check(manual=True)
 
     # ----- what a notification opens -----------------------------------------------------------
     def run_notification(self, item):

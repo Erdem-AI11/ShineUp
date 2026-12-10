@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushB
 from app.core import msg
 
 BELL = 40           # the bell button, px
+BELL_INSET = 14     # the bell inside the notification window's bottom-left corner
 MARGIN = 18         # from the window's right and bottom edges
 TOAST_WIDTH = 340
 PANEL_WIDTH = 380
@@ -423,7 +424,6 @@ class NotificationRow(QFrame):
 class NotificationPanel(_Card):
     """The notification window: slides in from the right with every notification."""
     opened = Signal(dict)
-    checkUpdates = Signal()
     slid = Signal()          # moved while sliding in or out
 
     def __init__(self, parent):
@@ -489,13 +489,8 @@ class NotificationPanel(_Card):
         self.scroll.setWidget(self.list)
         self.scroll.viewport().setStyleSheet("background:transparent;")
         layout.addWidget(self.scroll, 1)
-        check = QPushButton(str(msg("Check for updates")))
-        check.setCursor(Qt.CursorShape.PointingHandCursor)
-        check.setStyleSheet(f"QPushButton{{background:{c['card']};color:{c['ink']};border:1px solid {c['line']};"
-                            f"border-radius:10px;padding:9px;font-size:9.5pt;font-weight:600;min-height:18px;}}"
-                            f" QPushButton:hover{{border-color:{c['accent']};}}")
-        check.clicked.connect(self.checkUpdates.emit)
-        layout.addWidget(check)
+        # The bottom row is the bell's: the window carries it there, fully inside.
+        layout.addSpacing(BELL_INSET + BELL - 14)
         self.motion = QVariantAnimation(self)
         self.motion.setDuration(340)
         self.motion.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -617,7 +612,7 @@ class NotificationLayer(QObject):
     """Places the bell, the notices and the notification window on one Shine Up window."""
     TOAST_MS = 7000
 
-    def __init__(self, window, open_item, check_updates):
+    def __init__(self, window, open_item):
         super().__init__(window)
         self.window = window
         self.open_item = open_item
@@ -625,7 +620,6 @@ class NotificationLayer(QObject):
         self.bell.clicked.connect(self.toggle_panel)
         self.panel = NotificationPanel(window)
         self.panel.opened.connect(self.open_from_panel)
-        self.panel.checkUpdates.connect(check_updates)
         self.panel.slid.connect(self.follow_panel)
         self.toast = None
         self.toast_offset = 0.0   # 0 = in place, 1 = off to the right
@@ -675,8 +669,14 @@ class NotificationLayer(QObject):
         """The notification window carries the bell like a notice does: on its bottom-left corner."""
         home = self.bell_home()
         if self.panel.isVisible():
-            centre = min(home.x() + BELL // 2, self.panel.x())
-            self.bell.move(centre - BELL // 2, home.y())
+            # Untouched until the window's left edge, plus the inset, reaches it; then carried inside.
+            left = self.panel.x() + BELL_INSET
+            x = min(home.x(), left)
+            inside = self.panel.geometry().bottom() + 1 - BELL_INSET - BELL
+            final = self.panel.target_rect().x() + BELL_INSET
+            span = max(1, home.x() - final)
+            share = max(0.0, min(1.0, (home.x() - x) / span))
+            self.bell.move(x, round(home.y() + (inside - home.y()) * share))
         elif self.toast is None:
             self.bell.move(home)
 
