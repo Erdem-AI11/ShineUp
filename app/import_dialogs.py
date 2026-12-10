@@ -121,21 +121,13 @@ class ProgressBar(QWidget):
         p.drawRoundedRect(fill, radius, radius)
 
 
-def card_mask(widget, inset=1, radius=14):
-    """Cut the window to its rounded card, so nothing dark can show round it."""
-    from PySide6.QtGui import QPainterPath, QRegion
-    path = QPainterPath()
-    path.addRoundedRect(QRectF(widget.rect()).adjusted(inset, inset, -inset, -inset), radius, radius)
-    widget.setMask(QRegion(path.toFillPolygon().toPolygon()))
-
-
 class _Card(QDialog):
     """A frameless rounded card, centred on its window."""
 
     def __init__(self, parent, width):
         super().__init__(parent)
         self.colors = colors_for(parent)
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setModal(True)
         self.shadow = 1        # no painted shadow round the card: it showed as a dark halo
@@ -175,10 +167,6 @@ class _Card(QDialog):
             frame = parent.window().frameGeometry()
             self.move(frame.center().x() - self.width() // 2, frame.center().y() - self.height() // 2)
         super().showEvent(event)
-
-    def resizeEvent(self, event):
-        card_mask(self, 0, 14.5)
-        super().resizeEvent(event)
 
     def paintEvent(self, event):
         p = QPainter(self)

@@ -223,6 +223,9 @@ class SoloShow(DesignPreview):
     def build_menu(self):
         menu = QMenu(self)
         menu.setObjectName("soloMenu")
+        # Rounded corners need a see-through window, and no square Windows shadow round it.
+        menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         menu.setStyleSheet("""
             QMenu#soloMenu {background:#1d1e23;color:#eceef2;border:1px solid #3a3c44;border-radius:14px;padding:8px;}
             QMenu#soloMenu::item {padding:13px 40px 13px 22px;border-radius:9px;font:600 16px "Segoe UI";}

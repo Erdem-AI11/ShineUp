@@ -8,7 +8,7 @@ from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QMessageBox
 
-from app.import_dialogs import card_mask, colors_for
+from app.import_dialogs import colors_for
 
 SHADOW = 1        # no painted shadow round the card: it showed as a dark halo
 TITLE_ROOM = 34
@@ -54,7 +54,6 @@ class MessageCards(QObject):
         elif kind == QEvent.Type.Paint and obj.property("shineCard"):
             self.paint(obj)
         elif kind in (QEvent.Type.Resize, QEvent.Type.Show) and obj.property("shineCard"):
-            card_mask(obj, 0, 14.5)
             self.place_title(obj)
             if kind == QEvent.Type.Show:
                 self.centre(obj)
@@ -66,7 +65,7 @@ class MessageCards(QObject):
         # Kept on the Qt object: a box made inside QMessageBox.warning() has no lasting Python wrapper.
         box.setProperty("shineBack", colors["back"])
         box.setProperty("shineLine", colors["line"])
-        box.setWindowFlags(box.windowFlags() | Qt.WindowType.FramelessWindowHint)
+        box.setWindowFlags(box.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         box.setStyleSheet(_style_sheet(colors))
         title = box.windowTitle().strip()

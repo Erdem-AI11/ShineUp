@@ -77,7 +77,8 @@ class PenPalette(QFrame):
     """The popup itself. It writes straight into the canvas' pen settings."""
 
     def __init__(self, window, tool):
-        super().__init__(window, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        super().__init__(window, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setObjectName("penPalette")
@@ -272,7 +273,8 @@ class EraserPalette(PenPalette):
     """Tap the eraser again: how it erases (three ways) and how wide it is."""
 
     def __init__(self, window):
-        QFrame.__init__(self, window, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
+        QFrame.__init__(self, window, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setObjectName("penPalette")
