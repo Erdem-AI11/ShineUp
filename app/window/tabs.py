@@ -484,6 +484,7 @@ class TabsMixin:
 
     def handle_page_changed(self, _index=None):
         self.sync_navigation_rail()
+        self.refresh_notification_visibility()
         page = self.pages.currentWidget()
         if page is not self.create_page:
             self.slide_canvas.motion.sync([])

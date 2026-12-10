@@ -33,3 +33,4 @@ signatures.json
 installer/payload/
 account.bin
 account.tmp
+notifications.json
