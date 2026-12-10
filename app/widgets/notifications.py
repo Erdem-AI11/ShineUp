@@ -1,9 +1,9 @@
 """Shine Up's notifications: a small bell at the bottom right, a notice that slides in, and the
 notification window that slides in from the right with everything that has arrived.
 
-A notice slides in from the right edge. When its left edge reaches the bell, it carries the bell
-along, so the bell ends up on the notice's bottom-left corner. When the notice leaves, the bell
-goes back to its place. Clicking the notice opens what it is about; clicking the bell opens the
+A notice slides in from the right edge and passes under the bell. When its right edge reaches the
+bell, it picks the bell up and carries it along, so the bell ends up on the notice's bottom-right
+corner. When the notice leaves, the bell goes back to its place. Clicking the notice opens what it is about; clicking the bell opens the
 notification window.
 """
 import json
@@ -22,6 +22,7 @@ from app.core import msg
 BELL = 40           # the bell button, px
 MARGIN = 18         # from the window's right and bottom edges
 TOAST_WIDTH = 340
+CARRY = 64          # how far a notice carries the bell to the left
 PANEL_WIDTH = 380
 KEEP = 60           # notifications kept
 
@@ -736,14 +737,14 @@ class NotificationLayer(QObject):
         self.toast_timer.start(self.TOAST_MS)
 
     def toast_rect(self, offset):
-        """Where the notice is: offset 0 in place above the bell's row, 1 just past the right edge."""
+        """Where the notice is: offset 0 in place, 1 just past the window's right edge."""
         area = self.window.rect()
         height = self.toast.sizeHint().height() if self.toast else 90
         home = self.bell_home()
-        bottom = home.y() + BELL // 2          # the bell sits on the notice's bottom-left corner
-        right = area.width() - MARGIN
+        bottom = home.y() + BELL // 2          # the bell sits on the notice's bottom-right corner
+        right = home.x() + BELL // 2 - CARRY    # ...after being carried this far to the left
         x = right - TOAST_WIDTH
-        x += round(offset * (area.width() - x + 8))
+        x += round(offset * (area.width() + 8 - x))
         return QRect(x, bottom - height, TOAST_WIDTH, height)
 
     def _toast_step(self, value):
@@ -753,8 +754,8 @@ class NotificationLayer(QObject):
         rect = self.toast_rect(self.toast_offset)
         self.toast.setGeometry(rect)
         home = self.bell_home()
-        # Untouched until the notice's left edge reaches it, then carried on the bottom-left corner.
-        centre = min(home.x() + BELL // 2, rect.x())
+        # Untouched until the notice's right edge reaches it, then carried on the bottom-right corner.
+        centre = min(home.x() + BELL // 2, rect.right() + 1)
         self.bell.move(centre - BELL // 2, home.y())
 
     def _animate_toast(self, start, end, duration, curve):
