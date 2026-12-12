@@ -247,6 +247,8 @@ class EditorPageMixin:
 
         workspace = QHBoxLayout()
         workspace.setSpacing(0)
+        # The side panels float as rounded cards, clear of the window edges and the tab row.
+        workspace.setContentsMargins(8, 6, 8, 8)
 
         tools_panel = FrostedSidebar(page)
         tools_panel.setObjectName("studioGlass")
@@ -1331,7 +1333,14 @@ class EditorPageMixin:
             QListWidget::item:hover {{background:{hover};}}
             QListWidget::item:selected {{background:{hover};color:{ink};border-color:{edge};}}
         """)
-        self.slide_strip.setStyleSheet(f"QListWidget {{background:transparent;color:{muted};border:0;outline:0;}}")
+        self.slide_strip.setStyleSheet(f"""
+            QListWidget {{background:transparent;color:{muted};border:0;outline:0;}}
+            QScrollBar:vertical {{background:transparent;width:8px;margin:2px 0 2px 0;}}
+            QScrollBar::handle:vertical {{background:{edge};border-radius:4px;min-height:36px;}}
+            QScrollBar::handle:vertical:hover,QScrollBar::handle:vertical:pressed {{background:{muted};}}
+            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {{height:0;width:0;background:transparent;border:0;}}
+            QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;}}
+        """)
         self.slide_strip.itemDelegate().set_colors(ink=ink, muted=muted, hover=hover, edge=edge, accent="#9785aa")
         self.slide_strip.viewport().update()
         self._dock_ink = ink

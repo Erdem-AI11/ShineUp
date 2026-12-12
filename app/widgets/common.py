@@ -381,11 +381,15 @@ class FrostedSidebar(QFrame):
         super().__init__(studio)
 
     def paintEvent(self, event):
+        # A rounded card with a thin edge, like the navigation rail on the main screens.
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         light = getattr(self.window(), "_theme_is_light", False)
-        painter.fillRect(self.rect(), QColor("#f7f8f9" if light else "#1b1d20"))
-        painter.setPen(QColor("#daddE2" if light else "#2d3035"))
-        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 10, 10)
+        painter.fillPath(path, QColor("#f7f8f9" if light else "#191a1d"))
+        painter.setPen(QPen(QColor("#d9dce0" if light else "#303236"), 1))
+        painter.drawPath(path)
 
 
 def studio_tool(parent, key, caption, callback):
