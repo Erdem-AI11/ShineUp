@@ -1500,7 +1500,8 @@ class EditorPageMixin:
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""
-        return [("Slide master", self.open_slide_master), ("Master layout", self.edit_master_layout), ("Slide versions", self.slide_versions),
+        return [("Slide master", self.open_slide_master), ("Show settings", self.show_settings),
+                ("Master layout", self.edit_master_layout), ("Slide versions", self.slide_versions),
                 ("Compare slides", self.compare_slides), (None, None),
                 ("Find and replace", self.deck_replace), ("Inspect presentation", self.inspect_deck), (None, None),
                 ("Import presentation", self.import_presentation)]

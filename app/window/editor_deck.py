@@ -35,7 +35,7 @@ from app.widgets.panels import DesignPreview
 class EditorDeckMixin:
     @staticmethod
     def page_metadata(page):
-        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size","deck_master","no_master") if k in page}
+        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size","deck_master","no_master","deck_show","advance_after") if k in page}
 
     @staticmethod
     def snapshot_page(page):
@@ -769,7 +769,7 @@ class EditorDeckMixin:
         clone = deepcopy(self.design_pages[row])
         clone.pop("cue_id",None)
         clone.update(undo=[],redo=[],selection=-1)
-        for key in ("master_id","reference","versions","deck_master"):
+        for key in ("master_id","reference","versions","deck_master","deck_show"):
             clone.pop(key,None)
         self.design_pages.insert(row+1,clone)
         self.show_design_page(row+1)
@@ -794,6 +794,18 @@ class EditorDeckMixin:
         every_slide = QCheckBox(msg("Use this transition on every slide"))
         set_caption(every_slide, "setText", msg("Use this transition on every slide"))
         layout.addWidget(every_slide)
+        from PySide6.QtWidgets import QDoubleSpinBox
+        layout.addWidget(localized_widget(QLabel,msg("Move to the next slide")))
+        timing = QDoubleSpinBox()
+        timing.setRange(0, 3600)
+        timing.setDecimals(1)
+        timing.setSingleStep(1)
+        timing.setSuffix(" " + str(msg("s")))
+        timing.setSpecialValueText(str(msg("On click")))
+        timing.setValue(float(page.get("advance_after") or 0))
+        layout.addWidget(timing)
+        every_time = QCheckBox(msg("Use this time on every slide"))
+        layout.addWidget(every_time)
         save = self.make_button(msg("Apply"),"primary",dialog.accept)
         layout.addWidget(save,0,Qt.AlignRight)
         if dialog.exec():
@@ -802,7 +814,61 @@ class EditorDeckMixin:
             if every_slide.isChecked():
                 for other in self.design_pages:
                     other["transition"] = style
+            for other in (self.design_pages if every_time.isChecked() else [self.design_pages[self.design_index]]):
+                if timing.value() > 0:
+                    other["advance_after"] = round(timing.value(), 1)
+                else:
+                    other.pop("advance_after", None)
             self.save_recovery_copy()
+
+    def show_settings(self):
+        """How the whole presentation runs: start again at the end, or as a kiosk."""
+        from PySide6.QtWidgets import QSpinBox
+        from app.show_timing import set_options, show_options
+        self.capture_design_page()
+        options = show_options(self.design_pages)
+        dialog, layout = self.tool_dialog("Show settings")
+        loop = QCheckBox(msg("Repeat the presentation"))
+        loop.setChecked(bool(options["loop"]))
+        layout.addWidget(loop)
+        loop_note = localized_widget(QLabel, msg("After the last slide the show starts again from the first, until you press Esc."))
+        loop_note.setWordWrap(True)
+        loop_note.setObjectName("hint")
+        layout.addWidget(loop_note)
+        kiosk = QCheckBox(msg("Kiosk mode"))
+        kiosk.setChecked(bool(options["kiosk"]))
+        layout.addWidget(kiosk)
+        kiosk_note = localized_widget(QLabel, msg("For a screen nobody is standing at: slides move on by themselves and start again at the end. Clicks and keys do not turn pages; links still work. Esc ends the show."))
+        kiosk_note.setWordWrap(True)
+        kiosk_note.setObjectName("hint")
+        layout.addWidget(kiosk_note)
+        row = QHBoxLayout()
+        row.addWidget(localized_widget(QLabel, msg("Each slide stays")))
+        seconds = QSpinBox()
+        seconds.setRange(1, 3600)
+        seconds.setSuffix(" " + str(msg("s")))
+        seconds.setValue(int(options["seconds"]))
+        row.addWidget(seconds)
+        row.addStretch()
+        layout.addLayout(row)
+        seconds_note = localized_widget(QLabel, msg("Slides with their own time in Slide settings keep it."))
+        seconds_note.setWordWrap(True)
+        seconds_note.setObjectName("hint")
+        layout.addWidget(seconds_note)
+
+        def follow():
+            loop.setEnabled(not kiosk.isChecked())
+            if kiosk.isChecked():
+                loop.setChecked(True)
+            seconds.setEnabled(kiosk.isChecked())
+        kiosk.toggled.connect(lambda _: follow())
+        follow()
+        layout.addWidget(self.make_button(msg("Apply"), "primary", dialog.accept), 0, Qt.AlignRight)
+        if not dialog.exec():
+            return
+        set_options(self.design_pages, {"loop": loop.isChecked() or kiosk.isChecked(), "kiosk": kiosk.isChecked(),
+                                        "seconds": seconds.value()})
+        self.save_recovery_copy()
 
     def current_theme_id(self):
         pages = getattr(self, "design_pages", None) or []
@@ -916,10 +982,11 @@ class EditorDeckMixin:
             return
         # Start at the slide being edited (or the next one shown).
         start = next((n for n,i in enumerate(visible) if i >= self.design_index), 0)
+        from app.show_timing import show_options
         self.run_solo_show([pages[i] for i in visible], start, playlist=self.project_playlist,
-                           folder=self.active_project_path)
+                           folder=self.active_project_path, options=show_options(pages))
 
-    def run_solo_show(self, pages, start=0, screen=None, playlist=None, folder=None):
+    def run_solo_show(self, pages, start=0, screen=None, playlist=None, folder=None, options=None):
         """Full screen on one screen: tap right for the next slide, left for the previous, hold for the menu."""
         from app.widgets.solo_show import SoloShow
         from app.sharp_display import prepare_show
@@ -929,7 +996,7 @@ class EditorDeckMixin:
             self.slide_canvas.motion.sync([])
             self.slide_canvas.media_suspended = True
         screen = screen or self.screen()
-        show = SoloShow(self,pages,start,playlist,folder)
+        show = SoloShow(self,pages,start,playlist,folder,options)
         show.setScreen(screen)
         show.setGeometry(screen.geometry())
         enabled = [shortcut for shortcut in self.shortcuts if shortcut.isEnabled()]
@@ -979,8 +1046,10 @@ class EditorDeckMixin:
         if not pages:
             QMessageBox.information(self, msg("Present on this screen"), msg("This presentation has no slides to show."))
             return
-        self.run_solo_show(pages, 0, screen, playlist=self.presentation_tracks(self._project_manifest(Path(folder))),
-                           folder=Path(folder))
+        from app.show_timing import show_options
+        manifest = self._project_manifest(Path(folder))
+        self.run_solo_show(pages, 0, screen, playlist=self.presentation_tracks(manifest),
+                           folder=Path(folder), options=show_options(manifest.get("design_pages") or []))
 
     def insert_design_page(self):
         from app.limits import room_for_slides
@@ -1042,6 +1111,8 @@ class EditorDeckMixin:
         if not getattr(self, "master_editing", False):
             # Slides moved, came or went: numbers on the master's copies follow.
             from app.slide_master import apply_master
+            from app.show_timing import keep_options_first
+            keep_options_first(self.design_pages)
             changed = apply_master(self.design_pages)
             if changed:
                 icons = [None if i in changed else icon for i, icon in enumerate(icons)]

@@ -16,7 +16,12 @@ HINT_MS = 2600         # guides fade after this long without input
 
 
 class SoloShow(DesignPreview):
-    def __init__(self, editor, pages, start=0, playlist=None, folder=None):
+    def __init__(self, editor, pages, start=0, playlist=None, folder=None, options=None):
+        from app.show_timing import DEFAULTS
+        self.options = {**DEFAULTS, **(options or {})}
+        self.kiosk = bool(self.options.get("kiosk"))
+        self.loop = bool(self.options.get("loop") or self.kiosk)
+        self.advance_timer = None
         self.playlist_tracks = [t for t in (playlist or []) if t and t.get("path")]
         self.music_folder = folder     # where a saved presentation keeps its audio
         self.slide_music = None        # made on the first slide with its own music
@@ -50,6 +55,8 @@ class SoloShow(DesignPreview):
         self.flash.setEndValue(0.0)
         self.flash.valueChanged.connect(lambda _: self.update())
         self.hint_idle.start()
+        if self.kiosk:
+            self.hint_level = 0.0    # a kiosk shows the slides only, without tap guides
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.finished.connect(lambda _: self.stop_music())
 
@@ -67,6 +74,8 @@ class SoloShow(DesignPreview):
         self.hint_fade.start()
 
     def wake_hint(self):
+        if getattr(self, "kiosk", False):
+            return
         self.fade_hint(1.0)
         self.hint_idle.start()
 
@@ -76,6 +85,10 @@ class SoloShow(DesignPreview):
             # The first tap after blanking only brings the slide back.
             self.screen_mode = ""
             self.update()
+            self.schedule_advance()
+            return
+        if self.loop and step > 0 and self.index + step >= len(self.pages):
+            self.go_to(0)      # starts again from the first slide, until Esc
             return
         if self.at_end:
             if step > 0:
@@ -104,6 +117,29 @@ class SoloShow(DesignPreview):
     def set_screen_mode(self, mode):
         self.screen_mode = "" if self.screen_mode == mode else mode
         self.update()
+        self.schedule_advance()
+
+    # ----- slides that move on by themselves ---------------------------------------------------
+    def schedule_advance(self):
+        from PySide6.QtCore import QTimer
+        from app.show_timing import advance_seconds
+        if self.advance_timer is None:
+            self.advance_timer = QTimer(self)
+            self.advance_timer.setSingleShot(True)
+            self.advance_timer.timeout.connect(self.auto_advance)
+        self.advance_timer.stop()
+        if self.screen_mode or self.at_end or not self.pages:
+            return
+        seconds = advance_seconds(self.pages[self.index], self.options)
+        if seconds > 0:
+            self.advance_timer.start(round(seconds * 1000))
+
+    def auto_advance(self):
+        if self.screen_mode or self.at_end or not self.isVisible():
+            return
+        if self.index >= len(self.pages) - 1 and not self.loop:
+            return       # the last slide stays; a click ends the show as usual
+        self.go(1)
 
     # ----- painting --------------------------------------------------------------------------
     def paintEvent(self, event):
@@ -199,10 +235,14 @@ class SoloShow(DesignPreview):
             return  # the tap that closed the menu
         moved = event.position() - start
         if abs(moved.x()) >= SWIPE and abs(moved.x()) > abs(moved.y()) * 1.4:
+            if self.kiosk:
+                return
             self.turn(1 if moved.x() < 0 else -1, start)
         elif moved.manhattanLength() <= TAP_SLOP * 2:
             if self.follow_link(event.position()):
                 return
+            if self.kiosk:
+                return     # a kiosk turns its pages by itself
             self.turn(1 if event.position().x() >= self.width() / 2 else -1, event.position())
 
     def follow_link(self, point):
@@ -351,6 +391,8 @@ class SoloShow(DesignPreview):
 
     def remote_action(self, action):
         self.wake_hint()
+        if self.kiosk and action != "start":
+            return
         if action in ("next", "previous"):
             self.go(1 if action == "next" else -1)
         elif action in ("black", "white"):
@@ -361,6 +403,8 @@ class SoloShow(DesignPreview):
     def keyPressEvent(self, event):
         key = event.key()
         self.wake_hint()
+        if self.kiosk and key != Qt.Key.Key_Escape:
+            return     # only Esc ends a kiosk show
         if key in (Qt.Key.Key_Right, Qt.Key.Key_Space, Qt.Key.Key_PageDown, Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.go(1)
         elif key in (Qt.Key.Key_Left, Qt.Key.Key_PageUp, Qt.Key.Key_Up, Qt.Key.Key_Backspace):
@@ -385,6 +429,9 @@ class SoloShow(DesignPreview):
             tools.new_slide()
         super().show_page()
         self.sync_slide_music()
+        if self.advance_timer is not None or self.loop or self.kiosk or any(
+                page.get("advance_after") for page in self.pages):
+            self.schedule_advance()
 
     # ----- music ---------------------------------------------------------------------------------
     def current_slide_track(self):
