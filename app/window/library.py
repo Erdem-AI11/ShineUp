@@ -478,11 +478,35 @@ class LibraryMixin:
             QToolButton#projectOptions::menu-indicator {image:none;width:0;}
             QWidget#presentationHome[sparkleLightTheme="true"] QToolButton#projectOptions {color:#343941;border-color:#c8cbd1;}
             QLabel#homeHeading {font-size:21px;font-weight:650;}
+            QListWidget#projectGrid {background:transparent;border:0;outline:0;}
+            QListWidget#projectGrid::item,QListWidget#projectGrid::item:hover,QListWidget#projectGrid::item:selected
+                {background:transparent;border:0;}
+            QListWidget#projectGrid QScrollBar:vertical {background:transparent;width:8px;margin:2px;}
+            QListWidget#projectGrid QScrollBar::handle:vertical {background:rgba(128,128,140,90);border-radius:4px;min-height:30px;}
+            QListWidget#projectGrid QScrollBar::add-line:vertical,QListWidget#projectGrid QScrollBar::sub-line:vertical,
+            QListWidget#projectGrid QScrollBar::add-page:vertical,QListWidget#projectGrid QScrollBar::sub-page:vertical
+                {background:transparent;height:0;}
         """)
 
+        # A grid of compact cards: first slide, name, details; "⋯" or right click for the menu.
+        from app.widgets.panels import ProjectCardDelegate
         self.project_list = ProjectRows()
-        self.project_list.setObjectName("libraryRows")
-        self.project_list.setSpacing(4)
+        self.project_list.setObjectName("projectGrid")
+        grid = self.project_list
+        grid.setViewMode(QListWidget.ViewMode.IconMode)
+        grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        grid.setMovement(QListWidget.Movement.Static)
+        grid.setWrapping(True)
+        grid.setUniformItemSizes(True)
+        grid.setSpacing(0)
+        grid.setGridSize(ProjectCardDelegate.CARD)
+        grid.setMouseTracking(True)
+        grid.setFrameShape(QFrame.Shape.NoFrame)
+        grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        grid.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        grid.verticalScrollBar().setSingleStep(24)
+        self.project_delegate = ProjectCardDelegate(grid)
+        grid.setItemDelegate(self.project_delegate)
         self.project_list.setMinimumHeight(240)
         self.project_list.setSelectionMode(
             QAbstractItemView.SelectionMode.SingleSelection
@@ -535,16 +559,26 @@ class LibraryMixin:
              if p.is_dir() and (p / "project.json").is_file()),
             key=lambda p: p.name.lower(),
         )
+        from app.widgets.panels import ProjectCardDelegate
         active_name = self.active_project_path.name if self.active_project_path else None
         for folder in folders:
             manifest = self._project_manifest(folder)
             count = len(manifest.get("slides", []))
-            prefix = "●  " if folder.name == active_name else "    "
-            item = QListWidgetItem(
-                f"{prefix}{manifest.get('name', folder.name)}    ·    {msg('Slides: {0}', count)}"
-            )
+            name = str(manifest.get("name", folder.name))
+            try:
+                edited = manifest.get("edited_at") or (folder / "project.json").stat().st_mtime
+                stamp = datetime.fromtimestamp(float(edited)).strftime("%d.%m.%Y")
+            except (OSError, ValueError, TypeError, OverflowError):
+                stamp = ""
+            item = QListWidgetItem(name)
             item.setData(Qt.ItemDataRole.UserRole, str(folder))
-            item.setSizeHint(QSize(0,52))
+            item.setData(ProjectCardDelegate.META,
+                         "  ·  ".join(part for part in (str(msg("{0} slides", count)), stamp) if part))
+            item.setData(ProjectCardDelegate.THUMB, self.launch_thumbnail(folder, manifest))
+            if folder.name == active_name:
+                item.setData(ProjectCardDelegate.ACTIVE, str(msg("Open now")))
+            item.setToolTip(f"{name}\n{msg('Double-click to open')}")
+            item.setSizeHint(ProjectCardDelegate.CARD)
             self.project_list.addItem(item)
             if folder.name == active_name:
                 self.project_list.setCurrentItem(item)

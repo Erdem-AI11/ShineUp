@@ -720,6 +720,12 @@ class ProjectRows(QListWidget):
         tracked = QPersistentModelIndex(self.indexFromItem(row))
         row.setData(Qt.UserRole+10,True)
         row.setFlags(Qt.NoItemFlags)
+        if self.viewMode() == QListWidget.ViewMode.IconMode:
+            # Cards sit in a fixed grid: the card leaves after its cue, the others close up.
+            def drop():
+                if tracked.isValid(): self.takeItem(tracked.row())
+            cue.motion.finished.connect(drop)
+            return True
         collapse = QVariantAnimation(self)
         collapse.setDuration(360)
         collapse.setStartValue(row.sizeHint().height())
@@ -739,8 +745,16 @@ class ProjectRows(QListWidget):
 
     def mouseReleaseEvent(self,event):
         super().mouseReleaseEvent(event)
+        point = event.position().toPoint()
         if event.button()==Qt.RightButton:
-            self.menuRequested.emit(event.position().toPoint())
+            self.menuRequested.emit(point)
+        elif event.button()==Qt.LeftButton:
+            # The "⋯" on a card opens the same menu as a right click.
+            item = self.itemAt(point)
+            delegate = self.itemDelegate()
+            if item is not None and hasattr(delegate, "more_rect") and \
+                    delegate.more_rect(self.visualItemRect(item)).contains(QPointF(point)):
+                self.menuRequested.emit(point)
 
     def keyPressEvent(self,event):
         if event.key()==Qt.Key_Delete:
@@ -1302,3 +1316,106 @@ class TemplateCard(CreateChoiceCard):
         painter.drawText(QRectF(left, thumb.bottom() + 34, text_width, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          QFontMetrics(font).elidedText(detail, Qt.TextElideMode.ElideRight, round(text_width)))
         painter.end()
+
+
+class ProjectCardDelegate(LaunchCardDelegate):
+    """Compact presentation card for All presentations: preview, name, details; "⋯" on hover."""
+    CARD = QSize(196, 170)
+    ACTIVE = Qt.ItemDataRole.UserRole + 3
+
+    def card_rect(self, rect):
+        return QRectF(rect).adjusted(6, 6, -6, -6)
+
+    def thumb_rect(self, rect):
+        card = self.card_rect(rect)
+        width = card.width() - 16
+        return QRectF(card.left() + 8, card.top() + 8, width, width * 9 / 16)
+
+    def more_rect(self, rect):
+        thumb = self.thumb_rect(rect)
+        return QRectF(thumb.right() - 32, thumb.top() + 6, 26, 22)
+
+    def paint(self, painter, option, index):
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        card = self.card_rect(option.rect)
+        if hovered or selected:
+            # Lifted a little: a soft shadow under the card.
+            for step, alpha in ((4, 10), (2, 18)):
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(0, 0, 0, alpha))
+                painter.drawRoundedRect(card.adjusted(-step / 2, 0, step / 2, step), 12, 12)
+        edge = QColor(self.colors["accent"]) if selected else QColor(self.colors["edge"])
+        if hovered and not selected:
+            edge = QColor(self.colors["accent"])
+            edge.setAlpha(120)
+        painter.setPen(QPen(edge, 1.6 if selected else 1))
+        painter.setBrush(self.colors["hover"] if hovered or selected else self.colors["card"])
+        painter.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 11, 11)
+
+        thumb = self.thumb_rect(option.rect)
+        frame = QPainterPath()
+        frame.addRoundedRect(thumb, 7, 7)
+        painter.save()
+        painter.setClipPath(frame)
+        pixmap = index.data(self.THUMB)
+        if isinstance(pixmap, QPixmap) and not pixmap.isNull():
+            fitted = QSizeF(pixmap.size()).scaled(thumb.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            if abs(fitted.width() - thumb.width()) > 2 or abs(fitted.height() - thumb.height()) > 2:
+                painter.fillPath(frame, QColor("#101114"))
+            target = QRectF(QPointF(), fitted)
+            target.moveCenter(thumb.center())
+            painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
+        else:
+            painter.fillPath(frame, self.colors["placeholder"])
+        painter.restore()
+        line = QColor(self.colors["edge"])
+        line.setAlpha(170)
+        painter.setPen(QPen(line, 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(frame)
+
+        font = QFont(option.font)
+        if index.data(self.ACTIVE):
+            # The presentation open right now.
+            font.setPixelSize(10)
+            font.setWeight(QFont.Weight.DemiBold)
+            painter.setFont(font)
+            label = str(index.data(self.ACTIVE))
+            pill = QRectF(thumb.left() + 6, thumb.top() + 6, QFontMetrics(font).horizontalAdvance(label) + 14, 18)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(122, 90, 147, 235))
+            painter.drawRoundedRect(pill, 9, 9)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, label)
+        if hovered:
+            more = self.more_rect(option.rect)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(20, 21, 24, 200))
+            painter.drawRoundedRect(more, 7, 7)
+            painter.setBrush(QColor("#ffffff"))
+            for dx in (-5, 0, 5):
+                painter.drawEllipse(QPointF(more.center().x() + dx, more.center().y()), 1.4, 1.4)
+
+        text_left = thumb.left() + 1
+        text_width = thumb.width() - 2
+        font.setPixelSize(13)
+        font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        painter.setPen(self.colors["ink"])
+        name = QFontMetrics(font).elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "",
+                                             Qt.TextElideMode.ElideRight, round(text_width))
+        painter.drawText(QRectF(text_left, thumb.bottom() + 8, text_width, 18),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.Normal)
+        painter.setFont(font)
+        painter.setPen(self.colors["muted"])
+        meta = QFontMetrics(font).elidedText(str(index.data(self.META) or ""),
+                                             Qt.TextElideMode.ElideRight, round(text_width))
+        painter.drawText(QRectF(text_left, thumb.bottom() + 27, text_width, 15),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
+        painter.restore()

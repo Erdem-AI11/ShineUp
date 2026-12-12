@@ -242,6 +242,10 @@ class LiveMixin:
         self.launch_manage_button.setIcon(QIcon(ui_icon_pixmap("presentations", ink, 16, ratio)))
         self.launch_empty_icon.setPixmap(ui_icon_pixmap("launch", muted, 48, ratio, 1.4))
         self.live_project_list.viewport().update()
+        if hasattr(self, "project_delegate"):
+            self.project_delegate.set_colors(card=card, hover=hover, edge=edge, ink=ink, muted=muted,
+                                             accent="#7a5a93" if light else "#9785aa", placeholder=placeholder)
+            self.project_list.viewport().update()
 
     def refresh_live_project_list(self):
         self.live_project_list.clear()
