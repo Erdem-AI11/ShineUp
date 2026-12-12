@@ -2,7 +2,7 @@
 import json
 import re
 
-from PySide6.QtCore import QObject, QRectF, QSize, Qt
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -206,6 +206,8 @@ class SettingsMixin:
             light=bool(app and app.styleHints().colorScheme()==Qt.ColorScheme.Light)
         self._theme_is_light=light
         studio = getattr(self, "create_page", None)
+        # The status line's icons and text are painted in the theme's colours.
+        QTimer.singleShot(0, lambda: self.refresh_status_strip() if hasattr(self, "refresh_status_strip") else None)
         for widget in [self,*self.findChildren(QWidget)]:
             widget.setProperty("sparkleLightTheme",light)
             if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): continue

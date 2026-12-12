@@ -448,21 +448,25 @@ class TabsMixin:
             action.setVisible(current is self.create_page)
         narrow = self.width() < 940
         self.compact_menu.setVisible(narrow)
-        for button in [self.window_name, self.chrome_create, self.chrome_feedback]:
-            button.setVisible(not narrow)
+        self.window_name.setVisible(not narrow)
+        # Creating, importing and feedback live on the home screen and in the menus, not as title-bar buttons.
+        for button in (self.chrome_create, self.chrome_feedback):
+            button.hide()
         for button in self.presentation_menus:
             useful = any(action.isVisible() for action in button.menu().actions() if not action.isSeparator())
             button.menu().menuAction().setVisible(useful)
             button.setVisible(useful and not narrow)
         self.chrome_present.setVisible(current is not self.live_page and self.width() >= 640)
         for button in self.chrome_options:
-            button.setVisible(rail is not None and current is not self.create_page and not narrow)
+            button.hide()
         for button in (self.export_button, self.project_save_button):
             button.setVisible(current is self.create_page and not narrow)
         self.rail_stack.setVisible(rail is not None and self.rail_toggle.isChecked())
         # Every page, the slide editor's included, sits in the dark rounded card beside the rail.
         rounded = bool(rail is not None and not self.live_window)
         self.library_footer.setVisible(rounded)
+        if rounded:
+            self.refresh_status_strip()
         if self.library_viewport.property("libraryCorners") != rounded:
             self.library_frame.setProperty("libraryCorners", rounded)
             self.library_frame.style().unpolish(self.library_frame)

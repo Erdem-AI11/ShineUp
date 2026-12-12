@@ -308,6 +308,39 @@ class ShellMixin:
         icons = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)) / "jumplist"
         update_jump_list(recent, lambda text: str(msg(text)), icons)
 
+    def refresh_status_strip(self):
+        """Fill the status line: the open presentation, the screen shown on, the sound output."""
+        strip = getattr(self, "library_footer", None)
+        if strip is None or not hasattr(strip, "set_item"):
+            return
+        index = self.workspace_tabs.currentIndex()
+        name = self.workspace_tabs.tabText(index).strip() if index > 0 else ""
+        if not name and self.active_project_path:
+            name = str(self._project_manifest(self.active_project_path).get("name", self.active_project_path.name))
+        strip.set_item("presentation", "presentations", name or str(msg("No presentation open")))
+        from app.displays import qt_screen_name, windows_screen_info
+        screens = QApplication.screens()
+        primary = QApplication.primaryScreen()
+        screen = next((s for s in screens if s is not primary), primary)
+        if screen is not None:
+            info = windows_screen_info(screen) or []
+            outside = [friendly for friendly, internal, _ in info if friendly and not internal]
+            if outside:
+                label = outside[0]
+            elif any(internal for _, internal, _ in info):
+                label = str(msg("Built-in display"))
+            else:
+                label = qt_screen_name(screen) or str(msg("Display"))
+            size = screen.size() * screen.devicePixelRatio()
+            text = f"{label}  ·  {round(size.width())}×{round(size.height())}"
+            if len(screens) > 1:
+                text = str(msg("{0} screens", len(screens))) + "  ·  " + text
+            strip.set_item("screen", "monitor", text)
+        from app.audio_route import route
+        sound = route()
+        speakers = sound.current_name() if sound.device_id is not None else (sound.default_name() or sound.current_name())
+        strip.set_item("sound", "sound", speakers, str(msg("Sound output")) + ": " + speakers)
+
     def open_feedback(self):
         """Rate Shine Up and leave a comment; it lands with the website's feedback."""
         from app.feedback import FeedbackDialog
@@ -598,6 +631,7 @@ class ShellMixin:
             ("Toggle full screen", self.toggle_window_fullscreen, False),
         ])
         add_menu("Help", [("Help", self.open_help, False),
+                          ("Send feedback", self.open_feedback, False),
                           ("Check for updates", lambda: self.updater.check(), False),
                           ("About Shine Up", self.open_about, False)])
         # Feedback one click away, right beside Help, instead of deep in the logo menu.
@@ -742,9 +776,15 @@ class ShellMixin:
         self.library_inset.addWidget(page_scroll)
         page_scroll.installEventFilter(self)
         shell_layout.addWidget(self.library_frame, 2, 1)
-        self.library_footer = QWidget(shell)
-        self.library_footer.setFixedHeight(2)  # the same thin edge as on the right, no empty band
+        # A quiet status line along the foot: what is open, which screen, which speakers.
+        from app.widgets.home_parts import StatusStrip
+        self.library_footer = StatusStrip(shell)
         shell_layout.addWidget(self.library_footer, 3, 0, 1, 3)
+        self.workspace_tabs.currentChanged.connect(lambda _index: self.refresh_status_strip())
+        QApplication.instance().screenAdded.connect(lambda _screen: self.refresh_status_strip())
+        QApplication.instance().screenRemoved.connect(lambda _screen: self.refresh_status_strip())
+        from app.audio_route import route
+        route().changed.connect(self.refresh_status_strip)
         self.setCentralWidget(shell)
 
         self.home_page = self.build_home_page()
