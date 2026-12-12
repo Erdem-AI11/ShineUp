@@ -774,6 +774,18 @@ class LibraryGrip(QWidget):
         self.setFixedWidth(10)
         self.setCursor(Qt.SplitHCursor)
         self.setToolTip(str(msg("Resize sidebar")))
+        # Laid over the rail's right edge rather than beside its buttons: they stay centred.
+        rail.installEventFilter(self)
+        self.place()
+
+    def place(self):
+        self.setGeometry(self.rail.width() - self.width(), 0, self.width(), self.rail.height())
+        self.raise_()
+
+    def eventFilter(self, watched, event):
+        if watched is self.rail and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self.place()
+        return False
 
     def paintEvent(self, event):
         painter = QPainter(self)

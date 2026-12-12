@@ -1526,9 +1526,25 @@ def _ui_icon_path(kind):
     return path, fills
 
 
-def ui_icon_pixmap(kind, color, size=20, ratio=1.0, weight=1.7):
-    """Paint one interface icon at `size` logical pixels for a screen with this pixel ratio."""
+def crisp_icon_size(size, ratio):
+    """The logical size near `size` at which the 24-unit icon grid lands on whole screen pixels,
+    or `size` itself when no such size is close (then the icon is scaled as usual)."""
     ratio = max(1.0, float(ratio))
+    per_unit = max(1, round(size * ratio / 24))
+    fitted = 24 * per_unit / ratio
+    return fitted if 0.85 * size <= fitted <= 1.2 * size else size
+
+
+def ui_icon_pixmap(kind, color, size=20, ratio=1.0, weight=1.7, crisp=False):
+    """Paint one interface icon at `size` logical pixels for a screen with this pixel ratio.
+
+    crisp: pick a size near `size` where one grid unit is a whole number of screen pixels, with a
+    slightly lighter stroke, so lines sit on pixels instead of smearing across two."""
+    ratio = max(1.0, float(ratio))
+    if crisp:
+        fitted = crisp_icon_size(size, ratio)
+        if fitted != size:
+            size, weight = fitted, 1.5
     pixmap = QPixmap(round(size * ratio), round(size * ratio))
     pixmap.setDevicePixelRatio(ratio)
     pixmap.fill(Qt.GlobalColor.transparent)

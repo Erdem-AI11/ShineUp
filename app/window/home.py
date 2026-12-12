@@ -110,8 +110,8 @@ class HomeMixin:
         grip.setStyleSheet("background:transparent;border:none;")
         grip.resized.connect(self.drag_library_rail)
         grip.toggleRequested.connect(self.animate_library_rail)
-        shell.addWidget(grip)
-        side.setContentsMargins(5,12,1,12)
+        # The grip floats over the right edge (see LibraryGrip), so the buttons sit centred in the rail.
+        side.setContentsMargins(5,12,5,12)
         side.setSpacing(6)
         links = [
             ("Home","home",self.open_workspace_home),
@@ -132,7 +132,9 @@ class HomeMixin:
             glyph.setObjectName("railGlyph")
             glyph.setProperty("iconKind", symbol)
             glyph.setAlignment(Qt.AlignCenter)
-            glyph.setFixedWidth(40)
+            # As wide as a button in the narrow rail, so the icon is centred there and does not move
+            # when the rail opens and the caption appears beside it.
+            glyph.setFixedWidth(self.RAIL_COLLAPSED - 12)
             row.addWidget(glyph)
             caption = localized_widget(ElidedLabel, msg(label))
             caption.setObjectName("railCaption")
@@ -203,7 +205,7 @@ class HomeMixin:
         for host in rails:
             for glyph in host.findChildren(QLabel, "railGlyph"):
                 active = glyph.parentWidget().objectName() == "homeActive"
-                glyph.setPixmap(ui_icon_pixmap(glyph.property("iconKind"), accent if active else ink, 20, ratio))
+                glyph.setPixmap(ui_icon_pixmap(glyph.property("iconKind"), accent if active else ink, 20, ratio, crisp=True))
         if rail is None:
             header_ink = "#363b42" if light else "#c6cbd2"
             for button in self.findChildren(QToolButton) + self.findChildren(QPushButton):
