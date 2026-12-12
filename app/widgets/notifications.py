@@ -42,8 +42,13 @@ def see_through(widget):
 
 
 def _colors(widget):
-    from app.import_dialogs import colors_for
-    return colors_for(widget)
+    """The shell's own flat greys, so the bell, notices and notification window match the window."""
+    light = bool(getattr(widget.window() if widget else None, "_theme_is_light", False))
+    if light:
+        return dict(light=True, back="#f7f8f9", card="#ffffff", line="#d9dce0", ink="#1f2328", muted="#656b74",
+                    accent="#6f4f88", accent_hi="#7d5c99", pick="#eceef1", track="#e6e8eb")
+    return dict(light=False, back="#191a1d", card="#1f2024", line="#303236", ink="#e6e8eb", muted="#9298a1",
+                accent="#7c5fa8", accent_hi="#a58bc9", pick="#26282c", track="#2a2c30")
 
 
 def notifications_file():
@@ -327,7 +332,7 @@ class NotificationBell(QWidget):
 class _Card(QFrame):
     """A rounded card painted by hand: smooth corners, no shadow, theme colours."""
 
-    def __init__(self, parent, radius=14):
+    def __init__(self, parent, radius=4):
         super().__init__(parent)
         self.radius = radius
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
@@ -483,7 +488,7 @@ class NotificationRow(QFrame):
         rect = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
         p.setPen(QPen(QColor(self.c["line"]), 1))
         p.setBrush(QColor(self.c["pick"] if self.hover else self.c["card"]))
-        p.drawRoundedRect(rect, 11, 11)
+        p.drawRoundedRect(rect, 4, 4)
         if not self.item.get("read"):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(self.c["accent"]))
@@ -492,12 +497,13 @@ class NotificationRow(QFrame):
 
 
 class NotificationPanel(_Card):
-    """The notification window: slides in from the right with every notification."""
+    """The notification window: a flat side panel along the window's right edge, beside the pages,
+    set off by one thin line, like the side bars of desktop editors. It opens and closes at once."""
     opened = Signal(dict)
-    slid = Signal()          # moved while sliding in or out
+    slid = Signal()          # opened or closed
 
     def __init__(self, parent):
-        super().__init__(parent, 16)
+        super().__init__(parent, 0)
         self.setObjectName("notificationPanel")
         see_through(self)
         self.setAccessibleName(str(msg("Notifications")))
@@ -510,16 +516,16 @@ class NotificationPanel(_Card):
         layout.setSpacing(10)
         head = QHBoxLayout()
         title = QLabel(str(msg("Notifications")))
-        title.setStyleSheet(f"color:{c['ink']};font-size:15pt;font-weight:600;background:transparent;")
+        title.setStyleSheet(f"color:{c['ink']};font-size:11pt;font-weight:600;background:transparent;")
         head.addWidget(title)
         head.addStretch(1)
         close = QToolButton()
         close.setText("✕")
-        close.setFixedSize(30, 30)
+        close.setFixedSize(28, 26)
         close.setToolTip(str(msg("Close")))
         close.setAccessibleName(str(msg("Close")))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.setStyleSheet(f"QToolButton{{background:transparent;border:none;border-radius:15px;color:{c['muted']};"
+        close.setStyleSheet(f"QToolButton{{background:transparent;border:none;border-radius:4px;color:{c['muted']};"
                             f"font-size:10pt;}} QToolButton:hover{{background:{c['pick']};color:{c['ink']};}}")
         close.clicked.connect(self.slide_out)
         head.addWidget(close)
@@ -562,11 +568,6 @@ class NotificationPanel(_Card):
         layout.addWidget(self.scroll, 1)
         # The bottom row is the bell's: the window carries it there, fully inside.
         layout.addSpacing(BELL_INSET + BELL - 14)
-        self.motion = QVariantAnimation(self)
-        self.motion.setDuration(340)
-        self.motion.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.motion.valueChanged.connect(self._move)
-        self.motion.finished.connect(self._moved)
         self.closing = False
         store().changed.connect(self.refill)
         self.refill()
@@ -575,6 +576,7 @@ class NotificationPanel(_Card):
         while self.rows.count():
             child = self.rows.takeAt(0).widget()
             if child is not None:
+                child.hide()   # gone at once, not left on screen until it is deleted
                 child.deleteLater()
         items = store().items
         if not items:
@@ -619,55 +621,39 @@ class NotificationPanel(_Card):
         self.read_all.setEnabled(store().unread() > 0)
         self.clear_all.setEnabled(bool(items))
 
-    # ----- sliding ------------------------------------------------------------------------------
+    # ----- opening and closing -------------------------------------------------------------------
+    def paintEvent(self, event):
+        from app.widgets.common import hairline
+        c = _colors(self)
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(c["back"]))
+        p.fillRect(QRectF(0, 0, hairline(self), self.height()), QColor(c["line"]))
+        p.end()
+
     def target_rect(self):
         area = self.parentWidget().rect()
-        top = getattr(self.parentWidget(), "notification_top", lambda: 12)()
+        top = getattr(self.parentWidget(), "notification_top", lambda: 0)()
         floor = floor_of(self.parentWidget())
-        return QRect(area.width() - PANEL_WIDTH - 12, top, PANEL_WIDTH, max(200, floor - top - 12))
+        return QRect(area.width() - PANEL_WIDTH, top, PANEL_WIDTH, max(200, floor - top))
 
     def place(self):
-        rect = self.target_rect()
-        if self.motion.state() == QVariantAnimation.State.Running:
-            self.resize(rect.size())
-            return
-        self.setGeometry(rect)
+        self.setGeometry(self.target_rect())
 
     def slide_in(self):
-        rect = self.target_rect()
         self.closing = False
-        self.setGeometry(rect.translated(rect.width() + 24, 0))
+        self.place()
         self.show()
         self.raise_()
-        self._run(rect.width() + 24, 0, QEasingCurve.Type.OutCubic, 340)
         self.setFocus()
-
-    def slide_out(self):
-        if not self.isVisible() or self.closing:
-            return
-        self.closing = True
-        self._run(0, self.target_rect().width() + 24, QEasingCurve.Type.InCubic, 240)
-
-    def _run(self, start, end, curve, duration):
-        self.motion.stop()
-        offset = self.x() - self.target_rect().x()
-        self.motion.setStartValue(float(offset if self.isVisible() else start))
-        self.motion.setEndValue(float(end))
-        self.motion.setEasingCurve(curve)
-        self.motion.setDuration(duration if animations_on(self) else 1)
-        self.motion.start()
-
-    def _move(self, value):
-        rect = self.target_rect()
-        self.move(rect.x() + round(float(value)), rect.y())
         self.slid.emit()
 
-    def _moved(self):
-        if self.closing:
-            self.hide()
-            self.closing = False
-            self.slid.emit()
-            QApplication.instance().removeEventFilter(self.parentWidget().notifications)
+    def slide_out(self):
+        if not self.isVisible():
+            return
+        self.hide()
+        self.closing = False
+        self.slid.emit()
+        QApplication.instance().removeEventFilter(self.parentWidget().notifications)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
@@ -753,25 +739,11 @@ class NotificationLayer(QObject):
         """The notification window carries the bell like a notice does: on its bottom-left corner."""
         reserve = getattr(self.window, "reserve_notification_room", None)
         if reserve is not None:
-            # The pages make room as the window comes in, so it sits beside them with a clear gap.
-            room = 0
-            if self.panel.isVisible():
-                room = max(0, min(PANEL_WIDTH + 24, self.window.width() - self.panel.x() + 12))
-            reserve(room)
-        home = self.bell_home()
-        if self.panel.isVisible():
-            # The bell rises to its row while the window comes in, so it is already inside when the
-            # window's edge reaches it; from then on it rides along in the bottom-left corner.
-            target = self.panel.target_rect()
-            start = target.x() + target.width() + 24
-            pickup = home.x() - BELL_INSET
-            rise = max(0.0, min(1.0, (start - self.panel.x()) / max(1, start - pickup)))
-            rise = 1 - (1 - rise) ** 2
-            inside = target.bottom() + 1 - BELL_INSET - BELL
-            x = min(home.x(), self.panel.x() + BELL_INSET)
-            self.bell.move(x, round(home.y() + (inside - home.y()) * rise))
-        elif self.toast is None:
-            self.bell.move(home)
+            # The pages make room, so the window sits beside them, not over them.
+            reserve(PANEL_WIDTH if self.panel.isVisible() else 0)
+        if self.panel.isVisible() or self.toast is None:
+            # The bell keeps its place in the corner; with the window open that is inside it.
+            self.bell.move(self.bell_home())
 
     def set_enabled(self, enabled):
         if enabled != self.enabled:

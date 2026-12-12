@@ -31,7 +31,11 @@ class NotificationsMixin:
         return store().post(kind, title, body, action, data, key)
 
     def notification_top(self):
-        """The notification window starts below the tab strip, over the page itself."""
+        """The notification window starts where the pages' area does (below the tab strip, if any)."""
+        footer = getattr(self, "library_footer", None)
+        frame = getattr(self, "library_frame", None)
+        if footer is not None and frame is not None and footer.isVisible():
+            return frame.mapTo(self, QPoint(0, 0)).y()
         pages = getattr(self, "pages", None)
         if pages is None:
             return 12
