@@ -247,10 +247,11 @@ class EditorPageMixin:
 
         workspace = QHBoxLayout()
         workspace.setSpacing(0)
-        # The side panels float as rounded cards, clear of the window edges and the tab row.
-        workspace.setContentsMargins(8, 6, 8, 8)
+        # The side panels sit flush with the editing area's edges, each set off by one thin line.
+        workspace.setContentsMargins(0, 0, 0, 0)
 
         tools_panel = FrostedSidebar(page)
+        tools_panel.side = "right"
         tools_panel.setObjectName("studioGlass")
         tools_panel.setFixedWidth(264)
         tools_layout = QVBoxLayout(tools_panel)

@@ -399,8 +399,19 @@ class RoundedCard(QFrame):
         painter.drawPath(path)
 
 
-class FrostedSidebar(RoundedCard):
-    """The editor's side panels: the same card as the navigation rail on the main screens."""
+class FrostedSidebar(QFrame):
+    """The editor's side panels: flat, square, flush with the editing area's edges, set off from the
+    slide by one thin line on their inner side, as in desktop editors."""
+    side = "left"
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        light = getattr(self.window(), "_theme_is_light", False)
+        area = QRectF(self.rect())
+        painter.fillRect(area, QColor("#f7f8f9" if light else "#191a1d"))
+        width = hairline(self)
+        x = area.width() - width if self.side == "left" else 0
+        painter.fillRect(QRectF(x, 0, width, area.height()), QColor("#d9dce0" if light else "#303236"))
 
 
 def studio_tool(parent, key, caption, callback):

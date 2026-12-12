@@ -1,16 +1,12 @@
-"""The insert bar under the slide, drawn like the floating tool docks of design apps.
-
-A rounded surface lifted off the stage by a soft shadow, a faint light edge along its top, and the
-tools in groups with thin dividers between them. The shadow is painted inside the widget's own
-margins, so nothing behind it needs to be see-through.
-"""
+"""The insert bar under the slide: a flat, square bar with a thin edge, the tools in groups with
+thin dividers between them."""
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QFrame
 
-SHADOW = 12   # room around the surface for the shadow
-LIFT = 4      # the shadow falls a little lower than the surface
-RADIUS = 16
+SHADOW = 0    # flat: no shadow around the bar
+LIFT = 0
+RADIUS = 0
 
 
 class ToolDock(QFrame):
@@ -39,26 +35,14 @@ class ToolDock(QFrame):
         return SHADOW + 8, SHADOW - LIFT + 6, SHADOW + 8, SHADOW + LIFT + 6
 
     def paintEvent(self, _event):
+        from app.widgets.common import hairline
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        body = self.surface_rect()
-        # Soft shadow: rings growing outward and fading, a little lower than the surface.
+        body = QRectF(self.rect())
+        painter.fillRect(body, self.surface)
+        width = hairline(self)
         painter.setPen(Qt.PenStyle.NoPen)
-        for step in range(SHADOW, 0, -1):
-            share = 1 - step / (SHADOW + 1)
-            color = QColor(0, 0, 0, round(self.shadow * share * share / SHADOW * 2.2))
-            ring = QPainterPath()
-            ring.addRoundedRect(body.adjusted(-step, -step + LIFT, step, step + LIFT), RADIUS + step, RADIUS + step)
-            painter.fillPath(ring, color)
-        path = QPainterPath()
-        path.addRoundedRect(body, RADIUS, RADIUS)
-        painter.fillPath(path, self.surface)
-        # A faint light edge along the top, darkening into the border below: the surface catches light.
-        edge = QLinearGradient(body.topLeft(), body.bottomLeft())
-        edge.setColorAt(0, self.highlight)
-        edge.setColorAt(.35, self.edge)
-        edge.setColorAt(1, self.edge)
-        painter.setPen(QPen(edge, 1))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(body.adjusted(.5, .5, -.5, -.5), RADIUS, RADIUS)
+        painter.setBrush(self.edge)
+        for edge in (QRectF(0, 0, body.width(), width), QRectF(0, body.height() - width, body.width(), width),
+                     QRectF(0, 0, width, body.height()), QRectF(body.width() - width, 0, width, body.height())):
+            painter.drawRect(edge)
         painter.end()
