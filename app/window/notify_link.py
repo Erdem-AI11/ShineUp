@@ -37,6 +37,23 @@ class NotificationsMixin:
             return 12
         return max(12, pages.mapTo(self, QPoint(0, 0)).y() + 8)
 
+    def notification_floor(self):
+        """The bottom of the pages' card when the status line shows below it, else the window's bottom."""
+        footer = getattr(self, "library_footer", None)
+        frame = getattr(self, "library_frame", None)
+        if footer is None or frame is None or not footer.isVisible():
+            return self.rect().height()
+        return frame.mapTo(self, QPoint(0, frame.height())).y()
+
+    def notification_right(self):
+        """The right edge of the pages' card while the status line shows (and no room is kept beside it)."""
+        footer = getattr(self, "library_footer", None)
+        frame = getattr(self, "library_frame", None)
+        layout = getattr(self, "shell_layout", None)
+        if footer is None or frame is None or not footer.isVisible() or (layout and layout.columnMinimumWidth(2)):
+            return self.rect().width()
+        return frame.mapTo(self, QPoint(frame.width(), 0)).x()
+
     def reserve_notification_room(self, width):
         """Narrow the pages from the right, so the notification window sits beside them, not over them."""
         layout = getattr(self, "shell_layout", None)

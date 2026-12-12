@@ -623,7 +623,8 @@ class NotificationPanel(_Card):
     def target_rect(self):
         area = self.parentWidget().rect()
         top = getattr(self.parentWidget(), "notification_top", lambda: 12)()
-        return QRect(area.width() - PANEL_WIDTH - 12, top, PANEL_WIDTH, max(200, area.height() - top - 12))
+        floor = floor_of(self.parentWidget())
+        return QRect(area.width() - PANEL_WIDTH - 12, top, PANEL_WIDTH, max(200, floor - top - 12))
 
     def place(self):
         rect = self.target_rect()
@@ -681,6 +682,12 @@ def animations_on(widget):
     return bool(settings.get("animations_enabled", True)) if isinstance(settings, dict) else True
 
 
+def floor_of(window):
+    """Where the window's usable area ends: above its status line, so the bell sits inside the page card."""
+    floor = getattr(window, "notification_floor", None)
+    return floor() if floor is not None else window.rect().height()
+
+
 class NotificationLayer(QObject):
     """Places the bell, the notices and the notification window on one Shine Up window."""
     TOAST_MS = 7000
@@ -707,13 +714,17 @@ class NotificationLayer(QObject):
         self.enabled = True
         store().changed.connect(self.refresh_count)
         window.installEventFilter(self)
+        frame = getattr(window, "library_frame", None)
+        if frame is not None:
+            frame.installEventFilter(self)
         self.refresh_count()
         self.place()
 
     # ----- placing ------------------------------------------------------------------------------
     def bell_home(self):
-        area = self.window.rect()
-        return QPoint(area.width() - MARGIN - BELL, area.height() - MARGIN - BELL)
+        # The same distance from the page card's right and bottom edges, so it sits square in the corner.
+        right = getattr(self.window, "notification_right", lambda: self.window.rect().width())()
+        return QPoint(right - MARGIN - BELL, floor_of(self.window) - MARGIN - BELL)
 
     def place(self):
         visible = self.enabled
@@ -772,7 +783,8 @@ class NotificationLayer(QObject):
 
     def eventFilter(self, obj, event):
         kind = event.type()
-        if obj is self.window:
+        if obj is self.window or obj is getattr(self.window, "library_frame", None):
+            # The window, or the pages' card above the status line, changed size.
             if kind == QEvent.Type.Resize:
                 self.place()
             elif kind == QEvent.Type.ChildAdded:
@@ -835,7 +847,7 @@ class NotificationLayer(QObject):
         """Where the notice is: offset 0 in place at the bottom right, 1 just past the right edge."""
         area = self.window.rect()
         height = max(TOAST_MIN_HEIGHT, self.toast.sizeHint().height() if self.toast else 90)
-        bottom = area.height() - 12            # low enough for the bell to sit inside its corner
+        bottom = floor_of(self.window) - 12    # low enough for the bell to sit inside its corner
         right = area.width() - MARGIN
         x = right - TOAST_WIDTH
         x += round(offset * (area.width() - x + 8))

@@ -464,6 +464,7 @@ class TabsMixin:
         self.rail_stack.setVisible(rail is not None and self.rail_toggle.isChecked())
         # Every page, the slide editor's included, sits in the dark rounded card beside the rail.
         rounded = bool(rail is not None and not self.live_window)
+        # The bell keeps inside the page card; the card's resize moves it (see NotificationLayer).
         self.library_footer.setVisible(rounded)
         if rounded:
             self.refresh_status_strip()
