@@ -404,6 +404,30 @@ class RoundedCard(QFrame):
         painter.drawPath(path)
 
 
+class PanelTab(QPushButton):
+    """A side panel's page switch: plain text; the open one has a short accent bar under it, as the
+    document tabs do (drawn by hand: style sheet borders come out washed out on the light theme)."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.isChecked():
+            light = getattr(self.window(), "_theme_is_light", False)
+            painter = QPainter(self)
+            painter.fillRect(QRectF(0, self.height() - 2, self.width(), 2), QColor("#6f4f88" if light else "#a58bc9"))
+            painter.end()
+
+
+class PanelTabRow(QWidget):
+    """The row of page switches at a side panel's top, set off from the page by one thin line."""
+
+    def paintEvent(self, event):
+        light = getattr(self.window(), "_theme_is_light", False)
+        width = hairline(self)
+        painter = QPainter(self)
+        painter.fillRect(QRectF(0, self.height() - width, self.width(), width), QColor("#d9dce0" if light else "#303236"))
+        painter.end()
+
+
 class FrostedSidebar(QFrame):
     """The editor's side panels: flat, square, flush with the editing area's edges, set off from the
     slide by one thin line on their inner side, as in desktop editors."""

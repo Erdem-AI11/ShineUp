@@ -138,8 +138,8 @@ class EditorPageMixin:
 
         def action_row(button, icon_kind):
             button.setObjectName("inspectorAction")
-            button.setFixedHeight(38)
-            button.setIconSize(QSize(18,18))
+            button.setFixedHeight(32)
+            button.setIconSize(QSize(16,16))
             if icon_kind:
                 self._inspector_icons.append((button, icon_kind))
             return button
@@ -255,7 +255,7 @@ class EditorPageMixin:
         tools_panel.setObjectName("studioGlass")
         tools_panel.setFixedWidth(264)
         tools_layout = QVBoxLayout(tools_panel)
-        tools_layout.setContentsMargins(10, 12, 10, 12)
+        tools_layout.setContentsMargins(14, 6, 12, 12)
         tools_layout.setSpacing(8)
 
         # INSERT BAR: one labelled row for everything that adds content to the slide.
@@ -365,19 +365,25 @@ class EditorPageMixin:
         self.shape_effect_button.setEnabled(False)
 
         # RIGHT: INSPECTOR. "Properties" adjusts what is selected (or the slide); "Layers" lists objects.
-        tab_row = QHBoxLayout()
-        tab_row.setSpacing(4)
+        # The page switches sit at the left, side by side, like the document tabs above.
+        from app.widgets.common import PanelTab, PanelTabRow
+        tab_host = PanelTabRow(tools_panel)
+        tab_host.setObjectName("inspectorTabRow")
+        tab_row = QHBoxLayout(tab_host)
+        tab_row.setContentsMargins(0, 0, 0, 0)
+        tab_row.setSpacing(18)
         self.inspector_tabs = QButtonGroup(tools_panel)
         self.inspector_tabs.setExclusive(True)
         for number, caption in enumerate(("Properties", "Layers")):
-            tab = localized_widget(QPushButton, msg(caption))
+            tab = localized_widget(PanelTab, msg(caption))
             tab.setObjectName("inspectorTab")
             tab.setCheckable(True)
-            tab.setFixedHeight(30)
+            tab.setFixedHeight(32)
             tab.setCursor(Qt.CursorShape.PointingHandCursor)
             self.inspector_tabs.addButton(tab, number)
-            tab_row.addWidget(tab, 1)
-        tools_layout.addLayout(tab_row)
+            tab_row.addWidget(tab)
+        tab_row.addStretch(1)
+        tools_layout.addWidget(tab_host)
         self.inspector_stack = QStackedWidget(tools_panel)
         self.inspector_stack.setObjectName("inspectorStack")
         tools_layout.addWidget(self.inspector_stack, 1)
@@ -822,7 +828,7 @@ class EditorPageMixin:
         self.slide_section.setObjectName("slideSection")
         slide_layout = QVBoxLayout(self.slide_section)
         slide_layout.setContentsMargins(0, 0, 0, 0)
-        slide_layout.setSpacing(6)
+        slide_layout.setSpacing(0)
         for caption, callback, icon_kind in (("Background color", self.choose_slide_background, "background"),
                                              ("Background image", self.choose_background_image, "image"),
                                              ("Slide settings", self.slide_options, "settings"),
@@ -1328,11 +1334,12 @@ class EditorPageMixin:
             for label in sidebar.findChildren(QLabel, "panelHeading"):
                 label.setStyleSheet(f"color:{ink};background:transparent;font-weight:600;font-size:12px;")
             sidebar.update()
+        accent = "#6f4f88" if light else "#a58bc9"
         self.layer_list.setStyleSheet(f"""
-            QListWidget {{background:transparent;color:{ink};border:0;outline:0;}}
-            QListWidget::item {{padding:8px 6px;border:1px solid transparent;border-radius:4px;}}
+            QListWidget {{background:transparent;color:{ink};border:0;outline:0;font-size:12px;}}
+            QListWidget::item {{padding:5px 4px;border:0;border-left:2px solid transparent;border-radius:0;}}
             QListWidget::item:hover {{background:{hover};}}
-            QListWidget::item:selected {{background:{hover};color:{ink};border-color:{edge};}}
+            QListWidget::item:selected {{background:{hover};color:{ink};border-left:2px solid {accent};}}
         """)
         self.slide_strip.setStyleSheet(f"""
             QListWidget {{background:transparent;color:{muted};border:0;outline:0;}}
@@ -1475,17 +1482,20 @@ class EditorPageMixin:
         accent = "#7a5a93"
         for tab in self.inspector_tabs.buttons():
             tab.setStyleSheet(f"""
-                QPushButton {{background:transparent;color:{muted};border:0;border-bottom:2px solid transparent;
-                              border-radius:0;font-size:12px;font-weight:600;padding:0 4px;}}
+                QPushButton {{background:transparent;color:{muted};border:0;border-radius:0;
+                              font-size:12px;font-weight:600;padding:0 2px;}}
                 QPushButton:hover {{color:{ink};}}
-                QPushButton:checked {{color:{ink};border-bottom:2px solid {accent};}}
+                QPushButton:checked {{color:{ink};}}
             """)
+            tab.update()
+        if self.inspector_tabs.buttons():
+            self.inspector_tabs.buttons()[0].parentWidget().update()
         sheet = f"""
             QScrollArea#inspectorScroll, QWidget#qt_scrollarea_viewport, QWidget#inspectorBody, QWidget#slideSection {{background:transparent;border:0;}}
             QFrame#inspectorSection, QWidget#contextField {{background:transparent;border:0;}}
             QWidget {{color:{ink};}}
             QLabel {{background:transparent;color:{ink};border:0;}}
-            QLabel#inspectorTitle {{font-size:14px;font-weight:700;padding:2px 0 0 0;}}
+            QLabel#inspectorTitle {{color:{muted};font-size:11px;font-weight:600;padding:6px 0 0 8px;}}
             QLabel#sectionTitle {{color:{muted};font-size:11px;font-weight:600;padding:0;letter-spacing:0px;}}
             QLabel#toolbarValuePill,QLabel#fieldValue {{color:{ink};font-size:11px;font-weight:600;}}
             QLabel#inspectorHint {{color:{muted};font-size:11px;background:{field};border:1px dashed {edge};
@@ -1499,9 +1509,14 @@ class EditorPageMixin:
             QPushButton#secondary:hover,QPushButton#inspectorAction:hover {{background:{hover};border-color:{muted};}}
             QPushButton:checked,QPushButton#textEmphasisToggle:checked {{background:{accent};color:white;border-color:{accent};}}
             QPushButton:disabled,QToolButton:disabled,QComboBox:disabled,QSpinBox:disabled {{color:{muted};}}
-            QPushButton#inspectorAction,QPushButton#shapeAnimationButton {{text-align:left;padding:0 12px;font-weight:600;
-                                                                          border-radius:8px;font-size:12px;
-                                                                          min-height:36px;max-height:36px;}}
+            QPushButton#shapeAnimationButton {{text-align:left;padding:0 12px;font-weight:600;
+                                               border-radius:4px;font-size:12px;min-height:34px;max-height:34px;}}
+            /* Actions read as a plain list: no boxes, a light row on hover. */
+            QPushButton#inspectorAction {{text-align:left;padding:0 8px;font-weight:400;font-size:12px;
+                                          background:transparent;border:0;border-radius:3px;
+                                          min-height:32px;max-height:32px;}}
+            QPushButton#inspectorAction:hover {{background:{hover};border:0;}}
+            QPushButton#inspectorAction:pressed {{background:{edge};}}
             QComboBox {{min-height:30px;border-radius:8px;padding:2px 10px;}}
             QComboBox::drop-down {{background:transparent;border:0;width:22px;}}
             QComboBox::down-arrow {{image:none;border:0;width:0;height:0;}}
