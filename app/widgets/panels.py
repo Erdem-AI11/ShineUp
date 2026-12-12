@@ -876,8 +876,8 @@ class LibraryFrame(QFrame):
 
 
 class TabCloseButton(QToolButton):
-    """A tab's close button: a clean drawn cross, with a round hover spot that keeps inside the tab."""
-    SPOT = 18
+    """A tab's close button: a clean drawn cross, with a small square hover spot that keeps inside the tab."""
+    SPOT = 16
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -898,15 +898,15 @@ class TabCloseButton(QToolButton):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 34 if self.isDown() else 20) if light
                              else QColor(255, 255, 255, 40 if self.isDown() else 26))
-            painter.drawEllipse(spot)
+            painter.drawRoundedRect(spot, 2, 2)
         if hovered:
             ink = QColor("#202228" if light else "#ffffff")
         else:
             ink = QColor("#5b606a" if light else "#a3a7b0")
-        pen = QPen(ink, 1.5)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen = QPen(ink, 1.3)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
         painter.setPen(pen)
-        c, r = spot.center(), 3.6
+        c, r = spot.center(), 3.2
         painter.drawLine(QPointF(c.x() - r, c.y() - r), QPointF(c.x() + r, c.y() + r))
         painter.drawLine(QPointF(c.x() + r, c.y() - r), QPointF(c.x() - r, c.y() + r))
 
@@ -921,6 +921,7 @@ class WorkspaceTabBar(QTabBar):
         current = self.currentIndex()
         if current < 0 or self.isTabVisible(current):
             super().paintEvent(event)
+            self.paint_open_mark(current)
             return
         painter = QStylePainter(self)
         for index in range(self.count()):
@@ -929,6 +930,18 @@ class WorkspaceTabBar(QTabBar):
             option = QStyleOptionTab()
             self.initStyleOption(option, index)
             painter.drawControl(QStyle.ControlElement.CE_TabBarTab, option)
+
+    def paint_open_mark(self, index):
+        """A 2 px bar in the accent colour along the open tab's foot (style sheet borders come out
+        washed out on the light theme)."""
+        if index < 0 or not self.isTabVisible(index) or self.objectName() != "workspaceTabs":
+            return
+        light = getattr(self.window(), "_theme_is_light", False)
+        rect = self.tabRect(index)
+        painter = QPainter(self)
+        painter.fillRect(QRectF(rect.left(), rect.bottom() + 1 - 2, rect.width() - 1, 2),
+                         QColor("#6f4f88" if light else "#a58bc9"))
+        painter.end()
 
     def mouseDoubleClickEvent(self, event):
         index = self.tabAt(event.position().toPoint())

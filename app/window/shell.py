@@ -752,13 +752,15 @@ class ShellMixin:
             QWidget#documentTabStrip {background:#191a1d;border:0;}
             QWidget#documentTabStrip[sparkleLightTheme="true"] {background:#f7f8f9;}
             QTabBar#workspaceTabs {background:transparent;border:0;}
-            QTabBar#workspaceTabs::tab {background:#202227;color:#c9ccd3;border:1px solid #2e3138;border-radius:8px;margin:4px 3px;padding:3px 10px;height:24px;}
-            QTabBar#workspaceTabs::tab:hover {background:#282b31;color:#eef0f3;border-color:#3d414a;}
-            QTabBar#workspaceTabs::tab:selected {background:#33303d;color:#ffffff;border:1px solid #7a63a0;font-weight:600;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab {background:#eceef1;color:#454952;border:1px solid #dadde2;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:hover {background:#e3e5e9;color:#22252b;border-color:#cdd1d7;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:selected {background:#ffffff;color:#1d2026;border:1px solid #a691c4;}
-            QToolButton#workspaceTabClose {background:transparent;color:#a3a7b0;border:0;border-radius:5px;padding:0;font-size:15px;}
+            /* Plain square tabs: a name between thin rules; the tab bar draws a bar under the open one. */
+            QTabBar#workspaceTabs::tab {background:transparent;color:#8f949c;border:0;border-right:1px solid #2a2c30;
+                border-radius:0;margin:0;padding:0 6px 0 14px;height:32px;font-size:12px;}
+            QTabBar#workspaceTabs::tab:hover:!selected {color:#d6d9dd;background:#1e1f23;}
+            QTabBar#workspaceTabs::tab:selected {color:#eef0f2;background:transparent;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab {color:#6b7079;border-right-color:#e1e4e8;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:hover:!selected {color:#2a2e34;background:#eef0f2;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:selected {color:#1f2328;}
+            QToolButton#workspaceTabClose {background:transparent;color:#a3a7b0;border:0;border-radius:3px;padding:0;font-size:15px;}
             QToolButton#workspaceTabClose:hover {background:rgba(255,255,255,24);color:white;}
             QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose {color:#555a64;}
             QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose:hover {background:rgba(0,0,0,18);color:#202228;}
