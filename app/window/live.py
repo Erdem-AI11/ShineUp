@@ -208,11 +208,11 @@ class LiveMixin:
             return
         if light:
             ink, muted, card, hover, edge, control, placeholder = (
-                "#26282c", "#6b6f76", "#ffffff", "#f6f4f9", "#dfe0e3", "#eceef1", "#eef0f3")
+                "#1f2328", "#656b74", "#ffffff", "#eceef1", "#d9dce0", "#eceef1", "#eef0f3")
         else:
             ink, muted, card, hover, edge, control, placeholder = (
-                "#e7e8ea", "#9a9da3", "#1d1f22", "#25272b", "#303338", "#2a2c30", "#2a2c30")
-        accent = "#7a5a93"
+                "#e6e8eb", "#9298a1", "#1f2024", "#222327", "#303236", "#26282c", "#26282c")
+        accent, accent_hover = "#6f4f88", "#7d5c99"
         sheet = f"""
             QWidget#launchBody,QFrame#launchEmpty {{background:transparent;border:0;}}
             QWidget#launchBody QLabel {{background:transparent;color:{ink};}}
@@ -222,15 +222,15 @@ class LiveMixin:
             QListWidget#launchGrid {{background:transparent;border:0;outline:0;}}
             QListWidget#launchGrid::item,QListWidget#launchGrid::item:hover,QListWidget#launchGrid::item:selected
                 {{background:transparent;border:0;}}
-            QPushButton#launchPrimary {{background:{accent};color:white;border-radius:9px;padding:0 18px;font-size:13px;
-                font-weight:600;min-height:38px;max-height:38px;}}
-            QPushButton#launchPrimary:hover {{background:#8a69a4;}}
-            QPushButton#launchPrimary:disabled {{background:{control};color:{muted};}}
-            QPushButton#launchSecondary {{background:{control};color:{ink};border-radius:9px;padding:0 16px;font-size:13px;
-                font-weight:600;min-height:38px;max-height:38px;}}
-            QPushButton#launchSecondary:hover {{background:{edge};}}
+            QPushButton#launchPrimary {{background:{accent};color:white;border:1px solid {accent};border-radius:3px;
+                padding:0 16px;font-size:13px;font-weight:500;min-height:30px;max-height:30px;}}
+            QPushButton#launchPrimary:hover {{background:{accent_hover};border-color:{accent_hover};}}
+            QPushButton#launchPrimary:disabled {{background:transparent;color:{muted};border-color:{edge};}}
+            QPushButton#launchSecondary {{background:transparent;color:{ink};border:1px solid {edge};border-radius:3px;
+                padding:0 14px;font-size:13px;font-weight:500;min-height:30px;max-height:30px;}}
+            QPushButton#launchSecondary:hover {{background:{control};}}
             QScrollBar:vertical {{background:transparent;width:8px;margin:2px;}}
-            QScrollBar::handle:vertical {{background:{edge};border-radius:3px;min-height:30px;}}
+            QScrollBar::handle:vertical {{background:{edge};border-radius:0;min-height:30px;}}
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
             QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
         """
