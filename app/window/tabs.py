@@ -460,7 +460,8 @@ class TabsMixin:
         for button in (self.export_button, self.project_save_button):
             button.setVisible(current is self.create_page and not narrow)
         self.rail_stack.setVisible(rail is not None and self.rail_toggle.isChecked())
-        rounded = bool(rail is not None and current is not self.create_page and not self.live_window)
+        # Every page, the slide editor's included, sits in the dark rounded card beside the rail.
+        rounded = bool(rail is not None and not self.live_window)
         self.library_footer.setVisible(rounded)
         if self.library_viewport.property("libraryCorners") != rounded:
             self.library_frame.setProperty("libraryCorners", rounded)
@@ -472,8 +473,6 @@ class TabsMixin:
             self.library_viewport.setProperty("libraryCorners", rounded)
             self.library_viewport.refresh_corners()
         self.tab_strip.setVisible(True)
-        # Beside the rail the tabs line up with the pages' card; without it they keep off the window edge.
-        self.tab_strip.layout().setContentsMargins(0 if self.rail_stack.isVisible() else 8, 0, 8, 0)
         if self.live_window:
             for button in [self.chrome_create, self.chrome_present, self.compact_menu, self.rail_toggle,
                            *self.presentation_menus, *self.chrome_options]:
@@ -482,6 +481,8 @@ class TabsMixin:
             self.window_name.show()
             # A short live window keeps its height for the slides: the single tab adds nothing.
             self.tab_strip.setVisible(self.height() >= 600 or self.workspace_tabs.count() > 2)
+        # Beside the rail the tabs line up with the pages' card; without it they keep off the window edge.
+        self.tab_strip.layout().setContentsMargins(0 if self.rail_stack.isVisible() else 8, 0, 8, 0)
         self.fit_live_layout()
 
     def handle_page_changed(self, _index=None):

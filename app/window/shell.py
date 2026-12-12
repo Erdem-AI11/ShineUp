@@ -768,8 +768,10 @@ class ShellMixin:
         self.create_hub_page = self.build_create_hub_page()
         self.pages.addWidget(self.create_hub_page)
 
-        # The slide editor has no navigation rail; it belongs to the library screens only.
+        # The navigation rail stays beside every page, the slide editor's included (a live window has none).
         self.create_page = self.build_create_slide_page()
+        self.create_page.navigation_rail = self.library_rail(None)
+        self.rail_stack.addWidget(self.create_page.navigation_rail)
         self.pages.addWidget(self.create_page)
         if startup_progress:
             startup_progress(3)
@@ -779,6 +781,8 @@ class ShellMixin:
         central = QWidget()
         central.setObjectName("liveDesk")
         self.live_page = central
+        central.navigation_rail = self.library_rail(None)
+        self.rail_stack.addWidget(central.navigation_rail)
         self.pages.addWidget(central)
         self.pages.setCurrentWidget(self.home_page)
         self.sync_navigation_rail()
