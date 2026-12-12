@@ -243,11 +243,13 @@ class NotificationBell(QWidget):
     """The round bell button; a purple badge shows how many notifications are unread."""
     clicked = Signal()
 
-    def __init__(self, parent):
+    def __init__(self, parent, compact=False):
         super().__init__(parent)
         self.setObjectName("notificationBell")
         see_through(self)
-        self.setFixedSize(BELL, BELL)
+        # compact: a plain bell in the status line, as in desktop editors; else the round button.
+        self.compact = compact
+        self.setFixedSize(*((28, 22) if compact else (BELL, BELL)))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setToolTip(str(msg("Notifications")))
@@ -299,8 +301,33 @@ class NotificationBell(QWidget):
             return
         super().keyPressEvent(event)
 
+    def paint_compact(self, c):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.hover or self.hasFocus():
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(c["pick"]))
+            p.drawRoundedRect(QRectF(self.rect()), 4, 4)
+        center = QRectF(self.rect()).center()
+        p.save()
+        p.translate(center)
+        p.rotate(self.ring)
+        p.scale(15 / 24, 15 / 24)
+        p.translate(-12, -12)
+        bell_shape(p, QColor(c["ink"] if self.hover else c["muted"]), 2.0)
+        p.restore()
+        if self.count:
+            # Unread: a small dot on the bell's shoulder; the tooltip says how many.
+            p.setPen(QPen(QColor(c["back"]), 1.5))
+            p.setBrush(QColor(c["accent_hi"]))
+            p.drawEllipse(QPointF(center.x() + 5, center.y() - 4.5), 3.2, 3.2)
+        p.end()
+
     def paintEvent(self, event):
         c = _colors(self)
+        if self.compact:
+            self.paint_compact(c)
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         circle = QRectF(self.rect()).adjusted(1, 1, -1, -1)
@@ -353,7 +380,7 @@ class NotificationToast(_Card):
     closed = Signal()
 
     def __init__(self, parent, item):
-        super().__init__(parent, 14)
+        super().__init__(parent, 4)
         self.item = item
         self.setObjectName("notificationToast")
         see_through(self)
@@ -502,7 +529,7 @@ class NotificationPanel(_Card):
     opened = Signal(dict)
     slid = Signal()          # opened or closed
 
-    def __init__(self, parent):
+    def __init__(self, parent, bell_inside=True):
         super().__init__(parent, 0)
         self.setObjectName("notificationPanel")
         see_through(self)
@@ -567,7 +594,8 @@ class NotificationPanel(_Card):
         self.scroll.viewport().setStyleSheet("background:transparent;")
         layout.addWidget(self.scroll, 1)
         # The bottom row is the bell's: the window carries it there, fully inside.
-        layout.addSpacing(BELL_INSET + BELL - 14)
+        if bell_inside:
+            layout.addSpacing(BELL_INSET + BELL - 14)
         self.closing = False
         store().changed.connect(self.refill)
         self.refill()
@@ -682,9 +710,16 @@ class NotificationLayer(QObject):
         super().__init__(window)
         self.window = window
         self.open_item = open_item
-        self.bell = NotificationBell(window)
+        strip = getattr(window, "library_footer", None)
+        # Where the window has a status line, the bell is a plain button at its right end.
+        self.docked = strip is not None and hasattr(strip, "add_trailing")
+        if self.docked:
+            self.bell = NotificationBell(strip, compact=True)
+            strip.add_trailing(self.bell)
+        else:
+            self.bell = NotificationBell(window)
         self.bell.clicked.connect(self.toggle_panel)
-        self.panel = NotificationPanel(window)
+        self.panel = NotificationPanel(window, bell_inside=not self.docked)
         self.panel.opened.connect(self.open_from_panel)
         self.panel.slid.connect(self.follow_panel)
         self.toast = None
@@ -722,11 +757,16 @@ class NotificationLayer(QObject):
         if self.toast is not None:
             self._toast_step(self.toast_offset)
         else:
-            self.bell.move(self.bell_home())
+            self.move_bell(self.bell_home())
         if self.panel.isVisible():
             self.panel.place()
             self.follow_panel()
         self.raise_all()
+
+    def move_bell(self, point):
+        """The floating bell goes where it is told; one in the status line stays there."""
+        if not self.docked:
+            self.bell.move(point)
 
     def raise_all(self):
         if self.toast is not None:
@@ -743,7 +783,7 @@ class NotificationLayer(QObject):
             reserve(PANEL_WIDTH if self.panel.isVisible() else 0)
         if self.panel.isVisible() or self.toast is None:
             # The bell keeps its place in the corner; with the window open that is inside it.
-            self.bell.move(self.bell_home())
+            self.move_bell(self.bell_home())
 
     def set_enabled(self, enabled):
         if enabled != self.enabled:
@@ -772,7 +812,8 @@ class NotificationLayer(QObject):
             widget = obj if isinstance(obj, QWidget) else None
             if widget is not None and widget.window() is self.window:
                 point = widget.mapTo(self.window, event.position().toPoint())
-                if not self.panel.geometry().contains(point) and not self.bell.geometry().contains(point):
+                on_bell = self.bell.rect().contains(self.bell.mapFrom(self.window, point))
+                if not self.panel.geometry().contains(point) and not on_bell:
                     self.panel.slide_out()
         return False
 
@@ -841,7 +882,7 @@ class NotificationLayer(QObject):
         rise = 1 - (1 - rise) ** 2
         inside = final.bottom() + 1 - BELL_INSET - BELL
         x = min(home.x(), rect.x() + BELL_INSET)
-        self.bell.move(x, round(home.y() + (inside - home.y()) * rise))
+        self.move_bell(QPoint(x, round(home.y() + (inside - home.y()) * rise)))
 
     def _animate_toast(self, start, end, duration, curve):
         self.toast_motion.stop()
@@ -873,7 +914,7 @@ class NotificationLayer(QObject):
             self.toast = None
         self.toast_leaving = False
         self.toast_offset = 0.0
-        self.bell.move(self.bell_home())
+        self.move_bell(self.bell_home())
 
     def open_from_toast(self, item):
         self.queue.clear()

@@ -256,7 +256,7 @@ class StatusStrip(QWidget):
         self.setFixedHeight(self.HEIGHT)
         self.setStyleSheet("QWidget {background:transparent;border:0;}")
         row = QHBoxLayout(self)
-        row.setContentsMargins(14, 0, 64, 0)
+        row.setContentsMargins(14, 0, 8, 0)
         row.setSpacing(18)
         self.items = {}
         for key in ("presentation", "screen", "sound"):
@@ -273,6 +273,11 @@ class StatusStrip(QWidget):
             row.addWidget(item)
             self.items[key] = (item, icon, text)
         row.addStretch(1)
+        self.row = row
+
+    def add_trailing(self, widget):
+        """A small control at the line's right end (the notification bell)."""
+        self.row.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def set_item(self, key, icon_kind, text, tooltip=""):
         from app.graphics import ui_icon_pixmap
