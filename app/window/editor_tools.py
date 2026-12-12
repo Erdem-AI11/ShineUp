@@ -246,7 +246,8 @@ class EditorToolsMixin:
             if not pages:
                 raise ValueError(msg("No slides"))
             key = self.create_scratch_tab(dict(design_pages=pages, canvas_items=pages[0]["items"],
-                        canvas_background=pages[0]["background"], slides=[]), title=paths[0].stem)
+                        canvas_background=pages[0]["background"], slides=[]),
+                        title=self.unique_presentation_name(paths[0].stem))
             self._named_drafts.add(key)
             self.saved_signatures[key] = None
             if warnings:
