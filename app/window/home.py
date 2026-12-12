@@ -10,11 +10,8 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QPushButton,
     QScrollArea,
-    QStyle,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -35,29 +32,6 @@ from app.widgets.panels import DashboardGrid, LibraryGrip, PinBurst, RecentSlide
 
 
 class HomeMixin:
-    def toggle_rail_files(self, view):
-        if not view.isHidden():
-            view.hide()
-            return
-        self.animate_library_rail(max(214, self.rail_stack.width() - self.RAIL_GAP))
-        view.clear()
-        for folder in sorted(self.projects_dir.iterdir(), key=lambda path: path.name.casefold()):
-            if (folder / "project.json").is_file():
-                title = self._project_manifest(folder).get("name") or folder.name
-                row = QListWidgetItem(self.style().standardIcon(QStyle.SP_FileIcon), title)
-                row.setToolTip(title)
-                row.setData(Qt.UserRole, str(folder))
-                view.addItem(row)
-        if not view.count():
-            row = QListWidgetItem(str(msg("No saved presentations")))
-            row.setFlags(Qt.NoItemFlags)
-            view.addItem(row)
-        # Fit the list to its rows so a short list leaves no empty block below it.
-        view.ensurePolished()
-        rows = sum(view.sizeHintForRow(i) for i in range(view.count()))
-        view.setFixedHeight(min(190, rows + 2 * view.frameWidth() + 2))
-        view.setVisible(True)
-
     # Icons only at RAIL_COLLAPSED; captions appear from RAIL_CAPTIONS and shorten with "…" until they fit.
     RAIL_COLLAPSED, RAIL_CAPTIONS, RAIL_OPEN = 58, 100, 210
     RAIL_GAP = 8  # space between the window's left edge and the rail card
@@ -66,9 +40,6 @@ class HomeMixin:
         width = max(self.RAIL_COLLAPSED, min(int(width), 300, max(self.RAIL_COLLAPSED, self.width() // 3)))
         self.rail_stack.setFixedWidth(width + self.RAIL_GAP)
         wide = width >= self.RAIL_CAPTIONS
-        if not wide:
-            for view in self.rail_stack.findChildren(QListWidget,"railFiles"):
-                view.hide()
         for caption in self.rail_stack.findChildren(QLabel, "railCaption"):
             caption.setVisible(wide)
 
@@ -117,7 +88,6 @@ class HomeMixin:
             ("Home","home",self.open_workspace_home),
             ("All presentations","presentations",self.open_projects),
             ("Launch Slide","launch",self.open_live_control),
-            ("Files","files",None),
             ("Recycle bin","bin",self.open_bin),
             ("Settings","settings",self.open_settings),
         ]
@@ -151,30 +121,7 @@ class HomeMixin:
             button.setFixedHeight(40)
             button.setCursor(Qt.PointingHandCursor)
             side.addWidget(button)
-            if label == "Files":
-                files = QListWidget()
-                files.setObjectName("railFiles")
-                files.setFrameShape(QFrame.NoFrame)
-                files.setMaximumHeight(190)
-                files.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-                files.setTextElideMode(Qt.ElideRight)
-                files.setIconSize(QSize(16,16))
-                set_caption(files,"setAccessibleName",msg("Files"))
-                files.setStyleSheet("""
-                    QListWidget {background:transparent;border:0;outline:0;font:12px "Segoe UI";margin-left:10px;}
-                    QListWidget::item {padding:5px 6px;border-radius:5px;}
-                    QListWidget::item:hover,QListWidget::item:selected {background:rgba(128,128,140,48);}
-                """)
-                side.addWidget(files)
-                files.hide()
-                def open_file(item):
-                    path = item.data(Qt.UserRole)
-                    if path:
-                        self.open_project(Path(path))
-                files.itemActivated.connect(open_file)
-                button.clicked.connect(lambda checked=False, view=files: self.toggle_rail_files(view))
-            else:
-                button.clicked.connect(action)
+            button.clicked.connect(action)
         for light, base, edge, text, hover in (
             (False, "#191a1d", "#303236", "#e2e8ee", "#292b30"),
             (True, "#f7f8f9", "#d9dce0", "#272b30", "#e6e8eb"),
