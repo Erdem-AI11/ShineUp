@@ -13,6 +13,7 @@ class NotificationsMixin:
         store().posted.connect(self.notification_posted)
         self.refresh_notification_visibility()
         QTimer.singleShot(3500, self.announce_installed_version)
+        QTimer.singleShot(2500, lambda: store().announce_unseen() if self.notification_host() is self else None)
 
     def announce_installed_version(self):
         """The first start of a new version says so once, with a link to what changed."""
@@ -30,11 +31,32 @@ class NotificationsMixin:
         return store().post(kind, title, body, action, data, key)
 
     def notification_top(self):
-        """The notification window starts below the tab strip, over the page itself."""
+        """The notification window starts where the pages' area does (below the tab strip, if any)."""
+        footer = getattr(self, "library_footer", None)
+        frame = getattr(self, "library_frame", None)
+        if footer is not None and frame is not None and footer.isVisible():
+            return frame.mapTo(self, QPoint(0, 0)).y()
         pages = getattr(self, "pages", None)
         if pages is None:
             return 12
         return max(12, pages.mapTo(self, QPoint(0, 0)).y() + 8)
+
+    def notification_floor(self):
+        """The bottom of the pages' card when the status line shows below it, else the window's bottom."""
+        footer = getattr(self, "library_footer", None)
+        frame = getattr(self, "library_frame", None)
+        if footer is None or frame is None or not footer.isVisible():
+            return self.rect().height()
+        return frame.mapTo(self, QPoint(0, frame.height())).y()
+
+    def notification_right(self):
+        """The right edge of the pages' card while the status line shows (and no room is kept beside it)."""
+        footer = getattr(self, "library_footer", None)
+        frame = getattr(self, "library_frame", None)
+        layout = getattr(self, "shell_layout", None)
+        if footer is None or frame is None or not footer.isVisible() or (layout and layout.columnMinimumWidth(2)):
+            return self.rect().width()
+        return frame.mapTo(self, QPoint(frame.width(), 0)).x()
 
     def reserve_notification_room(self, width):
         """Narrow the pages from the right, so the notification window sits beside them, not over them."""

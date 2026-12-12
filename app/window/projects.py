@@ -162,6 +162,34 @@ class ProjectsMixin:
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 
+    def presentation_names(self):
+        """The names in use: saved presentations (not the bin) and open presentation tabs."""
+        names = set()
+        try:
+            folders = [f for f in self.projects_dir.iterdir() if f.is_dir() and not f.name.startswith(".")]
+        except OSError:
+            folders = []
+        for folder in folders:
+            if (folder / "project.json").is_file():
+                names.add(str(self._project_manifest(folder).get("name") or folder.name))
+        tabs = getattr(self, "workspace_tabs", None)
+        if tabs is not None:
+            for index in range(tabs.count()):
+                if str(tabs.tabData(index) or "").startswith("__scratch__"):
+                    names.add(tabs.tabText(index))
+        return {" ".join(name.split()).casefold() for name in names}
+
+    def unique_presentation_name(self, name):
+        """name, or name (2), (3)... when a presentation already has it, so two never look the same."""
+        name = " ".join(str(name).split()) or str(msg("Presentation {0}", 1))
+        taken = self.presentation_names()
+        if name.casefold() not in taken:
+            return name
+        number = 2
+        while f"{name} ({number})".casefold() in taken:
+            number += 1
+        return f"{name} ({number})"
+
     def _project_manifest(self, folder):
         path = folder / "project.json"
         if path.is_file():

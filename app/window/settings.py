@@ -2,7 +2,7 @@
 import json
 import re
 
-from PySide6.QtCore import QObject, QRectF, QSize, Qt
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -64,7 +64,7 @@ class SettingsMixin:
             "reopen_last_project": True, "theme_mode": "system", "language": "tr",
             "ui_scale": 100, "startup_page": "home", "animations_enabled": True,
             "shortcuts_enabled": True, "confirm_before_delete": True, "confirm_close_tab": True,
-            "default_slide_color": "#FFFFFF",
+            "default_slide_color": "#FFFFFF", "auto_full_resolution": True,
         }
         try:
             stored = json.loads(self.settings_file.read_text(encoding="utf-8"))
@@ -206,6 +206,8 @@ class SettingsMixin:
             light=bool(app and app.styleHints().colorScheme()==Qt.ColorScheme.Light)
         self._theme_is_light=light
         studio = getattr(self, "create_page", None)
+        # The status line's icons and text are painted in the theme's colours.
+        QTimer.singleShot(0, lambda: self.refresh_status_strip() if hasattr(self, "refresh_status_strip") else None)
         for widget in [self,*self.findChildren(QWidget)]:
             widget.setProperty("sparkleLightTheme",light)
             if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): continue
@@ -390,6 +392,7 @@ class SettingsMixin:
                 "shortcuts_enabled":self.shortcuts_check.isChecked(),
                 "confirm_before_delete":self.confirm_delete_check.isChecked(),
                 "confirm_close_tab":bool(self.confirm_tab_close_check.isChecked()),
+                "auto_full_resolution":bool(self.full_resolution_check.isChecked()),
             })
         self.settings.pop("default_slide_background",None)
         try:
@@ -568,6 +571,10 @@ class SettingsMixin:
         row(group, "Confirm before deleting", "Ask for confirmation before something is deleted.", self.confirm_delete_check)
         self.confirm_tab_close_check = switch("confirm_close_tab")
         row(group, "Confirm before closing a tab", "Ask before a workspace tab is closed.", self.confirm_tab_close_check)
+        self.full_resolution_check = switch("auto_full_resolution")
+        row(group, "Full resolution on the presentation screen",
+            "When a show starts, a TV or smart board below its own resolution is switched to it, and set back afterwards.",
+            self.full_resolution_check)
 
         self.build_remote_settings(section, row)
 
@@ -587,6 +594,7 @@ class SettingsMixin:
         self.shortcuts_check.toggled.connect(self.on_shortcuts_changed)
         self.confirm_delete_check.toggled.connect(self.save_settings)
         self.confirm_tab_close_check.toggled.connect(self.set_confirm_tab_close)
+        self.full_resolution_check.toggled.connect(self.save_settings)
         return page
 
     def build_remote_settings(self, section, row):

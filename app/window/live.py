@@ -26,8 +26,8 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import LIVE_TAB, brand_wordmark, localized_widget, menu_caption, msg, presentation_menu, set_caption
-from app.displays import (displays_mirrored, extend_displays, open_cast_panel, open_display_settings,
-                          screen_label, screen_name)
+from app.displays import (displays_mirrored, extend_displays, open_cast_panel, open_display_settings, qt_screen_name,
+                          screen_label, screen_name, soft_displays, windows_screen_info)
 from app.graphics import animated_shape, motion_item, transition_overlay, ui_icon_pixmap
 from app.widgets.panels import LaunchCardDelegate
 
@@ -242,6 +242,10 @@ class LiveMixin:
         self.launch_manage_button.setIcon(QIcon(ui_icon_pixmap("presentations", ink, 16, ratio)))
         self.launch_empty_icon.setPixmap(ui_icon_pixmap("launch", muted, 48, ratio, 1.4))
         self.live_project_list.viewport().update()
+        if hasattr(self, "project_delegate"):
+            self.project_delegate.set_colors(card=card, hover=hover, edge=edge, ink=ink, muted=muted,
+                                             accent="#7a5a93" if light else "#9785aa", placeholder=placeholder)
+            self.project_list.viewport().update()
 
     def refresh_live_project_list(self):
         self.live_project_list.clear()
@@ -311,6 +315,42 @@ class LiveMixin:
             combo.setAccessibleName(msg(caption))
             layout.addWidget(label)
             layout.addWidget(combo)
+        # Sound goes with the picture: a TV's HDMI speakers are picked for it, and can be changed here.
+        from app.audio_route import route
+        sound = QComboBox()
+        sound.setAccessibleName(msg("Sound output"))
+        sound_label = QLabel(msg("Sound output"))
+        sound_label.setBuddy(sound)
+        layout.addWidget(sound_label)
+        layout.addWidget(sound)
+        sound_ids = []
+        sound_touched = []
+        def fill_sound(preferred=None):
+            current = preferred if preferred is not None else (sound_ids[sound.currentIndex()] if sound_ids and sound.currentIndex() >= 0 else route().device_id)
+            sound.blockSignals(True)
+            sound.clear()
+            sound_ids[:] = [None]
+            default = route().default_name()
+            sound.addItem(str(msg("System default")) + (f" · {default}" if default else ""))
+            for ident, name in route().available():
+                sound_ids.append(ident)
+                sound.addItem(name)
+            sound.setCurrentIndex(sound_ids.index(current) if current in sound_ids else 0)
+            sound.blockSignals(False)
+        def match_sound(screen):
+            """The speakers of the TV or board on screen, if Windows lists them under its name."""
+            if screen is None:
+                return None
+            info = windows_screen_info(screen) or []
+            names = [friendly for friendly, internal, _ in info if friendly and not internal] or [qt_screen_name(screen)]
+            return next((found for found in map(route().match_screen, names) if found), None)
+        def suggest_sound(screen):
+            if sound_touched:
+                return
+            found = match_sound(screen)
+            fill_sound(found if found else route().device_id)
+        sound.activated.connect(lambda _index: sound_touched.append(True))
+        fill_sound(route().device_id)
         screens = []
         display_name = screen_label
         # With one screen, explain how to reach a TV or projector and offer the fix in one click.
@@ -330,19 +370,29 @@ class LiveMixin:
         help_layout.addWidget(help_text)
         help_actions = QHBoxLayout()
         extend_button = self.make_button(msg("Extend screens"),"primary",lambda: extend_screens())
+        # A TV or board fed below its own resolution looks blurry and squashed: offer its own resolution.
+        sharp_button = self.make_button(msg("Use full resolution"),"primary",lambda: sharpen())
+        soft_now = []
         cast_button = self.make_button(msg("Connect to a wireless display"),"secondary",open_cast_panel)
         settings_button = self.make_button(msg("Display settings"),"secondary",open_display_settings)
-        for button in (extend_button,cast_button,settings_button):
+        for button in (sharp_button,extend_button,cast_button,settings_button):
             button.setMinimumHeight(34)
             help_actions.addWidget(button)
         help_actions.addStretch()
         help_layout.addLayout(help_actions)
         def refresh_help():
+            from app.sharp_display import text_for, title_for
             mirrored = displays_mirrored()
             single = len(screens) < 2
-            help_box.setVisible(single)
+            soft_now[:] = soft_displays()
+            help_box.setVisible(single or bool(soft_now))
             extend_button.setVisible(mirrored)
-            if mirrored:
+            sharp_button.setVisible(bool(soft_now))
+            cast_button.setVisible(not soft_now)
+            if soft_now:
+                help_title.setText(title_for(soft_now[0]))
+                help_text.setText(text_for(soft_now[0]))
+            elif mirrored:
                 help_title.setText(msg("The TV or projector is mirroring this screen"))
                 help_text.setText(msg("Windows shows the same picture on both (\"Duplicate\"), so the presentation cannot open there on its own. Choose Extend screens and the TV becomes a separate presentation screen."))
             else:
@@ -352,6 +402,10 @@ class LiveMixin:
         def extend_screens():
             if not extend_displays():
                 open_display_settings()
+        def sharpen():
+            from app.sharp_display import fix
+            if soft_now and fix(dialog, soft_now[0]):
+                refresh_screens()
         def refresh_output(*_):
             previous = output.currentData()
             output.clear()
@@ -362,6 +416,14 @@ class LiveMixin:
             match = output.findData(previous) if previous is not None and previous >= 0 else -1
             # A screen that was just connected is the one people want to present on.
             output.setCurrentIndex(max(0,match))
+            refresh_sound()
+        def refresh_sound(*_):
+            # Mirrored ("Duplicate"): the TV hides inside this one screen, so look there too.
+            index = output.currentData()
+            chosen = screens[index] if index is not None and index >= 0 and index < len(screens) else None
+            if chosen is None and 0 <= (control.currentData() or 0) < len(screens):
+                chosen = screens[control.currentData() or 0]
+            suggest_sound(chosen)
         def refresh_screens(*_):
             screens[:] = QApplication.screens()
             control.blockSignals(True)
@@ -373,6 +435,7 @@ class LiveMixin:
             refresh_output()
             refresh_help()
         control.currentIndexChanged.connect(refresh_output)
+        output.currentIndexChanged.connect(refresh_sound)
         layout.addWidget(help_box)
         refresh_screens()
         app = QApplication.instance()
@@ -381,7 +444,7 @@ class LiveMixin:
         # Switching Duplicate/Extend in Windows does not always reach Qt as a screen change; look again.
         watch = QTimer(dialog)
         watch.setInterval(1500)
-        watch.timeout.connect(lambda: refresh_help() if help_box.isVisible() or displays_mirrored() else None)
+        watch.timeout.connect(lambda: refresh_help() if help_box.isVisible() or displays_mirrored() or soft_displays() else None)
         watch.start()
         self._screen_dialog = dialog
         actions = QHBoxLayout()
@@ -398,7 +461,10 @@ class LiveMixin:
         actions.addWidget(start)
         layout.addLayout(actions)
         try:
-            if dialog.exec() and dialog.property("solo"):
+            accepted = dialog.exec()
+            if accepted and sound_ids and sound.currentIndex() >= 0:
+                route().choose(sound_ids[sound.currentIndex()])
+            if accepted and dialog.property("solo"):
                 screen = screens[control.currentData()] if control.currentIndex()>=0 else self.screen()
                 QTimer.singleShot(0,lambda: self.present_on_this_screen(folder,screen))
             elif dialog.result() and control.currentIndex()>=0:
@@ -476,6 +542,10 @@ class LiveMixin:
             self.hide_menu_loading()
 
     def _launch_live_presentation(self, folder, screens=None):
+        restore_display = None
+        if screens and screens[1] is not None:
+            from app.sharp_display import prepare_show
+            restore_display = prepare_show(self)
         window = self.new_workspace_window(live=True)
         self.loading_checkpoint()
         operator = screens[0] if screens else self.screen()
@@ -499,10 +569,13 @@ class LiveMixin:
         self.loading_checkpoint()
         if window.pages.currentWidget() is not window.live_page:
             window.close()
+            if restore_display is not None:
+                restore_display()
             return None
+        # Set back when this show ends: its window leaves the live page or closes.
+        window._display_restore = restore_display
         title = window._project_manifest(folder).get("name", Path(folder).name)
         window.setWindowTitle(str(title) + " — " + str(msg("Launch Slide")) + " — Shine Up")
-        window.window_name.setIcon(QIcon(brand_wordmark().copy(345, 85, 685, 140)))
         window.workspace_tabs.setTabText(window.workspace_tabs.currentIndex(),
                                          f"{msg('Launch Slide')} · {title}")
         window.showNormal()
@@ -777,6 +850,10 @@ class LiveMixin:
         preview.setCheckable(True)
         preview.setChecked(output is None)
         preview.triggered.connect(lambda checked=False: self.set_live_output_screen(None))
+        menu.addSeparator()
+        from app.audio_route import fill_audio_menu
+        sound = menu.addMenu(msg("Sound output"))
+        fill_audio_menu(sound)
         menu.addSeparator()
         if displays_mirrored():
             menu.addAction(msg("Extend screens"), lambda: extend_displays() or open_display_settings())

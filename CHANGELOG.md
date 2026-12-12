@@ -1,5 +1,28 @@
 # Version history
 
+## 0.1.7 Beta 1
+
+### Added
+- A show switches a TV or smart board to its full resolution by itself, checks it on screen and sets it back afterwards; a screen running below its own resolution is noticed before a show, with a one-click fix.
+- Sound output can be chosen with the presentation screen; a TV's own speakers are picked for it.
+- A status line along the window's foot: the open presentation, the screen and the sound output, with the notification bell at its right end.
+- New home screen: Get started and Present columns with shortcuts, and recent presentations with a pin.
+- All presentations shows compact cards: first slide, name, slides and date, with a menu on hover.
+- A new start-up card.
+
+### Changed
+- A thin title bar; the name set in clean type and a smaller logo over the side rail.
+- The side rail stays beside the slide editor too; document tabs sit beside it, plain and square, with an accent bar under the open one.
+- Flat, square look throughout: the pages' area, the editor's side panels, the insert bar, the Properties and Layers panel, object settings, the notification window and the logo menu.
+- The notification window opens beside the pages at once, without sliding; the bell is a plain icon in the status line.
+- The logo menu is a plain drop-down under the logo.
+- About, import and message windows: plain, square, without gradients.
+- Imported presentations get a free name, (2), (3)..., when one already has it.
+- A side handle moves only that side; the star keeps its true shape; Animation sits on the insert bar.
+
+### Removed
+- Files on the side rail (it repeated All presentations) and the grip that dragged the rail wider.
+
 ## 0.1.6 Beta 1
 
 ### Added

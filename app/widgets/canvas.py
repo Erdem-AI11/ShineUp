@@ -37,6 +37,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QMessageBox, QW
 
 from app.charts import CHART_KINDS, CHART_NAMES, draw_chart
 from app.core import LINES, PENS, SHAPES, SQUARE_SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
+from app.graphics import STAR_SHAPE
 from app.graphics import (
     animated_shape,
     ink_path,
@@ -667,6 +668,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             width = height
         elif shape_name in ("moon", "lightning"):
             width = round(height * (.55 if shape_name == "moon" else .7))
+        elif shape_name == "star":
+            width = round(height * STAR_SHAPE)
         if shape_name in LINES:
             height = 100
         item = {
@@ -2444,7 +2447,11 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                     self.resize_start, self.active_handle, geometry
                 )
 
-            if item.get("shape") in ("square","circle"):
+            if item.get("shape") in ("square","circle") and self.active_handle in ("n","s","e","w"):
+                # Pulled by one side, only that side moves: the square becomes a rectangle, the circle an ellipse.
+                if abs(nw - nh) > 0.5:
+                    item["shape"] = "rectangle" if item["shape"] == "square" else "ellipse"
+            elif item.get("shape") in ("square","circle"):
                 side = nh if self.active_handle in ("n","s") else nw
                 if "n" in self.active_handle:
                     ny = self.resize_start[1] + self.resize_start[3] - side

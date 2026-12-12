@@ -117,8 +117,8 @@ class ExportMixin:
         chip, chip_hover, chip_down = (("#eceef1", "#e1e4e8", "#d5d8dd") if light
                                        else ("#26282e", "#30323a", "#393b44"))
         self.project_save_button.setStyleSheet(f"""
-            QPushButton {{background:{chip};color:{ink};border:0;border-radius:8px;padding:0 13px;
-                          font:600 13px "Segoe UI";}}
+            QPushButton {{background:{chip};color:{ink};border:0;border-radius:6px;padding:0 11px;
+                          min-height:0;font:600 12px "Segoe UI";}}
             QPushButton:hover {{background:{chip_hover};}}
             QPushButton:pressed {{background:{chip_down};}}
         """)
@@ -133,8 +133,8 @@ class ExportMixin:
             QPushButton:pressed {{background:{chip_hover};}}
         """)
         self.chrome_present.setStyleSheet("""
-            QPushButton {background:rgb(100,76,136);color:#f4f1f8;border:0;border-radius:8px;padding:0 14px 0 11px;
-                         min-height:0;font:600 13px "Segoe UI";}
+            QPushButton {background:rgb(100,76,136);color:#f4f1f8;border:0;border-radius:6px;padding:0 12px 0 10px;
+                         min-height:0;font:600 12px "Segoe UI";}
             QPushButton:hover {background:rgb(113,85,151);}
             QPushButton:pressed {background:rgb(86,65,117);}
         """)
@@ -144,21 +144,6 @@ class ExportMixin:
         if not self.save_feedback_timer.isActive():
             self.project_save_button.setIcon(studio_action_icon("save", ink))
         self.export_button.setIcon(studio_action_icon("export", ink))
-        # The wordmark is drawn white; on the light title bar it takes the text colour instead.
-        from PySide6.QtGui import QIcon
-        from app.core import brand_wordmark
-        mark = brand_wordmark().copy(345, 85, 685, 140)
-        if light:
-            tinted = QImage(mark.size(), QImage.Format.Format_ARGB32_Premultiplied)
-            tinted.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(tinted)
-            painter.drawPixmap(0, 0, mark)
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-            painter.fillRect(tinted.rect(), QColor("#2b2e34"))
-            painter.end()
-            from PySide6.QtGui import QPixmap
-            mark = QPixmap.fromImage(tinted)
-        self.window_name.setIcon(QIcon(mark))
         if hasattr(self, "style_effects_drawer"):
             self.style_effects_drawer()
 

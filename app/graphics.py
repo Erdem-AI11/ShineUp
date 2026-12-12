@@ -276,8 +276,7 @@ def _vector_path(item):
         path.cubicTo(.25, -.2, .75, 1.2, 1, 0)
         points = []
     elif kind == "star":
-        points = [(.5 + (.5 if i%2==0 else .22)*math.sin(i*math.pi/5),
-                   .5 - (.5 if i%2==0 else .22)*math.cos(i*math.pi/5)) for i in range(10)]
+        points = STAR_POINTS
     elif kind in CURVED_SHAPES:
         # Built at full size: path unions and cut-outs are only as smooth as the size they are made at.
         path = _curved_shape(kind, item)
@@ -312,6 +311,13 @@ def _vector_path(item):
     return path
 
 CURVED_SHAPES = ("heart", "cloud", "speech bubble", "moon", "ring")
+# A five-pointed star stretched to touch all four sides of its box, so the frame hugs it; in a box
+# STAR_SHAPE times as wide as tall it is a true star, neither squashed nor stretched.
+_STAR = [(.5 + (.5 if i % 2 == 0 else .22) * math.sin(i * math.pi / 5),
+          .5 - (.5 if i % 2 == 0 else .22) * math.cos(i * math.pi / 5)) for i in range(10)]
+STAR_SHAPE = (max(x for x, _ in _STAR) - min(x for x, _ in _STAR)) / (max(y for _, y in _STAR) - min(y for _, y in _STAR))
+STAR_POINTS = [((x - min(p[0] for p in _STAR)) / (max(p[0] for p in _STAR) - min(p[0] for p in _STAR)),
+                (y - min(p[1] for p in _STAR)) / (max(p[1] for p in _STAR) - min(p[1] for p in _STAR))) for x, y in _STAR]
 
 
 def _fit(points):
@@ -638,7 +644,7 @@ def workshop_icon(kind, color="#f6f5fc"):
             painter.drawLine(3,29,19,29)
     else:
         item = {"type":"line" if kind in LINES else "shape","shape":kind,
-                "x":5,"y":6,"w":22,"h":22 if kind in SQUARE_SHAPES or kind == "star" else 19}
+                "x":5,"y":6,"w":22,"h":22 if kind in SQUARE_SHAPES else 21 if kind == "star" else 19}
         painter.drawPath(vector_path(item))
     painter.end()
     return QIcon(pix)
@@ -1418,6 +1424,45 @@ def _ui_icon_path(kind):
         path.lineTo(19, 19)
         path.quadTo(21, 19, 21, 17)
         path.lineTo(21, 9)
+    elif kind == "pin":
+        # A push pin, leaning a little: round head, short collar, needle.
+        path.moveTo(9, 3.5)
+        path.lineTo(15, 3.5)
+        line((15, 3.5), (14, 9.5), (17.5, 13.5), (6.5, 13.5), (10, 9.5), (9, 3.5))
+        line((12, 13.5), (12, 20.5))
+    elif kind == "new-file":
+        path.moveTo(13.5, 3.5)
+        path.lineTo(7, 3.5)
+        path.quadTo(5, 3.5, 5, 5.5)
+        path.lineTo(5, 18.5)
+        path.quadTo(5, 20.5, 7, 20.5)
+        path.lineTo(17, 20.5)
+        path.quadTo(19, 20.5, 19, 18.5)
+        path.lineTo(19, 9)
+        path.closeSubpath()
+        line((13.5, 3.5), (13.5, 9), (19, 9))
+        line((12, 12), (12, 17.5))
+        line((9.25, 14.75), (14.75, 14.75))
+    elif kind == "template":
+        rounded(3.5, 4, 17, 16, 2.2)
+        line((3.5, 9), (20.5, 9))
+        line((10, 9), (10, 20))
+    elif kind == "monitor":
+        rounded(3, 4, 18, 12.5, 2.2)
+        line((12, 16.5), (12, 20))
+        line((8, 20.5), (16, 20.5))
+    elif kind == "sound":
+        path.moveTo(4, 9.5)
+        path.lineTo(7.5, 9.5)
+        path.lineTo(12, 5.5)
+        path.lineTo(12, 18.5)
+        path.lineTo(7.5, 14.5)
+        path.lineTo(4, 14.5)
+        path.closeSubpath()
+        path.moveTo(15.5, 9)
+        path.quadTo(17.5, 12, 15.5, 15)
+        path.moveTo(18, 6.5)
+        path.quadTo(22, 12, 18, 17.5)
     elif kind == "slide-plus":
         rounded(3, 5, 18, 13, 2.2)
         line((12, 8.5), (12, 14.5))
@@ -1520,9 +1565,25 @@ def _ui_icon_path(kind):
     return path, fills
 
 
-def ui_icon_pixmap(kind, color, size=20, ratio=1.0, weight=1.7):
-    """Paint one interface icon at `size` logical pixels for a screen with this pixel ratio."""
+def crisp_icon_size(size, ratio):
+    """The logical size near `size` at which the 24-unit icon grid lands on whole screen pixels,
+    or `size` itself when no such size is close (then the icon is scaled as usual)."""
     ratio = max(1.0, float(ratio))
+    per_unit = max(1, round(size * ratio / 24))
+    fitted = 24 * per_unit / ratio
+    return fitted if 0.85 * size <= fitted <= 1.2 * size else size
+
+
+def ui_icon_pixmap(kind, color, size=20, ratio=1.0, weight=1.7, crisp=False):
+    """Paint one interface icon at `size` logical pixels for a screen with this pixel ratio.
+
+    crisp: pick a size near `size` where one grid unit is a whole number of screen pixels, with a
+    slightly lighter stroke, so lines sit on pixels instead of smearing across two."""
+    ratio = max(1.0, float(ratio))
+    if crisp:
+        fitted = crisp_icon_size(size, ratio)
+        if fitted != size:
+            size, weight = fitted, 1.5
     pixmap = QPixmap(round(size * ratio), round(size * ratio))
     pixmap.setDevicePixelRatio(ratio)
     pixmap.fill(Qt.GlobalColor.transparent)

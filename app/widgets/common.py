@@ -31,24 +31,34 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core import BRAND_DIR, RELEASE, brand_logo, brand_scaled, brand_wordmark, msg, set_caption
+from app.core import RELEASE, brand_logo, brand_scaled, brand_wordmark, msg, set_caption
 from app.graphics import paint_flat_logo
 from app.touchpad import scroll_pixels, zoom_factor
 
 
 class StartupSplash(QWidget):
+    """The start-up card: a plain dark card with the name and a thin progress line, and a slide
+    being edited that leans out over its top right corner, larger than the card can hold."""
+    W, H = 640, 400                       # the window, room for the slide to stand out
+    CARD = QRectF(0, 72, 540, 300)        # the card itself
+    INK, MUTED, EDGE = QColor("#e6e8eb"), QColor("#8d929a"), QColor("#303236")
+    ACCENT = QColor("#a58bc9")
+
     def __init__(self, screen):
         flags = (Qt.WindowType.SplashScreen | Qt.WindowType.FramelessWindowHint
                  | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.WindowTransparentForInput)
         super().__init__(None, flags)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.cover = QPixmap(str(BRAND_DIR / "cover.jpg"))
-        self.wordmark = brand_wordmark()
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.mark = brand_wordmark().copy(8, 26, 296, 242)
+        self.marks = {}
         self.step = 0
         area = screen.availableGeometry()
-        scale = min(1, area.width() / 520, area.height() / 300)
-        self.setFixedSize(round(520 * scale), round(300 * scale))
-        self.move(area.center() - self.rect().center())
+        self.zoom = min(1, area.width() * .8 / self.W, area.height() * .8 / self.H)
+        self.setFixedSize(round(self.W * self.zoom), round(self.H * self.zoom))
+        # The card, not the whole window, sits in the middle of the screen.
+        card_centre = (self.CARD.center() * self.zoom).toPoint()
+        self.move(area.center() - card_centre)
 
     def closeEvent(self, event):
         event.ignore()
@@ -57,26 +67,126 @@ class StartupSplash(QWidget):
         self.step = step
         self.repaint()
 
+    # ----- the slide that stands out ----------------------------------------------------------
+    def paint_slide(self, p, centre, angle, front):
+        w, h = 300.0, 169.0
+        p.save()
+        p.translate(centre)
+        p.rotate(angle)
+        sheet = QRectF(-w / 2, -h / 2, w, h)
+        # A soft shadow under the sheet, falling down and to the left (light from the top right).
+        p.setPen(Qt.PenStyle.NoPen)
+        for ring in range(14, 0, -2):
+            p.setBrush(QColor(0, 0, 0, 9 if front else 6))
+            p.drawRect(sheet.translated(-4, 10).adjusted(-ring, -ring, ring, ring))
+        if not front:
+            # The slide behind: the next one in the deck, dark, only its outline and a few lines.
+            p.setBrush(QColor("#25272b"))
+            p.setPen(QPen(QColor("#3a3d42"), 1))
+            p.drawRect(sheet)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#3a3d42"))
+            p.drawRect(QRectF(sheet.left() + 22, sheet.top() + 26, 120, 9))
+            for row in range(3):
+                p.drawRect(QRectF(sheet.left() + 22, sheet.top() + 52 + row * 16, 170 - row * 34, 5))
+            p.restore()
+            return
+        p.setBrush(QColor("#f6f4ef"))
+        p.drawRect(sheet)
+        left, top = sheet.left(), sheet.top()
+        # A small tag and a title, as the deck templates have.
+        p.setBrush(QColor("#6f4f88"))
+        p.drawRect(QRectF(left + 20, top + 18, 46, 7))
+        p.setBrush(QColor("#2a2d33"))
+        p.drawRect(QRectF(left + 20, top + 33, 132, 11))
+        p.setBrush(QColor("#b9bcc2"))
+        p.drawRect(QRectF(left + 20, top + 52, 96, 5))
+        # A bar chart in the accent's shades, growing to the right.
+        base = top + 146
+        p.setPen(QPen(QColor("#c9ccd1"), 1))
+        p.drawLine(QPointF(left + 20, base), QPointF(left + 176, base))
+        p.setPen(Qt.PenStyle.NoPen)
+        heights = (26, 40, 34, 58, 72)
+        shades = ("#d9cfe9", "#c3b2dc", "#ad95cd", "#8a6bb0", "#6f4f88")
+        for i, (height, shade) in enumerate(zip(heights, shades)):
+            p.setBrush(QColor(shade))
+            p.drawRect(QRectF(left + 26 + i * 30, base - height, 20, height))
+        # A picture block on the right, chosen in the editor: dashed frame and square handles.
+        picture = QRectF(left + 196, top + 70, 84, 76)
+        p.setBrush(QColor("#d4d7dc"))
+        p.drawRect(picture)
+        p.setBrush(QColor("#eef0f2"))
+        p.drawEllipse(QPointF(picture.right() - 18, picture.top() + 16), 7, 7)
+        hill = QPainterPath(QPointF(picture.left(), picture.bottom()))
+        hill.lineTo(picture.left() + 32, picture.top() + 38)
+        hill.lineTo(picture.left() + 58, picture.bottom())
+        hill.closeSubpath()
+        p.setBrush(QColor("#bfc3c9"))
+        p.drawPath(hill)
+        frame = picture.adjusted(-4, -4, 4, 4)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor("#7c5fa8"), 1, Qt.PenStyle.DashLine))
+        p.drawRect(frame)
+        p.setPen(QPen(QColor("#7c5fa8"), 1))
+        p.setBrush(QColor("#ffffff"))
+        for x in (frame.left(), frame.center().x(), frame.right()):
+            for y in (frame.top(), frame.center().y(), frame.bottom()):
+                if x != frame.center().x() or y != frame.center().y():
+                    p.drawRect(QRectF(x - 3, y - 3, 6, 6))
+        p.restore()
+
     def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.scale(self.width() / 520, self.height() / 300)
-        painter.drawPixmap(QRect(0, 0, 520, 300), self.cover)
-        size = round(170 * self.width() / 520 * self.devicePixelRatioF())
-        if getattr(self, "_wordmark_size", None) != size:
-            self._wordmark_size = size
-            self._wordmark_small = brand_scaled(self.wordmark, 170, 55, size / 170)
-        painter.drawPixmap(QRect(29, 97, 170, 55), self._wordmark_small)
-        font = QFont("Segoe UI")
-        font.setPixelSize(12)
-        painter.setFont(font)
-        painter.setPen(QColor("#d1c3e8"))
-        painter.drawText(QPoint(104, 164), RELEASE)
-        painter.setPen(QColor("#f7f2ff"))
-        painter.drawText(QPoint(25, 269), str(msg("Preparing your workspace")))
-        painter.fillRect(QRect(25, 278, 470, 2), QColor("#554762"))
-        painter.fillRect(QRect(25, 278, round(470 * self.step / 4), 2), QColor("#c3a0ff"))
-        painter.end()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.scale(self.zoom, self.zoom)
+        card = self.CARD
+        # The card: flat, square, one thin edge.
+        p.fillRect(card, QColor("#191a1d"))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        p.setPen(QPen(self.EDGE, 1))
+        p.drawRect(card.adjusted(0, 0, -1, -1))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # The slides: the next one behind, the open one in front, both leaning out past the corner.
+        self.paint_slide(p, QPointF(452, 168), -9, False)
+        self.paint_slide(p, QPointF(478, 140), -4, True)
+        # Name and version, top left.
+        ratio = self.devicePixelRatioF() * self.zoom
+        if ratio not in self.marks:
+            self.marks[ratio] = brand_scaled(self.mark, 30, 30, ratio)
+        mark = self.marks[ratio]
+        mw, mh = mark.width() / mark.devicePixelRatio(), mark.height() / mark.devicePixelRatio()
+        p.drawPixmap(QRectF(card.left() + 32, card.top() + 34 + (30 - mh) / 2, mw, mh), mark, QRectF(mark.rect()))
+        title = QFont("Segoe UI")
+        title.setPixelSize(24)
+        title.setWeight(QFont.Weight.DemiBold)
+        p.setFont(title)
+        p.setPen(self.INK)
+        p.drawText(QRectF(card.left() + 72, card.top() + 30, 220, 38), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   "Shine Up")
+        small = QFont("Segoe UI")
+        small.setPixelSize(12)
+        p.setFont(small)
+        p.setPen(self.MUTED)
+        p.drawText(QRectF(card.left() + 32, card.top() + 78, 220, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   str(msg("Presentation software for Windows")))
+        from app.about import release_label
+        p.drawText(QRectF(card.left() + 32, card.top() + 96, 220, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   str(msg("Version {0}", release_label(RELEASE))))
+        # What is happening, and a thin line along the card's foot that fills as start-up goes on.
+        p.setPen(self.INK)
+        p.drawText(QRectF(card.left() + 32, card.bottom() - 50, 300, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   str(msg("Preparing your workspace")))
+        p.setPen(self.MUTED)
+        tiny = QFont("Segoe UI")
+        tiny.setPixelSize(10)
+        p.setFont(tiny)
+        p.drawText(QRectF(card.left() + 32, card.bottom() - 30, 300, 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   "© 2026 Erdem Corporation")
+        track = QRectF(card.left() + 1, card.bottom() - 3, card.width() - 2, 2)
+        p.fillRect(track, QColor("#2a2c30"))
+        p.fillRect(QRectF(track.left(), track.top(), track.width() * max(0, min(4, self.step)) / 4, 2), self.ACCENT)
+        p.end()
 
 class SphereLogo(QLabel):
     def __init__(self, diameter=36, parent=None):
@@ -343,12 +453,15 @@ class GlassCommands(QFrame):
 
 
 class LogoButton(QToolButton):
+    MARK = 21  # the mark's longer side, px
+
     def __init__(self):
         super().__init__()
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAutoFillBackground(False)
         self.progress = 0.0
-        self.symbol = brand_wordmark().copy(0, 0, 310, 300)
+        # Cropped to the mark's own edges, so it sits truly centred in the button.
+        self.symbol = brand_wordmark().copy(8, 26, 296, 242)
         self.marks = {}   # pixel ratio -> the mark shrunk for it
         self.setFixedSize(42, 48)
         self.setCheckable(True)
@@ -361,8 +474,10 @@ class LogoButton(QToolButton):
         painter.rotate(360 * self.progress)
         ratio = self.devicePixelRatioF()
         if ratio not in self.marks:
-            self.marks[ratio] = brand_scaled(self.symbol, 32, 32, ratio)
-        painter.drawPixmap(QRect(-16, -16, 32, 32), self.marks[ratio])
+            self.marks[ratio] = brand_scaled(self.symbol, self.MARK, self.MARK, ratio)
+        mark = self.marks[ratio]
+        width, height = mark.width() / mark.devicePixelRatio(), mark.height() / mark.devicePixelRatio()
+        painter.drawPixmap(QRectF(-width / 2, -height / 2, width, height), mark, QRectF(mark.rect()))
 
 
 class StudioBackdrop(QWidget):
@@ -376,16 +491,66 @@ class StudioBackdrop(QWidget):
         self.paint_field(painter, QPoint())
 
 
+def hairline(widget):
+    """A pen width of one whole screen pixel, so a thin edge stays sharp at 125 % or 150 % scaling."""
+    ratio = widget.devicePixelRatioF() or 1.0
+    return max(1, round(ratio)) / ratio
+
+
+class RoundedCard(QFrame):
+    """A rounded card with a thin edge, painted smoothly (style sheet corners come out jagged)."""
+    RADIUS = 10
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        light = getattr(self.window(), "_theme_is_light", False)
+        width = hairline(self)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()).adjusted(width / 2, width / 2, -width / 2, -width / 2),
+                            self.RADIUS, self.RADIUS)
+        painter.fillPath(path, QColor("#f7f8f9" if light else "#191a1d"))
+        painter.setPen(QPen(QColor("#d9dce0" if light else "#303236"), width))
+        painter.drawPath(path)
+
+
+class PanelTab(QPushButton):
+    """A side panel's page switch: plain text; the open one has a short accent bar under it, as the
+    document tabs do (drawn by hand: style sheet borders come out washed out on the light theme)."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.isChecked():
+            light = getattr(self.window(), "_theme_is_light", False)
+            painter = QPainter(self)
+            painter.fillRect(QRectF(0, self.height() - 2, self.width(), 2), QColor("#6f4f88" if light else "#a58bc9"))
+            painter.end()
+
+
+class PanelTabRow(QWidget):
+    """The row of page switches at a side panel's top, set off from the page by one thin line."""
+
+    def paintEvent(self, event):
+        light = getattr(self.window(), "_theme_is_light", False)
+        width = hairline(self)
+        painter = QPainter(self)
+        painter.fillRect(QRectF(0, self.height() - width, self.width(), width), QColor("#d9dce0" if light else "#303236"))
+        painter.end()
+
+
 class FrostedSidebar(QFrame):
-    def __init__(self, studio):
-        super().__init__(studio)
+    """The editor's side panels: flat, square, flush with the editing area's edges, set off from the
+    slide by one thin line on their inner side, as in desktop editors."""
+    side = "left"
 
     def paintEvent(self, event):
         painter = QPainter(self)
         light = getattr(self.window(), "_theme_is_light", False)
-        painter.fillRect(self.rect(), QColor("#f7f8f9" if light else "#1b1d20"))
-        painter.setPen(QColor("#daddE2" if light else "#2d3035"))
-        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        area = QRectF(self.rect())
+        painter.fillRect(area, QColor("#f7f8f9" if light else "#191a1d"))
+        width = hairline(self)
+        x = area.width() - width if self.side == "left" else 0
+        painter.fillRect(QRectF(x, 0, width, area.height()), QColor("#d9dce0" if light else "#303236"))
 
 
 def studio_tool(parent, key, caption, callback):

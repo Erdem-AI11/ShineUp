@@ -448,29 +448,37 @@ class TabsMixin:
             action.setVisible(current is self.create_page)
         narrow = self.width() < 940
         self.compact_menu.setVisible(narrow)
-        for button in [self.window_name, self.chrome_create, self.chrome_feedback]:
-            button.setVisible(not narrow)
+        self.window_name.setVisible(not narrow)
+        # Creating, importing and feedback live on the home screen and in the menus, not as title-bar buttons.
+        for button in (self.chrome_create, self.chrome_feedback):
+            button.hide()
         for button in self.presentation_menus:
             useful = any(action.isVisible() for action in button.menu().actions() if not action.isSeparator())
             button.menu().menuAction().setVisible(useful)
             button.setVisible(useful and not narrow)
         self.chrome_present.setVisible(current is not self.live_page and self.width() >= 640)
         for button in self.chrome_options:
-            button.setVisible(rail is not None and current is not self.create_page and not narrow)
+            button.hide()
         for button in (self.export_button, self.project_save_button):
             button.setVisible(current is self.create_page and not narrow)
         self.rail_stack.setVisible(rail is not None and self.rail_toggle.isChecked())
-        rounded = bool(rail is not None and current is not self.create_page and not self.live_window)
+        # Every page, the slide editor's included, sits in the dark rounded card beside the rail.
+        rounded = bool(rail is not None and not self.live_window)
+        # The bell keeps inside the page card; the card's resize moves it (see NotificationLayer).
         self.library_footer.setVisible(rounded)
+        if rounded:
+            self.refresh_status_strip()
         if self.library_viewport.property("libraryCorners") != rounded:
             self.library_frame.setProperty("libraryCorners", rounded)
             self.library_frame.style().unpolish(self.library_frame)
             self.library_frame.style().polish(self.library_frame)
+            # Room for the outline's thin top, left and bottom lines; the area runs to the right edge.
             inset = int(rounded)
-            self.library_inset.setContentsMargins(inset, inset, inset, inset)
-            self.library_frame.parentWidget().layout().setHorizontalSpacing(5 if rounded else 0)
+            self.library_inset.setContentsMargins(inset, inset, 0, inset)
+            self.library_frame.parentWidget().layout().setHorizontalSpacing(0)
             self.library_viewport.setProperty("libraryCorners", rounded)
             self.library_viewport.refresh_corners()
+            self.library_frame.outline.update()
         self.tab_strip.setVisible(True)
         if self.live_window:
             for button in [self.chrome_create, self.chrome_present, self.compact_menu, self.rail_toggle,
@@ -480,6 +488,8 @@ class TabsMixin:
             self.window_name.show()
             # A short live window keeps its height for the slides: the single tab adds nothing.
             self.tab_strip.setVisible(self.height() >= 600 or self.workspace_tabs.count() > 2)
+        # Beside the rail the tabs line up with the pages' card; without it they keep off the window edge.
+        self.tab_strip.layout().setContentsMargins(0 if self.rail_stack.isVisible() else 8, 0, 8, 0)
         self.fit_live_layout()
 
     def handle_page_changed(self, _index=None):
@@ -491,6 +501,8 @@ class TabsMixin:
         else:
             self.refresh_music_badge()
         if page is not self.live_page:
+            from app.sharp_display import restore_display
+            restore_display(self)
             self.end_live_session()
             self.live_motion_key = None
             self.live_renderer.shape_animation.stop()

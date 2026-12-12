@@ -6,7 +6,7 @@ is the loading card with the file, a progress bar and Cancel. Both follow the li
 import time
 
 from PySide6.QtCore import QPointF, QRectF, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 
@@ -15,11 +15,12 @@ from app.core import msg
 
 def colors_for(parent):
     light = bool(getattr(parent.window() if parent else None, "_theme_is_light", False))
+    # The shell's own flat greys, with the one muted violet it uses for what is chosen or primary.
     if light:
-        return dict(light=True, back="#FFFFFF", card="#F6F4FB", line="#E3DEEE", ink="#1F1A29", muted="#6B6380",
-                    accent="#7357D9", accent_hi="#8467EC", pick="#EFE9FF", track="#ECE8F4")
-    return dict(light=False, back="#17131F", card="#1F1A2A", line="#302841", ink="#F2EFF8", muted="#A49CB4",
-                accent="#7357D9", accent_hi="#8467EC", pick="#2A2142", track="#2A2436")
+        return dict(light=True, back="#f7f8f9", card="#ffffff", line="#d9dce0", ink="#1f2328", muted="#656b74",
+                    accent="#6f4f88", accent_hi="#7d5c99", pick="#eceef1", track="#e6e8eb")
+    return dict(light=False, back="#191a1d", card="#1f2024", line="#303236", ink="#e6e8eb", muted="#9298a1",
+                accent="#6b5290", accent_hi="#7c5fa8", pick="#26282c", track="#2a2c30")
 
 
 def file_kind(path):
@@ -78,7 +79,7 @@ class FileBadge(QWidget):
 
 
 class ProgressBar(QWidget):
-    """A rounded progress bar; with no total it shows a sweeping highlight instead."""
+    """A thin, square progress bar; with no total it shows a sweeping highlight instead."""
 
     def __init__(self, colors, parent=None):
         super().__init__(parent)
@@ -86,7 +87,7 @@ class ProgressBar(QWidget):
         self.value, self.total = 0, 0
         self.shown = 0.0
         self.phase = 0.0
-        self.setFixedHeight(8)
+        self.setFixedHeight(4)
         self.timer = QTimer(self, interval=16, timeout=self.tick)
         self.timer.start()
 
@@ -104,7 +105,7 @@ class ProgressBar(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect())
-        radius = r.height() / 2
+        radius = 0
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(self.colors["track"]))
         p.drawRoundedRect(r, radius, radius)
@@ -114,15 +115,12 @@ class ProgressBar(QWidget):
             width = r.width() * .32
             fill = QRectF(r.x() - width + (r.width() + width) * (self.phase / 1.6), r.y(), width, r.height())
             p.setClipRect(r)
-        g = QLinearGradient(fill.topLeft(), fill.topRight())
-        g.setColorAt(0, QColor("#7C5CFF"))
-        g.setColorAt(1, QColor("#B79CFF"))
-        p.setBrush(g)
-        p.drawRoundedRect(fill, radius, radius)
+        p.setBrush(QColor(self.colors["accent_hi"]))
+        p.drawRect(fill)
 
 
 class _Card(QDialog):
-    """A frameless rounded card, centred on its window."""
+    """A frameless card with square corners and a thin edge, centred on its window."""
 
     def __init__(self, parent, width):
         super().__init__(parent)
@@ -135,15 +133,15 @@ class _Card(QDialog):
         c = self.colors
         self.setStyleSheet(f"""
             QLabel {{ color: {c['ink']}; background: transparent; }}
-            QLabel#cardTitle {{ font-size: 15pt; font-weight: 600; }}
-            QLabel#cardMuted {{ color: {c['muted']}; font-size: 10pt; }}
-            QLabel#cardFile {{ font-size: 10.5pt; font-weight: 600; }}
-            QPushButton#cardPrimary {{ background: {c['accent']}; color: white; border: none; border-radius: 9px;
-                padding: 9px 24px; font-weight: 600; font-size: 10pt; }}
-            QPushButton#cardPrimary:hover {{ background: {c['accent_hi']}; }}
+            QLabel#cardTitle {{ font-size: 13pt; font-weight: 600; }}
+            QLabel#cardMuted {{ color: {c['muted']}; font-size: 9.5pt; }}
+            QLabel#cardFile {{ font-size: 10pt; font-weight: 600; }}
+            QPushButton#cardPrimary {{ background: {c['accent']}; color: white; border: 1px solid {c['accent']};
+                border-radius: 3px; padding: 0 18px; min-height: 28px; max-height: 28px; font-weight: 600; font-size: 9.5pt; }}
+            QPushButton#cardPrimary:hover {{ background: {c['accent_hi']}; border-color: {c['accent_hi']}; }}
             QPushButton#cardSecondary {{ background: transparent; color: {c['ink']}; border: 1px solid {c['line']};
-                border-radius: 9px; padding: 9px 20px; font-size: 10pt; }}
-            QPushButton#cardSecondary:hover {{ border-color: #9B87FF; }}
+                border-radius: 3px; padding: 0 16px; min-height: 28px; max-height: 28px; font-weight: 400; font-size: 9.5pt; }}
+            QPushButton#cardSecondary:hover {{ background: {c['pick']}; border-color: {c['muted']}; }}
         """)
 
     def body_layout(self, margins=(28, 26, 28, 22)):
@@ -175,7 +173,7 @@ class _Card(QDialog):
         card = QRectF(self.rect()).adjusted(s, s, -s, -s)
         p.setBrush(QColor(self.colors["back"]))
         p.setPen(QPen(QColor(self.colors["line"]), 1))
-        p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 14, 14)
+        p.drawRect(card.adjusted(.5, .5, -.5, -.5))
 
 
 class ModeCard(QWidget):
@@ -233,16 +231,16 @@ class ModeCard(QWidget):
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         hot = self.underMouse() or self.hasFocus()
         p.setBrush(QColor(c["pick"] if self.selected else c["card"]))
-        p.setPen(QPen(QColor("#8B5CF6" if self.selected else "#5A4C78" if hot else c["line"]), 2 if self.selected else 1))
-        p.drawRoundedRect(r, 12, 12)
+        p.setPen(QPen(QColor(c["accent_hi"] if self.selected else c["muted"] if hot else c["line"]), 2 if self.selected else 1))
+        p.drawRoundedRect(r, 3, 3)
         # A small slide showing what the pages become.
         slide = QRectF(16, 16, r.width() - 30, 82)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#FFFFFF" if c["light"] else "#2B2438"))
-        p.drawRoundedRect(slide, 7, 7)
-        ink = QColor("#C9BEEA" if not c["light"] else "#B9AEDB")
+        p.setBrush(QColor("#FFFFFF" if c["light"] else "#2a2c30"))
+        p.drawRoundedRect(slide, 2, 2)
+        ink = QColor("#5a5e66" if not c["light"] else "#c4c8ce")
         if self.kind == "layers":
-            dash = QPen(QColor("#8B5CF6"), 1.2, Qt.PenStyle.DashLine)
+            dash = QPen(QColor(c["accent_hi"]), 1, Qt.PenStyle.DashLine)
             boxes = (QRectF(slide.x() + 12, slide.y() + 12, slide.width() * .55, 14),
                      QRectF(slide.x() + 12, slide.y() + 34, slide.width() * .42, 34),
                      QRectF(slide.x() + slide.width() * .6, slide.y() + 30, slide.width() * .3, 40))
@@ -250,23 +248,21 @@ class ModeCard(QWidget):
             p.drawRoundedRect(boxes[0].adjusted(3, 3, -3, -3), 3, 3)
             for i in range(3):
                 p.drawRoundedRect(QRectF(boxes[1].x() + 3, boxes[1].y() + 4 + i * 10, boxes[1].width() * (.9 - i * .2), 5), 2, 2)
-            p.setBrush(QColor("#A78BFA"))
-            p.drawRoundedRect(boxes[2].adjusted(3, 3, -3, -3), 4, 4)
+            p.setBrush(QColor(c["accent"]))
+            p.drawRect(boxes[2].adjusted(3, 3, -3, -3))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(dash)
             for box in boxes:
                 p.drawRoundedRect(box, 3, 3)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#8B5CF6"))
+            p.setBrush(QColor(c["accent_hi"]))
             for corner in (boxes[2].topLeft(), boxes[2].topRight(), boxes[2].bottomLeft(), boxes[2].bottomRight()):
                 p.drawRect(QRectF(corner.x() - 2.5, corner.y() - 2.5, 5, 5))
         else:
             picture = slide.adjusted(10, 10, -10, -10)
-            g = QLinearGradient(picture.topLeft(), picture.bottomRight())
-            g.setColorAt(0, QColor("#6D4AE0"))
-            g.setColorAt(1, QColor("#E879A6"))
-            p.setBrush(g)
-            p.drawRoundedRect(picture, 5, 5)
+            # A flat stand-in for a photo: a grey frame, a sun and a hill.
+            p.setBrush(QColor("#3a3d42" if not c["light"] else "#c4c8ce"))
+            p.drawRect(picture)
             p.setBrush(QColor(255, 255, 255, 200))
             p.drawEllipse(QPointF(picture.x() + picture.width() * .78, picture.y() + 16), 7, 7)
             hill = QPainterPath()
@@ -284,14 +280,14 @@ class ModeCard(QWidget):
             width = p.fontMetrics().horizontalAdvance(self.badge) + 18
             pill = QRectF(slide.right() - 8 - width, slide.y() + 8, width, 20)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#8B5CF6"))
-            p.drawRoundedRect(pill, 10, 10)
+            p.setBrush(QColor(c["accent"]))
+            p.drawRoundedRect(pill, 3, 3)
             p.setPen(QColor("white"))
             p.drawText(pill, Qt.AlignmentFlag.AlignCenter, self.badge)
         # Selection mark.
         mark = QRectF(r.right() - 32, 113, 20, 20)   # beside the title
-        p.setPen(QPen(QColor("#8B5CF6" if self.selected else c["line"]), 1.6))
-        p.setBrush(QColor("#8B5CF6") if self.selected else Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(c["accent_hi"] if self.selected else c["line"]), 1.6))
+        p.setBrush(QColor(c["accent_hi"]) if self.selected else Qt.BrushStyle.NoBrush)
         p.drawEllipse(mark)
         if self.selected:
             p.setPen(QPen(QColor("white"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))

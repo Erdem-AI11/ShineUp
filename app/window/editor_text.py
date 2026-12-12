@@ -22,7 +22,7 @@ class EditorTextMixin:
         """Insert bar: labelled buttons when there is room, icons only on narrow windows."""
         if not hasattr(self, "insert_buttons"):
             return
-        labelled = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        labelled = Qt.ToolButtonStyle.ToolButtonTextUnderIcon
         first = next(iter(self.insert_buttons.values()))
         if first.toolButtonStyle() == labelled:
             self._insert_bar_width = self.bottom_dock.sizeHint().width()
@@ -32,10 +32,10 @@ class EditorTextMixin:
             if button.toolButtonStyle() != style:
                 button.setToolButtonStyle(style)
                 if style == labelled:
-                    button.setMinimumWidth(0)
+                    button.setMinimumWidth(58)
                     button.setMaximumWidth(16777215)
                 else:
-                    button.setFixedWidth(42)
+                    button.setFixedWidth(46)
         self.slide_position_label.setVisible(self.preview_panel.width() >= 420)
 
     def finish_workshop_motion(self):

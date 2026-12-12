@@ -25,19 +25,19 @@ def _style_sheet(c):
     return f"""
         QMessageBox, QInputDialog {{ background: transparent; }}
         QLabel {{ color: {c['ink']}; background: transparent; font-size: 10.5pt; }}
-        QLabel#cardBoxTitle {{ font-size: 13pt; font-weight: 600; }}
+        QLabel#cardBoxTitle {{ font-size: 12pt; font-weight: 600; }}
         QPushButton {{ background: transparent; color: {c['ink']}; border: 1px solid {c['line']};
-            border-radius: 9px; padding: 7px 20px; min-width: 64px; min-height: 20px; max-height: 20px;
-            font-size: 10pt; }}
-        QPushButton:hover {{ border-color: #9B87FF; }}
-        QPushButton:focus {{ border-color: #9B87FF; }}
+            border-radius: 3px; padding: 6px 18px; min-width: 64px; min-height: 18px; max-height: 18px;
+            font-size: 9.5pt; }}
+        QPushButton:hover {{ background: {c['pick']}; border-color: {c['muted']}; }}
+        QPushButton:focus {{ border-color: {c['accent_hi']}; }}
         QPushButton:default {{ background: {c['accent']}; color: white; border: 1px solid {c['accent']};
             font-weight: 600; }}
         QPushButton:default:hover {{ background: {c['accent_hi']}; border-color: {c['accent_hi']}; }}
         QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {{ background: {c['card']}; color: {c['ink']};
-            border: 1px solid {c['line']}; border-radius: 8px; padding: 6px 8px; font-size: 10.5pt;
+            border: 1px solid {c['line']}; border-radius: 3px; padding: 5px 8px; font-size: 10pt;
             selection-background-color: {c['accent']}; }}
-        QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: #9B87FF; }}
+        QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: {c['accent_hi']}; }}
         QComboBox QAbstractItemView {{ background: {c['back']}; color: {c['ink']}; border: 1px solid {c['line']};
             selection-background-color: {c['pick']}; }}
         QCheckBox {{ color: {c['ink']}; background: transparent; }}
@@ -107,14 +107,14 @@ class MessageCards(QObject):
 
 
 def round_corners(window):
-    """Smooth round corners drawn by Windows 11 itself (Windows 10 keeps square ones)."""
+    """Square corners even on Windows 11, which would otherwise round frameless boxes."""
     import sys
     if sys.platform != "win32":
         return
     try:
         import ctypes
         from ctypes import wintypes
-        preference = ctypes.c_int(2)          # DWMWCP_ROUND
+        preference = ctypes.c_int(1)          # DWMWCP_DONOTROUND: square, like the rest of the app
         ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(int(window.winId())), 33,
                                                    ctypes.byref(preference), ctypes.sizeof(preference))
     except (OSError, AttributeError):

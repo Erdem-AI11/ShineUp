@@ -720,6 +720,12 @@ class ProjectRows(QListWidget):
         tracked = QPersistentModelIndex(self.indexFromItem(row))
         row.setData(Qt.UserRole+10,True)
         row.setFlags(Qt.NoItemFlags)
+        if self.viewMode() == QListWidget.ViewMode.IconMode:
+            # Cards sit in a fixed grid: the card leaves after its cue, the others close up.
+            def drop():
+                if tracked.isValid(): self.takeItem(tracked.row())
+            cue.motion.finished.connect(drop)
+            return True
         collapse = QVariantAnimation(self)
         collapse.setDuration(360)
         collapse.setStartValue(row.sizeHint().height())
@@ -739,8 +745,16 @@ class ProjectRows(QListWidget):
 
     def mouseReleaseEvent(self,event):
         super().mouseReleaseEvent(event)
+        point = event.position().toPoint()
         if event.button()==Qt.RightButton:
-            self.menuRequested.emit(event.position().toPoint())
+            self.menuRequested.emit(point)
+        elif event.button()==Qt.LeftButton:
+            # The "⋯" on a card opens the same menu as a right click.
+            item = self.itemAt(point)
+            delegate = self.itemDelegate()
+            if item is not None and hasattr(delegate, "more_rect") and \
+                    delegate.more_rect(self.visualItemRect(item)).contains(QPointF(point)):
+                self.menuRequested.emit(point)
 
     def keyPressEvent(self,event):
         if event.key()==Qt.Key_Delete:
@@ -774,6 +788,18 @@ class LibraryGrip(QWidget):
         self.setFixedWidth(10)
         self.setCursor(Qt.SplitHCursor)
         self.setToolTip(str(msg("Resize sidebar")))
+        # Laid over the rail's right edge rather than beside its buttons: they stay centred.
+        rail.installEventFilter(self)
+        self.place()
+
+    def place(self):
+        self.setGeometry(self.rail.width() - self.width(), 0, self.width(), self.rail.height())
+        self.raise_()
+
+    def eventFilter(self, watched, event):
+        if watched is self.rail and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self.place()
+        return False
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -803,18 +829,86 @@ class LibraryGrip(QWidget):
 
 
 class LibraryViewport(QScrollArea):
+    def refresh_corners(self):
+        # The rounded corners are painted by LibraryFrame's outline; a mask would cut them in hard steps.
+        self.clearMask()
+
+
+class LibraryOutline(QWidget):
+    """Lies over the pages' area: thin straight lines on its top, left and bottom, as in desktop editors.
+    The area itself runs to the window's right edge, with square corners."""
+
+    def __init__(self, frame):
+        super().__init__(frame)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+
+    def paintEvent(self, event):
+        frame = self.parentWidget()
+        if not frame.property("libraryCorners"):
+            return
+        from app.widgets.common import hairline
+        light = getattr(self.window(), "_theme_is_light", False)
+        width = hairline(self)
+        painter = QPainter(self)
+        area = QRectF(self.rect())
+        line = QColor("#d9dce0" if light else "#303236")
+        painter.fillRect(QRectF(0, 0, area.width(), width), line)
+        painter.fillRect(QRectF(0, 0, width, area.height()), line)
+        painter.fillRect(QRectF(0, area.height() - width, area.width(), width), line)
+
+
+class LibraryFrame(QFrame):
+    """The card that holds the pages; its outline always lies on top."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.outline = LibraryOutline(self)
+
+    def childEvent(self, event):
+        super().childEvent(event)
+        if event.added() and hasattr(self, "outline"):
+            self.outline.raise_()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.refresh_corners()
+        self.outline.setGeometry(self.rect())
+        self.outline.raise_()
 
-    def refresh_corners(self):
-        from PySide6.QtGui import QRegion
-        if self.property("libraryCorners"):
-            outline = QPainterPath()
-            outline.addRoundedRect(QRectF(self.rect()), 12, 12)
-            self.setMask(QRegion(outline.toFillPolygon().toPolygon()))
+
+class TabCloseButton(QToolButton):
+    """A tab's close button: a clean drawn cross, with a small square hover spot that keeps inside the tab."""
+    SPOT = 16
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        # A little wider than the spot: the spare room on the right keeps it off the tab's edge.
+        self.setFixedSize(self.SPOT + 8, self.SPOT + 4)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+
+    def spot(self):
+        return QRectF(1, (self.height() - self.SPOT) / 2, self.SPOT, self.SPOT)
+
+    def paintEvent(self, event):
+        light = getattr(self.window(), "_theme_is_light", False)
+        hovered = self.underMouse()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        spot = self.spot()
+        if hovered or self.isDown():
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 34 if self.isDown() else 20) if light
+                             else QColor(255, 255, 255, 40 if self.isDown() else 26))
+            painter.drawRoundedRect(spot, 2, 2)
+        if hovered:
+            ink = QColor("#202228" if light else "#ffffff")
         else:
-            self.clearMask()
+            ink = QColor("#5b606a" if light else "#a3a7b0")
+        pen = QPen(ink, 1.3)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        painter.setPen(pen)
+        c, r = spot.center(), 3.2
+        painter.drawLine(QPointF(c.x() - r, c.y() - r), QPointF(c.x() + r, c.y() + r))
+        painter.drawLine(QPointF(c.x() + r, c.y() - r), QPointF(c.x() - r, c.y() + r))
 
 
 class WorkspaceTabBar(QTabBar):
@@ -827,6 +921,7 @@ class WorkspaceTabBar(QTabBar):
         current = self.currentIndex()
         if current < 0 or self.isTabVisible(current):
             super().paintEvent(event)
+            self.paint_open_mark(current)
             return
         painter = QStylePainter(self)
         for index in range(self.count()):
@@ -835,6 +930,18 @@ class WorkspaceTabBar(QTabBar):
             option = QStyleOptionTab()
             self.initStyleOption(option, index)
             painter.drawControl(QStyle.ControlElement.CE_TabBarTab, option)
+
+    def paint_open_mark(self, index):
+        """A 2 px bar in the accent colour along the open tab's foot (style sheet borders come out
+        washed out on the light theme)."""
+        if index < 0 or not self.isTabVisible(index) or self.objectName() != "workspaceTabs":
+            return
+        light = getattr(self.window(), "_theme_is_light", False)
+        rect = self.tabRect(index)
+        painter = QPainter(self)
+        painter.fillRect(QRectF(rect.left(), rect.bottom() + 1 - 2, rect.width() - 1, 2),
+                         QColor("#6f4f88" if light else "#a58bc9"))
+        painter.end()
 
     def mouseDoubleClickEvent(self, event):
         index = self.tabAt(event.position().toPoint())
@@ -876,9 +983,7 @@ class WorkspaceTabBar(QTabBar):
     def addTab(self, title):
         index = super().addTab(title)
         if index:
-            button = QToolButton(self)
-            button.setText("×")
-            button.setFixedSize(22, 22)
+            button = TabCloseButton(self)
             set_caption(button, "setAccessibleName", msg("Close tab"))
             set_caption(button, "setToolTip", msg("Close tab"))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1290,3 +1395,106 @@ class TemplateCard(CreateChoiceCard):
         painter.drawText(QRectF(left, thumb.bottom() + 34, text_width, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          QFontMetrics(font).elidedText(detail, Qt.TextElideMode.ElideRight, round(text_width)))
         painter.end()
+
+
+class ProjectCardDelegate(LaunchCardDelegate):
+    """Compact presentation card for All presentations: preview, name, details; "⋯" on hover."""
+    CARD = QSize(196, 170)
+    ACTIVE = Qt.ItemDataRole.UserRole + 3
+
+    def card_rect(self, rect):
+        return QRectF(rect).adjusted(6, 6, -6, -6)
+
+    def thumb_rect(self, rect):
+        card = self.card_rect(rect)
+        width = card.width() - 16
+        return QRectF(card.left() + 8, card.top() + 8, width, width * 9 / 16)
+
+    def more_rect(self, rect):
+        thumb = self.thumb_rect(rect)
+        return QRectF(thumb.right() - 32, thumb.top() + 6, 26, 22)
+
+    def paint(self, painter, option, index):
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        card = self.card_rect(option.rect)
+        if hovered or selected:
+            # Lifted a little: a soft shadow under the card.
+            for step, alpha in ((4, 10), (2, 18)):
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(0, 0, 0, alpha))
+                painter.drawRoundedRect(card.adjusted(-step / 2, 0, step / 2, step), 12, 12)
+        edge = QColor(self.colors["accent"]) if selected else QColor(self.colors["edge"])
+        if hovered and not selected:
+            edge = QColor(self.colors["accent"])
+            edge.setAlpha(120)
+        painter.setPen(QPen(edge, 1.6 if selected else 1))
+        painter.setBrush(self.colors["hover"] if hovered or selected else self.colors["card"])
+        painter.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 11, 11)
+
+        thumb = self.thumb_rect(option.rect)
+        frame = QPainterPath()
+        frame.addRoundedRect(thumb, 7, 7)
+        painter.save()
+        painter.setClipPath(frame)
+        pixmap = index.data(self.THUMB)
+        if isinstance(pixmap, QPixmap) and not pixmap.isNull():
+            fitted = QSizeF(pixmap.size()).scaled(thumb.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            if abs(fitted.width() - thumb.width()) > 2 or abs(fitted.height() - thumb.height()) > 2:
+                painter.fillPath(frame, QColor("#101114"))
+            target = QRectF(QPointF(), fitted)
+            target.moveCenter(thumb.center())
+            painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
+        else:
+            painter.fillPath(frame, self.colors["placeholder"])
+        painter.restore()
+        line = QColor(self.colors["edge"])
+        line.setAlpha(170)
+        painter.setPen(QPen(line, 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(frame)
+
+        font = QFont(option.font)
+        if index.data(self.ACTIVE):
+            # The presentation open right now.
+            font.setPixelSize(10)
+            font.setWeight(QFont.Weight.DemiBold)
+            painter.setFont(font)
+            label = str(index.data(self.ACTIVE))
+            pill = QRectF(thumb.left() + 6, thumb.top() + 6, QFontMetrics(font).horizontalAdvance(label) + 14, 18)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(122, 90, 147, 235))
+            painter.drawRoundedRect(pill, 9, 9)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, label)
+        if hovered:
+            more = self.more_rect(option.rect)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(20, 21, 24, 200))
+            painter.drawRoundedRect(more, 7, 7)
+            painter.setBrush(QColor("#ffffff"))
+            for dx in (-5, 0, 5):
+                painter.drawEllipse(QPointF(more.center().x() + dx, more.center().y()), 1.4, 1.4)
+
+        text_left = thumb.left() + 1
+        text_width = thumb.width() - 2
+        font.setPixelSize(13)
+        font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        painter.setPen(self.colors["ink"])
+        name = QFontMetrics(font).elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "",
+                                             Qt.TextElideMode.ElideRight, round(text_width))
+        painter.drawText(QRectF(text_left, thumb.bottom() + 8, text_width, 18),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.Normal)
+        painter.setFont(font)
+        painter.setPen(self.colors["muted"])
+        meta = QFontMetrics(font).elidedText(str(index.data(self.META) or ""),
+                                             Qt.TextElideMode.ElideRight, round(text_width))
+        painter.drawText(QRectF(text_left, thumb.bottom() + 27, text_width, 15),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
+        painter.restore()

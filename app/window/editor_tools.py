@@ -246,7 +246,8 @@ class EditorToolsMixin:
             if not pages:
                 raise ValueError(msg("No slides"))
             key = self.create_scratch_tab(dict(design_pages=pages, canvas_items=pages[0]["items"],
-                        canvas_background=pages[0]["background"], slides=[]), title=paths[0].stem)
+                        canvas_background=pages[0]["background"], slides=[]),
+                        title=self.unique_presentation_name(paths[0].stem))
             self._named_drafts.add(key)
             self.saved_signatures[key] = None
             if warnings:
@@ -296,7 +297,9 @@ class EditorToolsMixin:
             action.setCheckable(True)
             action.setChecked(key == item.get("entry_effect", ""))
             action.setData(key)
-        action = menu.exec(self.shape_effect_button.mapToGlobal(self.shape_effect_button.rect().bottomLeft()))
+        # The button sits on the bar at the bottom: the list opens above it.
+        button = self.shape_effect_button
+        action = menu.exec(button.mapToGlobal(button.rect().topLeft()) - QPoint(0, menu.sizeHint().height() + 4))
         if action is not None and item is self.tool_target():
             key = action.data()
             if key != item.get("entry_effect", ""):
@@ -305,7 +308,7 @@ class EditorToolsMixin:
                     item["entry_effect"] = key
                 else:
                     item.pop("entry_effect", None)
-            self.shape_effect_button.setToolTip(str(msg(SHAPE_EFFECTS.get(key, "None"))))
+            self.shape_effect_button.setToolTip(str(msg("{0}: {1}", msg("Animation"), msg(SHAPE_EFFECTS.get(key, "None")))))
             if self.settings.get("animations_enabled", True):
                 canvas.play_shape_entrance(item)
             canvas.update()
@@ -453,11 +456,12 @@ class EditorToolsMixin:
             set_caption(self.context_title,"setText",msg(name.title()))
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
-        is_shape = kind == "shape"
-        self.shape_effect_button.setVisible(bool(item) and not pen)
-        if is_shape:
-            self.shape_effect_button.setToolTip(str(msg(SHAPE_EFFECTS.get(item.get("entry_effect"), "None"))))
-        self.shape_effect_button.setEnabled(bool(item and not item.get("locked")))
+        self.shape_effect_button.setEnabled(bool(item and not item.get("locked")) and not pen)
+        if item and not pen:
+            self.shape_effect_button.setToolTip(str(msg("{0}: {1}", msg("Animation"),
+                                                         msg(SHAPE_EFFECTS.get(item.get("entry_effect"), "None")))))
+        else:
+            self.shape_effect_button.setToolTip(str(msg("Select an object to give it an animation.")))
         # A pen in hand keeps its colour, size and opacity on the pen (tap it again): no copies here.
         self.context_color.setVisible(bool(ink) and not pen)
         self.pen_hint.setVisible(bool(pen))
@@ -505,18 +509,22 @@ class EditorToolsMixin:
             self.layer_list.scrollToItem(self.layer_list.currentItem())
 
     def eye_icon(self,hidden):
-        pix = QPixmap(22,20)
+        """A small, thin eye in the panel's quiet grey; struck through when the layer is hidden."""
+        ratio = max(1.0, self.devicePixelRatioF())
+        pix = QPixmap(round(16*ratio),round(12*ratio))
+        pix.setDevicePixelRatio(ratio)
         pix.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#9796ae"),1.7))
-        path = QPainterPath(QPointF(1,10))
-        path.cubicTo(6,1,16,1,21,10)
-        path.cubicTo(16,19,6,19,1,10)
+        light = getattr(self, "_theme_is_light", False)
+        painter.setPen(QPen(QColor("#8b9098" if light else "#7d828a"),1.2))
+        path = QPainterPath(QPointF(1,6))
+        path.cubicTo(4.5,1,11.5,1,15,6)
+        path.cubicTo(11.5,11,4.5,11,1,6)
         painter.drawPath(path)
-        painter.drawEllipse(QPointF(11,10),2.7,2.7)
+        painter.drawEllipse(QPointF(8,6),1.9,1.9)
         if hidden:
-            painter.drawLine(2,2,20,18)
+            painter.drawLine(QPointF(2,1),QPointF(14,11))
         painter.end()
         return QIcon(pix)
 
@@ -548,6 +556,7 @@ class EditorToolsMixin:
             row.setData(Qt.ItemDataRole.UserRole+2,key)
             row.setData(Qt.ItemDataRole.UserRole, index)
             row.setFlags(row.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
+            row.setSizeHint(QSize(0, 38))   # one calm row height, whatever the preview
             layers.addItem(row)
             if index == self.slide_canvas.selected:
                 layers.setCurrentItem(row)
@@ -665,10 +674,19 @@ class EditorToolsMixin:
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.drawPixmap(0, 5, self.eye_icon(hidden).pixmap(22, 20))
+        painter.drawPixmap(QRectF(3, 9, 16, 12), self.eye_icon(hidden).pixmap(QSize(16, 12), ratio),
+                           QRectF(0, 0, 16 * ratio, 12 * ratio))
         if hidden:
             painter.setOpacity(0.35)
-        painter.drawImage(QRectF(28, 1, 44, 28), self.layer_thumbnail(index, key))
+        # The preview sits in a thin frame, square like the rest of the panel.
+        thumb = QRectF(28, 3, 42, 24)
+        painter.drawImage(thumb, self.layer_thumbnail(index, key))
+        painter.setOpacity(1)
+        light = getattr(self, "_theme_is_light", False)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.setPen(QPen(QColor("#d9dce0" if light else "#3a3d42"), 1 / ratio))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(thumb)
         painter.end()
         return QIcon(pixmap)
 
