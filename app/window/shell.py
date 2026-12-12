@@ -72,6 +72,7 @@ from app.widgets.panels import (
 
 class ShellMixin:
     TITLE_HEIGHT = 36  # the title bar's one thin line
+    CARD_GAP = 6       # between the title bar and the pages' card
 
     def build_command_panel(self):
         """The logo menu: header, three quick actions, grouped commands with shortcuts, quit."""
@@ -545,7 +546,8 @@ class ShellMixin:
             QToolButton#windowControl,QToolButton#windowClose {border:0;border-radius:0;background:transparent;color:#d9dce1;font-family:"Segoe MDL2 Assets";font-size:11px;}
             QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowControl,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose {color:#353940;}
             QToolButton#windowControl:hover {background:rgba(128,128,128,55);}
-            QToolButton#windowClose:hover {background:#bb3441;color:white;}
+            QToolButton#windowClose:hover,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose:hover {background:#c42b1c;color:white;}
+            QToolButton#windowClose:pressed,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose:pressed {background:#b0261a;color:white;}
             QToolButton#dashboardIcon {background:transparent;color:#c6cbd2;border:0;border-radius:6px;font-size:15px;}
             QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#dashboardIcon {color:#363b42;}
             QToolButton#dashboardIcon:hover {border:1px solid #777b82;}
@@ -767,6 +769,9 @@ class ShellMixin:
         tab_row.addWidget(self.workspace_tabs, 1)
         self.workspace_tabs.setUsesScrollButtons(True)
         shell_layout.addWidget(self.tab_strip, 1, 1, 1, 2)
+        # With no document tabs the strip still keeps a small gap, so the pages' card does not touch the
+        # title bar (and its corner does not butt against the window buttons).
+        self.tab_strip.setMinimumHeight(self.CARD_GAP)
         self.command_panel.setParent(shell)
         self.pages = WorkspacePages()
         self.pages.currentChanged.connect(lambda _: self.pages.updateGeometry())
