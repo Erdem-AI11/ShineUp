@@ -20,7 +20,8 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushB
 from app.core import msg
 
 BELL = 40           # the bell button, px
-BELL_INSET = 14     # the bell inside the notification window's bottom-left corner
+BELL_INSET = 14     # the bell inside the notification window's (and a notice's) bottom-left corner
+TOAST_MIN_HEIGHT = 14 + 32 + 10 + BELL + BELL_INSET   # room for the mark above the bell
 MARGIN = 18         # from the window's right and bottom edges
 TOAST_WIDTH = 340
 PANEL_WIDTH = 380
@@ -783,11 +784,10 @@ class NotificationLayer(QObject):
         self.toast_timer.start(self.TOAST_MS)
 
     def toast_rect(self, offset):
-        """Where the notice is: offset 0 in place above the bell's row, 1 just past the right edge."""
+        """Where the notice is: offset 0 in place at the bottom right, 1 just past the right edge."""
         area = self.window.rect()
-        height = self.toast.sizeHint().height() if self.toast else 90
-        home = self.bell_home()
-        bottom = home.y() + BELL // 2          # the bell sits on the notice's bottom-left corner
+        height = max(TOAST_MIN_HEIGHT, self.toast.sizeHint().height() if self.toast else 90)
+        bottom = area.height() - 12            # low enough for the bell to sit inside its corner
         right = area.width() - MARGIN
         x = right - TOAST_WIDTH
         x += round(offset * (area.width() - x + 8))
@@ -800,9 +800,16 @@ class NotificationLayer(QObject):
         rect = self.toast_rect(self.toast_offset)
         self.toast.setGeometry(rect)
         home = self.bell_home()
-        # Untouched until the notice's left edge reaches it, then carried on the bottom-left corner.
-        centre = min(home.x() + BELL // 2, rect.x())
-        self.bell.move(centre - BELL // 2, home.y())
+        # As with the notification window: the bell rises to its row while the notice comes in,
+        # then rides fully inside the notice's bottom-left corner.
+        final = self.toast_rect(0.0)
+        start = self.toast_rect(1.0).x()
+        pickup = home.x() - BELL_INSET
+        rise = max(0.0, min(1.0, (start - rect.x()) / max(1, start - pickup)))
+        rise = 1 - (1 - rise) ** 2
+        inside = final.bottom() + 1 - BELL_INSET - BELL
+        x = min(home.x(), rect.x() + BELL_INSET)
+        self.bell.move(x, round(home.y() + (inside - home.y()) * rise))
 
     def _animate_toast(self, start, end, duration, curve):
         self.toast_motion.stop()
