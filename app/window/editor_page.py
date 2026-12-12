@@ -431,12 +431,14 @@ class EditorPageMixin:
                                             if self.slide_canvas.selection_group else None)
 
         layer_actions = QHBoxLayout()
-        layer_actions.addWidget(self.make_button(
-            msg('Duplicate'), "secondary", self.duplicate_canvas_object
-        ))
-        layer_actions.addWidget(self.make_button(
-            msg('Delete'), "secondary", self.delete_canvas_object
-        ))
+        layer_actions.setSpacing(2)
+        self.layer_action_buttons = []
+        for caption, callback in (("Duplicate", self.duplicate_canvas_object), ("Delete", self.delete_canvas_object)):
+            button = self.make_button(msg(caption), "secondary", callback)
+            button.setObjectName("layerAction")
+            self.layer_action_buttons.append(button)
+            layer_actions.addWidget(button)
+        layer_actions.addStretch(1)
         layer_layout.addWidget(self.layer_list, 1)
         layer_layout.addLayout(layer_actions)
 
@@ -1331,6 +1333,13 @@ class EditorPageMixin:
             heading = sidebar.findChild(QToolButton, "layersHeading")
             if heading:
                 heading.setStyleSheet(f"QToolButton {{color:{ink};background:transparent;border:0;text-align:left;font-weight:600;padding:0;}}")
+            for button in getattr(self, "layer_action_buttons", []):
+                if sidebar.isAncestorOf(button):
+                    # Plain words under the list, like the actions in the Properties page.
+                    button.setStyleSheet(f"QPushButton {{background:transparent;color:{muted};border:0;border-radius:3px;"
+                                         f"padding:0 10px;min-height:28px;max-height:28px;font-size:12px;font-weight:400;}}"
+                                         f" QPushButton:hover {{background:{hover};color:{ink};}}"
+                                         f" QPushButton:pressed {{background:{edge};}}")
             for label in sidebar.findChildren(QLabel, "panelHeading"):
                 label.setStyleSheet(f"color:{ink};background:transparent;font-weight:600;font-size:12px;")
             sidebar.update()
@@ -1478,8 +1487,10 @@ class EditorPageMixin:
                         msg("Slide {0} of {1}", min(self.design_index, total - 1) + 1, total))
 
     def style_inspector(self, light, surface, field, ink, muted, edge, hover):
-        """Right panel: tabs, section titles and controls in one calm, flat style."""
-        accent = "#7a5a93"
+        """Right panel: tabs, section titles and controls in one calm, flat style: square fields with a
+        thin edge, toggles without boxes, slim sliders."""
+        accent = "#6f4f88" if light else "#7c5fa8"
+        accent_ink = "#5b3f72" if light else "#c9b6e6"
         for tab in self.inspector_tabs.buttons():
             tab.setStyleSheet(f"""
                 QPushButton {{background:transparent;color:{muted};border:0;border-radius:0;
@@ -1496,37 +1507,42 @@ class EditorPageMixin:
             QWidget {{color:{ink};}}
             QLabel {{background:transparent;color:{ink};border:0;}}
             QLabel#inspectorTitle {{color:{muted};font-size:11px;font-weight:600;padding:6px 0 0 8px;}}
-            QLabel#sectionTitle {{color:{muted};font-size:11px;font-weight:600;padding:0;letter-spacing:0px;}}
+            QLabel#sectionTitle {{color:{muted};font-size:11px;font-weight:500;padding:0;letter-spacing:0px;}}
             QLabel#toolbarValuePill,QLabel#fieldValue {{color:{ink};font-size:11px;font-weight:600;}}
-            QLabel#inspectorHint {{color:{muted};font-size:11px;background:{field};border:1px dashed {edge};
-                                   border-radius:8px;padding:8px 10px;}}
-            QPushButton,QToolButton,QComboBox,QSpinBox {{color:{ink};background:{field};border:1px solid {edge};
-                                                         border-radius:6px;padding:2px 6px;font-size:12px;}}
+            QLabel#inspectorHint {{color:{muted};font-size:11px;background:transparent;border:0;border-left:2px solid {edge};
+                                   border-radius:0;padding:4px 10px;}}
+            QPushButton,QToolButton,QComboBox,QSpinBox {{color:{ink};background:transparent;border:1px solid {edge};
+                                                         border-radius:3px;padding:2px 6px;font-size:12px;}}
             QPushButton:hover,QToolButton:hover,QComboBox:hover,QSpinBox:hover {{background:{hover};border-color:{muted};}}
-            QPushButton#textEmphasisToggle,QPushButton#alignmentButton,QPushButton#shapeAnimationButton,
-            QPushButton#secondary,QPushButton#inspectorAction {{color:{ink};background:{field};border:1px solid {edge};border-radius:6px;}}
-            QPushButton#textEmphasisToggle:hover,QPushButton#alignmentButton:hover,QPushButton#shapeAnimationButton:hover,
-            QPushButton#secondary:hover,QPushButton#inspectorAction:hover {{background:{hover};border-color:{muted};}}
-            QPushButton:checked,QPushButton#textEmphasisToggle:checked {{background:{accent};color:white;border-color:{accent};}}
+            QComboBox:focus,QSpinBox:focus {{border-color:{accent};}}
+            QPushButton#secondary {{color:{ink};background:transparent;border:1px solid {edge};border-radius:3px;}}
+            QPushButton#secondary:hover {{background:{hover};border-color:{muted};}}
+            /* Toggles (bold, italic, alignment...) carry no box: a light square on hover, tinted when on. */
+            QPushButton#textEmphasisToggle,QPushButton#alignmentButton {{color:{ink};background:transparent;border:0;border-radius:3px;}}
+            QPushButton#textEmphasisToggle:hover,QPushButton#alignmentButton:hover {{background:{hover};}}
+            QPushButton:checked,QPushButton#textEmphasisToggle:checked {{background:{hover};color:{accent_ink};border:0;}}
             QPushButton:disabled,QToolButton:disabled,QComboBox:disabled,QSpinBox:disabled {{color:{muted};}}
-            QPushButton#shapeAnimationButton {{text-align:left;padding:0 12px;font-weight:600;
-                                               border-radius:4px;font-size:12px;min-height:34px;max-height:34px;}}
+            QPushButton#shapeAnimationButton {{text-align:left;padding:0 8px;font-weight:400;font-size:12px;
+                                               background:transparent;border:0;border-radius:3px;
+                                               min-height:32px;max-height:32px;}}
+            QPushButton#shapeAnimationButton:hover {{background:{hover};}}
             /* Actions read as a plain list: no boxes, a light row on hover. */
             QPushButton#inspectorAction {{text-align:left;padding:0 8px;font-weight:400;font-size:12px;
                                           background:transparent;border:0;border-radius:3px;
                                           min-height:32px;max-height:32px;}}
             QPushButton#inspectorAction:hover {{background:{hover};border:0;}}
             QPushButton#inspectorAction:pressed {{background:{edge};}}
-            QComboBox {{min-height:30px;border-radius:8px;padding:2px 10px;}}
+            QComboBox {{min-height:28px;max-height:28px;border-radius:3px;padding:0 8px;}}
+            QSpinBox {{min-height:28px;max-height:28px;}}
             QComboBox::drop-down {{background:transparent;border:0;width:22px;}}
             QComboBox::down-arrow {{image:none;border:0;width:0;height:0;}}
             QSpinBox::up-button,QSpinBox::down-button {{width:16px;border:0;background:transparent;}}
             QSlider {{background:transparent;}}
-            QSlider::groove:horizontal {{height:4px;background:{edge};border:0;border-radius:2px;}}
-            QSlider::sub-page:horizontal {{background:{accent};border-radius:2px;}}
-            QSlider::add-page:horizontal {{background:{edge};border-radius:2px;}}
-            QSlider::handle:horizontal {{width:14px;margin:-5px 0;background:{"#ffffff" if light else "#e6e8ec"};
-                                         border:1px solid {muted};border-radius:7px;}}
+            QSlider::groove:horizontal {{height:2px;background:{edge};border:0;border-radius:0;}}
+            QSlider::sub-page:horizontal {{background:{accent};border-radius:0;}}
+            QSlider::add-page:horizontal {{background:{edge};border-radius:0;}}
+            QSlider::handle:horizontal {{width:10px;height:10px;margin:-4px 0;background:{ink};border:0;border-radius:5px;}}
+            QSlider::handle:horizontal:hover {{background:{accent_ink};}}
             QScrollBar:vertical {{background:transparent;width:8px;margin:0;}}
             QScrollBar::handle:vertical {{background:{edge};border-radius:4px;min-height:30px;}}
             QScrollBar::handle:vertical:hover {{background:{muted};}}

@@ -90,6 +90,19 @@ def inspector_icon(kind, color, size=18):
         tri.closeSubpath()
         p.setPen(Qt.PenStyle.NoPen)
         p.drawPath(tri)
+    elif kind == "effects":
+        # A square with a shadow falling to its lower right.
+        p.drawRect(QRectF(2.5, 2.5, 10, 10))
+        shadow = QPainterPath(QPointF(14.5, 5.5))
+        shadow.lineTo(15.5, 5.5)
+        shadow.lineTo(15.5, 15.5)
+        shadow.lineTo(5.5, 15.5)
+        shadow.lineTo(5.5, 14.5)
+        shadow.lineTo(14.5, 14.5)
+        shadow.closeSubpath()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(color))
+        p.drawPath(shadow)
     elif kind == "image":
         p.drawRoundedRect(QRectF(2.5, 3.5, 13, 11), 2, 2)
         p.drawEllipse(QPointF(6.5, 7.3), 1.4, 1.4)
