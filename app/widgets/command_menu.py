@@ -17,12 +17,12 @@ def menu_palette(widget):
     """Colours for the window's current theme."""
     light = bool(getattr(widget.window(), "_theme_is_light", False))
     if light:
-        return {"light": True, "panel": "#ffffff", "edge": "#dfe2e7", "hover": "#f1f2f5", "press": "#e7e9ed",
+        return {"light": True, "panel": "#ffffff", "edge": "#d9dce0", "hover": "#eceef1", "press": "#e2e5e9",
                 "ink": "#1f2329", "soft": "#5d636d", "muted": "#8a9099", "rule": "#eceef1",
                 "tile": "#f5f6f8", "tile_edge": "#e6e8ec", "accent": "#644c88", "accent_hover": "#715597",
                 "on_accent": "#ffffff", "danger": "#c4323f", "danger_bg": "#fcebec", "chip": "#efe9f6",
                 "chip_ink": "#5b437d"}
-    return {"light": False, "panel": "#1c1d21", "edge": "#30333a", "hover": "#2a2c32", "press": "#32353c",
+    return {"light": False, "panel": "#1f2024", "edge": "#303236", "hover": "#2a2c30", "press": "#32353a",
             "ink": "#eceef2", "soft": "#b3b8c0", "muted": "#7f858e", "rule": "#2a2c31",
             "tile": "#24262b", "tile_edge": "#30333a", "accent": "#644c88", "accent_hover": "#715597",
             "on_accent": "#f6f2fb", "danger": "#f0737d", "danger_bg": "#3a2327", "chip": "#2f2838",
@@ -55,26 +55,15 @@ def drawer_path(rect, radius):
 
 
 class CommandMenuPanel(QFrame):
-    """The menu surface: docked to the window's left edge, running down to the bottom."""
-
-    def resizeEvent(self, event):
-        from PySide6.QtGui import QRegion
-        outline = drawer_path(QRectF(self.rect()), RADIUS)
-        self.setMask(QRegion(outline.toFillPolygon().toPolygon()))
-        super().resizeEvent(event)
+    """The menu surface: a square drop-down with a thin edge."""
 
     def paintEvent(self, event):
         colors = menu_palette(self)
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        bounds = QRectF(self.rect()).adjusted(-1, 0.5, -0.5, -0.5)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(colors["panel"]))
-        painter.drawPath(drawer_path(bounds, RADIUS))
-        # Hairline only where the panel meets the page: top, right and bottom.
+        painter.fillRect(self.rect(), QColor(colors["panel"]))
         painter.setPen(QPen(QColor(colors["edge"]), 1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(drawer_path(bounds, RADIUS))
+        painter.drawRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5))
 
 
 class MenuHeader(QWidget):
@@ -135,12 +124,10 @@ class MenuHeading(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        font = _font(self, 11, QFont.Weight.DemiBold)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.4)
-        painter.setFont(font)
+        painter.setFont(_font(self, 11, QFont.Weight.DemiBold))
         painter.setPen(QColor(menu_palette(self)["muted"]))
-        painter.drawText(QRectF(12, 5, self.width() - 24, 17), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         str(msg(self.caption)).upper())
+        painter.drawText(QRectF(14, 5, self.width() - 28, 17), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         str(msg(self.caption)))
 
 
 class _HoverButton(QAbstractButton):
@@ -193,12 +180,12 @@ class MenuRow(_HoverButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         hot = self.hot()
-        box = QRectF(self.rect()).adjusted(4, 1, -4, -1)
+        box = QRectF(self.rect()).adjusted(4, 0, -4, 0)
         if hot or self.isDown():
             painter.setPen(Qt.PenStyle.NoPen)
             background = colors["danger_bg"] if self.danger else colors["press" if self.isDown() else "hover"]
             painter.setBrush(QColor(background))
-            painter.drawRoundedRect(box, 8, 8)
+            painter.drawRoundedRect(box, 2, 2)
         ink = colors["danger"] if self.danger and hot else colors["ink"]
         icon_ink = ink if hot else (colors["danger"] if self.danger else colors["soft"])
         size = 16
@@ -302,16 +289,11 @@ class MenuScaleRow(QWidget):
         painter.setPen(QColor(colors["ink"]))
         painter.drawText(QRectF(40, 4, self.width() - 110, 24), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          str(msg(self.caption)))
-        value = self.value_label.text()
-        chip_font = _font(self, 11, QFont.Weight.DemiBold)
-        width = QFontMetrics(chip_font).horizontalAdvance(value) + 16
-        chip = QRectF(self.width() - 14 - width, 7, width, 19)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(colors["chip"]))
-        painter.drawRoundedRect(chip, 9.5, 9.5)
-        painter.setFont(chip_font)
-        painter.setPen(QColor(colors["chip_ink"]))
-        painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, value)
+        # The value in plain grey on the right, like a shortcut.
+        painter.setFont(_font(self, 11))
+        painter.setPen(QColor(colors["muted"]))
+        painter.drawText(QRectF(0, 4, self.width() - 14, 24), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                         self.value_label.text())
 
 
 def command_menu_style(colors):
@@ -331,10 +313,10 @@ def scale_slider_style(colors):
     groove = "#e3e5e9" if colors["light"] else "#33363d"
     return f"""
         QSlider {{background:transparent;min-height:22px;}}
-        QSlider::groove:horizontal {{height:4px;background:{groove};border:0;border-radius:2px;}}
-        QSlider::sub-page:horizontal {{background:{colors['accent']};border:0;border-radius:2px;}}
-        QSlider::add-page:horizontal {{background:{groove};border:0;border-radius:2px;}}
-        QSlider::handle:horizontal {{width:12px;height:12px;margin:-6px 0;background:{colors['panel']};
-                                     border:2px solid {colors['accent']};border-radius:8px;}}
-        QSlider::handle:horizontal:hover {{background:{colors['accent']};}}
+        QSlider::groove:horizontal {{height:2px;background:{groove};border:0;border-radius:0;}}
+        QSlider::sub-page:horizontal {{background:{colors['accent']};border:0;border-radius:0;}}
+        QSlider::add-page:horizontal {{background:{groove};border:0;border-radius:0;}}
+        QSlider::handle:horizontal {{width:10px;height:10px;margin:-4px 0;background:{colors['ink']};
+                                     border:0;border-radius:5px;}}
+        QSlider::handle:horizontal:hover {{background:{colors['accent_hover']};}}
     """

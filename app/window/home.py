@@ -29,7 +29,7 @@ from app.core import (
 from app.graphics import ui_icon_pixmap
 from app.widgets.common import ElidedLabel
 from app.widgets.home_parts import RailFrame
-from app.widgets.panels import DashboardGrid, LibraryGrip, PinBurst, RecentSlidePreview
+from app.widgets.panels import DashboardGrid, PinBurst, RecentSlidePreview
 
 
 class HomeMixin:
@@ -78,11 +78,7 @@ class HomeMixin:
         shell.setSpacing(0)
         side = QVBoxLayout()
         shell.addLayout(side, 1)
-        grip = LibraryGrip(rail)
-        grip.setStyleSheet("background:transparent;border:none;")
-        grip.resized.connect(self.drag_library_rail)
-        grip.toggleRequested.connect(self.animate_library_rail)
-        # The grip floats over the right edge (see LibraryGrip), so the buttons sit centred in the rail.
+        # A fixed rail: no grip on its edge to drag it wider (the title bar's button still shows the names).
         side.setContentsMargins(5,12,5,12)
         side.setSpacing(6)
         links = [

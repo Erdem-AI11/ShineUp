@@ -74,9 +74,9 @@ class ShellMixin:
     TITLE_HEIGHT = 36  # the title bar's one thin line
 
     def build_command_panel(self):
-        """The logo menu: header, three quick actions, grouped commands with shortcuts, quit."""
-        from app.widgets.command_menu import (CommandMenuPanel, MenuDivider, MenuHeader, MenuHeading, MenuRow,
-                                              MenuScaleRow, MenuSwitchRow, MenuTile)
+        """The logo menu: a plain drop-down under the logo, as application menus are; it opens at once."""
+        from app.widgets.command_menu import (CommandMenuPanel, MenuDivider, MenuHeading, MenuRow,
+                                              MenuScaleRow, MenuSwitchRow)
         panel = CommandMenuPanel()
         panel.setObjectName("commandPanel")
         panel.hide()
@@ -87,19 +87,14 @@ class ShellMixin:
         def run(callback):
             return lambda checked=False: self.run_panel_command(callback)
 
-        outer.addWidget(MenuHeader(RELEASE, "Berkay Erdem"))
-        tiles = QHBoxLayout()
-        tiles.setContentsMargins(8, 4, 8, 8)
-        tiles.setSpacing(8)
-        for icon, caption, shortcut, callback, accent in (
-                ("plus", "New presentation", "", lambda: self.create_project(copy_current_slides=False), False),
-                ("import", "Import", "Ctrl+Shift+O", self.import_presentation, False),
-                ("play", "Start presentation", "F5", self.open_live_control, True)):
-            tile = MenuTile(icon, caption, shortcut, accent)
-            tile.clicked.connect(run(callback))
-            tiles.addWidget(tile, 1)
-        outer.addLayout(tiles)
-        outer.addWidget(MenuDivider(8))
+        for icon, caption, shortcut, callback in (
+                ("plus", "New presentation", "", lambda: self.create_project(copy_current_slides=False)),
+                ("import", "Import", "Ctrl+Shift+O", self.import_presentation),
+                ("play", "Start presentation", "F5", self.open_live_control)):
+            row = MenuRow(icon, caption, shortcut)
+            row.clicked.connect(run(callback))
+            outer.addWidget(row)
+        outer.addWidget(MenuDivider(0))
 
         scroll = self.command_scroll = QScrollArea(panel)
         scroll.setWidgetResizable(True)
@@ -153,7 +148,7 @@ class ShellMixin:
         column.addWidget(settings_row)
 
 
-        outer.addWidget(MenuDivider(8))
+        outer.addWidget(MenuDivider(0))
         quit_row = MenuRow("power", "Quit Shine Up", "", danger=True)
         quit_row.clicked.connect(run(QApplication.quit))
         outer.addWidget(quit_row)
@@ -195,18 +190,13 @@ class ShellMixin:
             QApplication.instance().installEventFilter(self)
         else:
             QApplication.instance().removeEventFilter(self)
+        # Opens and closes at once, without sliding or spinning the logo.
+        self.menu_button.progress = 0.0
+        self.menu_button.update()
         if opened:
             self.place_command_panel()
-        self.command_panel.show()
-        self.command_panel.raise_()
-        target = 1.0 if opened else 0.0
-        if not self.settings.get("animations_enabled", True):
-            self.set_command_progress(target)
-            self.command_panel.setVisible(opened)
-            return
-        self.command_animation.setStartValue(self.menu_button.progress)
-        self.command_animation.setEndValue(target)
-        self.command_animation.start()
+            self.command_panel.raise_()
+        self.command_panel.setVisible(opened)
 
     def set_command_progress(self, value):
         self.menu_button.progress = float(value)
@@ -244,12 +234,11 @@ class ShellMixin:
         host = self.centralWidget()
         if host is None:
             return
-        # Docked to the window's left edge under the title bar, down to the bottom; slides in from the left.
+        # Hangs from the title bar right under the logo, as tall as its commands (scrolls if the window is short).
         y = self.title_strip.mapTo(host, self.title_strip.rect().bottomLeft()).y() + 1
-        width = min(320, host.width())
-        height = max(1, host.height() - y)
-        x = round(-width * (1 - self.menu_button.progress))
-        self.command_panel.setGeometry(x, y, width, height)
+        width = min(300, host.width())
+        height = max(1, min(self.command_panel_height(), host.height() - y - 8))
+        self.command_panel.setGeometry(0, y, width, height)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
