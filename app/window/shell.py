@@ -697,7 +697,8 @@ class ShellMixin:
         # The rail card stands a little off the window's left edge.
         self.rail_stack.setContentsMargins(self.RAIL_GAP, 0, 0, 0)
         self.rail_stack.setFixedWidth(self.RAIL_COLLAPSED + self.RAIL_GAP)
-        shell_layout.addWidget(self.rail_stack, 2, 0)
+        # The rail runs up to the title bar; the document tabs sit beside it, over the pages.
+        shell_layout.addWidget(self.rail_stack, 1, 0, 2, 1)
         shell_layout.setColumnStretch(1, 1)
         shell_layout.setRowStretch(2, 1)
         shell_layout.setContentsMargins(0, 0, 0, 0)
@@ -725,7 +726,7 @@ class ShellMixin:
         tab_row.setContentsMargins(8, 0, 8, 0)
         tab_row.addWidget(self.workspace_tabs, 1)
         self.workspace_tabs.setUsesScrollButtons(True)
-        shell_layout.addWidget(self.tab_strip, 1, 0, 1, 3)
+        shell_layout.addWidget(self.tab_strip, 1, 1, 1, 2)
         self.command_panel.setParent(shell)
         self.pages = WorkspacePages()
         self.pages.currentChanged.connect(lambda _: self.pages.updateGeometry())

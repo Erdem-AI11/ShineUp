@@ -472,6 +472,8 @@ class TabsMixin:
             self.library_viewport.setProperty("libraryCorners", rounded)
             self.library_viewport.refresh_corners()
         self.tab_strip.setVisible(True)
+        # Beside the rail the tabs line up with the pages' card; without it they keep off the window edge.
+        self.tab_strip.layout().setContentsMargins(0 if self.rail_stack.isVisible() else 8, 0, 8, 0)
         if self.live_window:
             for button in [self.chrome_create, self.chrome_present, self.compact_menu, self.rail_toggle,
                            *self.presentation_menus, *self.chrome_options]:
