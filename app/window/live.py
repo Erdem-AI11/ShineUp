@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from app.core import LIVE_TAB, brand_wordmark, localized_widget, menu_caption, msg, presentation_menu, set_caption
 from app.displays import (displays_mirrored, extend_displays, open_cast_panel, open_display_settings,
-                          screen_label, screen_name)
+                          screen_label, screen_name, soft_displays)
 from app.graphics import animated_shape, motion_item, transition_overlay, ui_icon_pixmap
 from app.widgets.panels import LaunchCardDelegate
 
@@ -330,19 +330,29 @@ class LiveMixin:
         help_layout.addWidget(help_text)
         help_actions = QHBoxLayout()
         extend_button = self.make_button(msg("Extend screens"),"primary",lambda: extend_screens())
+        # A TV or board fed below its own resolution looks blurry and squashed: offer its own resolution.
+        sharp_button = self.make_button(msg("Use full resolution"),"primary",lambda: sharpen())
+        soft_now = []
         cast_button = self.make_button(msg("Connect to a wireless display"),"secondary",open_cast_panel)
         settings_button = self.make_button(msg("Display settings"),"secondary",open_display_settings)
-        for button in (extend_button,cast_button,settings_button):
+        for button in (sharp_button,extend_button,cast_button,settings_button):
             button.setMinimumHeight(34)
             help_actions.addWidget(button)
         help_actions.addStretch()
         help_layout.addLayout(help_actions)
         def refresh_help():
+            from app.sharp_display import text_for, title_for
             mirrored = displays_mirrored()
             single = len(screens) < 2
-            help_box.setVisible(single)
+            soft_now[:] = soft_displays()
+            help_box.setVisible(single or bool(soft_now))
             extend_button.setVisible(mirrored)
-            if mirrored:
+            sharp_button.setVisible(bool(soft_now))
+            cast_button.setVisible(not soft_now)
+            if soft_now:
+                help_title.setText(title_for(soft_now[0]))
+                help_text.setText(text_for(soft_now[0]))
+            elif mirrored:
                 help_title.setText(msg("The TV or projector is mirroring this screen"))
                 help_text.setText(msg("Windows shows the same picture on both (\"Duplicate\"), so the presentation cannot open there on its own. Choose Extend screens and the TV becomes a separate presentation screen."))
             else:
@@ -352,6 +362,10 @@ class LiveMixin:
         def extend_screens():
             if not extend_displays():
                 open_display_settings()
+        def sharpen():
+            from app.sharp_display import fix
+            if soft_now and fix(dialog, soft_now[0]):
+                refresh_screens()
         def refresh_output(*_):
             previous = output.currentData()
             output.clear()
@@ -381,7 +395,7 @@ class LiveMixin:
         # Switching Duplicate/Extend in Windows does not always reach Qt as a screen change; look again.
         watch = QTimer(dialog)
         watch.setInterval(1500)
-        watch.timeout.connect(lambda: refresh_help() if help_box.isVisible() or displays_mirrored() else None)
+        watch.timeout.connect(lambda: refresh_help() if help_box.isVisible() or displays_mirrored() or soft_displays() else None)
         watch.start()
         self._screen_dialog = dialog
         actions = QHBoxLayout()
@@ -476,6 +490,9 @@ class LiveMixin:
             self.hide_menu_loading()
 
     def _launch_live_presentation(self, folder, screens=None):
+        if screens and screens[1] is not None:
+            from app.sharp_display import offer_sharp_display
+            offer_sharp_display(self)
         window = self.new_workspace_window(live=True)
         self.loading_checkpoint()
         operator = screens[0] if screens else self.screen()

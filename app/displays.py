@@ -108,6 +108,160 @@ def _display_targets():
     return result
 
 
+def display_modes():
+    """Every active display: (GDI device, friendly name, built in?, (w, h) Windows draws, (w, h) native).
+
+    A display fed less than its own resolution, or another shape (a 16:9 smart board sharing a 16:10
+    laptop's picture), blows the picture up itself: everything looks soft, and text squashed or stretched."""
+    if sys.platform != "win32":
+        return []
+    try:
+        return _display_modes()
+    except Exception:
+        return []
+
+
+def _display_modes():
+    import ctypes
+    from ctypes import wintypes
+
+    class LUID(ctypes.Structure):
+        _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+    class PATH(ctypes.Structure):  # DISPLAYCONFIG_PATH_INFO
+        _fields_ = [("sourceAdapter", LUID), ("sourceId", ctypes.c_uint32), ("sourceMode", ctypes.c_uint32),
+                    ("sourceStatus", ctypes.c_uint32), ("targetAdapter", LUID), ("targetId", ctypes.c_uint32),
+                    ("targetMode", ctypes.c_uint32), ("technology", ctypes.c_uint32), ("rotation", ctypes.c_uint32),
+                    ("scaling", ctypes.c_uint32), ("refreshNum", ctypes.c_uint32), ("refreshDen", ctypes.c_uint32),
+                    ("scanLine", ctypes.c_uint32), ("available", wintypes.BOOL), ("targetStatus", ctypes.c_uint32),
+                    ("flags", ctypes.c_uint32)]
+
+    class SOURCE_MODE(ctypes.Structure):
+        _fields_ = [("width", ctypes.c_uint32), ("height", ctypes.c_uint32), ("format", ctypes.c_uint32),
+                    ("x", ctypes.c_int32), ("y", ctypes.c_int32)]
+
+    class RATIONAL(ctypes.Structure):
+        _fields_ = [("num", ctypes.c_uint32), ("den", ctypes.c_uint32)]
+
+    class SIZE2(ctypes.Structure):
+        _fields_ = [("cx", ctypes.c_uint32), ("cy", ctypes.c_uint32)]
+
+    class TARGET_MODE(ctypes.Structure):  # DISPLAYCONFIG_VIDEO_SIGNAL_INFO
+        _fields_ = [("pixelRate", ctypes.c_uint64), ("hSync", RATIONAL), ("vSync", RATIONAL),
+                    ("active", SIZE2), ("total", SIZE2), ("standard", ctypes.c_uint32), ("scanLine", ctypes.c_uint32)]
+
+    class MODE_DATA(ctypes.Union):
+        _fields_ = [("target", TARGET_MODE), ("source", SOURCE_MODE), ("raw", ctypes.c_byte * 48)]
+
+    class MODE(ctypes.Structure):  # DISPLAYCONFIG_MODE_INFO
+        _fields_ = [("infoType", ctypes.c_uint32), ("id", ctypes.c_uint32), ("adapter", LUID), ("data", MODE_DATA)]
+
+    class HEADER(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_uint32), ("size", ctypes.c_uint32), ("adapter", LUID), ("id", ctypes.c_uint32)]
+
+    class SOURCE_NAME(ctypes.Structure):
+        _fields_ = [("header", HEADER), ("gdiName", wintypes.WCHAR * 32)]
+
+    class TARGET_NAME(ctypes.Structure):
+        _fields_ = [("header", HEADER), ("flags", ctypes.c_uint32), ("technology", ctypes.c_uint32),
+                    ("maker", ctypes.c_uint16), ("product", ctypes.c_uint16), ("connector", ctypes.c_uint32),
+                    ("friendly", wintypes.WCHAR * 64), ("path", wintypes.WCHAR * 128)]
+
+    class PREFERRED(ctypes.Structure):  # DISPLAYCONFIG_TARGET_PREFERRED_MODE
+        _fields_ = [("header", HEADER), ("width", ctypes.c_uint32), ("height", ctypes.c_uint32),
+                    ("target", TARGET_MODE)]
+
+    user32 = ctypes.windll.user32
+    count_paths, count_modes = ctypes.c_uint32(0), ctypes.c_uint32(0)
+    if user32.GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, ctypes.byref(count_paths), ctypes.byref(count_modes)):
+        return []
+    paths, modes = (PATH * count_paths.value)(), (MODE * count_modes.value)()
+    if user32.QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, ctypes.byref(count_paths), paths,
+                                 ctypes.byref(count_modes), modes, None):
+        return []
+    found = []
+    for path in paths[:count_paths.value]:
+        source = SOURCE_NAME()
+        source.header.type, source.header.size = 1, ctypes.sizeof(SOURCE_NAME)
+        source.header.adapter, source.header.id = path.sourceAdapter, path.sourceId
+        target = TARGET_NAME()
+        target.header.type, target.header.size = 2, ctypes.sizeof(TARGET_NAME)
+        target.header.adapter, target.header.id = path.targetAdapter, path.targetId
+        preferred = PREFERRED()
+        preferred.header.type, preferred.header.size = 3, ctypes.sizeof(PREFERRED)
+        preferred.header.adapter, preferred.header.id = path.targetAdapter, path.targetId
+        if user32.DisplayConfigGetDeviceInfo(ctypes.byref(source)) or user32.DisplayConfigGetDeviceInfo(ctypes.byref(target)):
+            continue
+        native = (0, 0)
+        if not user32.DisplayConfigGetDeviceInfo(ctypes.byref(preferred)):
+            native = (preferred.width, preferred.height)
+        drawn = (0, 0)
+        if path.sourceMode < count_modes.value and modes[path.sourceMode].infoType == 1:
+            mode = modes[path.sourceMode].data.source
+            drawn = (mode.width, mode.height)
+        if path.rotation in (2, 4):  # turned a quarter: Windows reports the native size upright
+            native = native[::-1]
+        found.append((source.gdiName, target.friendly.strip(), target.technology in INTERNAL_TECHNOLOGIES,
+                      drawn, native))
+    return found
+
+
+def soft_displays():
+    """External displays Windows feeds below their own resolution or in another shape.
+
+    [(friendly name, GDI device, (w, h) drawn, (w, h) native, mirrored?)]; mirrored when the
+    laptop's own screen shares the same picture ("Duplicate"), which forces one resolution on both."""
+    modes = display_modes()
+    sources = {}
+    for device, *_ in modes:
+        sources[device] = sources.get(device, 0) + 1
+    soft = []
+    for device, friendly, internal, drawn, native in modes:
+        if internal or 0 in drawn or 0 in native or drawn == native:
+            continue
+        other_shape = abs(drawn[0] / drawn[1] - native[0] / native[1]) > 0.02 * native[0] / native[1]
+        smaller = drawn[0] < native[0] * 0.9
+        if other_shape or smaller:
+            soft.append((friendly or device, device, drawn, native, sources[device] > 1))
+    return soft
+
+
+def use_native_resolution(device, size):
+    """Switch one display to its own resolution (what Windows Settings marks Recommended)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class DEVMODEW(ctypes.Structure):
+            _fields_ = [("dmDeviceName", wintypes.WCHAR * 32), ("dmSpecVersion", wintypes.WORD),
+                        ("dmDriverVersion", wintypes.WORD), ("dmSize", wintypes.WORD), ("dmDriverExtra", wintypes.WORD),
+                        ("dmFields", wintypes.DWORD), ("dmPositionX", wintypes.LONG), ("dmPositionY", wintypes.LONG),
+                        ("dmDisplayOrientation", wintypes.DWORD), ("dmDisplayFixedOutput", wintypes.DWORD),
+                        ("dmColor", ctypes.c_short), ("dmDuplex", ctypes.c_short), ("dmYResolution", ctypes.c_short),
+                        ("dmTTOption", ctypes.c_short), ("dmCollate", ctypes.c_short), ("dmFormName", wintypes.WCHAR * 32),
+                        ("dmLogPixels", wintypes.WORD), ("dmBitsPerPel", wintypes.DWORD), ("dmPelsWidth", wintypes.DWORD),
+                        ("dmPelsHeight", wintypes.DWORD), ("dmDisplayFlags", wintypes.DWORD),
+                        ("dmDisplayFrequency", wintypes.DWORD), ("dmICMMethod", wintypes.DWORD),
+                        ("dmICMIntent", wintypes.DWORD), ("dmMediaType", wintypes.DWORD), ("dmDitherType", wintypes.DWORD),
+                        ("dmReserved1", wintypes.DWORD), ("dmReserved2", wintypes.DWORD),
+                        ("dmPanningWidth", wintypes.DWORD), ("dmPanningHeight", wintypes.DWORD)]
+
+        user32 = ctypes.windll.user32
+        mode = DEVMODEW()
+        mode.dmSize = ctypes.sizeof(DEVMODEW)
+        if not user32.EnumDisplaySettingsW(device, -1, ctypes.byref(mode)):  # ENUM_CURRENT_SETTINGS
+            return False
+        mode.dmPelsWidth, mode.dmPelsHeight = size
+        mode.dmFields = 0x80000 | 0x100000  # DM_PELSWIDTH | DM_PELSHEIGHT
+        if user32.ChangeDisplaySettingsExW(device, ctypes.byref(mode), None, 0x2, None):  # CDS_TEST
+            return False
+        return user32.ChangeDisplaySettingsExW(device, ctypes.byref(mode), None, 0x1, None) == 0  # CDS_UPDATEREGISTRY
+    except Exception:
+        return False
+
+
 def _monitor_devices():
     """[(GDI device name, left, top)] for each monitor Windows exposes to programs."""
     import ctypes
