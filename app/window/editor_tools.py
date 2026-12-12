@@ -297,7 +297,9 @@ class EditorToolsMixin:
             action.setCheckable(True)
             action.setChecked(key == item.get("entry_effect", ""))
             action.setData(key)
-        action = menu.exec(self.shape_effect_button.mapToGlobal(self.shape_effect_button.rect().bottomLeft()))
+        # The button sits on the bar at the bottom: the list opens above it.
+        button = self.shape_effect_button
+        action = menu.exec(button.mapToGlobal(button.rect().topLeft()) - QPoint(0, menu.sizeHint().height() + 4))
         if action is not None and item is self.tool_target():
             key = action.data()
             if key != item.get("entry_effect", ""):
@@ -306,7 +308,7 @@ class EditorToolsMixin:
                     item["entry_effect"] = key
                 else:
                     item.pop("entry_effect", None)
-            self.shape_effect_button.setToolTip(str(msg(SHAPE_EFFECTS.get(key, "None"))))
+            self.shape_effect_button.setToolTip(str(msg("{0}: {1}", msg("Animation"), msg(SHAPE_EFFECTS.get(key, "None")))))
             if self.settings.get("animations_enabled", True):
                 canvas.play_shape_entrance(item)
             canvas.update()
@@ -454,11 +456,12 @@ class EditorToolsMixin:
             set_caption(self.context_title,"setText",msg(name.title()))
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
-        is_shape = kind == "shape"
-        self.shape_effect_button.setVisible(bool(item) and not pen)
-        if is_shape:
-            self.shape_effect_button.setToolTip(str(msg(SHAPE_EFFECTS.get(item.get("entry_effect"), "None"))))
-        self.shape_effect_button.setEnabled(bool(item and not item.get("locked")))
+        self.shape_effect_button.setEnabled(bool(item and not item.get("locked")) and not pen)
+        if item and not pen:
+            self.shape_effect_button.setToolTip(str(msg("{0}: {1}", msg("Animation"),
+                                                         msg(SHAPE_EFFECTS.get(item.get("entry_effect"), "None")))))
+        else:
+            self.shape_effect_button.setToolTip(str(msg("Select an object to give it an animation.")))
         # A pen in hand keeps its colour, size and opacity on the pen (tap it again): no copies here.
         self.context_color.setVisible(bool(ink) and not pen)
         self.pen_hint.setVisible(bool(pen))

@@ -276,8 +276,7 @@ def _vector_path(item):
         path.cubicTo(.25, -.2, .75, 1.2, 1, 0)
         points = []
     elif kind == "star":
-        points = [(.5 + (.5 if i%2==0 else .22)*math.sin(i*math.pi/5),
-                   .5 - (.5 if i%2==0 else .22)*math.cos(i*math.pi/5)) for i in range(10)]
+        points = STAR_POINTS
     elif kind in CURVED_SHAPES:
         # Built at full size: path unions and cut-outs are only as smooth as the size they are made at.
         path = _curved_shape(kind, item)
@@ -312,6 +311,13 @@ def _vector_path(item):
     return path
 
 CURVED_SHAPES = ("heart", "cloud", "speech bubble", "moon", "ring")
+# A five-pointed star stretched to touch all four sides of its box, so the frame hugs it; in a box
+# STAR_SHAPE times as wide as tall it is a true star, neither squashed nor stretched.
+_STAR = [(.5 + (.5 if i % 2 == 0 else .22) * math.sin(i * math.pi / 5),
+          .5 - (.5 if i % 2 == 0 else .22) * math.cos(i * math.pi / 5)) for i in range(10)]
+STAR_SHAPE = (max(x for x, _ in _STAR) - min(x for x, _ in _STAR)) / (max(y for _, y in _STAR) - min(y for _, y in _STAR))
+STAR_POINTS = [((x - min(p[0] for p in _STAR)) / (max(p[0] for p in _STAR) - min(p[0] for p in _STAR)),
+                (y - min(p[1] for p in _STAR)) / (max(p[1] for p in _STAR) - min(p[1] for p in _STAR))) for x, y in _STAR]
 
 
 def _fit(points):
@@ -638,7 +644,7 @@ def workshop_icon(kind, color="#f6f5fc"):
             painter.drawLine(3,29,19,29)
     else:
         item = {"type":"line" if kind in LINES else "shape","shape":kind,
-                "x":5,"y":6,"w":22,"h":22 if kind in SQUARE_SHAPES or kind == "star" else 19}
+                "x":5,"y":6,"w":22,"h":22 if kind in SQUARE_SHAPES else 21 if kind == "star" else 19}
         painter.drawPath(vector_path(item))
     painter.end()
     return QIcon(pix)

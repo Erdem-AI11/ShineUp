@@ -161,14 +161,6 @@ class EditorPageMixin:
         action_row(self.chart_data_button, "chart")
         header.addWidget(self.chart_data_button)
         self.chart_data_button.hide()
-        self.shape_effect_button = self.make_button(msg("Animation"), "secondary", self.choose_shape_animation)
-        self.shape_effect_button.setObjectName("shapeAnimationButton")
-        self.shape_effect_button.setFixedHeight(38)
-        self.shape_effect_button.setFocusPolicy(Qt.StrongFocus)
-        self.shape_effect_button.setIconSize(QSize(18,18))
-        self._inspector_icons.append((self.shape_effect_button, "animation"))
-        context_layout.insertWidget(0, self.shape_effect_button)
-        self.shape_effect_button.hide()
         self.context_controls = {}
         for field,caption in (("opacity","Opacity"),("soft_edge","Soft edges"),("thickness","Thickness"),("dash","Line style")):
             group = QWidget()
@@ -352,6 +344,9 @@ class EditorPageMixin:
         self.slide_music_button.setMenu(music_menu)
         self.slide_music_button.setPopupMode(QToolButton.InstantPopup)
         set_caption(self.slide_music_button,"setToolTip",msg("Slide music"))
+        # How the selected object comes in: always on the bar (so it never jumps), usable once one is chosen.
+        self.shape_effect_button = insert_button("animation","Animation",self.choose_shape_animation)
+        self.shape_effect_button.setEnabled(False)
 
         # RIGHT: INSPECTOR. "Properties" adjusts what is selected (or the slide); "Layers" lists objects.
         tab_row = QHBoxLayout()
@@ -1416,8 +1411,16 @@ class EditorPageMixin:
             p.drawPath(path)
             p.drawEllipse(QRectF(14.5, 7.5, 3, 3))
 
+        def animation(p):
+            # A shape coming in from the left, with motion lines behind it.
+            p.drawRoundedRect(QRectF(11, 6, 10, 12), 2.5, 2.5)
+            p.drawLine(3, 9, 8, 9)
+            p.drawLine(5, 12, 8, 12)
+            p.drawLine(3, 15, 8, 15)
+
         return {"text": draw(text), "shape": draw(shape), "draw": draw(draw_tool), "line": draw(line),
-                "chart": draw(chart), "media": draw(media), "music": music_action_icon("slide", ink)}
+                "chart": draw(chart), "media": draw(media), "music": music_action_icon("slide", ink),
+                "animation": draw(animation)}
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""
