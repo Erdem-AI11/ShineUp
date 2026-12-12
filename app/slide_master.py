@@ -42,6 +42,9 @@ def stored_items(items):
     for item in items:
         entry = {key: (value.name(QColor.NameFormat.HexArgb) if isinstance(value, QColor) else deepcopy(value))
                  for key, value in item.items() if key not in ("from_master",) and not key.startswith("_")}
+        if not entry.get("master_ref"):
+            import uuid
+            entry["master_ref"] = uuid.uuid4().hex     # ties every slide's copy to this object
         kept.append(entry)
     return kept
 
@@ -103,3 +106,23 @@ def apply_background(pages, master):
             page["background_image"] = image
             changed.append(number)
     return changed
+
+
+def remove_master_object(pages, ref):
+    """Takes one object off the master, and so off every slide. True when it was there."""
+    master = keep_master_first(pages)
+    if not master:
+        return False
+    kept = [item for item in master.get("items", []) if item.get("master_ref") != ref]
+    if len(kept) == len(master.get("items", [])):
+        return False
+    master["items"] = kept
+    apply_master(pages)
+    return True
+
+
+def remove_master(pages):
+    """No master any more: its objects leave every slide (backgrounds stay as they are)."""
+    for page in pages:
+        page.pop(MASTER_KEY, None)
+    apply_master(pages)

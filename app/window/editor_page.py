@@ -510,6 +510,7 @@ class EditorPageMixin:
         self.slide_canvas.imageRequested.connect(self.add_canvas_image)
         self.slide_canvas.chartRequested.connect(self.edit_chart)
         self.slide_canvas.linkRequested.connect(lambda index: self.edit_canvas_link(index))
+        self.slide_canvas.masterAction.connect(self.master_action)
         self.slide_canvas.setAcceptDrops(True)
         self.slide_canvas.mediaDropped.connect(self.import_dropped_media)
         self.slide_canvas.backgroundRequested.connect(self.choose_slide_background)

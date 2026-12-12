@@ -111,6 +111,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     imageRequested = Signal()
     chartRequested = Signal(int)
     linkRequested = Signal(int)
+    masterAction = Signal(str, str)     # "remove" / "edit" / "hide", the object's master_ref
     mediaDropped = Signal(object, object)
     backgroundRequested = Signal()
     backgroundImageRequested = Signal()
@@ -1330,6 +1331,15 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             painter.translate(-c)
         painter.restore()
 
+    def master_item_at(self, x, y):
+        """The slide master's object under a slide point, if no own object covers it."""
+        from app.slide_links import item_hit
+        for item in reversed(self.items):
+            if item.get("hidden") or not item_hit(item, x, y):
+                continue
+            return item if item.get("from_master") else None
+        return None
+
     def link_targets(self, index):
         """The objects a link is set on: the whole selection, or the group the object is in."""
         if self.selection_group and index in self.selection_group:
@@ -1939,6 +1949,21 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         menu = presentation_menu(self)
         menu.aboutToHide.connect(menu.deleteLater)
         if index < 0:
+            shared = self.master_item_at(x, y)
+            if shared is not None:
+                # An object from the slide master: say so, and offer to take it away first.
+                ref = shared.get("master_ref", "")
+                heading = menu.addAction(msg("From the slide master"))
+                heading.setEnabled(False)
+                menu.addSeparator()
+                remove = menu.addAction("✕  " + str(msg("Remove from every slide")))
+                edit = menu.addAction(msg("Edit slide master"))
+                hide = menu.addAction(msg("Hide slide master on this slide"))
+                choice = menu.exec(global_pos)
+                action = {remove: "remove", edit: "edit", hide: "hide"}.get(choice) if choice is not None else None
+                if action:
+                    self.masterAction.emit(action, ref)
+                return
             paste_here = menu.addAction(msg("Paste")) if self.clipboard_item is not None else None
             create = menu.addAction(msg("Create text"))
             background = menu.addAction(msg("Background color"))

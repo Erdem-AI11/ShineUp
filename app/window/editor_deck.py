@@ -491,7 +491,50 @@ class EditorDeckMixin:
         apply_master(self.design_pages)
         return list(self.design_pages)
 
-    def open_slide_master(self):
+    def master_action(self, action, ref):
+        """From the right-click menu of a master object on a slide."""
+        if action == "remove":
+            from app.slide_master import remove_master_object
+            self.slide_canvas.finish_inline_edit()
+            self.capture_design_page()
+            if remove_master_object(self.design_pages, ref):
+                self.show_design_page(self.design_index)
+                self.rebuild_slide_strip()
+        elif action == "edit":
+            self.open_slide_master(ref)
+        elif action == "hide":
+            self.toggle_master_on_slide(self.design_index)
+
+    def remove_selected_from_master(self):
+        if getattr(self, "master_editing", False):
+            self.slide_canvas.delete_selected()
+            self.refresh_master_bar()
+
+    def remove_whole_master(self):
+        """The master's own objects leave every slide; slide backgrounds stay."""
+        answer = QMessageBox.question(self, msg("Remove slide master"),
+                                      msg("Remove the slide master and its objects from every slide?"))
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        from app.slide_master import remove_master
+        c = self.slide_canvas
+        c.items = []
+        self.master_editing = False
+        remove_master(self.design_pages)
+        self.slide_strip.setEnabled(True)
+        self.show_master_bar(False)
+        self.show_design_page(self.design_index)
+        self.rebuild_slide_strip()
+
+    def refresh_master_bar(self):
+        bar = getattr(self, "master_bar", None)
+        if bar is None or not getattr(self, "master_editing", False):
+            return
+        c = self.slide_canvas
+        chosen = bool(c.selection_group) or 0 <= c.selected < len(c.items)
+        self.master_remove_button.setEnabled(chosen)
+
+    def open_slide_master(self, select_ref=None):
         """Edit what every slide shares: logo, footer, slide number, date, background."""
         if getattr(self, "master_editing", False) or not self.design_pages:
             return
@@ -515,6 +558,11 @@ class EditorDeckMixin:
         c.update()
         self.slide_strip.setEnabled(False)
         self.show_master_bar(True)
+        if select_ref:
+            chosen = [n for n, item in enumerate(c.items) if item.get("master_ref") == select_ref]
+            if chosen:
+                c.set_selection(chosen)
+        self.refresh_master_bar()
         self.refresh_layer_list()
 
     def close_slide_master(self):
@@ -568,6 +616,21 @@ class EditorDeckMixin:
                 button.clicked.connect(lambda _=False, name=kind: self.add_master_field(name))
                 row.addWidget(button)
             row.addSpacing(8)
+            # Taking things off the master is as easy to find as putting them on.
+            remove = localized_widget(QPushButton, "✕  " + str(msg("Remove selected")))
+            remove.setObjectName("masterRemove")
+            remove.setCursor(Qt.CursorShape.PointingHandCursor)
+            set_caption(remove, "setToolTip", msg("Remove from every slide"))
+            remove.clicked.connect(self.remove_selected_from_master)
+            row.addWidget(remove)
+            self.master_remove_button = remove
+            drop = localized_widget(QPushButton, msg("Remove slide master"))
+            drop.setObjectName("masterRemove")
+            drop.setCursor(Qt.CursorShape.PointingHandCursor)
+            drop.clicked.connect(self.remove_whole_master)
+            row.addWidget(drop)
+            self.slide_canvas.selectionChanged.connect(lambda _=None: self.refresh_master_bar())
+            row.addSpacing(8)
             close = localized_widget(QPushButton, msg("Close master"))
             close.setObjectName("masterClose")
             close.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -579,6 +642,8 @@ class EditorDeckMixin:
             back, line, ink, muted, pick = (("#ffffff", "#d9dce0", "#1f2328", "#656b74", "#eceef1") if light
                                             else ("#1f2024", "#303236", "#e6e8eb", "#9298a1", "#26282c"))
             accent = "#6f4f88"
+            danger, danger_line, danger_back = (("#b42318", "#e8b4ae", "#fbeceb") if light
+                                                else ("#f08a80", "#6b3a36", "#3a2423"))
             bar.setStyleSheet(f"""
                 QFrame#masterBar {{ background: {back}; border: 1px solid {line}; border-left: 2px solid {accent};
                     border-radius: 0; }}
@@ -587,6 +652,11 @@ class EditorDeckMixin:
                     border-radius: 3px; padding: 0 10px; min-height: 26px; max-height: 26px; font-size: 12px;
                     font-weight: 400; }}
                 QPushButton#masterField:hover {{ background: {pick}; }}
+                QPushButton#masterRemove {{ background: transparent; color: {danger}; border: 1px solid {danger_line};
+                    border-radius: 3px; padding: 0 10px; min-height: 26px; max-height: 26px; font-size: 12px;
+                    font-weight: 400; }}
+                QPushButton#masterRemove:hover {{ background: {danger_back}; }}
+                QPushButton#masterRemove:disabled {{ color: {muted}; border-color: {line}; }}
                 QPushButton#masterClose {{ background: {accent}; color: white; border: 1px solid {accent};
                     border-radius: 3px; padding: 0 12px; min-height: 26px; max-height: 26px; font-size: 12px;
                     font-weight: 500; }}
