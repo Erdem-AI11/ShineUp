@@ -229,6 +229,8 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         self.apply_shortcut_preference()
 
         self.projector = ProjectorWindow(self)
+        if hasattr(self, "live_link_clicks"):
+            self.live_link_clicks.watch(self.projector.label)
         from app.remote import remote_filter
         remote_filter()  # presenter remote keys reach the running show from any Shine Up window
         app = QApplication.instance()

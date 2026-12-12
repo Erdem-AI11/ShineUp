@@ -1366,6 +1366,37 @@ class LiveMixin:
         set_caption(self.output_file_label, 'setText', self.live_slide_name(index))
         self.record_recent_slide(self.output_path)
 
+    def follow_live_link(self, view, point):
+        """A click on a linked object on the live slide (presenter or audience screen)."""
+        tools = getattr(self, "live_tools", None)
+        if tools is not None and tools.is_open():
+            return False     # the pen, laser and spotlight own the clicks
+        if self.pages.currentWidget() is not self.live_page or self.is_black or not self.slides:
+            return False
+        renderer = self.live_renderer
+        if not renderer.items or not self.active_project_path:
+            return False
+        from app.slide_links import linked_item_at, open_address, slide_point
+        spot = slide_point(self.shown_slide_rect(view), renderer.slide_w, renderer.slide_h, point)
+        item = linked_item_at(renderer.items, *spot) if spot else None
+        if item is None:
+            return False
+        link, index, last = item["link"], self.selected_index, len(self.slides) - 1
+        kind = link["kind"]
+        if kind == "url":
+            open_address(link["url"])
+            return True
+        if kind == "slide":
+            manifest = self._project_manifest(self.active_project_path)
+            name = next((file for file, page in zip(manifest.get("design_files", []), manifest.get("design_pages", []))
+                         if page.get("cue_id") == link.get("cue")), None)
+            target = next((n for n, path in enumerate(self.slides) if getattr(path, "name", str(path)) == name), None)
+        else:
+            target = {"next": index + 1, "previous": index - 1, "first": 0, "last": last}[kind]
+        if target is not None and 0 <= target <= last and target != index:
+            self.navigate_live(target)
+        return True
+
     def next_slide(self):
         self.navigate_live(self.selected_index+1)
 

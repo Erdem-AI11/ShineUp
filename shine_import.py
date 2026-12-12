@@ -790,6 +790,30 @@ def _background(slide, style):
     return style.scheme("bg1"), None
 
 
+def _read_link(shape):
+    """A PowerPoint click action as a Shine Up link, or None."""
+    from pptx.enum.action import PP_ACTION
+    try:
+        action = shape.click_action
+        kind = action.action
+    except Exception:
+        return None
+    jumps = {PP_ACTION.NEXT_SLIDE: "next", PP_ACTION.PREVIOUS_SLIDE: "previous",
+             PP_ACTION.FIRST_SLIDE: "first", PP_ACTION.LAST_SLIDE: "last"}
+    if kind in jumps:
+        return {"kind": jumps[kind]}
+    try:
+        if kind == PP_ACTION.NAMED_SLIDE and action.target_slide is not None:
+            return {"kind": "slide", "cue": f"pptx-{action.target_slide.slide_id}"}
+        if kind == PP_ACTION.HYPERLINK and action.hyperlink.address:
+            from app.slide_links import clean_url
+            address = clean_url(action.hyperlink.address)
+            return {"kind": "url", "url": address} if address else None
+    except Exception:
+        return None
+    return None
+
+
 def read_presentation(path, limit=None):
     global _STYLE
     from pptx import Presentation
@@ -971,7 +995,7 @@ def read_presentation(path, limit=None):
             pass
         items = []
         background, picture = _background(slide, style)
-        page = dict(background=QColor(background.name()), items=items)
+        page = dict(background=QColor(background.name()), items=items, cue_id=f"pptx-{slide.slide_id}")
         if picture is not None and not QImage.fromData(picture).isNull():
             page["background_image"] = base64.b64encode(picture).decode("ascii")
         transition = read_transition(slide._element)
@@ -1013,6 +1037,10 @@ def read_presentation(path, limit=None):
         for shape, where in _walk(slide.shapes, place):
             try:
                 found = shape_items(shape, where, slide, effects)
+                link = _read_link(shape)
+                if link and found:
+                    for item in found:
+                        item["link"] = dict(link)
             except Exception:
                 if os.environ.get("SHINEUP_DEBUG_IMPORT"):
                     import traceback

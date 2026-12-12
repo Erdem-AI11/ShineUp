@@ -201,7 +201,32 @@ class SoloShow(DesignPreview):
         if abs(moved.x()) >= SWIPE and abs(moved.x()) > abs(moved.y()) * 1.4:
             self.turn(1 if moved.x() < 0 else -1, start)
         elif moved.manhattanLength() <= TAP_SLOP * 2:
+            if self.follow_link(event.position()):
+                return
             self.turn(1 if event.position().x() >= self.width() / 2 else -1, event.position())
+
+    def follow_link(self, point):
+        """A tap on a linked object goes where it links to, instead of turning the page."""
+        if self.screen_mode or self.at_end:
+            return False
+        pixmap = getattr(self, "pixmap", None)
+        if pixmap is None or pixmap.isNull():
+            return False
+        from PySide6.QtCore import QRect
+        from app.slide_links import linked_item_at, open_address, resolve, slide_point
+        size = pixmap.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        target = QRect(QPoint(0, 0), size)
+        target.moveCenter(self.rect().center())
+        spot = slide_point(QRectF(target), self.renderer.slide_w, self.renderer.slide_h, point)
+        item = linked_item_at(self.renderer.items, *spot) if spot else None
+        if item is None:
+            return False
+        where = resolve(item["link"], self.pages, self.index)
+        if where and where[0] == "url":
+            open_address(where[1])
+        elif where:
+            self.go_to(where[1])
+        return True     # a link to nowhere (a deleted slide) does nothing rather than turn the page
 
     def mouseDoubleClickEvent(self, event):
         # A quick second tap is just another tap.

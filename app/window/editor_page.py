@@ -332,6 +332,25 @@ class EditorPageMixin:
                 signatures.clicked.connect(lambda: self.open_signatures())
                 self.signatures_button = signatures
                 grid.addWidget(signatures,grid.rowCount(),0,1,4)
+            if options is SHAPES:
+                # Action buttons: ready keys that move through the show when clicked.
+                heading = localized_widget(QLabel,msg("Action buttons"))
+                heading.setObjectName("actionButtonsHeading")
+                grid.addWidget(heading,grid.rowCount(),0,1,4)
+                row = grid.rowCount()
+                from app.slide_links import ACTION_BUTTONS
+                for column,(kind,form,word) in enumerate(ACTION_BUTTONS):
+                    key = QToolButton()
+                    key.setObjectName("actionButtonKey")
+                    key.setText(str(form).format("").strip())
+                    set_caption(key,"setToolTip",msg(word))
+                    set_caption(key,"setAccessibleName",msg(word))
+                    key.setFixedSize(44,30)
+                    key.setCursor(Qt.CursorShape.PointingHandCursor)
+                    key.clicked.connect(lambda _,name=kind:self.add_action_button(name))
+                    key.clicked.connect(menu.close)
+                    self.dock_tools.append(key)
+                    grid.addWidget(key,row,column)
             holder = QWidgetAction(menu)
             holder.setDefaultWidget(grid_host)
             menu.addAction(holder)
@@ -363,6 +382,9 @@ class EditorPageMixin:
         # How the selected object comes in: always on the bar (so it never jumps), usable once one is chosen.
         self.shape_effect_button = insert_button("animation","Animation",self.choose_shape_animation)
         self.shape_effect_button.setEnabled(False)
+        # Where a click on the selected object goes during the show: a slide or a web page.
+        self.link_button = insert_button("link","Link",lambda: self.edit_canvas_link())
+        self.link_button.setEnabled(False)
 
         # RIGHT: INSPECTOR. "Properties" adjusts what is selected (or the slide); "Layers" lists objects.
         # The page switches sit at the left, side by side, like the document tabs above.
@@ -487,6 +509,7 @@ class EditorPageMixin:
         bar.hide()
         self.slide_canvas.imageRequested.connect(self.add_canvas_image)
         self.slide_canvas.chartRequested.connect(self.edit_chart)
+        self.slide_canvas.linkRequested.connect(lambda index: self.edit_canvas_link(index))
         self.slide_canvas.setAcceptDrops(True)
         self.slide_canvas.mediaDropped.connect(self.import_dropped_media)
         self.slide_canvas.backgroundRequested.connect(self.choose_slide_background)
@@ -1463,9 +1486,16 @@ class EditorPageMixin:
             p.drawLine(5, 12, 8, 12)
             p.drawLine(3, 15, 8, 15)
 
+        def link(p):
+            # Two links of a chain.
+            p.translate(12, 12)
+            p.rotate(-45)
+            p.drawRoundedRect(QRectF(-9, -3.5, 10, 7), 3.5, 3.5)
+            p.drawRoundedRect(QRectF(-1, -3.5, 10, 7), 3.5, 3.5)
+
         return {"text": draw(text), "shape": draw(shape), "draw": draw(draw_tool), "line": draw(line),
                 "chart": draw(chart), "media": draw(media), "music": music_action_icon("slide", ink),
-                "animation": draw(animation)}
+                "animation": draw(animation), "link": draw(link)}
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""

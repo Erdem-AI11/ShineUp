@@ -314,6 +314,33 @@ def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
     return True
 
 
+_JUMPS = {"next": "nextslide", "previous": "previousslide", "first": "firstslide", "last": "lastslide"}
+
+
+def _set_links(deck, pages, linked):
+    """Clicks in PowerPoint's slide show go where Shine Up's links go."""
+    from app.slide_links import clean_url, valid_link
+    slides = list(deck.slides)
+    cues = {page.get("cue_id"): number for number, page in enumerate(pages) if page.get("cue_id")}
+    for slide, number, link in linked:
+        if not valid_link(link) or number >= len(slide.shapes):
+            continue
+        shape = slide.shapes[number]
+        try:
+            action = shape.click_action
+            if link["kind"] == "url":
+                action.hyperlink.address = clean_url(link.get("url"))
+            elif link["kind"] == "slide":
+                if link.get("cue") in cues:
+                    action.target_slide = slides[cues[link["cue"]]]
+            else:
+                hlink = action._element.get_or_add_hlinkClick()
+                hlink.set("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id", "")
+                hlink.set("action", "ppaction://hlinkshowjump?jump=" + _JUMPS[link["kind"]])
+        except (AttributeError, KeyError, ValueError, TypeError):
+            continue     # charts and other frames carry no click action
+
+
 def write_presentation(path, pages, render_item, shape_caption):
     """Save pages as .pptx.
 
@@ -343,6 +370,7 @@ def write_presentation(path, pages, render_item, shape_caption):
             add_picture(slide, data, x, y, w, h)
             pictures += 1
 
+    linked = []      # (slide, shape number, link) for objects that link somewhere
     for page in pages:
         slide = deck.slides.add_slide(blank)
         fill = slide.background.fill
@@ -357,6 +385,9 @@ def write_presentation(path, pages, render_item, shape_caption):
         _set_transition(slide, page.get("transition"))
 
         for item in page.get("items", []):
+            before = len(slide.shapes)
+            if isinstance(item.get("link"), dict):
+                linked.append((slide, before, item["link"]))
             kind = item.get("type", "text")
             x, y, w, h = (float(item.get(k, 0)) for k in ("x", "y", "w", "h"))
             w, h = max(1.0, w), max(1.0, h)
@@ -413,5 +444,6 @@ def write_presentation(path, pages, render_item, shape_caption):
                     shape.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
             else:
                 add_raster(slide, item)
+    _set_links(deck, pages, linked)
     deck.save(str(path))
     return pictures

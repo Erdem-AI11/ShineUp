@@ -110,6 +110,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     previewChanged = Signal()
     imageRequested = Signal()
     chartRequested = Signal(int)
+    linkRequested = Signal(int)
     mediaDropped = Signal(object, object)
     backgroundRequested = Signal()
     backgroundImageRequested = Signal()
@@ -1296,6 +1297,55 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         layout.endLayout()
         return layout
 
+    def paint_link_marks(self, painter):
+        """A small chain tag at the top right of every linked object, only while editing."""
+        from app.slide_links import valid_link
+        linked = [item for item in self.items if not item.get("hidden") and valid_link(item.get("link"))]
+        if not linked:
+            return
+        unit = self.handle_unit()
+        size = 16 * unit
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for item in linked:
+            # On the top edge near the right corner, clear of the corner handle and of the text.
+            box = QRectF(item["x"] + item["w"] - size - 10 * unit, item["y"] - size / 2, size, size)
+            painter.setPen(QPen(QColor("#ffffff"), 1 * unit))
+            painter.setBrush(QColor("#6F4F88"))
+            painter.drawRoundedRect(box, 2 * unit, 2 * unit)
+            pen = QPen(QColor("#ffffff"), 1.4 * unit)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            c = box.center()
+            # Two links of a chain, slanted.
+            painter.translate(c)
+            painter.rotate(-45)
+            painter.drawRoundedRect(QRectF(-5.5 * unit, -2 * unit, 6 * unit, 4 * unit), 2 * unit, 2 * unit)
+            painter.drawRoundedRect(QRectF(-.5 * unit, -2 * unit, 6 * unit, 4 * unit), 2 * unit, 2 * unit)
+            painter.rotate(45)
+            painter.translate(-c)
+        painter.restore()
+
+    def link_targets(self, index):
+        """The objects a link is set on: the whole selection, or the group the object is in."""
+        if self.selection_group and index in self.selection_group:
+            return list(self.selection_group)
+        return list(self.members(index))
+
+    def set_link(self, index, link):
+        if not 0 <= index < len(self.items):
+            return
+        self.push_history()
+        for number in self.link_targets(index):
+            if link:
+                self.items[number]["link"] = dict(link)
+            else:
+                self.items[number].pop("link", None)
+        self.update()
+        self.previewChanged.emit()
+        self.selectionChanged.emit(self.selected)
+
     def item_at_point(self, x, y):
         fallback = -1
         for index in range(len(self.items) - 1, -1, -1):
@@ -1433,6 +1483,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
             painter.restore()
 
+        if show_selection:
+            self.paint_link_marks(painter)
         if show_selection and self.stroke_points and self.draw_tool in PENS:
             self.draw_live_ink(painter)
 
@@ -1932,6 +1984,11 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             lock = menu.addAction(("🔓 " if locked else "🔒 ") +
                                   str(msg("Unlock position" if locked else "Lock position")))
             lock.triggered.connect(lambda: self.toggle_item_lock(index))
+            from app.slide_links import valid_link
+            linked = valid_link(item.get("link"))
+            menu.addAction(msg("Edit link…" if linked else "Add link…"), lambda: self.linkRequested.emit(index))
+            if linked:
+                menu.addAction(msg("Remove link"), lambda: self.set_link(index, {}))
         if not self.selection_group and item.get("type") in ("shape","line"):
             submenu = menu.addMenu(msg("Change shape"))
             for kind in (SHAPES if item["type"]=="shape" else LINES):

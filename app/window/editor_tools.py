@@ -284,6 +284,35 @@ class EditorToolsMixin:
         target[key] = value
         self.slide_canvas.update()
 
+    def edit_canvas_link(self, index=None):
+        """Ask where a click on the selected object should go during the show, and set it."""
+        from app.slide_links import LINKABLE, edit_link
+        canvas = self.slide_canvas
+        index = canvas.selected if index is None else index
+        if not 0 <= index < len(canvas.items) or canvas.items[index].get("type", "text") not in LINKABLE:
+            return
+        self.capture_design_page()
+        link = edit_link(self, canvas.items[index].get("link"), self.design_pages, self.design_index)
+        if link is None:
+            return
+        canvas.set_link(index, link)
+        self.capture_design_page()
+
+    def add_action_button(self, kind):
+        """A ready action button at the slide's bottom right, already linked."""
+        from app.slide_links import action_button
+        canvas = self.slide_canvas
+        canvas.draw_tool = None
+        taken = sum(1 for item in canvas.items if (item.get("link") or {}).get("kind") in ("next", "previous", "first", "last")
+                    and item.get("x", 0) > canvas.slide_w / 2 and item.get("y", 0) > canvas.slide_h / 2)
+        canvas.push_history()
+        canvas.items.append(action_button(kind, canvas.slide_w, canvas.slide_h, taken))
+        canvas.set_selection([len(canvas.items) - 1])
+        canvas.update()
+        canvas.selectionChanged.emit(canvas.selected)
+        canvas.previewChanged.emit()
+        self.refresh_layer_list()
+
     def choose_shape_animation(self):
         canvas = self.slide_canvas
         item = self.tool_target()
@@ -457,6 +486,13 @@ class EditorToolsMixin:
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
         self.shape_effect_button.setEnabled(bool(item and not item.get("locked")) and not pen)
+        if hasattr(self, "link_button"):
+            from app.slide_links import LINKABLE, link_summary
+            linkable = canvas.selected >= 0 and canvas.selected < len(canvas.items) and not pen and \
+                canvas.items[canvas.selected].get("type", "text") in LINKABLE
+            self.link_button.setEnabled(linkable)
+            summary = link_summary(canvas.items[canvas.selected].get("link"), self.design_pages) if linkable else ""
+            self.link_button.setToolTip(str(msg("{0}: {1}", msg("Link"), summary)) if summary else str(msg("Link")))
         if item and not pen:
             self.shape_effect_button.setToolTip(str(msg("{0}: {1}", msg("Animation"),
                                                          msg(SHAPE_EFFECTS.get(item.get("entry_effect"), "None")))))
