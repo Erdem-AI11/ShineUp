@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from PySide6.QtCore import QSize, QThread, Qt, Signal
-from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
@@ -365,6 +365,55 @@ class UpdateJob(QThread):
                 temporary.unlink(missing_ok=True)
 
 
+def download_card(owner, translate):
+    """The download's progress in the same plain card as the import windows: title, a thin line
+    that fills, the percentage and Cancel."""
+    from app.import_dialogs import ProgressBar, _Card
+
+    class DownloadCard(_Card):
+        canceled = Signal()
+
+        def __init__(self):
+            super().__init__(owner, 400)
+            layout = self.body_layout((24, 20, 24, 16))
+            title = QLabel(str(translate("Downloading update…")))
+            title.setObjectName("cardTitle")
+            layout.addWidget(title)
+            layout.addSpacing(16)
+            self.bar = ProgressBar(self.colors)
+            layout.addWidget(self.bar)
+            layout.addSpacing(8)
+            foot = QHBoxLayout()
+            foot.addStretch(1)
+            self.percent = QLabel("0%")
+            self.percent.setObjectName("cardMuted")
+            foot.addWidget(self.percent)
+            layout.addLayout(foot)
+            layout.addSpacing(14)
+            row = QHBoxLayout()
+            row.addStretch()
+            cancel = QPushButton(str(translate("Cancel")))
+            cancel.setObjectName("cardSecondary")
+            cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+            cancel.clicked.connect(self.cancel)
+            row.addWidget(cancel)
+            layout.addLayout(row)
+
+        def setValue(self, value):
+            value = max(0, min(100, int(value)))
+            self.bar.set_progress(value, 100)
+            self.percent.setText(f"{value}%")
+
+        def cancel(self):
+            self.canceled.emit()
+            self.hide()
+
+        def reject(self):          # Esc
+            self.cancel()
+
+    return DownloadCard()
+
+
 class UpdateController:
     def __init__(self, owner, translate, prepare_install, live_active):
         self.owner, self.translate = owner, translate
@@ -448,10 +497,8 @@ class UpdateController:
                 pass
         rest(True)
         self.expected_digest = asset["digest"][7:].lower()
-        dialog = QProgressDialog(self.translate("Downloading update…"), self.translate("Cancel"), 0, 100, self.owner)
-        dialog.setWindowTitle(self.translate("Updates"))
-        dialog.setMinimumDuration(0)
-        dialog.setAutoClose(False)
+        dialog = download_card(self.owner, self.translate)
+        dialog.show()
         self.progress_dialog = dialog
         job = UpdateJob(asset, self.owner)
         self.job = job
