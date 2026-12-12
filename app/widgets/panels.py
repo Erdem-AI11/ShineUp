@@ -835,8 +835,8 @@ class LibraryViewport(QScrollArea):
 
 
 class LibraryOutline(QWidget):
-    """Lies over the pages' card: paints its rounded edge and covers the square corners outside it, smoothly."""
-    RADIUS = 11
+    """Lies over the pages' area: thin straight lines on its top, left and bottom, as in desktop editors.
+    The area itself runs to the window's right edge, with square corners."""
 
     def __init__(self, frame):
         super().__init__(frame)
@@ -851,15 +851,11 @@ class LibraryOutline(QWidget):
         light = getattr(self.window(), "_theme_is_light", False)
         width = hairline(self)
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        outer = QPainterPath()
-        outer.addRect(QRectF(self.rect()))
-        edge = QPainterPath()
-        edge.addRoundedRect(QRectF(self.rect()).adjusted(width / 2, width / 2, -width / 2, -width / 2),
-                            self.RADIUS, self.RADIUS)
-        painter.fillPath(outer.subtracted(edge), QColor(246, 247, 248) if light else QColor(25, 26, 29))
-        painter.setPen(QPen(QColor("#d9dce0" if light else "#303236"), width))
-        painter.drawPath(edge)
+        area = QRectF(self.rect())
+        line = QColor("#d9dce0" if light else "#303236")
+        painter.fillRect(QRectF(0, 0, area.width(), width), line)
+        painter.fillRect(QRectF(0, 0, width, area.height()), line)
+        painter.fillRect(QRectF(0, area.height() - width, area.width(), width), line)
 
 
 class LibraryFrame(QFrame):

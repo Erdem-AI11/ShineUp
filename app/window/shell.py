@@ -72,7 +72,6 @@ from app.widgets.panels import (
 
 class ShellMixin:
     TITLE_HEIGHT = 36  # the title bar's one thin line
-    CARD_GAP = 6       # between the title bar and the pages' card
 
     def build_command_panel(self):
         """The logo menu: header, three quick actions, grouped commands with shortcuts, quit."""
@@ -769,9 +768,6 @@ class ShellMixin:
         tab_row.addWidget(self.workspace_tabs, 1)
         self.workspace_tabs.setUsesScrollButtons(True)
         shell_layout.addWidget(self.tab_strip, 1, 1, 1, 2)
-        # With no document tabs the strip still keeps a small gap, so the pages' card does not touch the
-        # title bar (and its corner does not butt against the window buttons).
-        self.tab_strip.setMinimumHeight(self.CARD_GAP)
         self.command_panel.setParent(shell)
         self.pages = WorkspacePages()
         self.pages.currentChanged.connect(lambda _: self.pages.updateGeometry())

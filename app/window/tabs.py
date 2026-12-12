@@ -472,9 +472,10 @@ class TabsMixin:
             self.library_frame.setProperty("libraryCorners", rounded)
             self.library_frame.style().unpolish(self.library_frame)
             self.library_frame.style().polish(self.library_frame)
+            # Room for the outline's thin top, left and bottom lines; the area runs to the right edge.
             inset = int(rounded)
-            self.library_inset.setContentsMargins(inset, inset, inset, inset)
-            self.library_frame.parentWidget().layout().setHorizontalSpacing(5 if rounded else 0)
+            self.library_inset.setContentsMargins(inset, inset, 0, inset)
+            self.library_frame.parentWidget().layout().setHorizontalSpacing(0)
             self.library_viewport.setProperty("libraryCorners", rounded)
             self.library_viewport.refresh_corners()
             self.library_frame.outline.update()
