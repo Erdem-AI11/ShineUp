@@ -540,8 +540,8 @@ class ShellMixin:
             QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#presentationMenu {color:#353940;}
             QToolButton#presentationMenu::menu-indicator {image:none;width:0;}
             QToolButton#presentationMenu:hover,QToolButton#presentationMenu:focus {background:rgba(128,128,128,40);}
-            QPushButton#captionName {background:transparent;color:#d9dce1;font-size:11px;font-weight:650;padding:0;min-height:0;border:0;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QPushButton#captionName {color:#353940;}
+            QPushButton#captionName {background:transparent;color:#e6e8eb;font:600 14px "Segoe UI";padding:0;min-height:0;border:0;text-align:left;}
+            QWidget#workspaceChrome[sparkleLightTheme="true"] QPushButton#captionName {color:#1f2328;}
             QToolButton#windowControl,QToolButton#windowClose {border:0;border-radius:0;background:transparent;color:#d9dce1;font-family:"Segoe MDL2 Assets";font-size:11px;}
             QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowControl,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose {color:#353940;}
             QToolButton#windowControl:hover {background:rgba(128,128,128,55);}
@@ -567,18 +567,18 @@ class ShellMixin:
         # A thin title bar, as in desktop editors: one 36 px line, window buttons flush with the corner.
         chrome.setFixedHeight(self.TITLE_HEIGHT)
         chrome_row = QHBoxLayout(chrome)
-        chrome_row.setContentsMargins(6, 0, 0, 0)
+        chrome_row.setContentsMargins(0, 0, 0, 0)
         chrome_row.setSpacing(4)
-        self.window_name = QPushButton()
-        self.window_name.setIcon(QIcon(brand_wordmark().copy(345, 85, 685, 140)))
-        self.window_name.setIconSize(QSize(82, 22))
-        self.window_name.setFixedSize(88, 28)
+        # The name in clean type (a shrunk picture of the wordmark came out soft and uneven).
+        self.window_name = QPushButton("Shine Up")
+        self.window_name.setFixedHeight(28)
         self.window_name.setFlat(True)
         self.window_name.setCursor(Qt.PointingHandCursor)
         set_caption(self.window_name, "setToolTip", msg("Home"))
         self.window_name.clicked.connect(self.open_workspace_home)
         self.window_name.setObjectName("captionName")
-        self.menu_button.setFixedSize(32,28)
+        # The mark sits over the rail's icon column, centred in it, like the logo in desktop editors.
+        self.menu_button.setFixedSize(self.RAIL_COLLAPSED, self.TITLE_HEIGHT)
         chrome_row.addWidget(self.menu_button)
         chrome_row.addWidget(self.window_name)
         self.chrome_create = self.make_button(msg("Create slide"), "chromeCreate", self.create_from_command_strip)

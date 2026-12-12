@@ -144,21 +144,6 @@ class ExportMixin:
         if not self.save_feedback_timer.isActive():
             self.project_save_button.setIcon(studio_action_icon("save", ink))
         self.export_button.setIcon(studio_action_icon("export", ink))
-        # The wordmark is drawn white; on the light title bar it takes the text colour instead.
-        from PySide6.QtGui import QIcon
-        from app.core import brand_wordmark
-        mark = brand_wordmark().copy(345, 85, 685, 140)
-        if light:
-            tinted = QImage(mark.size(), QImage.Format.Format_ARGB32_Premultiplied)
-            tinted.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(tinted)
-            painter.drawPixmap(0, 0, mark)
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-            painter.fillRect(tinted.rect(), QColor("#2b2e34"))
-            painter.end()
-            from PySide6.QtGui import QPixmap
-            mark = QPixmap.fromImage(tinted)
-        self.window_name.setIcon(QIcon(mark))
         if hasattr(self, "style_effects_drawer"):
             self.style_effects_drawer()
 

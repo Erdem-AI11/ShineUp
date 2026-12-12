@@ -576,7 +576,6 @@ class LiveMixin:
         window._display_restore = restore_display
         title = window._project_manifest(folder).get("name", Path(folder).name)
         window.setWindowTitle(str(title) + " — " + str(msg("Launch Slide")) + " — Shine Up")
-        window.window_name.setIcon(QIcon(brand_wordmark().copy(345, 85, 685, 140)))
         window.workspace_tabs.setTabText(window.workspace_tabs.currentIndex(),
                                          f"{msg('Launch Slide')} · {title}")
         window.showNormal()

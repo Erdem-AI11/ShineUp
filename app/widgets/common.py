@@ -343,12 +343,15 @@ class GlassCommands(QFrame):
 
 
 class LogoButton(QToolButton):
+    MARK = 21  # the mark's longer side, px
+
     def __init__(self):
         super().__init__()
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAutoFillBackground(False)
         self.progress = 0.0
-        self.symbol = brand_wordmark().copy(0, 0, 310, 300)
+        # Cropped to the mark's own edges, so it sits truly centred in the button.
+        self.symbol = brand_wordmark().copy(8, 26, 296, 242)
         self.marks = {}   # pixel ratio -> the mark shrunk for it
         self.setFixedSize(42, 48)
         self.setCheckable(True)
@@ -361,8 +364,10 @@ class LogoButton(QToolButton):
         painter.rotate(360 * self.progress)
         ratio = self.devicePixelRatioF()
         if ratio not in self.marks:
-            self.marks[ratio] = brand_scaled(self.symbol, 32, 32, ratio)
-        painter.drawPixmap(QRect(-16, -16, 32, 32), self.marks[ratio])
+            self.marks[ratio] = brand_scaled(self.symbol, self.MARK, self.MARK, ratio)
+        mark = self.marks[ratio]
+        width, height = mark.width() / mark.devicePixelRatio(), mark.height() / mark.devicePixelRatio()
+        painter.drawPixmap(QRectF(-width / 2, -height / 2, width, height), mark, QRectF(mark.rect()))
 
 
 class StudioBackdrop(QWidget):
