@@ -71,6 +71,53 @@ class NotificationStore(QObject):
         super().__init__()
         self.items = []
         self.load()
+        self.saved_stamp = self.file_stamp()
+        # A notification written into the file from outside (shown: false) slides in like any other:
+        # straight away while Shine Up is open, or at the next start.
+        from PySide6.QtCore import QFileSystemWatcher
+        self.watcher = QFileSystemWatcher(self)
+        folder = notifications_file().parent
+        if folder.is_dir():
+            self.watcher.addPath(str(folder))
+        self.watch_timer = QTimer(self)
+        self.watch_timer.setSingleShot(True)
+        self.watch_timer.setInterval(300)
+        self.watch_timer.timeout.connect(self.pick_up_new)
+        self.watcher.directoryChanged.connect(lambda _path: self.watch_timer.start())
+        self.watcher.fileChanged.connect(lambda _path: self.watch_timer.start())
+
+    @staticmethod
+    def file_stamp():
+        try:
+            stat = notifications_file().stat()
+            return stat.st_mtime_ns, stat.st_size
+        except OSError:
+            return None
+
+    def pick_up_new(self):
+        """Reload when someone else changed the file, and announce what has not been shown yet."""
+        stamp = self.file_stamp()
+        if stamp is None or stamp == self.saved_stamp:
+            return
+        known = {item["id"] for item in self.items}
+        self.load()
+        self.saved_stamp = stamp
+        fresh = [item for item in self.items if item["id"] not in known and item.get("shown") is False]
+        self.changed.emit()
+        self.announce(fresh)
+
+    def announce_unseen(self):
+        """At start: notifications that arrived while Shine Up was closed."""
+        self.announce([item for item in self.items if item.get("shown") is False])
+
+    def announce(self, items):
+        if not items:
+            return
+        for item in items:
+            item["shown"] = True
+        self.save()
+        for item in reversed(items[:3]):
+            self.posted.emit(item)
 
     def load(self):
         try:
@@ -86,6 +133,7 @@ class NotificationStore(QObject):
             temp = path.with_suffix(".tmp")
             temp.write_text(json.dumps(self.items[:KEEP], ensure_ascii=False, indent=1), encoding="utf-8")
             temp.replace(path)
+            self.saved_stamp = self.file_stamp()
         except OSError:
             pass
 
@@ -94,7 +142,7 @@ class NotificationStore(QObject):
         if key and any(item.get("key") == key for item in self.items):
             return None
         item = {"id": uuid.uuid4().hex[:12], "key": key, "kind": kind, "title": str(title), "body": str(body),
-                "time": time.time(), "read": False, "action": action, "data": data or {}}
+                "time": time.time(), "read": False, "shown": True, "action": action, "data": data or {}}
         self.items.insert(0, item)
         del self.items[KEEP:]
         self.save()

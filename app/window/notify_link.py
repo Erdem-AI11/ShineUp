@@ -13,6 +13,7 @@ class NotificationsMixin:
         store().posted.connect(self.notification_posted)
         self.refresh_notification_visibility()
         QTimer.singleShot(3500, self.announce_installed_version)
+        QTimer.singleShot(2500, lambda: store().announce_unseen() if self.notification_host() is self else None)
 
     def announce_installed_version(self):
         """The first start of a new version says so once, with a link to what changed."""
