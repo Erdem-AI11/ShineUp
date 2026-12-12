@@ -44,6 +44,8 @@ class MotionClip(QObject):
             from PySide6.QtCore import QUrl
             self.player = QMediaPlayer(self)
             self.audio = QAudioOutput(self)
+            from app.audio_route import route
+            route().register(self.audio)
             self.sink = QVideoSink(self)
             self.player.setAudioOutput(self.audio)
             self.player.setVideoSink(self.sink)
@@ -243,6 +245,8 @@ class SlideMusic(QObject):
             self.player = QMediaPlayer(self)
             self.player.playingChanged.connect(self.playingChanged)
             self.output = QAudioOutput(self)
+            from app.audio_route import route
+            route().register(self.output)
             self.player.setAudioOutput(self.output)
             self.player.errorOccurred.connect(lambda error,message: self.failed.emit(message))
         self.output.setVolume(max(0,min(100,track.get("volume",70)))/100)

@@ -269,6 +269,12 @@ class SoloShow(DesignPreview):
             else:
                 menu.addAction(str(msg("Open playlist")), self.open_playlist)
         menu.addSeparator()
+        from app.audio_route import fill_audio_menu
+        sound = menu.addMenu(str(msg("Sound output")))
+        sound.setObjectName("soloMenu")
+        sound.setStyleSheet(menu.styleSheet())
+        fill_audio_menu(sound)
+        menu.addSeparator()
         tools = getattr(self, "tools", None)
         if tools is not None and tools.is_open():
             menu.addAction(str(msg("Close toolbox")), self.close_toolbox)
