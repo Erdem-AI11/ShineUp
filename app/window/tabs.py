@@ -472,6 +472,7 @@ class TabsMixin:
             self.library_frame.parentWidget().layout().setHorizontalSpacing(5 if rounded else 0)
             self.library_viewport.setProperty("libraryCorners", rounded)
             self.library_viewport.refresh_corners()
+            self.library_frame.outline.update()
         self.tab_strip.setVisible(True)
         if self.live_window:
             for button in [self.chrome_create, self.chrome_present, self.compact_menu, self.rail_toggle,

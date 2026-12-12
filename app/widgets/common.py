@@ -376,20 +376,31 @@ class StudioBackdrop(QWidget):
         self.paint_field(painter, QPoint())
 
 
-class FrostedSidebar(QFrame):
-    def __init__(self, studio):
-        super().__init__(studio)
+def hairline(widget):
+    """A pen width of one whole screen pixel, so a thin edge stays sharp at 125 % or 150 % scaling."""
+    ratio = widget.devicePixelRatioF() or 1.0
+    return max(1, round(ratio)) / ratio
+
+
+class RoundedCard(QFrame):
+    """A rounded card with a thin edge, painted smoothly (style sheet corners come out jagged)."""
+    RADIUS = 10
 
     def paintEvent(self, event):
-        # A rounded card with a thin edge, like the navigation rail on the main screens.
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         light = getattr(self.window(), "_theme_is_light", False)
+        width = hairline(self)
         path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 10, 10)
+        path.addRoundedRect(QRectF(self.rect()).adjusted(width / 2, width / 2, -width / 2, -width / 2),
+                            self.RADIUS, self.RADIUS)
         painter.fillPath(path, QColor("#f7f8f9" if light else "#191a1d"))
-        painter.setPen(QPen(QColor("#d9dce0" if light else "#303236"), 1))
+        painter.setPen(QPen(QColor("#d9dce0" if light else "#303236"), width))
         painter.drawPath(path)
+
+
+class FrostedSidebar(RoundedCard):
+    """The editor's side panels: the same card as the navigation rail on the main screens."""
 
 
 def studio_tool(parent, key, caption, callback):

@@ -61,6 +61,7 @@ from app.graphics import ui_icon_pixmap
 from app.widgets.media import OperatorNote, SlideMotion, SlideMusic, StageAudio, VideoTransport
 from app.widgets.canvas import SlideCanvas
 from app.widgets.panels import (
+    LibraryFrame,
     LibraryViewport,
     PresentationSearch,
     SidebarToggle,
@@ -734,12 +735,9 @@ class ShellMixin:
         page_scroll.setFrameShape(QFrame.NoFrame)
         page_scroll.setWidgetResizable(True)
         page_scroll.setWidget(self.pages)
-        self.library_frame = QFrame(shell)
+        # The rounded edge is painted by the frame's outline (see LibraryFrame), so it comes out smooth.
+        self.library_frame = LibraryFrame(shell)
         self.library_frame.setObjectName("libraryOutline")
-        self.library_frame.setStyleSheet("""
-            QFrame#libraryOutline[libraryCorners="true"] {border:1px solid #303236;border-radius:11px;}
-            QFrame#libraryOutline[libraryCorners="true"][sparkleLightTheme="true"] {border-color:#d9dce0;}
-        """)
         self.library_inset = QVBoxLayout(self.library_frame)
         self.library_inset.addWidget(page_scroll)
         page_scroll.installEventFilter(self)

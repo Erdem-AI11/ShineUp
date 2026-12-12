@@ -27,7 +27,7 @@ from app.core import (
     write_text_atomic,
 )
 from app.graphics import ui_icon_pixmap
-from app.widgets.common import ElidedLabel
+from app.widgets.common import ElidedLabel, RoundedCard
 from app.widgets.panels import DashboardGrid, LibraryGrip, PinBurst, RecentSlidePreview
 
 
@@ -70,7 +70,7 @@ class HomeMixin:
         motion.start()
 
     def library_rail(self,active):
-        rail = QFrame()
+        rail = RoundedCard()
         rail.setObjectName("homeRail")
         shell = QHBoxLayout(rail)
         shell.setContentsMargins(0,0,0,0)
@@ -122,23 +122,25 @@ class HomeMixin:
             button.setCursor(Qt.PointingHandCursor)
             side.addWidget(button)
             button.clicked.connect(action)
+        # A highlighted button's border takes its own colour: Qt smooths a border's rounded corner,
+        # not a bare background's, so the corner stays soft.
         for light, base, edge, text, hover in (
             (False, "#191a1d", "#303236", "#e2e8ee", "#292b30"),
             (True, "#f7f8f9", "#d9dce0", "#272b30", "#e6e8eb"),
         ):
             scope = 'QFrame#homeRail[sparkleLightTheme="%s"]' % str(light).lower()
             rail.setStyleSheet(rail.styleSheet() + f"""
-                {scope} {{background:{base};border:1px solid {edge};border-radius:10px;}}
+                {scope} {{background:transparent;border:0;}}
                 {scope} QLabel {{background:transparent;color:{text};}}
                 {scope} QLabel#homeBrand {{font-size:21px;font-weight:650;}}
                 {scope} QPushButton {{text-align:center;font-family:"Segoe MDL2 Assets";font-size:19px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:{text};}}
-                {scope} QPushButton:hover {{background:{hover};}}
-                {scope} QPushButton#homeActive {{background:{hover};border:1px solid transparent;}}
+                {scope} QPushButton:hover {{background:{hover};border:1px solid {hover};}}
+                {scope} QPushButton#homeActive {{background:{hover};border:1px solid {hover};}}
                 {scope} QPushButton#homePrimary {{background:rgb(100,76,136);color:rgb(242,242,246);text-align:center;font-weight:650;}}
                 {scope} QPushButton#homePrimary:hover {{background:rgb(113,85,151);}}
                 {scope} QPushButton:focus {{border:1px solid transparent;}}
-                {scope} QPushButton#homeActive:hover {{background:{hover};}}
-                {scope} QPushButton:pressed, {scope} QPushButton#homeActive:pressed {{background:{edge};border:1px solid transparent;}}
+                {scope} QPushButton#homeActive:hover {{background:{hover};border:1px solid {hover};}}
+                {scope} QPushButton:pressed, {scope} QPushButton#homeActive:pressed {{background:{edge};border:1px solid {edge};}}
             """)
         self.refresh_rail_icons(rail)
         return rail

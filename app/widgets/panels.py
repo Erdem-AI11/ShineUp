@@ -829,18 +829,90 @@ class LibraryGrip(QWidget):
 
 
 class LibraryViewport(QScrollArea):
+    def refresh_corners(self):
+        # The rounded corners are painted by LibraryFrame's outline; a mask would cut them in hard steps.
+        self.clearMask()
+
+
+class LibraryOutline(QWidget):
+    """Lies over the pages' card: paints its rounded edge and covers the square corners outside it, smoothly."""
+    RADIUS = 11
+
+    def __init__(self, frame):
+        super().__init__(frame)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+
+    def paintEvent(self, event):
+        frame = self.parentWidget()
+        if not frame.property("libraryCorners"):
+            return
+        from app.widgets.common import hairline
+        light = getattr(self.window(), "_theme_is_light", False)
+        width = hairline(self)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        outer = QPainterPath()
+        outer.addRect(QRectF(self.rect()))
+        edge = QPainterPath()
+        edge.addRoundedRect(QRectF(self.rect()).adjusted(width / 2, width / 2, -width / 2, -width / 2),
+                            self.RADIUS, self.RADIUS)
+        painter.fillPath(outer.subtracted(edge), QColor(246, 247, 248) if light else QColor(25, 26, 29))
+        painter.setPen(QPen(QColor("#d9dce0" if light else "#303236"), width))
+        painter.drawPath(edge)
+
+
+class LibraryFrame(QFrame):
+    """The card that holds the pages; its outline always lies on top."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.outline = LibraryOutline(self)
+
+    def childEvent(self, event):
+        super().childEvent(event)
+        if event.added() and hasattr(self, "outline"):
+            self.outline.raise_()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.refresh_corners()
+        self.outline.setGeometry(self.rect())
+        self.outline.raise_()
 
-    def refresh_corners(self):
-        from PySide6.QtGui import QRegion
-        if self.property("libraryCorners"):
-            outline = QPainterPath()
-            outline.addRoundedRect(QRectF(self.rect()), 12, 12)
-            self.setMask(QRegion(outline.toFillPolygon().toPolygon()))
+
+class TabCloseButton(QToolButton):
+    """A tab's close button: a clean drawn cross, with a round hover spot that keeps inside the tab."""
+    SPOT = 18
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        # A little wider than the spot: the spare room on the right keeps it off the tab's edge.
+        self.setFixedSize(self.SPOT + 8, self.SPOT + 4)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+
+    def spot(self):
+        return QRectF(1, (self.height() - self.SPOT) / 2, self.SPOT, self.SPOT)
+
+    def paintEvent(self, event):
+        light = getattr(self.window(), "_theme_is_light", False)
+        hovered = self.underMouse()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        spot = self.spot()
+        if hovered or self.isDown():
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 34 if self.isDown() else 20) if light
+                             else QColor(255, 255, 255, 40 if self.isDown() else 26))
+            painter.drawEllipse(spot)
+        if hovered:
+            ink = QColor("#202228" if light else "#ffffff")
         else:
-            self.clearMask()
+            ink = QColor("#5b606a" if light else "#a3a7b0")
+        pen = QPen(ink, 1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        c, r = spot.center(), 3.6
+        painter.drawLine(QPointF(c.x() - r, c.y() - r), QPointF(c.x() + r, c.y() + r))
+        painter.drawLine(QPointF(c.x() + r, c.y() - r), QPointF(c.x() - r, c.y() + r))
 
 
 class WorkspaceTabBar(QTabBar):
@@ -902,9 +974,7 @@ class WorkspaceTabBar(QTabBar):
     def addTab(self, title):
         index = super().addTab(title)
         if index:
-            button = QToolButton(self)
-            button.setText("×")
-            button.setFixedSize(22, 22)
+            button = TabCloseButton(self)
             set_caption(button, "setAccessibleName", msg("Close tab"))
             set_caption(button, "setToolTip", msg("Close tab"))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
