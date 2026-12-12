@@ -16,7 +16,7 @@ class AccountMixin:
         from app.account import signals
         self.account_button = QToolButton()
         self.account_button.setObjectName("accountButton")
-        self.account_button.setFixedSize(34, 32)
+        self.account_button.setFixedSize(32, 28)
         self.account_button.setIconSize(QSize(24, 24))
         self.account_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.account_button.setStyleSheet("QToolButton#accountButton {background:transparent;border:0;border-radius:16px;}"

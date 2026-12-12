@@ -71,6 +71,8 @@ from app.widgets.panels import (
 
 
 class ShellMixin:
+    TITLE_HEIGHT = 36  # the title bar's one thin line
+
     def build_command_panel(self):
         """The logo menu: header, three quick actions, grouped commands with shortcuts, quit."""
         from app.widgets.command_menu import (CommandMenuPanel, MenuDivider, MenuHeader, MenuHeading, MenuRow,
@@ -534,11 +536,11 @@ class ShellMixin:
         chrome = self.title_strip = QWidget()
         chrome.setObjectName("workspaceChrome")
         chrome.setStyleSheet("""
-            QToolButton#presentationMenu {background:transparent;color:#dce0e6;border:0;padding:5px 7px;border-radius:4px;}
+            QToolButton#presentationMenu {background:transparent;color:#dce0e6;border:0;padding:2px 8px;border-radius:5px;font-size:13px;}
             QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#presentationMenu {color:#353940;}
             QToolButton#presentationMenu::menu-indicator {image:none;width:0;}
-            QToolButton#presentationMenu:hover,QToolButton#presentationMenu:focus {border:1px solid #777b82;}
-            QPushButton#captionName {background:transparent;color:#d9dce1;font-size:11px;font-weight:650;padding-right:8px;}
+            QToolButton#presentationMenu:hover,QToolButton#presentationMenu:focus {background:rgba(128,128,128,40);}
+            QPushButton#captionName {background:transparent;color:#d9dce1;font-size:11px;font-weight:650;padding:0;min-height:0;border:0;}
             QWidget#workspaceChrome[sparkleLightTheme="true"] QPushButton#captionName {color:#353940;}
             QToolButton#windowControl,QToolButton#windowClose {border:0;border-radius:0;background:transparent;color:#d9dce1;font-family:"Segoe MDL2 Assets";font-size:11px;}
             QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowControl,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose {color:#353940;}
@@ -561,19 +563,21 @@ class ShellMixin:
             QWidget#workspaceChrome[sparkleLightTheme="true"] QTabBar#workspaceTabs::tab:hover:!selected {color:#272b32;background:#f0f1f3;border-color:#e2e4e8;}
             QWidget#workspaceChrome[sparkleLightTheme="true"] QTabBar#workspaceTabs::tab:selected {color:#22262d;background:#ffffff;border-color:#d9dce2;border-bottom:2px solid #857397;}
         """)
+        # A thin title bar, as in desktop editors: one 36 px line, window buttons flush with the corner.
+        chrome.setFixedHeight(self.TITLE_HEIGHT)
         chrome_row = QHBoxLayout(chrome)
-        chrome_row.setContentsMargins(6, 2, 8, 2)
-        chrome_row.setSpacing(5)
+        chrome_row.setContentsMargins(6, 0, 0, 0)
+        chrome_row.setSpacing(4)
         self.window_name = QPushButton()
         self.window_name.setIcon(QIcon(brand_wordmark().copy(345, 85, 685, 140)))
-        self.window_name.setIconSize(QSize(90, 24))
-        self.window_name.setFixedWidth(94)
+        self.window_name.setIconSize(QSize(82, 22))
+        self.window_name.setFixedSize(88, 28)
         self.window_name.setFlat(True)
         self.window_name.setCursor(Qt.PointingHandCursor)
         set_caption(self.window_name, "setToolTip", msg("Home"))
         self.window_name.clicked.connect(self.open_workspace_home)
         self.window_name.setObjectName("captionName")
-        self.menu_button.setFixedSize(34,32)
+        self.menu_button.setFixedSize(32,28)
         chrome_row.addWidget(self.menu_button)
         chrome_row.addWidget(self.window_name)
         self.chrome_create = self.make_button(msg("Create slide"), "chromeCreate", self.create_from_command_strip)
@@ -665,6 +669,7 @@ class ShellMixin:
         search_row.addStretch(1)
         self.header_search = PresentationSearch()
         self.header_search.setMaximumWidth(480)
+        self.header_search.setFixedHeight(26)
         self.header_search.field.setStyleSheet('QLineEdit {background:transparent;border:0;padding:0;font-size:13px;color:#dce0e5;} QLineEdit[sparkleLightTheme="true"] {color:#30343a;}')
         search_row.addWidget(self.header_search,5)
         search_row.addStretch(1)
@@ -672,8 +677,8 @@ class ShellMixin:
         # The app's main job, one click away from anywhere: start presenting (F5).
         self.chrome_present = self.make_button(msg("Start presentation"), "chromePresent", self.open_live_control)
         self.chrome_present.setFocusPolicy(Qt.StrongFocus)
-        self.chrome_present.setFixedHeight(30)
-        self.chrome_present.setMinimumHeight(30)
+        self.chrome_present.setFixedHeight(26)
+        self.chrome_present.setMinimumHeight(26)
         self.chrome_present.setIcon(QIcon(ui_icon_pixmap("play", "#ffffff", 14, 2.0)))
         self.chrome_present.setIconSize(QSize(14, 14))
         set_caption(self.chrome_present, "setToolTip", msg("{0} (F5)", msg("Start presentation")))
@@ -684,14 +689,14 @@ class ShellMixin:
         set_caption(self.rail_toggle, "setAccessibleName", msg("Toggle sidebar"))
         self.rail_toggle.setCheckable(True)
         self.rail_toggle.setChecked(True)
-        self.rail_toggle.setFixedSize(34,32)
+        self.rail_toggle.setFixedSize(32,28)
         self.rail_toggle.toggled.connect(self.sync_navigation_rail)
         chrome_row.addWidget(self.rail_toggle)
         self.export_button = self.make_button(msg("Export"), "studioExport", lambda: self.show_export_menu())
         self.project_save_button = self.make_button(msg("Save project"), "studioSave", self.save_design_project)
         for button in (self.project_save_button, self.export_button):
-            button.setFixedHeight(30)
-            button.setMinimumHeight(30)
+            button.setFixedHeight(26)
+            button.setMinimumHeight(26)
             button.setIconSize(QSize(16, 16))
         self.save_feedback_timer = QTimer(self)
         self.save_feedback_timer.setSingleShot(True)
@@ -713,7 +718,7 @@ class ShellMixin:
             ):
                 button = QToolButton(chrome)
                 button.setObjectName("windowClose" if caption == "Close" else "windowControl")
-                button.setFixedSize(40,32)
+                button.setFixedSize(46, self.TITLE_HEIGHT)
                 button.setText(chr(glyph))
                 set_caption(button, "setToolTip", msg(caption))
                 set_caption(button, "setAccessibleName", msg(caption))
