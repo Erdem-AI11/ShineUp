@@ -491,6 +491,8 @@ class TabsMixin:
         else:
             self.refresh_music_badge()
         if page is not self.live_page:
+            from app.sharp_display import restore_display
+            restore_display(self)
             self.end_live_session()
             self.live_motion_key = None
             self.live_renderer.shape_animation.stop()

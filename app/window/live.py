@@ -490,9 +490,10 @@ class LiveMixin:
             self.hide_menu_loading()
 
     def _launch_live_presentation(self, folder, screens=None):
+        restore_display = None
         if screens and screens[1] is not None:
-            from app.sharp_display import offer_sharp_display
-            offer_sharp_display(self)
+            from app.sharp_display import prepare_show
+            restore_display = prepare_show(self)
         window = self.new_workspace_window(live=True)
         self.loading_checkpoint()
         operator = screens[0] if screens else self.screen()
@@ -516,7 +517,11 @@ class LiveMixin:
         self.loading_checkpoint()
         if window.pages.currentWidget() is not window.live_page:
             window.close()
+            if restore_display is not None:
+                restore_display()
             return None
+        # Set back when this show ends: its window leaves the live page or closes.
+        window._display_restore = restore_display
         title = window._project_manifest(folder).get("name", Path(folder).name)
         window.setWindowTitle(str(title) + " — " + str(msg("Launch Slide")) + " — Shine Up")
         window.window_name.setIcon(QIcon(brand_wordmark().copy(345, 85, 685, 140)))

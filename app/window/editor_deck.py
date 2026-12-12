@@ -699,8 +699,8 @@ class EditorDeckMixin:
     def run_solo_show(self, pages, start=0, screen=None, playlist=None, folder=None):
         """Full screen on one screen: tap right for the next slide, left for the previous, hold for the menu."""
         from app.widgets.solo_show import SoloShow
-        from app.sharp_display import offer_sharp_display
-        offer_sharp_display(self)
+        from app.sharp_display import prepare_show
+        restore_display = prepare_show(self)
         editing = self.pages.currentWidget() is getattr(self, "create_page", None)
         if editing:
             self.slide_canvas.motion.sync([])
@@ -721,6 +721,7 @@ class EditorDeckMixin:
             for shortcut in enabled:
                 shortcut.setEnabled(True)
             show.deleteLater()
+            restore_display()
             if editing:
                 self.slide_canvas.media_suspended = False
                 self.slide_canvas.update()

@@ -433,6 +433,8 @@ class ShellMixin:
                 self.discard_recovery_copy(key)
         self.projector_timer.stop()
         self.projector.close()
+        from app.sharp_display import restore_display
+        restore_display(self)
         self.end_live_session()
         self.live_music.clear()
         super().closeEvent(event)

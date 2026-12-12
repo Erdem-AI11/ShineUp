@@ -109,7 +109,7 @@ def _display_targets():
 
 
 def display_modes():
-    """Every active display: (GDI device, friendly name, built in?, (w, h) Windows draws, (w, h) native).
+    """Every active display: (GDI device, friendly name, built in?, (w, h) Windows draws, (w, h) native, wireless?).
 
     A display fed less than its own resolution, or another shape (a 16:9 smart board sharing a 16:10
     laptop's picture), blows the picture up itself: everything looks soft, and text squashed or stretched."""
@@ -202,7 +202,7 @@ def _display_modes():
         if path.rotation in (2, 4):  # turned a quarter: Windows reports the native size upright
             native = native[::-1]
         found.append((source.gdiName, target.friendly.strip(), target.technology in INTERNAL_TECHNOLOGIES,
-                      drawn, native))
+                      drawn, native, path.technology == MIRACAST or target.technology == MIRACAST))
     return found
 
 
@@ -216,8 +216,9 @@ def soft_displays():
     for device, *_ in modes:
         sources[device] = sources.get(device, 0) + 1
     soft = []
-    for device, friendly, internal, drawn, native in modes:
-        if internal or 0 in drawn or 0 in native or drawn == native:
+    for device, friendly, internal, drawn, native, wireless in modes:
+        # A wireless (cast) display gets the size the stream decides: nothing to fix from here.
+        if internal or wireless or 0 in drawn or 0 in native or drawn == native:
             continue
         other_shape = abs(drawn[0] / drawn[1] - native[0] / native[1]) > 0.02 * native[0] / native[1]
         smaller = drawn[0] < native[0] * 0.9
@@ -226,11 +227,12 @@ def soft_displays():
     return soft
 
 
-def use_native_resolution(device, size):
-    """Switch one display to its own resolution (what Windows Settings marks Recommended)."""
-    if sys.platform != "win32":
-        return False
-    try:
+_DEVMODE = None
+
+
+def _devmode():
+    global _DEVMODE
+    if _DEVMODE is None:
         import ctypes
         from ctypes import wintypes
 
@@ -247,7 +249,58 @@ def use_native_resolution(device, size):
                         ("dmICMIntent", wintypes.DWORD), ("dmMediaType", wintypes.DWORD), ("dmDitherType", wintypes.DWORD),
                         ("dmReserved1", wintypes.DWORD), ("dmReserved2", wintypes.DWORD),
                         ("dmPanningWidth", wintypes.DWORD), ("dmPanningHeight", wintypes.DWORD)]
+        _DEVMODE = DEVMODEW
+    return _DEVMODE
 
+
+def display_resolutions(device):
+    """Every (w, h) Windows can drive this display at (in Duplicate: what both screens share)."""
+    if sys.platform != "win32":
+        return set()
+    try:
+        import ctypes
+        DEVMODEW = _devmode()
+        found, index = set(), 0
+        while index < 4000:
+            mode = DEVMODEW()
+            mode.dmSize = ctypes.sizeof(DEVMODEW)
+            if not ctypes.windll.user32.EnumDisplaySettingsW(device, index, ctypes.byref(mode)):
+                break
+            if mode.dmBitsPerPel >= 24 or mode.dmBitsPerPel == 0:
+                found.add((mode.dmPelsWidth, mode.dmPelsHeight))
+            index += 1
+        return found
+    except Exception:
+        return set()
+
+
+def best_resolution(device, drawn, native):
+    """The size to switch to: the native one, or else the largest one in the display's own shape.
+
+    In Duplicate a laptop may not reach the board's 4K; a 16:9 size it does reach still keeps text
+    from looking squashed. None when nothing is better than what runs now."""
+    modes = display_resolutions(device)
+    if not modes or native in modes:
+        return native
+    shape = native[0] / native[1]
+    same = [m for m in modes if m[1] and abs(m[0] / m[1] - shape) <= 0.02 * shape]
+    if not same:
+        return None
+    best = max(same, key=lambda m: m[0] * m[1])
+    drawn_same = drawn[1] and abs(drawn[0] / drawn[1] - shape) <= 0.02 * shape
+    if best == tuple(drawn) or (drawn_same and best[0] <= drawn[0]):
+        return None
+    return best
+
+
+def set_resolution(device, size, keep=False):
+    """Drive one display at size. keep=False changes it until Windows resets it (unplug, restart)
+    or we set it back; keep=True stores it like Windows Settings does. Tested first, never forced."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        DEVMODEW = _devmode()
         user32 = ctypes.windll.user32
         mode = DEVMODEW()
         mode.dmSize = ctypes.sizeof(DEVMODEW)
@@ -257,9 +310,30 @@ def use_native_resolution(device, size):
         mode.dmFields = 0x80000 | 0x100000  # DM_PELSWIDTH | DM_PELSHEIGHT
         if user32.ChangeDisplaySettingsExW(device, ctypes.byref(mode), None, 0x2, None):  # CDS_TEST
             return False
-        return user32.ChangeDisplaySettingsExW(device, ctypes.byref(mode), None, 0x1, None) == 0  # CDS_UPDATEREGISTRY
+        return user32.ChangeDisplaySettingsExW(device, ctypes.byref(mode), None, 0x1 if keep else 0, None) == 0
     except Exception:
         return False
+
+
+def use_native_resolution(device, size):
+    """Switch one display to its own resolution for good (what Windows Settings marks Recommended)."""
+    return set_resolution(device, size, keep=True)
+
+
+def screen_for_device(device):
+    """The QScreen Windows calls device (\\.\DISPLAY2), matched by its top-left corner; or None."""
+    try:
+        corners = {name: (left, top) for name, left, top in _monitor_devices()}
+    except Exception:
+        return None
+    corner = corners.get(str(device).lower())
+    for screen in QApplication.screens():
+        if (screen.name() or "").lower() == str(device).lower():
+            return screen
+        point = screen.geometry().topLeft()
+        if corner == (point.x(), point.y()):
+            return screen
+    return None
 
 
 def _monitor_devices():
