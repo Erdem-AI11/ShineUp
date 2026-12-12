@@ -256,12 +256,22 @@ class EditorPageMixin:
         tools_layout.setSpacing(8)
 
         # INSERT BAR: one labelled row for everything that adds content to the slide.
-        self.bottom_dock = QFrame(page)
-        self.bottom_dock.setObjectName("designerToolDock")
+        from app.widgets.tool_dock import ToolDock
+        self.bottom_dock = ToolDock(page)
         dock_layout = QHBoxLayout(self.bottom_dock)
-        dock_layout.setContentsMargins(6, 4, 6, 4)
+        dock_layout.setContentsMargins(*ToolDock.margins())
         dock_layout.setSpacing(2)
-        self.bottom_dock.setFixedHeight(48)
+        self.bottom_dock.setFixedHeight(52 + sum(ToolDock.margins()[1::2]))
+        self.dock_dividers = []
+
+        def divider():
+            line = QFrame()
+            line.setObjectName("dockDivider")
+            line.setFixedSize(1, 30)
+            dock_layout.addSpacing(6)
+            dock_layout.addWidget(line, 0, Qt.AlignVCenter)
+            dock_layout.addSpacing(6)
+            self.dock_dividers.append(line)
         self.dock_tools = []
         self.pen_buttons = {}
         self.insert_buttons = {}
@@ -272,9 +282,10 @@ class EditorPageMixin:
             set_caption(button,"setText",msg(caption))
             set_caption(button,"setToolTip",msg(caption))
             set_caption(button,"setAccessibleName",msg(caption))
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            button.setIconSize(QSize(18,18))
-            button.setFixedHeight(38)
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            button.setIconSize(QSize(22,22))
+            button.setFixedHeight(52)
+            button.setMinimumWidth(58)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             if callback:
                 button.clicked.connect(callback)
@@ -330,6 +341,7 @@ class EditorPageMixin:
         self.draw_menu_button.setCheckable(True)
         tool_menu(self.draw_menu_button,PENS,pens=True)
         tool_menu(insert_button("line","Lines"),LINES)
+        divider()
         chart_button = insert_button("chart","Chart")
         chart_button.setMenu(self.chart_menu(chart_button))
         chart_button.setPopupMode(QToolButton.InstantPopup)
@@ -344,6 +356,7 @@ class EditorPageMixin:
         self.slide_music_button.setMenu(music_menu)
         self.slide_music_button.setPopupMode(QToolButton.InstantPopup)
         set_caption(self.slide_music_button,"setToolTip",msg("Slide music"))
+        divider()
         # How the selected object comes in: always on the bar (so it never jumps), usable once one is chosen.
         self.shape_effect_button = insert_button("animation","Animation",self.choose_shape_animation)
         self.shape_effect_button.setEnabled(False)
@@ -1335,12 +1348,18 @@ class EditorPageMixin:
                 f"QPushButton {{background:transparent;color:{ink};border:1px solid {edge};border-radius:7px;"
                 f"min-height:34px;max-height:34px;padding:0 10px;font:600 12px 'Segoe UI';}}"
                 f" QPushButton:hover {{background:{hover};border-color:#9785aa;}}")
+        # Floating dock: lifted surface, labels under the icons, the open tool tinted in the accent.
+        self.bottom_dock.set_colors(field if light else surface, edge, light)
+        tint, tint_ink = (("rgba(112,75,133,0.13)", "#5b3a72") if light else ("rgba(160,128,224,0.20)", "#e3d8ff"))
         self.bottom_dock.setStyleSheet(f"""
-            QFrame#designerToolDock {{background:{surface};border:1px solid {edge};border-radius:10px;}}
-            QToolButton#insertButton {{color:{ink};background:transparent;border:1px solid transparent;border-radius:7px;
-                                       padding:0 12px 0 9px;font-size:12px;font-weight:600;}}
-            QToolButton#insertButton:hover {{background:{hover};}}
-            QToolButton#insertButton:checked,QToolButton#insertButton:open {{background:{hover};border-color:#9785aa;}}
+            QFrame#designerToolDock {{background:transparent;border:0;}}
+            QFrame#dockDivider {{background:{edge};border:0;}}
+            QToolButton#insertButton {{color:{muted};background:transparent;border:0;border-radius:11px;
+                                       padding:5px 6px 4px 6px;font-size:11px;font-weight:600;}}
+            QToolButton#insertButton:hover {{background:{hover};color:{ink};}}
+            QToolButton#insertButton:pressed {{background:{edge};}}
+            QToolButton#insertButton:checked,QToolButton#insertButton:open {{background:{tint};color:{tint_ink};}}
+            QToolButton#insertButton:disabled {{color:{edge};}}
             QToolButton#insertButton::menu-indicator {{image:none;width:0;}}
         """)
         for key, icon in self.insert_icons(ink).items():
