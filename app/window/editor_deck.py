@@ -35,7 +35,7 @@ from app.widgets.panels import DesignPreview
 class EditorDeckMixin:
     @staticmethod
     def page_metadata(page):
-        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size") if k in page}
+        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size","deck_master","no_master") if k in page}
 
     @staticmethod
     def snapshot_page(page):
@@ -459,6 +459,8 @@ class EditorDeckMixin:
             self.set_deck_portrait(True)
 
     def capture_design_page(self):
+        if getattr(self, "master_editing", False):
+            return self.capture_slide_master()
         c = self.slide_canvas
         previous = {o["layout_slot"]:o for o in self.design_pages[self.design_index]["items"] if "layout_slot" in o}
         self.design_pages[self.design_index] = {
@@ -471,7 +473,147 @@ class EditorDeckMixin:
         self.sync_master_layout(self.design_pages[self.design_index],previous)
         return list(self.design_pages)
 
+    # ----- slide master ---------------------------------------------------------------------
+    def capture_slide_master(self):
+        """While the master is open on the canvas: keep it and put it on every slide."""
+        from app.slide_master import MASTER_KEY, apply_background, apply_master, keep_master_first, stored_items
+        c = self.slide_canvas
+        keep_master_first(self.design_pages)
+        previous = self.design_pages[0].get(MASTER_KEY) or {}
+        background = QColor(c.background).name()
+        own_background = bool(previous.get("background")) or background != self._master_start[0] \
+            or c.background_image != self._master_start[1]
+        master = {"items": stored_items(c.saved_items()),
+                  "background": background if own_background else None,
+                  "background_image": c.background_image if own_background else ""}
+        self.design_pages[0][MASTER_KEY] = master
+        apply_background(self.design_pages, master)
+        apply_master(self.design_pages)
+        return list(self.design_pages)
+
+    def open_slide_master(self):
+        """Edit what every slide shares: logo, footer, slide number, date, background."""
+        if getattr(self, "master_editing", False) or not self.design_pages:
+            return
+        from app.slide_master import keep_master_first, live_items
+        c = self.slide_canvas
+        c.finish_inline_edit()
+        self.capture_design_page()
+        master = keep_master_first(self.design_pages) or {}
+        page = self.design_pages[self.design_index]
+        c.stop_entry_reveal()
+        c.release_selection()
+        c.motion.sync([])
+        c.items = live_items(master.get("items", []))
+        own = bool(master.get("background"))
+        c.background = QColor(master["background"] if own else page["background"])
+        c.background_image = master.get("background_image", "") if own else page.get("background_image", "")
+        self._master_start = (QColor(c.background).name(), c.background_image)
+        c.undo_stack, c.redo_stack, c.selected = [], [], -1
+        self.master_editing = True
+        c.selectionChanged.emit(-1)
+        c.update()
+        self.slide_strip.setEnabled(False)
+        self.show_master_bar(True)
+        self.refresh_layer_list()
+
+    def close_slide_master(self):
+        if not getattr(self, "master_editing", False):
+            return
+        self.slide_canvas.finish_inline_edit()
+        self.capture_slide_master()
+        self.master_editing = False
+        self.slide_strip.setEnabled(True)
+        self.show_master_bar(False)
+        self.show_design_page(self.design_index)
+        self.rebuild_slide_strip()
+
+    def add_master_field(self, kind):
+        """Slide number, date or footer text on the master, in the usual places."""
+        c = self.slide_canvas
+        w, h = c.slide_w, c.slide_h
+        text, x, y, width, align = {
+            "number": ("{slide}", w - 24 - 120, h - 44, 120, "right"),
+            "date": ("{date}", (w - 160) / 2, h - 44, 160, "center"),
+            "footer": (str(msg("Footer")), 24, h - 44, 300, "left")}[kind]
+        c.push_history()
+        item = c.text_item(text, int(x), int(y), width, 30, 14, align)
+        item["color"] = QColor("#8A8F98")
+        c.items.append(item)
+        c.set_selection([len(c.items) - 1])
+        c.previewChanged.emit()
+        self.refresh_layer_list()
+
+    def show_master_bar(self, shown):
+        """The strip over the canvas that says the master is open, with its fields and Close."""
+        bar = getattr(self, "master_bar", None)
+        if bar is None:
+            if not shown:
+                return
+            from PySide6.QtWidgets import QFrame, QPushButton
+            bar = QFrame(self.preview_panel)
+            bar.setObjectName("masterBar")
+            row = QHBoxLayout(bar)
+            row.setContentsMargins(12, 4, 6, 4)
+            row.setSpacing(6)
+            title = localized_widget(QLabel, msg("Slide master"))
+            title.setObjectName("masterTitle")
+            row.addWidget(title)
+            row.addSpacing(8)
+            for kind, caption in (("number", "Slide number"), ("date", "Date"), ("footer", "Footer")):
+                button = localized_widget(QPushButton, msg(caption))
+                button.setObjectName("masterField")
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                set_caption(button, "setToolTip", msg("Add to every slide"))
+                button.clicked.connect(lambda _=False, name=kind: self.add_master_field(name))
+                row.addWidget(button)
+            row.addSpacing(8)
+            close = localized_widget(QPushButton, msg("Close master"))
+            close.setObjectName("masterClose")
+            close.setCursor(Qt.CursorShape.PointingHandCursor)
+            close.clicked.connect(self.close_slide_master)
+            row.addWidget(close)
+            self.master_bar = bar
+        if shown:
+            light = bool(getattr(self, "_theme_is_light", False))
+            back, line, ink, muted, pick = (("#ffffff", "#d9dce0", "#1f2328", "#656b74", "#eceef1") if light
+                                            else ("#1f2024", "#303236", "#e6e8eb", "#9298a1", "#26282c"))
+            accent = "#6f4f88"
+            bar.setStyleSheet(f"""
+                QFrame#masterBar {{ background: {back}; border: 1px solid {line}; border-left: 2px solid {accent};
+                    border-radius: 0; }}
+                QLabel#masterTitle {{ color: {ink}; font-weight: 600; font-size: 12px; background: transparent; }}
+                QPushButton#masterField {{ background: transparent; color: {ink}; border: 1px solid {line};
+                    border-radius: 3px; padding: 0 10px; min-height: 26px; max-height: 26px; font-size: 12px;
+                    font-weight: 400; }}
+                QPushButton#masterField:hover {{ background: {pick}; }}
+                QPushButton#masterClose {{ background: {accent}; color: white; border: 1px solid {accent};
+                    border-radius: 3px; padding: 0 12px; min-height: 26px; max-height: 26px; font-size: 12px;
+                    font-weight: 500; }}
+                QPushButton#masterClose:hover {{ background: #7d5c99; }}
+            """)
+            bar.adjustSize()
+            bar.move(16, 12)
+            bar.raise_()
+        bar.setVisible(shown)
+
+    def toggle_master_on_slide(self, row):
+        self.capture_design_page()
+        page = self.design_pages[row]
+        if page.get("no_master"):
+            page.pop("no_master")
+        else:
+            page["no_master"] = True
+        self.rebuild_slide_strip()
+        if row == self.design_index:
+            self.show_design_page(row)
+
     def show_design_page(self,index):
+        if getattr(self, "master_editing", False):
+            # Somewhere else took the canvas while the master was open: leave the master as it was.
+            self.master_editing = False
+            self.slide_strip.setEnabled(True)
+            self.show_master_bar(False)
         self.slide_canvas.stop_entry_reveal()
         c = self.slide_canvas
         c.release_selection()
@@ -524,7 +666,17 @@ class EditorDeckMixin:
         skip = menu.addAction(msg("Skip in presentation"))
         skip.setCheckable(True)
         skip.setChecked(self.design_pages[row].get("skipped",False))
+        from app.slide_master import deck_master, has_content
+        master_shown = None
+        if has_content(deck_master(self.design_pages)):
+            master_shown = menu.addAction(msg("Show slide master"))
+            master_shown.setCheckable(True)
+            master_shown.setChecked(not self.design_pages[row].get("no_master"))
         chosen = menu.exec(self.slide_strip.viewport().mapToGlobal(point))
+        if chosen is not None and chosen is master_shown:
+            self.toggle_master_on_slide(row)
+            menu.deleteLater()
+            return
         if chosen==music:
             self.edit_playlist(row=row)
         elif chosen==duplicate:
@@ -547,7 +699,7 @@ class EditorDeckMixin:
         clone = deepcopy(self.design_pages[row])
         clone.pop("cue_id",None)
         clone.update(undo=[],redo=[],selection=-1)
-        for key in ("master_id","reference","versions"):
+        for key in ("master_id","reference","versions","deck_master"):
             clone.pop(key,None)
         self.design_pages.insert(row+1,clone)
         self.show_design_page(row+1)
@@ -685,6 +837,7 @@ class EditorDeckMixin:
         self.save_recovery_copy()
 
     def preview_design(self):
+        self.close_slide_master()
         self.slide_canvas.finish_inline_edit()
         pages = self.capture_design_page()
         visible = [i for i,page in enumerate(pages) if not page.get("skipped")]
@@ -791,6 +944,8 @@ class EditorDeckMixin:
             self.thumb_timer.start()
 
     def update_current_thumbnail(self):
+        if getattr(self, "master_editing", False):
+            return     # the canvas shows the master, not this slide
         row = self.slide_strip.item(self.design_index)
         if row is not None:
             image = self.create_slide_image(256,144)
@@ -814,6 +969,18 @@ class EditorDeckMixin:
         ]
 
     def rebuild_slide_strip(self, icons=()):
+        if not getattr(self, "master_editing", False):
+            # Slides moved, came or went: numbers on the master's copies follow.
+            from app.slide_master import apply_master
+            changed = apply_master(self.design_pages)
+            if changed:
+                icons = [None if i in changed else icon for i, icon in enumerate(icons)]
+            if self.design_index in changed:
+                c = self.slide_canvas
+                c.items = [dict(item) for item in self.design_pages[self.design_index]["items"]]
+                c.selected = -1
+                c.selection_group = []
+                c.update()
         strip = self.slide_strip
         blocked = strip.blockSignals(True)
         strip.clear()

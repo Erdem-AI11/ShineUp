@@ -178,6 +178,7 @@ class TabsMixin:
         return True
 
     def _capture_editor_state(self):
+        self.close_slide_master()
         return {
             "project_path": str(self.active_project_path) if self.active_project_path else None,
             "project_playlist": deepcopy(self.project_playlist),
@@ -234,6 +235,7 @@ class TabsMixin:
         self.slide_canvas.selectionChanged.emit(self.slide_canvas.selected)
 
     def _save_active_project_tab_state(self):
+        self.close_slide_master()
         self.slide_canvas.stop_entry_reveal()
         self.slide_canvas.finish_inline_edit()
         tab_data = getattr(self, "_active_workspace_tab_data", None)

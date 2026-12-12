@@ -284,7 +284,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             return
         self.push_history()
         for i in indices:
-            self.items[i]["locked"] = locked
+            if not self.items[i].get("from_master"):
+                self.items[i]["locked"] = locked
         if locked:
             self.release_selection()
         else:
@@ -299,6 +300,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def layer_locked(self,index):
         item = self.items[index]
+        if item.get("from_master"):
+            return True      # the slide master's objects are changed on the master only
         if not item.get("group"):
             return bool(item.get("locked"))
         return any(self.items[i].get("locked") for i in self.layer_members(index))

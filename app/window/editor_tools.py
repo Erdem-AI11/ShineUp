@@ -730,6 +730,8 @@ class EditorToolsMixin:
         labels = list(self._layer_labels())
         for unit in reversed(self.slide_canvas.layer_units()):
             index = unit[-1]
+            if self.slide_canvas.items[index].get("from_master"):
+                continue     # the slide master's objects are listed on the master
             if len(unit)>1:
                 yield index,"▧",f"{msg('Group')} · {len(unit)}"
             else:
