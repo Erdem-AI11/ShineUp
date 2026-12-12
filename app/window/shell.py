@@ -694,7 +694,9 @@ class ShellMixin:
         shell_layout = self.shell_layout = QGridLayout(shell)
         self.rail_stack = QStackedWidget()
         self.rail_stack.setStyleSheet("QStackedWidget {background:transparent;border:none;}")
-        self.rail_stack.setFixedWidth(58)
+        # The rail card stands a little off the window's left edge.
+        self.rail_stack.setContentsMargins(self.RAIL_GAP, 0, 0, 0)
+        self.rail_stack.setFixedWidth(self.RAIL_COLLAPSED + self.RAIL_GAP)
         shell_layout.addWidget(self.rail_stack, 2, 0)
         shell_layout.setColumnStretch(1, 1)
         shell_layout.setRowStretch(2, 1)

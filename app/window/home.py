@@ -39,7 +39,7 @@ class HomeMixin:
         if not view.isHidden():
             view.hide()
             return
-        self.animate_library_rail(max(214, self.rail_stack.width()))
+        self.animate_library_rail(max(214, self.rail_stack.width() - self.RAIL_GAP))
         view.clear()
         for folder in sorted(self.projects_dir.iterdir(), key=lambda path: path.name.casefold()):
             if (folder / "project.json").is_file():
@@ -60,10 +60,11 @@ class HomeMixin:
 
     # Icons only at RAIL_COLLAPSED; captions appear from RAIL_CAPTIONS and shorten with "…" until they fit.
     RAIL_COLLAPSED, RAIL_CAPTIONS, RAIL_OPEN = 58, 100, 210
+    RAIL_GAP = 8  # space between the window's left edge and the rail card
 
     def resize_library_rail(self, width):
         width = max(self.RAIL_COLLAPSED, min(int(width), 300, max(self.RAIL_COLLAPSED, self.width() // 3)))
-        self.rail_stack.setFixedWidth(width)
+        self.rail_stack.setFixedWidth(width + self.RAIL_GAP)
         wide = width >= self.RAIL_CAPTIONS
         if not wide:
             for view in self.rail_stack.findChildren(QListWidget,"railFiles"):
@@ -80,7 +81,7 @@ class HomeMixin:
 
     def animate_library_rail(self, target=None):
         """Slide the rail open or closed; with no target it toggles between the two."""
-        start = self.rail_stack.width()
+        start = self.rail_stack.width() - self.RAIL_GAP
         if target is None:
             target = self.RAIL_OPEN if start < self.RAIL_CAPTIONS + 20 else self.RAIL_COLLAPSED
         motion = getattr(self, "_rail_motion", None)
