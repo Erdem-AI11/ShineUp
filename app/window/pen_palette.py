@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.color_pick import get_color
 from app.core import localized_widget, msg, set_caption
 from app.graphics import paint_stroke, workshop_icon
 
@@ -232,7 +233,7 @@ class PenPalette(QFrame):
     def other_colour(self):
         current = QColor(self.settings["color"])
         self.hide()
-        color = QColorDialog.getColor(current, self.window_, str(msg("Color")))
+        color = get_color(current, self.window_, str(msg("Color")))
         if color.isValid():
             self.settings["color"] = QColor(color)
             self.window_.pen_settings_changed()

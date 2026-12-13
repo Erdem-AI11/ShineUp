@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.color_pick import get_color
 from app.core import (
     IMAGE_EXTENSIONS,
     LINES,
@@ -346,7 +347,7 @@ class EditorToolsMixin:
     def pick_tool_color(self):
         target = self.tool_target()
         if target is not None:
-            color = QColorDialog.getColor(target["color"],self,msg("Color"))
+            color = get_color(target["color"],self,msg("Color"))
             if color.isValid():
                 self.change_tool_property("color",color)
                 self.refresh_text_properties(self.slide_canvas.selected)
@@ -393,7 +394,7 @@ class EditorToolsMixin:
         self.artwork_swatches.setFixedWidth(207)
         colors = artwork_palette(pix,pix.cacheKey()) if not pix.isNull() else ()
         def change(source):
-            chosen = QColorDialog.getColor(QColor(changes.get(source,source)),self,msg("Color"))
+            chosen = get_color(QColor(changes.get(source,source)),self,msg("Color"))
             if chosen.isValid():
                 self.slide_canvas.push_history()
                 updated = dict(item.get("image_colors",{}))
@@ -884,7 +885,7 @@ class EditorToolsMixin:
         self.slide_canvas.update()
 
     def choose_slide_background(self):
-        color = QColorDialog.getColor(
+        color = get_color(
             self.slide_canvas.background,
             self,
             msg('Background color')

@@ -4,6 +4,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton,
                                QSpinBox, QVBoxLayout, QWidget, QWidgetAction)
 
+from app.color_pick import get_color
 from app.core import localized_widget, msg, presentation_menu, set_caption
 from app.table_items import add_col, add_row, label, remove_col, remove_row
 
@@ -200,7 +201,7 @@ class EditorTableMixin:
                  "header_fill": QColor(item.get("header_fill", "#6f4f88")),
                  "border": QColor(item.get("border", "#9a9ea6")),
                  "text": text_color(item, *(cell or (min(1, item["rows"] - 1), 0)))}[name]
-        color = QColorDialog.getColor(start, self, str(msg("Color")))
+        color = get_color(start, self, str(msg("Color")))
         if not color.isValid():
             return
 
