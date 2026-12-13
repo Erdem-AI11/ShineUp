@@ -423,6 +423,7 @@ class UpdateController:
         self.progress_dialog = None
         self.installer = None
         self.expected_digest = None
+        self.auto_install = False     # an update found as Shine Up opens installs by itself
         QApplication.instance().aboutToQuit.connect(self.stop)
 
     def stop(self):
@@ -430,7 +431,9 @@ class UpdateController:
             self.job.requestInterruption()
             self.job.wait()
 
-    def check(self, manual=True):
+    def check(self, manual=True, at_start=False):
+        """Looks for a newer version. `at_start`: Shine Up is just opening, so a new version
+        is downloaded and installed right away, and Shine Up opens again on it."""
         from app.packaged import STORE_UPDATES_URL, store_package
         if store_package():
             # The Microsoft Store updates a Store copy; asked by hand, open its updates page.
@@ -446,7 +449,7 @@ class UpdateController:
             return
         job = UpdateJob(parent=self.owner)
         self.job = job
-        job.result.connect(lambda release: self.offer_download(release, manual))
+        job.result.connect(lambda release: self.offer_download(release, manual, at_start))
         job.failed.connect(lambda _: self.error() if manual else None)
         job.finished.connect(job.deleteLater)
         # Retain a Python reference, but never access the deleted Qt object.
@@ -460,7 +463,7 @@ class UpdateController:
     def error(self):
         QMessageBox.warning(self.owner, self.translate("Updates"), self.translate("Update failed. Please try again."))
 
-    def offer_download(self, release, manual):
+    def offer_download(self, release, manual, at_start=False):
         if not release:
             if manual:
                 QMessageBox.information(self.owner, self.translate("Updates"), self.translate("Shine Up is up to date."))
@@ -468,6 +471,10 @@ class UpdateController:
         if self.live_active() and not manual:
             return
         _, tag, asset, notes = release
+        if at_start and not manual and getattr(sys, "frozen", False):
+            # Opening Shine Up: the new version comes in before any work starts.
+            self.start_download(asset, install=True, fallback=(tag, notes))
+            return
         announce = getattr(self.owner, "notify_update", None)
         if announce and not manual:
             # Found on its own: a notification (bell and notice), not a tab opening by itself.
@@ -484,9 +491,12 @@ class UpdateController:
         if accepted:
             self.start_download(asset)
 
-    def start_download(self, asset):
+    def start_download(self, asset, install=False, fallback=None):
+        """Downloads the installer. `install`: then installs it without asking (at start-up);
+        if that fails, `fallback` (tag, notes) becomes the usual update notice instead."""
         if self.job and self.job.isRunning():
             return
+        self.auto_install = install
         page = getattr(self.owner, "update_page", None)
 
         def rest(busy):
@@ -504,21 +514,31 @@ class UpdateController:
         self.job = job
         job.progress.connect(dialog.setValue)
         dialog.canceled.connect(job.requestInterruption)
+        if install:
+            dialog.canceled.connect(lambda: self.start_failed(asset, fallback))
         job.result.connect(self.downloaded)
-        job.failed.connect(lambda _: self.error())
+        job.failed.connect(lambda _: self.start_failed(asset, fallback) if install else self.error())
         job.finished.connect(dialog.deleteLater)
         job.finished.connect(job.deleteLater)
         job.finished.connect(lambda: self.clear_job(job))
         job.finished.connect(lambda: rest(False))
         job.start()
 
+    def start_failed(self, asset, fallback):
+        """The download at start-up did not work (offline, cancelled): the usual notice instead."""
+        self.auto_install = False
+        announce = getattr(self.owner, "notify_update", None)
+        if announce and fallback:
+            announce(fallback[0], fallback[1], asset)
+
     def downloaded(self, path):
         self.installer = path
         if self.progress_dialog:
             self.progress_dialog.hide()
-        self.offer_install()
+        ask, self.auto_install = not self.auto_install, False
+        self.offer_install(ask=ask)
 
-    def offer_install(self):
+    def offer_install(self, ask=True):
         tr = self.translate
         if self.live_active():
             QMessageBox.information(self.owner, tr("Updates"), tr("Update ready. Finish the live presentation before installing."))
@@ -526,9 +546,10 @@ class UpdateController:
         if not getattr(sys, "frozen", False):
             QMessageBox.information(self.owner, tr("Updates"), tr("Update ready. Automatic installation is available in the installed Windows app."))
             return
-        answer = QMessageBox.question(self.owner, tr("Updates"), tr("Install the update and close Shine Up? Open presentations will be backed up."))
-        if answer != QMessageBox.Yes:
-            return
+        if ask:
+            answer = QMessageBox.question(self.owner, tr("Updates"), tr("Install the update and close Shine Up? Open presentations will be backed up."))
+            if answer != QMessageBox.Yes:
+                return
         if not Path(self.installer).exists():
             # Antivirus software took the downloaded file away.
             self.installer = None

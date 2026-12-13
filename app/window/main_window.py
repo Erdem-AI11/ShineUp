@@ -259,7 +259,8 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         if not secondary:
             QTimer.singleShot(0, self.open_startup_page)
             if getattr(sys, "frozen", False):
-                QTimer.singleShot(8000, lambda: self.updater.check(manual=False))
+                # A new version found as Shine Up opens is downloaded and installed at once.
+                QTimer.singleShot(1500, lambda: self.updater.check(manual=False, at_start=True))
                 # Looked for again now and then, so a long-open Shine Up hears about new versions too.
                 self.update_poll = QTimer(self)
                 self.update_poll.setInterval(6 * 60 * 60 * 1000)
