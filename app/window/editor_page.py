@@ -161,6 +161,9 @@ class EditorPageMixin:
         action_row(self.chart_data_button, "chart")
         header.addWidget(self.chart_data_button)
         self.chart_data_button.hide()
+        self.table_panel = self.build_table_panel()
+        header.addWidget(self.table_panel)
+        self.table_panel.hide()
         self.context_controls = {}
         for field,caption in (("opacity","Opacity"),("soft_edge","Soft edges"),("thickness","Thickness"),("dash","Line style")):
             group = QWidget()
@@ -367,6 +370,9 @@ class EditorPageMixin:
         chart_button = insert_button("chart","Chart")
         chart_button.setMenu(self.chart_menu(chart_button))
         chart_button.setPopupMode(QToolButton.InstantPopup)
+        table_button = insert_button("table","Table")
+        table_button.setMenu(self.table_menu(table_button))
+        table_button.setPopupMode(QToolButton.InstantPopup)
         self.import_image_button = insert_button("media","Media",self.add_canvas_image)
         set_caption(self.import_image_button,"setToolTip",msg("Import media"))
         self.slide_music_button = insert_button("music","Music")
@@ -1487,6 +1493,13 @@ class EditorPageMixin:
             p.drawLine(5, 12, 8, 12)
             p.drawLine(3, 15, 8, 15)
 
+        def table(p):
+            p.drawRect(QRectF(3.5, 5, 17, 14))
+            p.drawLine(QPointF(3.5, 9.7), QPointF(20.5, 9.7))
+            p.drawLine(QPointF(3.5, 14.3), QPointF(20.5, 14.3))
+            p.drawLine(QPointF(9.2, 5), QPointF(9.2, 19))
+            p.drawLine(QPointF(14.8, 5), QPointF(14.8, 19))
+
         def link(p):
             # Two links of a chain.
             p.translate(12, 12)
@@ -1496,7 +1509,7 @@ class EditorPageMixin:
 
         return {"text": draw(text), "shape": draw(shape), "draw": draw(draw_tool), "line": draw(line),
                 "chart": draw(chart), "media": draw(media), "music": music_action_icon("slide", ink),
-                "animation": draw(animation), "link": draw(link)}
+                "animation": draw(animation), "link": draw(link), "table": draw(table)}
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""

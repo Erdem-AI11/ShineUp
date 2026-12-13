@@ -680,6 +680,67 @@ def _line_item(shape, element, x, y, w, h, scale, style):
             "color": QColor(color.name()) if color is not None else QColor("#404040")}
 
 
+def _table_item(shape, x, y, w, h, scale, style):
+    """A PowerPoint table without merged cells as one Shine Up table; None when it has merged cells
+    (those come in cell by cell, see _table_items)."""
+    table = shape.table
+    rows, cols = len(table.rows), len(table.columns)
+    if not rows or not cols or rows > 30 or cols > 12:
+        return None
+    cells = [[table.cell(r, c) for c in range(cols)] for r in range(rows)]
+    if any(cell.is_merge_origin or cell.is_spanned for row in cells for cell in row):
+        return None
+    pieces = _table_items(shape, x, y, w, h, scale, style)
+    fills = {}
+    texts = {}
+    # The cell-by-cell reading already knows each cell's fill, border and text look: reuse it.
+    widths = [c.width for c in table.columns]
+    heights = [r.height for r in table.rows]
+    kx, ky = w / (sum(widths) or 1), h / (sum(heights) or 1)
+    lefts = [x + sum(widths[:c]) * kx for c in range(cols)]
+    tops = [y + sum(heights[:r]) * ky for r in range(rows)]
+
+    def place(piece):
+        cx = piece["x"] + piece["w"] / 2
+        cy = piece["y"] + piece["h"] / 2
+        col = max(0, max((c for c in range(cols) if lefts[c] <= cx + .01), default=0))
+        row = max(0, max((r for r in range(rows) if tops[r] <= cy + .01), default=0))
+        return row, col
+    border, border_width, font, family, ink = "#9a9ea6", 1, 14, "Segoe UI", "#1f2328"
+    for piece in pieces:
+        row, col = place(piece)
+        if piece["type"] == "shape":
+            if piece.get("effect"):
+                border = piece["color"].name()
+                border_width = piece["effect"].get("thickness", 1)
+            else:
+                fills[(row, col)] = piece["color"].name()
+                if piece.get("outline_color"):
+                    border, border_width = piece["outline_color"], piece.get("outline_width", 1)
+        else:
+            texts[(row, col)] = piece
+    body = [fills.get((r, c)) for r in range(1 if rows > 1 else 0, rows) for c in range(cols)]
+    common = max(set(f for f in body if f), key=body.count, default="#ffffff")
+    props = table._tbl.find(A + "tblPr")
+    header = bool(props is not None and props.get("firstRow") in ("1", "true"))
+    header_fill = fills.get((0, 0)) or common
+    own = {}
+    for (r, c), color in fills.items():
+        if (header and r == 0 and color == header_fill) or (not (header and r == 0) and color == common):
+            continue
+        own[f"{r},{c}"] = color
+    body_text = [p for (r, c), p in texts.items() if not (header and r == 0)] or list(texts.values())
+    if body_text:
+        sample = body_text[0]
+        font, family, ink = sample.get("font", 14), sample.get("font_family", "Segoe UI"), sample["color"].name()
+    return {"type": "table", "x": round(x, 2), "y": round(y, 2), "w": max(1.0, w), "h": max(1.0, h),
+            "rows": rows, "cols": cols, "cells": [[cells[r][c].text_frame.text for c in range(cols)] for r in range(rows)],
+            "col_widths": [v / (sum(widths) or 1) for v in widths], "row_heights": [v / (sum(heights) or 1) for v in heights],
+            "fill": common, "header": header, "header_fill": header_fill, "border": border,
+            "border_width": max(0.5, round(float(border_width), 1)), "cell_fills": own,
+            "font": round(float(font), 1), "font_family": family, "color": QColor(ink), "opacity": 100}
+
+
 def _table_items(shape, x, y, w, h, scale, style):
     """Cells as shapes (their fill and border) with text boxes on top."""
     table = shape.table
@@ -874,7 +935,8 @@ def read_presentation(path, limit=None):
         if getattr(shape, "has_chart", False):
             return [base] if read_chart(shape.chart, base, scale) else None
         if getattr(shape, "has_table", False):
-            return _table_items(shape, x, y, w, h, scale, style)
+            whole = _table_item(shape, x, y, w, h, scale, style)
+            return [whole] if whole else _table_items(shape, x, y, w, h, scale, style)
         if not getattr(shape, "has_text_frame", False):
             return None
         name = None

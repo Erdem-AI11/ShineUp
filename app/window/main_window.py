@@ -29,6 +29,7 @@ from app.window.editor_page import EditorPageMixin
 from app.window.editor_text import EditorTextMixin
 from app.window.editor_deck import EditorDeckMixin
 from app.window.editor_charts import EditorChartsMixin
+from app.window.editor_table import EditorTableMixin
 from app.window.editor_tools import EditorToolsMixin
 from app.window.shape_effects import ShapeEffectsMixin
 from app.window.signatures import SignaturesMixin
@@ -43,7 +44,7 @@ from app.window.account_link import AccountMixin
 from app.window.notify_link import NotificationsMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):

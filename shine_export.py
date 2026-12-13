@@ -314,6 +314,71 @@ def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
     return True
 
 
+def _cell_border(cell, color, width):
+    """All four sides of a PowerPoint table cell in one colour and width."""
+    from pptx.oxml.ns import qn
+    from lxml import etree
+    tc_pr = cell._tc.get_or_add_tcPr()
+    for side in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+        for old in tc_pr.findall(qn(side)):
+            tc_pr.remove(old)
+        line = etree.SubElement(tc_pr, qn(side), w=str(int(_emu(width))), cap="flat", cmpd="sng", algn="ctr")
+        if width <= 0:
+            etree.SubElement(line, qn("a:noFill"))
+        else:
+            fill = etree.SubElement(line, qn("a:solidFill"))
+            etree.SubElement(fill, qn("a:srgbClr"), val=_rgb(color).__str__())
+    # PowerPoint wants the borders before the cell fill inside tcPr.
+    fills = [child for child in tc_pr if child.tag in (qn("a:solidFill"), qn("a:noFill"))]
+    for child in fills:
+        tc_pr.remove(child)
+        tc_pr.append(child)
+
+
+def _add_table(slide, item, x, y, w, h):
+    """A Shine Up table as a real PowerPoint table: cells, sizes, colours, header row, borders."""
+    from pptx.util import Pt
+    from app.table_items import cell_fill, normalize, text_color
+    item = normalize(dict(item))
+    shape = slide.shapes.add_table(item["rows"], item["cols"], _emu(x), _emu(y), _emu(w), _emu(h))
+    table = shape.table
+    table.first_row = bool(item.get("header"))
+    table.horz_banding = False
+    # No table style: the colours below are the table's own.
+    style = table._tbl.tblPr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}tableStyleId")
+    if style is not None:
+        style.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"     # "No Style, Table Grid"
+    for c, share in enumerate(item["col_widths"]):
+        table.columns[c].width = _emu(share * w)
+    for r, share in enumerate(item["row_heights"]):
+        table.rows[r].height = _emu(share * h)
+    size = float(item.get("font", 14))          # the same scale as text boxes (see _fill_text)
+    for r in range(item["rows"]):
+        for c in range(item["cols"]):
+            cell = table.cell(r, c)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = _rgb(cell_fill(item, r, c).name())
+            cell.margin_left = cell.margin_right = _emu(6)
+            cell.margin_top = cell.margin_bottom = _emu(2)
+            frame = cell.text_frame
+            frame.word_wrap = True
+            lines = str(item["cells"][r][c]).split("\n")
+            frame.text = lines[0]
+            for extra in lines[1:]:
+                frame.add_paragraph().text = extra
+            for paragraph in frame.paragraphs:
+                for run in paragraph.runs or []:
+                    run.font.size = Pt(size)
+                    run.font.name = item.get("font_family") or "Segoe UI"
+                    run.font.bold = bool(item.get("header") and r == 0)
+                    run.font.color.rgb = _rgb(text_color(item, r, c).name())
+                paragraph.font.size = Pt(size)
+            from pptx.enum.text import MSO_ANCHOR
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            _cell_border(cell, item.get("border") or "#9a9ea6", float(item.get("border_width", 1) or 0))
+    return shape
+
+
 _JUMPS = {"next": "nextslide", "previous": "previousslide", "first": "firstslide", "last": "lastslide"}
 
 
@@ -408,6 +473,11 @@ def write_presentation(path, pages, render_item, shape_caption):
                         picture.rotation = turned
                     _soft_edge(picture._element, item)
                 else:
+                    add_raster(slide, item)
+            elif kind == "table" and not translucent and not turned:
+                try:
+                    _add_table(slide, item, x, y, w, h)
+                except Exception:
                     add_raster(slide, item)
             elif kind == "chart" and not translucent and not turned:
                 try:

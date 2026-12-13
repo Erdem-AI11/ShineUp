@@ -502,6 +502,7 @@ class EditorToolsMixin:
         self.context_color.setVisible(bool(ink) and not pen)
         self.pen_hint.setVisible(bool(pen))
         self.chart_data_button.setVisible(kind == "chart" and not pen)
+        self.refresh_table_panel()
         self.chart_data_button.setEnabled(bool(item and not item.get("locked")))
         if ink and not pen:
             from app.widgets.inspector_controls import swatch_icon
@@ -744,6 +745,9 @@ class EditorToolsMixin:
                 yield "T", item.get("text", "").replace("\n", " ")
             elif kind == "image":
                 yield "▧", Path(item.get("path", "Image")).name
+            elif kind == "table":
+                from app.table_items import label
+                yield "▦", f"{msg('Table')} {label(item)}"
             else:
                 name = item.get("shape") or item.get("tool","pen")
                 yield (SHAPES | PENS | LINES).get(name,"◇"), msg(name.title())

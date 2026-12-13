@@ -965,3 +965,17 @@ Slides with their own time in Slide settings keep it.	Slayt ayarlarında kendi s
 Move to the next slide	Sonraki slayta geç	Zur nächsten Folie	Passer à la diapositive suivante	Pasar a la siguiente diapositiva	Passa alla diapositiva successiva	Passar ao diapositivo seguinte	Naar de volgende dia
 On click	Tıklayınca	Bei Klick	Au clic	Al hacer clic	Al clic	Ao clicar	Bij klikken
 Use this time on every slide	Bu süreyi tüm slaytlarda kullan	Diese Zeit für alle Folien	Utiliser cette durée sur toutes les diapositives	Usar este tiempo en todas las diapositivas	Usa questo tempo su tutte le diapositive	Usar este tempo em todos os diapositivos	Deze tijd op elke dia gebruiken
+Table	Tablo	Tabelle	Tableau	Tabla	Tabella	Tabela	Tabel
+Rows	Satırlar	Zeilen	Lignes	Filas	Righe	Linhas	Rijen
+Columns	Sütunlar	Spalten	Colonnes	Columnas	Colonne	Colunas	Kolommen
+Header row	Başlık satırı	Kopfzeile	Ligne d'en-tête	Fila de encabezado	Riga di intestazione	Linha de cabeçalho	Koprij
+Text size	Yazı boyutu	Schriftgröße	Taille du texte	Tamaño del texto	Dimensione testo	Tamanho do texto	Tekstgrootte
+Cell color	Hücre rengi	Zellenfarbe	Couleur de cellule	Color de celda	Colore cella	Cor da célula	Celkleur
+Header color	Başlık rengi	Kopfzeilenfarbe	Couleur de l'en-tête	Color del encabezado	Colore intestazione	Cor do cabeçalho	Kopkleur
+Border color	Kenarlık rengi	Rahmenfarbe	Couleur de bordure	Color del borde	Colore bordo	Cor da borda	Randkleur
+Insert row below	Alta satır ekle	Zeile darunter einfügen	Insérer une ligne en dessous	Insertar fila debajo	Inserisci riga sotto	Inserir linha abaixo	Rij eronder invoegen
+Insert column right	Sağa sütun ekle	Spalte rechts einfügen	Insérer une colonne à droite	Insertar columna a la derecha	Inserisci colonna a destra	Inserir coluna à direita	Kolom rechts invoegen
+Delete row	Satırı sil	Zeile löschen	Supprimer la ligne	Eliminar fila	Elimina riga	Excluir linha	Rij verwijderen
+Delete column	Sütunu sil	Spalte löschen	Supprimer la colonne	Eliminar columna	Elimina colonna	Excluir coluna	Kolom verwijderen
+Cell	Hücre	Zelle	Cellule	Celda	Cella	Célula	Cel
+Colours the chosen cell; with no cell chosen, every cell	Seçili hücreyi boyar; hücre seçili değilse tüm hücreleri	Färbt die gewählte Zelle; ohne gewählte Zelle alle Zellen	Colore la cellule choisie ; sans cellule choisie, toutes les cellules	Colorea la celda elegida; sin celda elegida, todas las celdas	Colora la cella scelta; senza cella scelta, tutte le celle	Colore a célula escolhida; sem célula escolhida, todas as células	Kleurt de gekozen cel; zonder gekozen cel alle cellen
