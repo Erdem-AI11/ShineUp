@@ -99,16 +99,15 @@ def paint_poll(painter, item, rect=None):
         painter.setPen(QColor("#8a8f98"))
         painter.setFont(_font(family, unit * .55, True))
         painter.drawText(qr_box, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, msg("No internet connection"))
-    else:
-        if not code:
-            painter.setOpacity(painter.opacity() * .35)       # a sample code until the show gives a real one
+    elif code:
         paint_qr(painter, qr_box, vote_address(code), "#111111", "#ffffff")
-        if not code:
-            painter.setOpacity(painter.opacity() / .35)
+    else:
+        # Before the show there is no code yet: a place for the QR code, not one to scan.
+        _paint_qr_place(painter, qr_box, unit)
     below = QRectF(inner.x(), qr_box.bottom() + unit * .25, inner.width(), inner.bottom() - qr_box.bottom() - unit * .25)
     painter.setPen(QColor("#5b6068"))
     painter.setFont(_font(family, unit * .36))
-    hint = msg("Scan to vote") if state != "closed" else msg("Voting has closed")
+    hint = msg("Voting has closed") if state == "closed" else msg("Scan to vote") if code else ""
     painter.drawText(QRectF(below.x(), below.y(), below.width(), unit * .55), Qt.AlignmentFlag.AlignCenter, hint)
     painter.setPen(QColor("#111111"))
     if code:
@@ -121,7 +120,7 @@ def paint_poll(painter, item, rect=None):
                          Qt.AlignmentFlag.AlignCenter, address)
     else:
         painter.setFont(_font(family, unit * .4, True))
-        text = msg("Connecting…") if state == "connecting" else msg("The code appears during the show")
+        text = msg("Connecting…") if state == "connecting" else msg("The QR code and the code appear during the show")
         painter.drawText(QRectF(below.x(), below.y() + unit * .55, below.width(), unit * 1.2),
                          Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, text)
 
@@ -188,6 +187,25 @@ def paint_poll(painter, item, rect=None):
     painter.drawText(QRectF(left.x(), left.bottom() - foot_h, left.width(), foot_h),
                      Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, footer)
     painter.restore()
+
+
+def _paint_qr_place(painter, box, unit):
+    """A dashed square with three corner marks: says where the QR code will be, and cannot be scanned."""
+    grey = QColor("#b8bcc4")
+    pen = QPen(grey, max(.6, unit * .05))
+    pen.setStyle(Qt.PenStyle.DashLine)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(box, unit * .25, unit * .25)
+    mark = box.width() * .2
+    inset = box.width() * .1
+    painter.setPen(QPen(grey, max(.8, unit * .1)))
+    for left, top in ((box.left() + inset, box.top() + inset), (box.right() - inset - mark, box.top() + inset),
+                      (box.left() + inset, box.bottom() - inset - mark)):
+        painter.drawRect(QRectF(left, top, mark, mark))
+    painter.setFont(_font("Segoe UI", unit * .6, True))
+    painter.drawText(QRectF(box.center().x(), box.center().y(), box.width() / 2 - inset, box.height() / 2 - inset),
+                     Qt.AlignmentFlag.AlignCenter, "QR")
 
 
 # ----- the server --------------------------------------------------------------------------------
