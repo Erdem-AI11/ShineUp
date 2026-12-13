@@ -3,7 +3,7 @@ right half moves on, a tap on the left half goes back, and holding (or right-cli
 import time
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import QMenu
 
 from app.core import msg
@@ -190,17 +190,8 @@ class SoloShow(DesignPreview):
             painter.fillRect(half, glow)
         level = self.hint_level
         if level > .01:
-            ink = QColor(0, 0, 0) if self.screen_mode == "white" else QColor(255, 255, 255)
-            shade = QColor(0, 0, 0, int(70 * level)) if self.screen_mode != "white" else QColor(255, 255, 255, 0)
-            middle = rect.center().x()
-            # Two quiet strokes split the screen: left goes back, right goes on.
-            for top, bottom in ((.1, .4), (.6, .9)):
-                line = QPainterPath(QPointF(middle, rect.height() * top))
-                line.lineTo(middle, rect.height() * bottom)
-                painter.strokePath(line, QPen(shade, 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                ink.setAlpha(int(150 * level))
-                painter.strokePath(line, QPen(ink, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            # Labels sit on dark pills so they read on light and dark slides alike.
+            # The slide stays clear: no lines or Previous/Next labels over it (a tap on the
+            # left half still goes back, on the right half on). Labels sit on dark pills so they read on light and dark slides alike.
             def pill(text, anchor, align, size, weight):
                 font = QFont("Segoe UI", size)
                 font.setWeight(weight)
@@ -218,9 +209,6 @@ class SoloShow(DesignPreview):
                 painter.setPen(QColor(255, 255, 255, int(235 * level)))
                 painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
-            middle_y = rect.center().y()
-            pill("‹  " + str(msg("Previous")), QPointF(28, middle_y), "left", 15, QFont.Weight.DemiBold)
-            pill(str(msg("Next")) + "  ›", QPointF(rect.width() - 28, middle_y), "right", 15, QFont.Weight.DemiBold)
             bottom = rect.height() - 34
             pill(str(msg("Hold or right-click for the menu")), QPointF(22, bottom), "left", 10, QFont.Weight.Normal)
             pill(f"{self.index + 1} / {len(self.pages)}", QPointF(rect.width() - 22, bottom), "right", 10, QFont.Weight.Normal)
