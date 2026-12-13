@@ -6,7 +6,6 @@ import math
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QColorDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,

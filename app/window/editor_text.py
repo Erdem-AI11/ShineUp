@@ -1,7 +1,6 @@
 """Text toolbar: typography, alignment, colours and outlines."""
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QColorDialog
 
 from app.color_pick import get_color
 from app.core import SHAPES, msg, set_caption
