@@ -208,11 +208,11 @@ class LiveMixin:
             return
         if light:
             ink, muted, card, hover, edge, control, placeholder = (
-                "#26282c", "#6b6f76", "#ffffff", "#f6f4f9", "#dfe0e3", "#eceef1", "#eef0f3")
+                "#1f2328", "#656b74", "#ffffff", "#eceef1", "#d9dce0", "#eceef1", "#eef0f3")
         else:
             ink, muted, card, hover, edge, control, placeholder = (
-                "#e7e8ea", "#9a9da3", "#1d1f22", "#25272b", "#303338", "#2a2c30", "#2a2c30")
-        accent = "#7a5a93"
+                "#e6e8eb", "#9298a1", "#1f2024", "#222327", "#303236", "#26282c", "#26282c")
+        accent, accent_hover = "#6f4f88", "#7d5c99"
         sheet = f"""
             QWidget#launchBody,QFrame#launchEmpty {{background:transparent;border:0;}}
             QWidget#launchBody QLabel {{background:transparent;color:{ink};}}
@@ -222,15 +222,15 @@ class LiveMixin:
             QListWidget#launchGrid {{background:transparent;border:0;outline:0;}}
             QListWidget#launchGrid::item,QListWidget#launchGrid::item:hover,QListWidget#launchGrid::item:selected
                 {{background:transparent;border:0;}}
-            QPushButton#launchPrimary {{background:{accent};color:white;border-radius:9px;padding:0 18px;font-size:13px;
-                font-weight:600;min-height:38px;max-height:38px;}}
-            QPushButton#launchPrimary:hover {{background:#8a69a4;}}
-            QPushButton#launchPrimary:disabled {{background:{control};color:{muted};}}
-            QPushButton#launchSecondary {{background:{control};color:{ink};border-radius:9px;padding:0 16px;font-size:13px;
-                font-weight:600;min-height:38px;max-height:38px;}}
-            QPushButton#launchSecondary:hover {{background:{edge};}}
+            QPushButton#launchPrimary {{background:{accent};color:white;border:1px solid {accent};border-radius:3px;
+                padding:0 16px;font-size:13px;font-weight:500;min-height:30px;max-height:30px;}}
+            QPushButton#launchPrimary:hover {{background:{accent_hover};border-color:{accent_hover};}}
+            QPushButton#launchPrimary:disabled {{background:transparent;color:{muted};border-color:{edge};}}
+            QPushButton#launchSecondary {{background:transparent;color:{ink};border:1px solid {edge};border-radius:3px;
+                padding:0 14px;font-size:13px;font-weight:500;min-height:30px;max-height:30px;}}
+            QPushButton#launchSecondary:hover {{background:{control};}}
             QScrollBar:vertical {{background:transparent;width:8px;margin:2px;}}
-            QScrollBar::handle:vertical {{background:{edge};border-radius:3px;min-height:30px;}}
+            QScrollBar::handle:vertical {{background:{edge};border-radius:0;min-height:30px;}}
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
             QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
         """
@@ -696,6 +696,10 @@ class LiveMixin:
             self.note_ids = {name:p.get("cue_id",name) for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))}
 
     def end_live_session(self):
+        # The presentation is over: its polls stop and the server keeps only the counts.
+        hub = self.__dict__.pop("_live_polls", None)
+        if hub is not None:
+            hub.shutdown()
         if self.session_started is not None and self.active_project_path:
             self.record_presentation_session()
         self.close_live_playlist()
@@ -1297,6 +1301,8 @@ class LiveMixin:
         renderer.shape_animation.stop()
         renderer.motion.sync([])
         renderer.items = []
+        if self.__dict__.get("_live_polls") is not None:
+            self.live_polls.leave()
         if not path or not self.active_project_path:
             return
         manifest = self._project_manifest(self.active_project_path)
@@ -1316,6 +1322,10 @@ class LiveMixin:
             renderer.items = []
             return
         renderer.background_image = page.get("background_image","")
+        if any(i.get("type") == "poll" for i in renderer.items):
+            renderer.live_polls = True
+            self.live_polls.enter(renderer.items)
+            QTimer.singleShot(0, self.draw_live_motion)
         if any(motion_item(i) or (animate and animated_shape(i)) for i in renderer.items):
             renderer.motion.sync(renderer.items)
             if animate:
@@ -1366,10 +1376,57 @@ class LiveMixin:
         set_caption(self.output_file_label, 'setText', self.live_slide_name(index))
         self.record_recent_slide(self.output_path)
 
+    def follow_live_link(self, view, point):
+        """A click on a linked object on the live slide (presenter or audience screen)."""
+        tools = getattr(self, "live_tools", None)
+        if tools is not None and tools.is_open():
+            return False     # the pen, laser and spotlight own the clicks
+        if self.pages.currentWidget() is not self.live_page or self.is_black or not self.slides:
+            return False
+        renderer = self.live_renderer
+        if not renderer.items or not self.active_project_path:
+            return False
+        from app.slide_links import linked_item_at, open_address, slide_point
+        spot = slide_point(self.shown_slide_rect(view), renderer.slide_w, renderer.slide_h, point)
+        item = linked_item_at(renderer.items, *spot) if spot else None
+        if item is None:
+            return False
+        link, index, last = item["link"], self.selected_index, len(self.slides) - 1
+        kind = link["kind"]
+        if kind == "url":
+            open_address(link["url"])
+            return True
+        if kind == "slide":
+            manifest = self._project_manifest(self.active_project_path)
+            name = next((file for file, page in zip(manifest.get("design_files", []), manifest.get("design_pages", []))
+                         if page.get("cue_id") == link.get("cue")), None)
+            target = next((n for n, path in enumerate(self.slides) if getattr(path, "name", str(path)) == name), None)
+        else:
+            target = {"next": index + 1, "previous": index - 1, "first": 0, "last": last}[kind]
+        if target is not None and 0 <= target <= last and target != index:
+            self.navigate_live(target)
+        return True
+
+    @property
+    def live_polls(self):
+        hub = self.__dict__.get("_live_polls")
+        if hub is None:
+            from app.poll_items import PollHub
+            hub = self._live_polls = PollHub(self.draw_live_motion, self)
+        return hub
+
     def next_slide(self):
+        # On a poll that is still taking votes, "next" first closes the voting.
+        hub = self.__dict__.get("_live_polls")
+        if hub is not None and hub.advance():
+            return
         self.navigate_live(self.selected_index+1)
 
     def previous_slide(self):
+        # On a poll closed a moment ago, "previous" opens the voting again.
+        hub = self.__dict__.get("_live_polls")
+        if hub is not None and hub.back():
+            return
         self.navigate_live(self.selected_index-1)
 
     def toggle_hold(self):

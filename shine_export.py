@@ -314,6 +314,100 @@ def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
     return True
 
 
+def _cell_border(cell, color, width):
+    """All four sides of a PowerPoint table cell in one colour and width."""
+    from pptx.oxml.ns import qn
+    from lxml import etree
+    tc_pr = cell._tc.get_or_add_tcPr()
+    for side in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+        for old in tc_pr.findall(qn(side)):
+            tc_pr.remove(old)
+        line = etree.SubElement(tc_pr, qn(side), w=str(int(_emu(width))), cap="flat", cmpd="sng", algn="ctr")
+        if width <= 0:
+            etree.SubElement(line, qn("a:noFill"))
+        else:
+            fill = etree.SubElement(line, qn("a:solidFill"))
+            etree.SubElement(fill, qn("a:srgbClr"), val=_rgb(color).__str__())
+    # PowerPoint wants the borders before the cell fill inside tcPr.
+    fills = [child for child in tc_pr if child.tag in (qn("a:solidFill"), qn("a:noFill"))]
+    for child in fills:
+        tc_pr.remove(child)
+        tc_pr.append(child)
+
+
+def _add_table(slide, item, x, y, w, h):
+    """A Shine Up table as a real PowerPoint table: cells, sizes, colours, header row, borders."""
+    from pptx.util import Pt
+    from app.table_items import cell_fill, normalize, text_color
+    item = normalize(dict(item))
+    shape = slide.shapes.add_table(item["rows"], item["cols"], _emu(x), _emu(y), _emu(w), _emu(h))
+    table = shape.table
+    table.first_row = bool(item.get("header"))
+    table.horz_banding = False
+    # No table style: the colours below are the table's own.
+    style = table._tbl.tblPr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}tableStyleId")
+    if style is not None:
+        style.text = "{5940675A-B579-460E-94D1-54222C63F5DA}"     # "No Style, Table Grid"
+    for c, share in enumerate(item["col_widths"]):
+        table.columns[c].width = _emu(share * w)
+    for r, share in enumerate(item["row_heights"]):
+        table.rows[r].height = _emu(share * h)
+    size = float(item.get("font", 14))          # the same scale as text boxes (see _fill_text)
+    for r in range(item["rows"]):
+        for c in range(item["cols"]):
+            cell = table.cell(r, c)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = _rgb(cell_fill(item, r, c).name())
+            cell.margin_left = cell.margin_right = _emu(6)
+            cell.margin_top = cell.margin_bottom = _emu(2)
+            frame = cell.text_frame
+            frame.word_wrap = True
+            lines = str(item["cells"][r][c]).split("\n")
+            frame.text = lines[0]
+            for extra in lines[1:]:
+                frame.add_paragraph().text = extra
+            for paragraph in frame.paragraphs:
+                for run in paragraph.runs or []:
+                    run.font.size = Pt(size)
+                    run.font.name = item.get("font_family") or "Segoe UI"
+                    run.font.bold = bool(item.get("header") and r == 0)
+                    run.font.color.rgb = _rgb(text_color(item, r, c).name())
+                paragraph.font.size = Pt(size)
+            from pptx.enum.text import MSO_ANCHOR
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            _cell_border(cell, item.get("border") or "#9a9ea6", float(item.get("border_width", 1) or 0))
+    for r, c, rs, cs in item.get("merges") or []:
+        table.cell(r, c).merge(table.cell(r + rs - 1, c + cs - 1))
+    return shape
+
+
+_JUMPS = {"next": "nextslide", "previous": "previousslide", "first": "firstslide", "last": "lastslide"}
+
+
+def _set_links(deck, pages, linked):
+    """Clicks in PowerPoint's slide show go where Shine Up's links go."""
+    from app.slide_links import clean_url, valid_link
+    slides = list(deck.slides)
+    cues = {page.get("cue_id"): number for number, page in enumerate(pages) if page.get("cue_id")}
+    for slide, number, link in linked:
+        if not valid_link(link) or number >= len(slide.shapes):
+            continue
+        shape = slide.shapes[number]
+        try:
+            action = shape.click_action
+            if link["kind"] == "url":
+                action.hyperlink.address = clean_url(link.get("url"))
+            elif link["kind"] == "slide":
+                if link.get("cue") in cues:
+                    action.target_slide = slides[cues[link["cue"]]]
+            else:
+                hlink = action._element.get_or_add_hlinkClick()
+                hlink.set("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id", "")
+                hlink.set("action", "ppaction://hlinkshowjump?jump=" + _JUMPS[link["kind"]])
+        except (AttributeError, KeyError, ValueError, TypeError):
+            continue     # charts and other frames carry no click action
+
+
 def write_presentation(path, pages, render_item, shape_caption):
     """Save pages as .pptx.
 
@@ -343,6 +437,7 @@ def write_presentation(path, pages, render_item, shape_caption):
             add_picture(slide, data, x, y, w, h)
             pictures += 1
 
+    linked = []      # (slide, shape number, link) for objects that link somewhere
     for page in pages:
         slide = deck.slides.add_slide(blank)
         fill = slide.background.fill
@@ -357,6 +452,9 @@ def write_presentation(path, pages, render_item, shape_caption):
         _set_transition(slide, page.get("transition"))
 
         for item in page.get("items", []):
+            before = len(slide.shapes)
+            if isinstance(item.get("link"), dict):
+                linked.append((slide, before, item["link"]))
             kind = item.get("type", "text")
             x, y, w, h = (float(item.get(k, 0)) for k in ("x", "y", "w", "h"))
             w, h = max(1.0, w), max(1.0, h)
@@ -377,6 +475,11 @@ def write_presentation(path, pages, render_item, shape_caption):
                         picture.rotation = turned
                     _soft_edge(picture._element, item)
                 else:
+                    add_raster(slide, item)
+            elif kind == "table" and not translucent and not turned:
+                try:
+                    _add_table(slide, item, x, y, w, h)
+                except Exception:
                     add_raster(slide, item)
             elif kind == "chart" and not translucent and not turned:
                 try:
@@ -413,5 +516,6 @@ def write_presentation(path, pages, render_item, shape_caption):
                     shape.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
             else:
                 add_raster(slide, item)
+    _set_links(deck, pages, linked)
     deck.save(str(path))
     return pictures

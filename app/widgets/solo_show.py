@@ -3,7 +3,7 @@ right half moves on, a tap on the left half goes back, and holding (or right-cli
 import time
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPolygonF
 from PySide6.QtWidgets import QMenu
 
 from app.core import msg
@@ -16,7 +16,12 @@ HINT_MS = 2600         # guides fade after this long without input
 
 
 class SoloShow(DesignPreview):
-    def __init__(self, editor, pages, start=0, playlist=None, folder=None):
+    def __init__(self, editor, pages, start=0, playlist=None, folder=None, options=None):
+        from app.show_timing import DEFAULTS
+        self.options = {**DEFAULTS, **(options or {})}
+        self.kiosk = bool(self.options.get("kiosk"))
+        self.loop = bool(self.options.get("loop") or self.kiosk)
+        self.advance_timer = None
         self.playlist_tracks = [t for t in (playlist or []) if t and t.get("path")]
         self.music_folder = folder     # where a saved presentation keeps its audio
         self.slide_music = None        # made on the first slide with its own music
@@ -43,6 +48,12 @@ class SoloShow(DesignPreview):
         self.hint_idle.setSingleShot(True)
         self.hint_idle.setInterval(HINT_MS)
         self.hint_idle.timeout.connect(lambda: self.fade_hint(0.0))
+        self.hint_idle.timeout.connect(self.close_music_bar)
+        self.music_bar_open = False     # the seek bar of a slide's music, opened from its ♪
+        self.music_seeking = False
+        self.music_clock = QTimer(self)  # moves the seek bar along while it is open
+        self.music_clock.setInterval(250)
+        self.music_clock.timeout.connect(self.update)
         self.flash_side = 0             # -1 left, 1 right: brief glow on the tapped half
         self.flash = QVariantAnimation(self)
         self.flash.setDuration(380)
@@ -50,6 +61,8 @@ class SoloShow(DesignPreview):
         self.flash.setEndValue(0.0)
         self.flash.valueChanged.connect(lambda _: self.update())
         self.hint_idle.start()
+        if self.kiosk:
+            self.hint_level = 0.0    # a kiosk shows the slides only, without tap guides
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.finished.connect(lambda _: self.stop_music())
 
@@ -67,15 +80,37 @@ class SoloShow(DesignPreview):
         self.hint_fade.start()
 
     def wake_hint(self):
+        if getattr(self, "kiosk", False):
+            return
         self.fade_hint(1.0)
         self.hint_idle.start()
 
     # ----- moving through the deck --------------------------------------------------------
+    @property
+    def polls(self):
+        hub = self.__dict__.get("_polls")
+        if hub is None:
+            from app.poll_items import PollHub
+            hub = self._polls = PollHub(self.render_frame, self)
+            self.finished.connect(lambda _: hub.shutdown())
+        return hub
+
     def go(self, step):
+        hub = self.__dict__.get("_polls")
+        if hub is not None and not self.screen_mode and not self.at_end and (
+                hub.advance() if step > 0 else hub.back()):
+            # The first "next" on a poll closes the voting (and shows a quiz's answer);
+            # "previous" right after opens it again, in case it was closed by mistake.
+            self.schedule_advance()
+            return
         if self.screen_mode:
             # The first tap after blanking only brings the slide back.
             self.screen_mode = ""
             self.update()
+            self.schedule_advance()
+            return
+        if self.loop and step > 0 and self.index + step >= len(self.pages):
+            self.go_to(0)      # starts again from the first slide, until Esc
             return
         if self.at_end:
             if step > 0:
@@ -86,6 +121,7 @@ class SoloShow(DesignPreview):
             return
         target = self.index + step
         if target >= len(self.pages):
+            self.polls.leave()
             self.at_end = True
             self.renderer.motion.sync([])
             self.sync_slide_music()
@@ -104,6 +140,29 @@ class SoloShow(DesignPreview):
     def set_screen_mode(self, mode):
         self.screen_mode = "" if self.screen_mode == mode else mode
         self.update()
+        self.schedule_advance()
+
+    # ----- slides that move on by themselves ---------------------------------------------------
+    def schedule_advance(self):
+        from PySide6.QtCore import QTimer
+        from app.show_timing import advance_seconds
+        if self.advance_timer is None:
+            self.advance_timer = QTimer(self)
+            self.advance_timer.setSingleShot(True)
+            self.advance_timer.timeout.connect(self.auto_advance)
+        self.advance_timer.stop()
+        if self.screen_mode or self.at_end or not self.pages:
+            return
+        seconds = advance_seconds(self.pages[self.index], self.options)
+        if seconds > 0:
+            self.advance_timer.start(round(seconds * 1000))
+
+    def auto_advance(self):
+        if self.screen_mode or self.at_end or not self.isVisible():
+            return
+        if self.index >= len(self.pages) - 1 and not self.loop:
+            return       # the last slide stays; a click ends the show as usual
+        self.go(1)
 
     # ----- painting --------------------------------------------------------------------------
     def paintEvent(self, event):
@@ -137,17 +196,8 @@ class SoloShow(DesignPreview):
             painter.fillRect(half, glow)
         level = self.hint_level
         if level > .01:
-            ink = QColor(0, 0, 0) if self.screen_mode == "white" else QColor(255, 255, 255)
-            shade = QColor(0, 0, 0, int(70 * level)) if self.screen_mode != "white" else QColor(255, 255, 255, 0)
-            middle = rect.center().x()
-            # Two quiet strokes split the screen: left goes back, right goes on.
-            for top, bottom in ((.1, .4), (.6, .9)):
-                line = QPainterPath(QPointF(middle, rect.height() * top))
-                line.lineTo(middle, rect.height() * bottom)
-                painter.strokePath(line, QPen(shade, 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                ink.setAlpha(int(150 * level))
-                painter.strokePath(line, QPen(ink, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            # Labels sit on dark pills so they read on light and dark slides alike.
+            # The slide stays clear: no lines or Previous/Next labels over it (a tap on the
+            # left half still goes back, on the right half on). Labels sit on dark pills so they read on light and dark slides alike.
             def pill(text, anchor, align, size, weight):
                 font = QFont("Segoe UI", size)
                 font.setWeight(weight)
@@ -165,13 +215,108 @@ class SoloShow(DesignPreview):
                 painter.setPen(QColor(255, 255, 255, int(235 * level)))
                 painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
-            middle_y = rect.center().y()
-            pill("‹  " + str(msg("Previous")), QPointF(28, middle_y), "left", 15, QFont.Weight.DemiBold)
-            pill(str(msg("Next")) + "  ›", QPointF(rect.width() - 28, middle_y), "right", 15, QFont.Weight.DemiBold)
             bottom = rect.height() - 34
             pill(str(msg("Hold or right-click for the menu")), QPointF(22, bottom), "left", 10, QFont.Weight.Normal)
             pill(f"{self.index + 1} / {len(self.pages)}", QPointF(rect.width() - 22, bottom), "right", 10, QFont.Weight.Normal)
+        self.paint_music_button(painter)
         painter.end()
+
+    def music_button_rect(self):
+        """The small play / pause button of a slide's own music, left of the slide number."""
+        if self.kiosk or self.screen_mode or self.at_end or self.current_slide_track() is None:
+            return None
+        player = self.slide_music.player if self.slide_music else None
+        if player is None or player.source().isEmpty():
+            return None
+        font = QFont("Segoe UI", 10)
+        number = QFontMetrics(font).horizontalAdvance(f"{self.index + 1} / {len(self.pages)}") + 30
+        height = QFontMetrics(font).height() + 14
+        right = self.width() - 22 - number - 10
+        return QRectF(right - 64, self.height() - 34 - height / 2, 64, height)
+
+    # ----- the seek bar of a slide's music -------------------------------------------------
+    def toggle_music_bar(self):
+        self.music_bar_open = not self.music_bar_open
+        self.music_clock.start() if self.music_bar_open else self.music_clock.stop()
+        self.update()
+
+    def close_music_bar(self):
+        if self.music_bar_open and not self.music_seeking:
+            self.music_bar_open = False
+            self.music_clock.stop()
+            self.update()
+
+    def music_bar_rect(self):
+        """Above the music button, right-aligned with the slide number: time, track, length."""
+        box = self.music_button_rect()
+        if box is None or not self.music_bar_open:
+            return None
+        width = min(460.0, self.width() * .5)
+        return QRectF(self.width() - 22 - width, box.top() - 12 - 44, width, 44)
+
+    def music_track_rect(self):
+        bar = self.music_bar_rect()
+        return None if bar is None else QRectF(bar.left() + 64, bar.center().y() - 2, bar.width() - 128, 4)
+
+    def seek_music(self, x):
+        track = self.music_track_rect()
+        player = self.slide_music.player if self.slide_music else None
+        if track is None or player is None or player.duration() <= 0:
+            return
+        share = max(0.0, min(1.0, (x - track.left()) / track.width()))
+        player.setPosition(int(share * player.duration()))
+        self.update()
+
+    def paint_music_bar(self, painter):
+        bar = self.music_bar_rect()
+        player = self.slide_music.player if self.slide_music else None
+        if bar is None or player is None:
+            return
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(16, 17, 22, 190))
+        painter.drawRoundedRect(bar, bar.height() / 2, bar.height() / 2)
+        duration, position = max(0, player.duration()), max(0, player.position())
+        share = position / duration if duration else 0.0
+
+        def clock(ms):
+            seconds = int(ms) // 1000
+            return f"{seconds // 60}:{seconds % 60:02d}"
+        painter.setFont(QFont("Segoe UI", 10))
+        painter.setPen(QColor(255, 255, 255, 220))
+        painter.drawText(QRectF(bar.left() + 10, bar.top(), 50, bar.height()), Qt.AlignmentFlag.AlignCenter, clock(position))
+        painter.drawText(QRectF(bar.right() - 60, bar.top(), 50, bar.height()), Qt.AlignmentFlag.AlignCenter,
+                         clock(duration) if duration else "–:––")
+        track = self.music_track_rect()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(255, 255, 255, 70))
+        painter.drawRoundedRect(track, 2, 2)
+        painter.setBrush(QColor(255, 255, 255, 235))
+        painter.drawRoundedRect(QRectF(track.left(), track.top(), track.width() * share, track.height()), 2, 2)
+        painter.drawEllipse(QPointF(track.left() + track.width() * share, track.center().y()), 7, 7)
+
+    def paint_music_button(self, painter):
+        box = self.music_button_rect()
+        if box is None:
+            return
+        self.paint_music_bar(painter)
+        # It fades with the other guides but never quite away, so the music can always be stopped.
+        level = 1.0 if self.music_bar_open else max(self.hint_level, .35)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(16, 17, 22, int(150 * level)))
+        painter.drawRoundedRect(box, box.height() / 2, box.height() / 2)
+        white = QColor(255, 255, 255, int(235 * level))
+        font = QFont("Segoe UI Symbol", 11)
+        painter.setFont(font)
+        painter.setPen(white)
+        painter.drawText(QRectF(box.x() + 8, box.y(), 24, box.height()), Qt.AlignmentFlag.AlignCenter, "\u266a")
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        cx, cy, s = box.right() - 20, box.center().y(), box.height() * .2
+        if self.slide_music_playing():
+            painter.drawRect(QRectF(cx - s * .9, cy - s, s * .6, s * 2))
+            painter.drawRect(QRectF(cx + s * .3, cy - s, s * .6, s * 2))
+        else:
+            painter.drawPolygon(QPolygonF([QPointF(cx - s * .7, cy - s), QPointF(cx + s, cy), QPointF(cx - s * .7, cy + s)]))
 
     # ----- pointer, touch and pen ------------------------------------------------------------
     def mousePressEvent(self, event):
@@ -180,17 +325,29 @@ class SoloShow(DesignPreview):
             return  # the context menu event follows
         if event.button() != Qt.MouseButton.LeftButton:
             return
+        bar = self.music_bar_rect()
+        if bar is not None and bar.adjusted(-6, -10, 6, 10).contains(event.position()):
+            self.music_seeking = True
+            self.seek_music(event.position().x())
+            return
         self._press = event.position()
         self._held = False
         self.hold_timer.start()
 
     def mouseMoveEvent(self, event):
         self.wake_hint()
+        if self.music_seeking:
+            self.seek_music(event.position().x())
+            return
         if self._press is not None and (event.position() - self._press).manhattanLength() > TAP_SLOP:
             self.hold_timer.stop()
 
     def mouseReleaseEvent(self, event):
         self.hold_timer.stop()
+        if self.music_seeking:
+            self.music_seeking = False
+            self._press = None
+            return
         start, self._press = self._press, None
         held, self._held = self._held, False
         if event.button() != Qt.MouseButton.LeftButton or start is None or held:
@@ -199,9 +356,46 @@ class SoloShow(DesignPreview):
             return  # the tap that closed the menu
         moved = event.position() - start
         if abs(moved.x()) >= SWIPE and abs(moved.x()) > abs(moved.y()) * 1.4:
+            if self.kiosk:
+                return
             self.turn(1 if moved.x() < 0 else -1, start)
         elif moved.manhattanLength() <= TAP_SLOP * 2:
+            music = self.music_button_rect()
+            if music is not None and music.adjusted(-8, -8, 8, 8).contains(event.position()):
+                if event.position().x() < music.left() + 32:
+                    self.toggle_music_bar()      # the ♪ opens or closes the seek bar
+                else:
+                    self.toggle_slide_music()    # the other half plays or pauses
+                self.wake_hint()
+                return
+            if self.follow_link(event.position()):
+                return
+            if self.kiosk:
+                return     # a kiosk turns its pages by itself
             self.turn(1 if event.position().x() >= self.width() / 2 else -1, event.position())
+
+    def follow_link(self, point):
+        """A tap on a linked object goes where it links to, instead of turning the page."""
+        if self.screen_mode or self.at_end:
+            return False
+        pixmap = getattr(self, "pixmap", None)
+        if pixmap is None or pixmap.isNull():
+            return False
+        from PySide6.QtCore import QRect
+        from app.slide_links import linked_item_at, open_address, resolve, slide_point
+        size = pixmap.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        target = QRect(QPoint(0, 0), size)
+        target.moveCenter(self.rect().center())
+        spot = slide_point(QRectF(target), self.renderer.slide_w, self.renderer.slide_h, point)
+        item = linked_item_at(self.renderer.items, *spot) if spot else None
+        if item is None:
+            return False
+        where = resolve(item["link"], self.pages, self.index)
+        if where and where[0] == "url":
+            open_address(where[1])
+        elif where:
+            self.go_to(where[1])
+        return True     # a link to nowhere (a deleted slide) does nothing rather than turn the page
 
     def mouseDoubleClickEvent(self, event):
         # A quick second tap is just another tap.
@@ -326,6 +520,8 @@ class SoloShow(DesignPreview):
 
     def remote_action(self, action):
         self.wake_hint()
+        if self.kiosk and action != "start":
+            return
         if action in ("next", "previous"):
             self.go(1 if action == "next" else -1)
         elif action in ("black", "white"):
@@ -336,6 +532,8 @@ class SoloShow(DesignPreview):
     def keyPressEvent(self, event):
         key = event.key()
         self.wake_hint()
+        if self.kiosk and key != Qt.Key.Key_Escape:
+            return     # only Esc ends a kiosk show
         if key in (Qt.Key.Key_Right, Qt.Key.Key_Space, Qt.Key.Key_PageDown, Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.go(1)
         elif key in (Qt.Key.Key_Left, Qt.Key.Key_PageUp, Qt.Key.Key_Up, Qt.Key.Key_Backspace):
@@ -359,7 +557,12 @@ class SoloShow(DesignPreview):
         if tools is not None and tools.is_open():
             tools.new_slide()
         super().show_page()
+        if any(item.get("type") == "poll" for item in self.renderer.items) or self.__dict__.get("_polls"):
+            self.polls.enter(self.renderer.items)
         self.sync_slide_music()
+        if self.advance_timer is not None or self.loop or self.kiosk or any(
+                page.get("advance_after") for page in self.pages):
+            self.schedule_advance()
 
     # ----- music ---------------------------------------------------------------------------------
     def current_slide_track(self):
@@ -378,7 +581,11 @@ class SoloShow(DesignPreview):
         if self.slide_music is None:
             from app.widgets.media import SlideMusic
             self.slide_music = SlideMusic(self)
+            self.slide_music.playingChanged.connect(lambda _: self.update())
         key = (self.index, track.get("path")) if track else None
+        if self.slide_music.key != key and getattr(self, "music_clock", None) is not None:
+            self.music_bar_open = False      # a new slide starts with the seek bar closed
+            self.music_clock.stop()
         try:
             self.slide_music.enter(key, track, self.music_folder)
         except ValueError:

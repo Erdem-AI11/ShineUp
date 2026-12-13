@@ -55,7 +55,7 @@ from PySide6.QtWidgets import (
 
 from app.core import LIVE_TAB, UPDATE_TAB, localized_widget, msg, presentation_menu, set_caption
 from app.graphics import transition_overlay
-from app.widgets.common import StudioCue
+from app.widgets.common import StudioCue, hairline
 from app.widgets.media import SlideMotion
 from app.widgets.canvas import SlideCanvas
 
@@ -461,6 +461,7 @@ class DesignPreview(QDialog):
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.editor,self.pages,self.index = editor,pages,start
         self.renderer = SlideCanvas()
+        self.renderer.live_polls = True            # polls take votes in the show
         self.renderer.setParent(self)
         self.renderer.hide()
         self.renderer.motion = SlideMotion(self.renderer)
@@ -1005,7 +1006,7 @@ class WorkspaceTabBar(QTabBar):
 
 class LaunchCardDelegate(QStyledItemDelegate):
     """Presentation card for Launch Slide: first-slide preview, name and details."""
-    CARD = QSize(256, 212)
+    CARD = QSize(252, 200)
     THUMB = Qt.ItemDataRole.UserRole + 2
     META = Qt.ItemDataRole.UserRole + 1
 
@@ -1022,74 +1023,75 @@ class LaunchCardDelegate(QStyledItemDelegate):
         return self.CARD
 
     def card_rect(self, rect):
-        return QRectF(rect).adjusted(7, 7, -7, -7)
+        return QRectF(rect).adjusted(6, 6, -6, -6)
 
     def thumb_rect(self, rect):
         card = self.card_rect(rect)
-        width = card.width() - 20
-        return QRectF(card.left() + 10, card.top() + 10, width, width * 9 / 16)
+        width = card.width() - 16
+        return QRectF(card.left() + 8, card.top() + 8, width, width * 9 / 16)
 
     def badge_rect(self, rect):
+        """The small square play button in the preview's bottom-right corner, shown on hover."""
         thumb = self.thumb_rect(rect)
-        return QRectF(thumb.center().x() - 22, thumb.center().y() - 22, 44, 44)
+        return QRectF(thumb.right() - 36, thumb.bottom() - 36, 30, 30)
 
     def paint(self, painter, option, index):
         painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         card = self.card_rect(option.rect)
-        painter.setPen(QPen(self.colors["accent"], 2) if selected else QPen(self.colors["edge"], 1))
-        painter.setBrush(self.colors["hover"] if hovered or selected else self.colors["card"])
-        painter.drawRoundedRect(card, 12, 12)
-
-        thumb = self.thumb_rect(option.rect)
-        frame = QPainterPath()
-        frame.addRoundedRect(thumb, 8, 8)
-        painter.save()
-        painter.setClipPath(frame)
+        if hovered or selected:
+            # A flat, square tile behind the hovered or chosen presentation.
+            painter.fillRect(card, self.colors["hover"])
+        thumb = QRectF(self.thumb_rect(option.rect).toAlignedRect())
         pixmap = index.data(self.THUMB)
         if isinstance(pixmap, QPixmap) and not pixmap.isNull():
-            if abs(pixmap.width() / max(1, pixmap.height()) - thumb.width() / max(1., thumb.height())) > .05:
-                # A portrait slide on a landscape card: shown whole, on a dark mat.
-                painter.fillPath(frame, QColor("#101114"))
-                fitted = QSizeF(pixmap.size()).scaled(thumb.size(), Qt.AspectRatioMode.KeepAspectRatio)
-                target = QRectF(QPointF(), fitted)
-                target.moveCenter(thumb.center())
-                painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
-            else:
-                painter.drawPixmap(thumb, pixmap, QRectF(pixmap.rect()))
+            fitted = QSizeF(pixmap.size()).scaled(thumb.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            if abs(fitted.width() - thumb.width()) > 2 or abs(fitted.height() - thumb.height()) > 2:
+                # A portrait slide on a landscape tile: shown whole, on a dark mat.
+                painter.fillRect(thumb, QColor("#101114"))
+            target = QRectF(QPointF(), fitted)
+            target.moveCenter(thumb.center())
+            painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
         else:
-            painter.fillPath(frame, self.colors["placeholder"])
-        painter.restore()
-        painter.setPen(QPen(self.colors["edge"], 1))
+            painter.fillRect(thumb, self.colors["placeholder"])
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(frame)
+        if selected:
+            pen = QPen(self.colors["accent"], 2)
+            pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+            painter.setPen(pen)
+            painter.drawRect(thumb.adjusted(-1, -1, 1, 1))
+        else:
+            width = hairline(option.widget) if option.widget is not None else 1
+            pen = QPen(self.colors["edge"], width)
+            pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+            painter.setPen(pen)
+            painter.drawRect(thumb.adjusted(width / 2, width / 2, -width / 2, -width / 2))
 
         if hovered or selected:
             badge = self.badge_rect(option.rect)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(Qt.PenStyle.NoPen)
-            accent = QColor("#7a5a93")
-            accent.setAlpha(235)
-            painter.setBrush(accent)
-            painter.drawEllipse(badge)
-            triangle = QPainterPath(QPointF(badge.center().x() - 5, badge.center().y() - 8))
-            triangle.lineTo(badge.center().x() + 9, badge.center().y())
-            triangle.lineTo(badge.center().x() - 5, badge.center().y() + 8)
+            painter.setBrush(QColor("#6f4f88"))
+            painter.drawRoundedRect(badge, 2, 2)
+            centre = badge.center()
+            triangle = QPainterPath(QPointF(centre.x() - 4, centre.y() - 6))
+            triangle.lineTo(centre.x() + 6, centre.y())
+            triangle.lineTo(centre.x() - 4, centre.y() + 6)
             triangle.closeSubpath()
             painter.fillPath(triangle, QColor("#ffffff"))
 
-        text_left = thumb.left() + 2
-        text_width = thumb.width() - 4
+        text_left = thumb.left()
+        text_width = thumb.width()
         font = QFont(option.font)
-        font.setPixelSize(14)
+        font.setPixelSize(13)
         font.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font)
         painter.setPen(self.colors["ink"])
         name = QFontMetrics(font).elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "",
                                              Qt.TextElideMode.ElideRight, round(text_width))
-        painter.drawText(QRectF(text_left, thumb.bottom() + 10, text_width, 20),
+        painter.drawText(QRectF(text_left, thumb.bottom() + 9, text_width, 20),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
         font.setPixelSize(12)
         font.setWeight(QFont.Weight.Normal)
@@ -1097,7 +1099,7 @@ class LaunchCardDelegate(QStyledItemDelegate):
         painter.setPen(self.colors["muted"])
         meta = QFontMetrics(font).elidedText(str(index.data(self.META) or ""),
                                              Qt.TextElideMode.ElideRight, round(text_width))
-        painter.drawText(QRectF(text_left, thumb.bottom() + 31, text_width, 18),
+        painter.drawText(QRectF(text_left, thumb.bottom() + 29, text_width, 18),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
         painter.restore()
 

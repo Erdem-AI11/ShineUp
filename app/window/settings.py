@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.color_pick import get_color
 from app.core import (
     APP_DIR,
     LANGUAGE_NAMES,
@@ -669,7 +670,7 @@ class SettingsMixin:
         self.default_color_button.setText(color.name().upper())
 
     def choose_default_slide_color(self):
-        color = QColorDialog.getColor(QColor(self.settings_default_color), self, msg("Default slide color"))
+        color = get_color(QColor(self.settings_default_color), self, msg("Default slide color"))
         if not color.isValid():
             return
         self.settings_default_color = QColor(color)

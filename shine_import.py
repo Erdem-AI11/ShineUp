@@ -680,6 +680,74 @@ def _line_item(shape, element, x, y, w, h, scale, style):
             "color": QColor(color.name()) if color is not None else QColor("#404040")}
 
 
+def _table_item(shape, x, y, w, h, scale, style):
+    """A PowerPoint table as one Shine Up table, merged cells included; None when it is too big
+    (then it comes in cell by cell, see _table_items)."""
+    table = shape.table
+    rows, cols = len(table.rows), len(table.columns)
+    if not rows or not cols or rows > 30 or cols > 12:
+        return None
+    cells = [[table.cell(r, c) for c in range(cols)] for r in range(rows)]
+    merges = [[r, c, cells[r][c].span_height, cells[r][c].span_width]
+              for r in range(rows) for c in range(cols) if cells[r][c].is_merge_origin]
+    spanned = {(r, c) for r0, c0, rs, cs in merges for r in range(r0, r0 + rs) for c in range(c0, c0 + cs)
+               if (r, c) != (r0, c0)}
+    pieces = _table_items(shape, x, y, w, h, scale, style)
+    fills = {}
+    texts = {}
+    # The cell-by-cell reading already knows each cell's fill, border and text look: reuse it.
+    widths = [c.width for c in table.columns]
+    heights = [r.height for r in table.rows]
+    kx, ky = w / (sum(widths) or 1), h / (sum(heights) or 1)
+    lefts = [x + sum(widths[:c]) * kx for c in range(cols)]
+    tops = [y + sum(heights[:r]) * ky for r in range(rows)]
+
+    def place(piece):
+        # The top-left corner of a piece is in the cell it belongs to (a merged area's first cell).
+        cx = piece["x"] + 1
+        cy = piece["y"] + 1
+        col = max(0, max((c for c in range(cols) if lefts[c] <= cx + .01), default=0))
+        row = max(0, max((r for r in range(rows) if tops[r] <= cy + .01), default=0))
+        for r0, c0, rs, cs in merges:
+            if r0 <= row < r0 + rs and c0 <= col < c0 + cs:
+                return r0, c0
+        return row, col
+    border, border_width, font, family, ink = "#9a9ea6", 1, 14, "Segoe UI", "#1f2328"
+    for piece in pieces:
+        row, col = place(piece)
+        if piece["type"] == "shape":
+            if piece.get("effect"):
+                border = piece["color"].name()
+                border_width = piece["effect"].get("thickness", 1)
+            else:
+                fills[(row, col)] = piece["color"].name()
+                if piece.get("outline_color"):
+                    border, border_width = piece["outline_color"], piece.get("outline_width", 1)
+        else:
+            texts[(row, col)] = piece
+    body = [fills.get((r, c)) for r in range(1 if rows > 1 else 0, rows) for c in range(cols)]
+    common = max(set(f for f in body if f), key=body.count, default="#ffffff")
+    props = table._tbl.find(A + "tblPr")
+    header = bool(props is not None and props.get("firstRow") in ("1", "true"))
+    header_fill = fills.get((0, 0)) or common
+    own = {}
+    for (r, c), color in fills.items():
+        if (header and r == 0 and color == header_fill) or (not (header and r == 0) and color == common):
+            continue
+        own[f"{r},{c}"] = color
+    body_text = [p for (r, c), p in texts.items() if not (header and r == 0)] or list(texts.values())
+    if body_text:
+        sample = body_text[0]
+        font, family, ink = sample.get("font", 14), sample.get("font_family", "Segoe UI"), sample["color"].name()
+    return {"type": "table", "x": round(x, 2), "y": round(y, 2), "w": max(1.0, w), "h": max(1.0, h),
+            "rows": rows, "cols": cols, "merges": merges,
+            "cells": [["" if (r, c) in spanned else cells[r][c].text_frame.text for c in range(cols)] for r in range(rows)],
+            "col_widths": [v / (sum(widths) or 1) for v in widths], "row_heights": [v / (sum(heights) or 1) for v in heights],
+            "fill": common, "header": header, "header_fill": header_fill, "border": border,
+            "border_width": max(0.5, round(float(border_width), 1)), "cell_fills": own,
+            "font": round(float(font), 1), "font_family": family, "color": QColor(ink), "opacity": 100}
+
+
 def _table_items(shape, x, y, w, h, scale, style):
     """Cells as shapes (their fill and border) with text boxes on top."""
     table = shape.table
@@ -790,6 +858,30 @@ def _background(slide, style):
     return style.scheme("bg1"), None
 
 
+def _read_link(shape):
+    """A PowerPoint click action as a Shine Up link, or None."""
+    from pptx.enum.action import PP_ACTION
+    try:
+        action = shape.click_action
+        kind = action.action
+    except Exception:
+        return None
+    jumps = {PP_ACTION.NEXT_SLIDE: "next", PP_ACTION.PREVIOUS_SLIDE: "previous",
+             PP_ACTION.FIRST_SLIDE: "first", PP_ACTION.LAST_SLIDE: "last"}
+    if kind in jumps:
+        return {"kind": jumps[kind]}
+    try:
+        if kind == PP_ACTION.NAMED_SLIDE and action.target_slide is not None:
+            return {"kind": "slide", "cue": f"pptx-{action.target_slide.slide_id}"}
+        if kind == PP_ACTION.HYPERLINK and action.hyperlink.address:
+            from app.slide_links import clean_url
+            address = clean_url(action.hyperlink.address)
+            return {"kind": "url", "url": address} if address else None
+    except Exception:
+        return None
+    return None
+
+
 def read_presentation(path, limit=None):
     global _STYLE
     from pptx import Presentation
@@ -850,7 +942,8 @@ def read_presentation(path, limit=None):
         if getattr(shape, "has_chart", False):
             return [base] if read_chart(shape.chart, base, scale) else None
         if getattr(shape, "has_table", False):
-            return _table_items(shape, x, y, w, h, scale, style)
+            whole = _table_item(shape, x, y, w, h, scale, style)
+            return [whole] if whole else _table_items(shape, x, y, w, h, scale, style)
         if not getattr(shape, "has_text_frame", False):
             return None
         name = None
@@ -971,7 +1064,7 @@ def read_presentation(path, limit=None):
             pass
         items = []
         background, picture = _background(slide, style)
-        page = dict(background=QColor(background.name()), items=items)
+        page = dict(background=QColor(background.name()), items=items, cue_id=f"pptx-{slide.slide_id}")
         if picture is not None and not QImage.fromData(picture).isNull():
             page["background_image"] = base64.b64encode(picture).decode("ascii")
         transition = read_transition(slide._element)
@@ -1013,6 +1106,10 @@ def read_presentation(path, limit=None):
         for shape, where in _walk(slide.shapes, place):
             try:
                 found = shape_items(shape, where, slide, effects)
+                link = _read_link(shape)
+                if link and found:
+                    for item in found:
+                        item["link"] = dict(link)
             except Exception:
                 if os.environ.get("SHINEUP_DEBUG_IMPORT"):
                     import traceback

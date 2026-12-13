@@ -11,11 +11,11 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from PySide6.QtCore import QSize, QThread, Qt, Signal
-from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "0.1.7-beta.1"
+VERSION = "0.2.0-beta.1"
 
 
 def version_key(value):
@@ -365,6 +365,55 @@ class UpdateJob(QThread):
                 temporary.unlink(missing_ok=True)
 
 
+def download_card(owner, translate):
+    """The download's progress in the same plain card as the import windows: title, a thin line
+    that fills, the percentage and Cancel."""
+    from app.import_dialogs import ProgressBar, _Card
+
+    class DownloadCard(_Card):
+        canceled = Signal()
+
+        def __init__(self):
+            super().__init__(owner, 400)
+            layout = self.body_layout((24, 20, 24, 16))
+            title = QLabel(str(translate("Downloading update…")))
+            title.setObjectName("cardTitle")
+            layout.addWidget(title)
+            layout.addSpacing(16)
+            self.bar = ProgressBar(self.colors)
+            layout.addWidget(self.bar)
+            layout.addSpacing(8)
+            foot = QHBoxLayout()
+            foot.addStretch(1)
+            self.percent = QLabel("0%")
+            self.percent.setObjectName("cardMuted")
+            foot.addWidget(self.percent)
+            layout.addLayout(foot)
+            layout.addSpacing(14)
+            row = QHBoxLayout()
+            row.addStretch()
+            cancel = QPushButton(str(translate("Cancel")))
+            cancel.setObjectName("cardSecondary")
+            cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+            cancel.clicked.connect(self.cancel)
+            row.addWidget(cancel)
+            layout.addLayout(row)
+
+        def setValue(self, value):
+            value = max(0, min(100, int(value)))
+            self.bar.set_progress(value, 100)
+            self.percent.setText(f"{value}%")
+
+        def cancel(self):
+            self.canceled.emit()
+            self.hide()
+
+        def reject(self):          # Esc
+            self.cancel()
+
+    return DownloadCard()
+
+
 class UpdateController:
     def __init__(self, owner, translate, prepare_install, live_active):
         self.owner, self.translate = owner, translate
@@ -374,6 +423,7 @@ class UpdateController:
         self.progress_dialog = None
         self.installer = None
         self.expected_digest = None
+        self.auto_install = False     # an update found as Shine Up opens installs by itself
         QApplication.instance().aboutToQuit.connect(self.stop)
 
     def stop(self):
@@ -381,7 +431,9 @@ class UpdateController:
             self.job.requestInterruption()
             self.job.wait()
 
-    def check(self, manual=True):
+    def check(self, manual=True, at_start=False):
+        """Looks for a newer version. `at_start`: Shine Up is just opening, so a new version
+        is downloaded and installed right away, and Shine Up opens again on it."""
         from app.packaged import STORE_UPDATES_URL, store_package
         if store_package():
             # The Microsoft Store updates a Store copy; asked by hand, open its updates page.
@@ -397,7 +449,7 @@ class UpdateController:
             return
         job = UpdateJob(parent=self.owner)
         self.job = job
-        job.result.connect(lambda release: self.offer_download(release, manual))
+        job.result.connect(lambda release: self.offer_download(release, manual, at_start))
         job.failed.connect(lambda _: self.error() if manual else None)
         job.finished.connect(job.deleteLater)
         # Retain a Python reference, but never access the deleted Qt object.
@@ -411,7 +463,7 @@ class UpdateController:
     def error(self):
         QMessageBox.warning(self.owner, self.translate("Updates"), self.translate("Update failed. Please try again."))
 
-    def offer_download(self, release, manual):
+    def offer_download(self, release, manual, at_start=False):
         if not release:
             if manual:
                 QMessageBox.information(self.owner, self.translate("Updates"), self.translate("Shine Up is up to date."))
@@ -419,6 +471,10 @@ class UpdateController:
         if self.live_active() and not manual:
             return
         _, tag, asset, notes = release
+        if at_start and not manual and getattr(sys, "frozen", False):
+            # Opening Shine Up: the new version comes in before any work starts.
+            self.start_download(asset, install=True, fallback=(tag, notes))
+            return
         announce = getattr(self.owner, "notify_update", None)
         if announce and not manual:
             # Found on its own: a notification (bell and notice), not a tab opening by itself.
@@ -435,9 +491,12 @@ class UpdateController:
         if accepted:
             self.start_download(asset)
 
-    def start_download(self, asset):
+    def start_download(self, asset, install=False, fallback=None):
+        """Downloads the installer. `install`: then installs it without asking (at start-up);
+        if that fails, `fallback` (tag, notes) becomes the usual update notice instead."""
         if self.job and self.job.isRunning():
             return
+        self.auto_install = install
         page = getattr(self.owner, "update_page", None)
 
         def rest(busy):
@@ -448,30 +507,38 @@ class UpdateController:
                 pass
         rest(True)
         self.expected_digest = asset["digest"][7:].lower()
-        dialog = QProgressDialog(self.translate("Downloading update…"), self.translate("Cancel"), 0, 100, self.owner)
-        dialog.setWindowTitle(self.translate("Updates"))
-        dialog.setMinimumDuration(0)
-        dialog.setAutoClose(False)
+        dialog = download_card(self.owner, self.translate)
+        dialog.show()
         self.progress_dialog = dialog
         job = UpdateJob(asset, self.owner)
         self.job = job
         job.progress.connect(dialog.setValue)
         dialog.canceled.connect(job.requestInterruption)
+        if install:
+            dialog.canceled.connect(lambda: self.start_failed(asset, fallback))
         job.result.connect(self.downloaded)
-        job.failed.connect(lambda _: self.error())
+        job.failed.connect(lambda _: self.start_failed(asset, fallback) if install else self.error())
         job.finished.connect(dialog.deleteLater)
         job.finished.connect(job.deleteLater)
         job.finished.connect(lambda: self.clear_job(job))
         job.finished.connect(lambda: rest(False))
         job.start()
 
+    def start_failed(self, asset, fallback):
+        """The download at start-up did not work (offline, cancelled): the usual notice instead."""
+        self.auto_install = False
+        announce = getattr(self.owner, "notify_update", None)
+        if announce and fallback:
+            announce(fallback[0], fallback[1], asset)
+
     def downloaded(self, path):
         self.installer = path
         if self.progress_dialog:
             self.progress_dialog.hide()
-        self.offer_install()
+        ask, self.auto_install = not self.auto_install, False
+        self.offer_install(ask=ask)
 
-    def offer_install(self):
+    def offer_install(self, ask=True):
         tr = self.translate
         if self.live_active():
             QMessageBox.information(self.owner, tr("Updates"), tr("Update ready. Finish the live presentation before installing."))
@@ -479,9 +546,10 @@ class UpdateController:
         if not getattr(sys, "frozen", False):
             QMessageBox.information(self.owner, tr("Updates"), tr("Update ready. Automatic installation is available in the installed Windows app."))
             return
-        answer = QMessageBox.question(self.owner, tr("Updates"), tr("Install the update and close Shine Up? Open presentations will be backed up."))
-        if answer != QMessageBox.Yes:
-            return
+        if ask:
+            answer = QMessageBox.question(self.owner, tr("Updates"), tr("Install the update and close Shine Up? Open presentations will be backed up."))
+            if answer != QMessageBox.Yes:
+                return
         if not Path(self.installer).exists():
             # Antivirus software took the downloaded file away.
             self.installer = None

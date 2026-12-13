@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.color_pick import get_color
 from app.core import (
     IMAGE_EXTENSIONS,
     LINES,
@@ -284,6 +285,35 @@ class EditorToolsMixin:
         target[key] = value
         self.slide_canvas.update()
 
+    def edit_canvas_link(self, index=None):
+        """Ask where a click on the selected object should go during the show, and set it."""
+        from app.slide_links import LINKABLE, edit_link
+        canvas = self.slide_canvas
+        index = canvas.selected if index is None else index
+        if not 0 <= index < len(canvas.items) or canvas.items[index].get("type", "text") not in LINKABLE:
+            return
+        self.capture_design_page()
+        link = edit_link(self, canvas.items[index].get("link"), self.design_pages, self.design_index)
+        if link is None:
+            return
+        canvas.set_link(index, link)
+        self.capture_design_page()
+
+    def add_action_button(self, kind):
+        """A ready action button at the slide's bottom right, already linked."""
+        from app.slide_links import action_button
+        canvas = self.slide_canvas
+        canvas.draw_tool = None
+        taken = sum(1 for item in canvas.items if (item.get("link") or {}).get("kind") in ("next", "previous", "first", "last")
+                    and item.get("x", 0) > canvas.slide_w / 2 and item.get("y", 0) > canvas.slide_h / 2)
+        canvas.push_history()
+        canvas.items.append(action_button(kind, canvas.slide_w, canvas.slide_h, taken))
+        canvas.set_selection([len(canvas.items) - 1])
+        canvas.update()
+        canvas.selectionChanged.emit(canvas.selected)
+        canvas.previewChanged.emit()
+        self.refresh_layer_list()
+
     def choose_shape_animation(self):
         canvas = self.slide_canvas
         item = self.tool_target()
@@ -317,7 +347,7 @@ class EditorToolsMixin:
     def pick_tool_color(self):
         target = self.tool_target()
         if target is not None:
-            color = QColorDialog.getColor(target["color"],self,msg("Color"))
+            color = get_color(target["color"],self,msg("Color"))
             if color.isValid():
                 self.change_tool_property("color",color)
                 self.refresh_text_properties(self.slide_canvas.selected)
@@ -364,7 +394,7 @@ class EditorToolsMixin:
         self.artwork_swatches.setFixedWidth(207)
         colors = artwork_palette(pix,pix.cacheKey()) if not pix.isNull() else ()
         def change(source):
-            chosen = QColorDialog.getColor(QColor(changes.get(source,source)),self,msg("Color"))
+            chosen = get_color(QColor(changes.get(source,source)),self,msg("Color"))
             if chosen.isValid():
                 self.slide_canvas.push_history()
                 updated = dict(item.get("image_colors",{}))
@@ -457,6 +487,13 @@ class EditorToolsMixin:
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
         self.shape_effect_button.setEnabled(bool(item and not item.get("locked")) and not pen)
+        if hasattr(self, "link_button"):
+            from app.slide_links import LINKABLE, link_summary
+            linkable = canvas.selected >= 0 and canvas.selected < len(canvas.items) and not pen and \
+                canvas.items[canvas.selected].get("type", "text") in LINKABLE
+            self.link_button.setEnabled(linkable)
+            summary = link_summary(canvas.items[canvas.selected].get("link"), self.design_pages) if linkable else ""
+            self.link_button.setToolTip(str(msg("{0}: {1}", msg("Link"), summary)) if summary else str(msg("Link")))
         if item and not pen:
             self.shape_effect_button.setToolTip(str(msg("{0}: {1}", msg("Animation"),
                                                          msg(SHAPE_EFFECTS.get(item.get("entry_effect"), "None")))))
@@ -466,6 +503,9 @@ class EditorToolsMixin:
         self.context_color.setVisible(bool(ink) and not pen)
         self.pen_hint.setVisible(bool(pen))
         self.chart_data_button.setVisible(kind == "chart" and not pen)
+        self.poll_button.setVisible(kind == "poll" and not pen)
+        self.poll_button.setEnabled(bool(item and not item.get("locked")))
+        self.refresh_table_panel()
         self.chart_data_button.setEnabled(bool(item and not item.get("locked")))
         if ink and not pen:
             from app.widgets.inspector_controls import swatch_icon
@@ -694,6 +734,8 @@ class EditorToolsMixin:
         labels = list(self._layer_labels())
         for unit in reversed(self.slide_canvas.layer_units()):
             index = unit[-1]
+            if self.slide_canvas.items[index].get("from_master"):
+                continue     # the slide master's objects are listed on the master
             if len(unit)>1:
                 yield index,"▧",f"{msg('Group')} · {len(unit)}"
             else:
@@ -706,6 +748,11 @@ class EditorToolsMixin:
                 yield "T", item.get("text", "").replace("\n", " ")
             elif kind == "image":
                 yield "▧", Path(item.get("path", "Image")).name
+            elif kind == "table":
+                from app.table_items import label
+                yield "▦", f"{msg('Table')} {label(item)}"
+            elif kind == "poll":
+                yield "▤", f"{msg('Poll')}: {item.get('question', '')}"
             else:
                 name = item.get("shape") or item.get("tool","pen")
                 yield (SHAPES | PENS | LINES).get(name,"◇"), msg(name.title())
@@ -838,7 +885,7 @@ class EditorToolsMixin:
         self.slide_canvas.update()
 
     def choose_slide_background(self):
-        color = QColorDialog.getColor(
+        color = get_color(
             self.slide_canvas.background,
             self,
             msg('Background color')

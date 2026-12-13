@@ -29,6 +29,8 @@ from app.window.editor_page import EditorPageMixin
 from app.window.editor_text import EditorTextMixin
 from app.window.editor_deck import EditorDeckMixin
 from app.window.editor_charts import EditorChartsMixin
+from app.window.editor_table import EditorTableMixin
+from app.window.editor_poll import EditorPollMixin
 from app.window.editor_tools import EditorToolsMixin
 from app.window.shape_effects import ShapeEffectsMixin
 from app.window.signatures import SignaturesMixin
@@ -43,7 +45,7 @@ from app.window.account_link import AccountMixin
 from app.window.notify_link import NotificationsMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
@@ -229,6 +231,8 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         self.apply_shortcut_preference()
 
         self.projector = ProjectorWindow(self)
+        if hasattr(self, "live_link_clicks"):
+            self.live_link_clicks.watch(self.projector.label)
         from app.remote import remote_filter
         remote_filter()  # presenter remote keys reach the running show from any Shine Up window
         app = QApplication.instance()
@@ -255,7 +259,8 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         if not secondary:
             QTimer.singleShot(0, self.open_startup_page)
             if getattr(sys, "frozen", False):
-                QTimer.singleShot(8000, lambda: self.updater.check(manual=False))
+                # A new version found as Shine Up opens is downloaded and installed at once.
+                QTimer.singleShot(1500, lambda: self.updater.check(manual=False, at_start=True))
                 # Looked for again now and then, so a long-open Shine Up hears about new versions too.
                 self.update_poll = QTimer(self)
                 self.update_poll.setInterval(6 * 60 * 60 * 1000)

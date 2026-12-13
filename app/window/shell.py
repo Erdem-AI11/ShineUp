@@ -965,6 +965,10 @@ class ShellMixin:
         # Right-click the live slide: the presenter toolbox (pen, laser, spotlight...) and more.
         self.current_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.current_view.customContextMenuRequested.connect(self.show_live_output_menu)
+        # A click on a linked object on the live slide follows the link.
+        from app.slide_links import LinkClicks
+        self.live_link_clicks = LinkClicks(self.follow_live_link, self)
+        self.live_link_clicks.watch(self.current_view)
         program_layout.addWidget(self.current_view, 1)
 
         navigation = QHBoxLayout()

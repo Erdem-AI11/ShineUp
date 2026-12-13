@@ -1,5 +1,21 @@
 # Version history
 
+## 0.2.0 Beta 1
+
+### Added
+- Tables on slides: pick rows and columns from the Table button, type in cells (Tab moves on), merge cells, drag column and row lines, rows grow to fit their text. Rows, columns, cell, header, border and text colours and the text size are in the Properties panel. Tables go to PowerPoint as real tables and come back from .pptx.
+- Live polls and quizzes: a Poll on a slide gets a QR code and a 6-digit code in the show; phones vote without an account and the bars grow on the slide as votes come in. Next closes the voting (a quiz then shows the right answer), Previous right after opens it again. Votes are anonymous and are deleted when the show ends.
+- Links and action buttons: any object can go to another slide or a web page when clicked in the show; ready Previous, Next, First and Last buttons. Links survive PowerPoint export and import.
+- Slide master: a background, logo, footer, slide number, date and buttons shared by every slide and edited in one place; a slide can leave it out.
+- Slides that move on by themselves, Repeat the presentation and kiosk mode: a show that runs alone and starts again until Esc.
+- Eyedropper in every colour window: take a colour from anywhere on the screen, with a magnifier and the colour's code.
+- A slide's own music in a show on one screen has a small play / pause button; its note opens a seek bar to wind the music.
+
+### Changed
+- Updates install themselves as Shine Up opens: a new version found at start-up is downloaded and installed, and Shine Up opens again on it. Open work is backed up first.
+- A show on one screen keeps the slide clear: no lines or Previous / Next labels over it.
+- Launch Slide is called Canlı sunum in Turkish, with flat cards and slim buttons; the update download shows in a plain card.
+
 ## 0.1.7 Beta 1
 
 ### Added

@@ -3,6 +3,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QColorDialog
 
+from app.color_pick import get_color
 from app.core import SHAPES, msg, set_caption
 from app.graphics import resolved_text_alignment
 from app.rich_text import strip_run_key
@@ -303,7 +304,7 @@ class EditorTextMixin:
         if not 0<=canvas.selected<len(canvas.items):
             return
         item = canvas.items[canvas.selected]
-        color = QColorDialog.getColor(QColor(item.get("outline_color","#59356c")),self,msg("Outline color"))
+        color = get_color(QColor(item.get("outline_color","#59356c")),self,msg("Outline color"))
         if color.isValid():
             canvas.push_history()
             item["outline_color"] = color.name()
@@ -328,7 +329,7 @@ class EditorTextMixin:
             "color", QColor("#FFFFFF")
         )
 
-        color = QColorDialog.getColor(
+        color = get_color(
             current_color, self, msg('Text color')
         )
 

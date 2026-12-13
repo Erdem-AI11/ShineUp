@@ -1,21 +1,23 @@
-# Shine Up 0.1.6-beta.1
+# Shine Up 0.2.0-beta.1
 
-Download **ShineUp-Setup-0.1.6-beta.1-x64.exe** from the assets below. If you already run Shine Up, it offers this update the next time it starts, or open **Help → Check for updates** at the top of the window. Your settings and presentations stay where they are.
+Download **ShineUp-Setup-0.2.0-beta.1-x64.exe** from the assets below. If you already run Shine Up, it tells you about this update with a notification, or open **Help → Check for updates**. From this version on, updates install themselves when Shine Up opens. Your settings and presentations stay where they are.
 
 ## New
 
-- **Notifications.** A small bell sits at the bottom right. When something new arrives, a notice slides in from the right and takes the bell along on its corner; click the notice to open what it is about. Click the bell for the notification window, which slides in beside your presentations with everything that has arrived.
-- **Updates come to you.** Shine Up looks for new versions at startup and every few hours and tells you with a notification; click it to see what's new and update. No more pressing Check for updates to find out.
-- **Music in every show.** In a show on one screen, a slide's own music plays while that slide is shown. Right-click for **Open playlist** to play the presentation music, and **Pause slide music** when a slide has its own.
-- **A new playlist player.** Bigger, with the track list, 10 seconds back and forward, previous and next, mute and volume buttons, **repeat** (once more, or twice more) and a **mini player** that keeps just the buttons on top.
+- **Tables.** Pick the rows and columns from the **Table** button and type in the cells; Tab moves to the next one. Merge cells, drag the column and row lines, and rows grow to fit their text. Colours, header row and text size are in the Properties panel. Tables go to PowerPoint as real tables and come back from .pptx files.
+- **Live polls and quizzes.** Add a **Poll** with a question and up to six choices. In the show it gets a QR code and a 6-digit code: students vote on their phones, without an app or an account, and the bars grow on the slide as the votes come in. **Next** closes the voting (a quiz then shows the right answer in green), **Previous** opens it again. Votes are anonymous and are deleted when the show ends.
+- **Links and action buttons.** Any object can go to another slide or a web page when it is clicked in the show, and there are ready Previous, Next, First and Last buttons.
+- **Slide master.** A background, logo, footer, slide number, date and buttons for every slide, edited in one place.
+- **Shows that run by themselves.** Slides can move on after a set time, the presentation can repeat, and kiosk mode runs it alone until Esc.
+- **Eyedropper.** Every colour window has an **Eyedropper**: click anywhere on the screen to take that colour, with a magnifier and the colour's code.
+- **Slide music in a show on one screen** has a small play / pause button; tap its note for a bar to wind the music.
 
 ## Better
 
-- Live Control's slide music bar shows the track, its time and a seek line, and the music starts with its slide.
-- The playlist in Live Control always matches the saved presentation.
-- Smooth round corners on question windows, no dark edges round cards and popups.
-- Shine Up's own logo on the taskbar.
+- **Updates install as Shine Up opens.** A new version found at start-up downloads and installs, and Shine Up opens again on it. Open work is backed up first.
+- A show on one screen keeps the slide clear: no lines or Previous / Next labels over it.
+- Canlı sunum (Launch Slide) has flat cards and slim buttons; the update download shows in a plain card.
 
-## Since 0.1.5
+## Since 0.1.7
 
-Presenter toolbox, three erasers, turning for every object, portrait slides and the taskbar Jump List. See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md).
+A calmer, flatter look, a new home screen and start-up card, and full resolution and sound on TVs by themselves. See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md).

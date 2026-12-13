@@ -110,6 +110,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     previewChanged = Signal()
     imageRequested = Signal()
     chartRequested = Signal(int)
+    pollRequested = Signal(int)
+    linkRequested = Signal(int)
+    masterAction = Signal(str, str)     # "remove" / "edit" / "hide", the object's master_ref
     mediaDropped = Signal(object, object)
     backgroundRequested = Signal()
     backgroundImageRequested = Signal()
@@ -283,7 +286,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             return
         self.push_history()
         for i in indices:
-            self.items[i]["locked"] = locked
+            if not self.items[i].get("from_master"):
+                self.items[i]["locked"] = locked
         if locked:
             self.release_selection()
         else:
@@ -298,6 +302,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def layer_locked(self,index):
         item = self.items[index]
+        if item.get("from_master"):
+            return True      # the slide master's objects are changed on the master only
         if not item.get("group"):
             return bool(item.get("locked"))
         return any(self.items[i].get("locked") for i in self.layer_members(index))
@@ -562,6 +568,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.update()
 
     def finish_inline_edit(self):
+        self.finish_table_edit()
         editor = self.inline_editor
         if editor is None:
             return
@@ -574,6 +581,234 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.position_inline_editor()
+        self.place_table_editor()
+
+    # ----- tables --------------------------------------------------------------------------------
+    @property
+    def table_editing(self):
+        editor = getattr(self, "table_editor", None)
+        return editor.cell if editor is not None and editor.isVisible() and editor.cell else None
+
+    def chosen_table_cell(self, index=None):
+        """(row, col) of the cell last clicked or typed in, if it is in the table at `index`."""
+        index = self.selected if index is None else index
+        chosen = getattr(self, "table_cell", None)
+        if chosen and 0 <= index < len(self.items) and chosen[0] is self.items[index]:
+            item = self.items[index]
+            if chosen[1] < item.get("rows", 0) and chosen[2] < item.get("cols", 0):
+                return chosen[1], chosen[2]
+        return None
+
+    def chosen_table_range(self, index=None):
+        """(r0, c0, r1, c1) of the chosen cells: the clicked cell to the Shift+clicked one, widened
+        so no merged area is cut; None when the whole table is chosen."""
+        index = self.selected if index is None else index
+        cell = self.chosen_table_cell(index)
+        if cell is None:
+            return None
+        from app.table_items import cell_rect, expand_range, merge_of
+        item = self.items[index]
+        end = getattr(self, "table_cell_end", None)
+        if not end or end[0] is not item or end[1] >= item["rows"] or end[2] >= item["cols"]:
+            end = (item, *cell)
+        merge = merge_of(item, *cell)
+        r1, c1 = end[1], end[2]
+        if (r1, c1) == cell and merge:
+            r1, c1 = merge[0] + merge[2] - 1, merge[1] + merge[3] - 1
+        return expand_range(item, cell[0], cell[1], r1, c1)
+
+    def chosen_table_cells(self, index=None):
+        """Every drawn cell of the chosen range (None when the whole table is chosen)."""
+        index = self.selected if index is None else index
+        chosen = self.chosen_table_range(index)
+        if chosen is None:
+            return None
+        from app.table_items import visible_cells
+        r0, c0, r1, c1 = chosen
+        return [(r, c) for r, c in visible_cells(self.items[index]) if r0 <= r <= r1 and c0 <= c <= c1]
+
+    def change_table(self, index, change):
+        """Changes a table as one undo step; `change(item)` gets a fresh copy (history keeps the old).
+        Rows then grow where their text no longer fits."""
+        if not 0 <= index < len(self.items) or self.items[index].get("type") != "table":
+            return False
+        self.finish_table_edit()
+        from app.table_items import fit_rows, normalize, origin
+        item = self.items[index]
+        cell = self.chosen_table_cell(index)
+        end = getattr(self, "table_cell_end", None)
+        fresh = self.table_copy(item)
+        self.push_history()
+        if change(fresh) is False:
+            self.undo_stack.pop()
+            return False
+        normalize(fresh)
+        fit_rows(fresh)
+        self.items[index] = fresh
+        if cell is not None:
+            row, col = min(cell[0], fresh["rows"] - 1), min(cell[1], fresh["cols"] - 1)
+            self.table_cell = (fresh, *origin(fresh, row, col))
+            if end and end[0] is item:
+                self.table_cell_end = (fresh, min(end[1], fresh["rows"] - 1), min(end[2], fresh["cols"] - 1))
+        self.update()
+        self.previewChanged.emit()
+        self.selectionChanged.emit(self.selected)
+        return True
+
+    @staticmethod
+    def table_copy(item):
+        from app.table_items import normalize
+        fresh = {**deepcopy({k: v for k, v in item.items() if k != "color"}),
+                 "color": QColor(item.get("color", QColor("#1f2328")))}
+        return normalize(fresh)
+
+    def add_table(self, rows, cols):
+        from app.table_items import new_table
+        width = min(self.slide_w * .8, 120 * cols)
+        height = min(self.slide_h * .8, 40 * rows)
+        self.push_history()
+        item = new_table(rows, cols, (self.slide_w - width) / 2, (self.slide_h - height) / 2, width, height)
+        self.items.append(item)
+        self.draw_tool = None
+        self.set_selection([len(self.items) - 1])
+        self.previewChanged.emit()
+        return item
+
+    def start_table_edit(self, index, row, col):
+        from app.table_items import origin
+        from app.widgets.table_editor import TableCellEditor
+        self.finish_table_edit()
+        item = self.items[index]
+        row, col = origin(item, row, col)
+        if getattr(self, "table_editor", None) is None:
+            self.table_editor = TableCellEditor(self)
+            self.table_editor.moved.connect(self.move_table_edit)
+            self.table_editor.finished.connect(self.finish_table_edit)
+            self.table_editor.textChanged.connect(self.place_table_editor)
+        editor = self.table_editor
+        editor.cell = (item, row, col)
+        self.table_cell = (item, row, col)
+        self.table_cell_end = None
+        editor.closing = True
+        editor.setPlainText(item["cells"][row][col])
+        editor.closing = False
+        self.place_table_editor()
+        editor.show()
+        editor.setFocus()
+        cursor = editor.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        editor.setTextCursor(cursor)
+        self.update()
+
+    def place_table_editor(self):
+        editor = getattr(self, "table_editor", None)
+        if editor is None or not editor.cell:
+            return
+        from app.table_items import PADDING, cell_fill, cell_font, cell_rect, text_color, text_height
+        item, row, col = editor.cell
+        scale = self.width() / self.slide_w if self.slide_w else 1
+        box = cell_rect(item, row, col)
+        # The box grows downwards while the text is longer than the cell; the row follows when typing ends.
+        height = max(box.height(), text_height(item, row, editor.toPlainText(), box.width()))
+        editor.setGeometry(round(box.x() * scale) + 1, round(box.y() * scale) + 1,
+                           max(8, round(box.width() * scale) - 1), max(8, round(height * scale) - 1))
+        editor.setFont(cell_font(item, row, float(item.get("font", 14)) * scale))
+        editor.document().setDocumentMargin(max(1, PADDING * scale - 2))
+        editor.setStyleSheet(f"QPlainTextEdit {{ background: {cell_fill(item, row, col).name()};"
+                             f" color: {text_color(item, row, col).name()}; border: 2px solid #6f4f88; }}")
+
+    def finish_table_edit(self):
+        editor = getattr(self, "table_editor", None)
+        if editor is None or not editor.cell or editor.closing:
+            return
+        editor.closing = True
+        item, row, col = editor.cell
+        text = editor.toPlainText()
+        editor.cell = None
+        editor.hide()
+        editor.closing = False
+        index = next((n for n, other in enumerate(self.items) if other is item), -1)
+        if index >= 0 and row < item.get("rows", 0) and col < item.get("cols", 0) and item["cells"][row][col] != text:
+            def write(fresh):
+                fresh["cells"][row][col] = text
+            self.change_table(index, write)
+        self.update()
+        self.setFocus()
+
+    def move_table_edit(self, step):
+        from app.table_items import covered
+        editor = self.table_editor
+        if not editor.cell:
+            return
+        item, row, col = editor.cell
+        position = row * item["cols"] + col
+        self.finish_table_edit()
+        index = self.selected
+        if not 0 <= index < len(self.items) or self.items[index].get("type") != "table":
+            return
+        item = self.items[index]
+        # The next cell that is drawn: the cells under a merged area are skipped.
+        position += step
+        while 0 <= position < item["rows"] * item["cols"] and covered(item, *divmod(position, item["cols"])):
+            position += step
+        if position >= item["rows"] * item["cols"]:
+            # Tab in the last cell adds a row, as in other editors.
+            from app.table_items import add_row
+            if not self.change_table(index, lambda fresh: add_row(fresh)):
+                return
+            item = self.items[index]
+            position = (item["rows"] - 1) * item["cols"]
+        position = max(0, position)
+        self.start_table_edit(index, *divmod(position, item["cols"]))
+
+    def paint_table_cell_mark(self, painter):
+        """A violet frame round the chosen cells of the selected table."""
+        chosen = self.chosen_table_range()
+        if chosen is None or self.table_editing:
+            return
+        from app.table_items import range_rect
+        painter.save()
+        unit = self.handle_unit()
+        pen = QPen(QColor("#8b5cf6"), 3 * unit)
+        pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Inside the cells, so the table's own grid lines do not cover half of it.
+        painter.drawRect(range_rect(self.items[self.selected], *chosen).adjusted(1.5 * unit, 1.5 * unit, -1.5 * unit, -1.5 * unit))
+        painter.restore()
+
+    def table_boundary(self, x, y):
+        """The column or row line of the selected table under the pointer, as ("col"|"row", i)."""
+        if self.selection_group or not 0 <= self.selected < len(self.items):
+            return None
+        item = self.items[self.selected]
+        if item.get("type") != "table" or self.layer_locked(self.selected) or item_turn(item) is not None:
+            return None
+        from app.table_items import boundary_at, normalize
+        return boundary_at(normalize(item), x, y, 4 * self.handle_unit())
+
+    def start_table_line_drag(self, boundary):
+        """Starts dragging a line between columns or rows: one undo step for the whole drag."""
+        self.finish_table_edit()
+        item = self.items[self.selected]
+        fresh = self.table_copy(item)
+        self.push_history()
+        self.items[self.selected] = fresh
+        for name in ("table_cell", "table_cell_end"):
+            chosen = getattr(self, name, None)
+            if chosen and chosen[0] is item:
+                setattr(self, name, (fresh, *chosen[1:]))
+        self.table_line_drag = boundary
+        self.setCursor(Qt.CursorShape.SplitHCursor if boundary[0] == "col" else Qt.CursorShape.SplitVCursor)
+
+    def finish_table_line_drag(self):
+        from app.table_items import fit_rows
+        self.table_line_drag = None
+        if 0 <= self.selected < len(self.items):
+            fit_rows(self.items[self.selected])
+        self.update()
+        self.previewChanged.emit()
+        self.selectionChanged.emit(self.selected)
 
     def _snapshot(self):
         return {
@@ -1296,6 +1531,64 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         layout.endLayout()
         return layout
 
+    def paint_link_marks(self, painter):
+        """A small chain tag at the top right of every linked object, only while editing."""
+        from app.slide_links import valid_link
+        linked = [item for item in self.items if not item.get("hidden") and valid_link(item.get("link"))]
+        if not linked:
+            return
+        unit = self.handle_unit()
+        size = 16 * unit
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for item in linked:
+            # On the top edge near the right corner, clear of the corner handle and of the text.
+            box = QRectF(item["x"] + item["w"] - size - 10 * unit, item["y"] - size / 2, size, size)
+            painter.setPen(QPen(QColor("#ffffff"), 1 * unit))
+            painter.setBrush(QColor("#6F4F88"))
+            painter.drawRoundedRect(box, 2 * unit, 2 * unit)
+            pen = QPen(QColor("#ffffff"), 1.4 * unit)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            c = box.center()
+            # Two links of a chain, slanted.
+            painter.translate(c)
+            painter.rotate(-45)
+            painter.drawRoundedRect(QRectF(-5.5 * unit, -2 * unit, 6 * unit, 4 * unit), 2 * unit, 2 * unit)
+            painter.drawRoundedRect(QRectF(-.5 * unit, -2 * unit, 6 * unit, 4 * unit), 2 * unit, 2 * unit)
+            painter.rotate(45)
+            painter.translate(-c)
+        painter.restore()
+
+    def master_item_at(self, x, y):
+        """The slide master's object under a slide point, if no own object covers it."""
+        from app.slide_links import item_hit
+        for item in reversed(self.items):
+            if item.get("hidden") or not item_hit(item, x, y):
+                continue
+            return item if item.get("from_master") else None
+        return None
+
+    def link_targets(self, index):
+        """The objects a link is set on: the whole selection, or the group the object is in."""
+        if self.selection_group and index in self.selection_group:
+            return list(self.selection_group)
+        return list(self.members(index))
+
+    def set_link(self, index, link):
+        if not 0 <= index < len(self.items):
+            return
+        self.push_history()
+        for number in self.link_targets(index):
+            if link:
+                self.items[number]["link"] = dict(link)
+            else:
+                self.items[number].pop("link", None)
+        self.update()
+        self.previewChanged.emit()
+        self.selectionChanged.emit(self.selected)
+
     def item_at_point(self, x, y):
         fallback = -1
         for index in range(len(self.items) - 1, -1, -1):
@@ -1411,6 +1704,16 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             elif item_type == "chart":
                 draw_chart(painter, item, rect)
 
+            elif item_type == "poll":
+                from app.poll_items import paint_poll
+                paint_poll(painter, item, rect, getattr(self, "live_polls", False))
+
+            elif item_type == "table":
+                from app.table_items import paint_table
+                editing = self.table_editing
+                paint_table(painter, item, rect,
+                            editing[1:] if editing is not None and editing[0] is item else None)
+
             elif item_type == "shape":
                 self.paint_shape_item(painter, item, show_selection)
 
@@ -1433,6 +1736,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
             painter.restore()
 
+        if show_selection:
+            self.paint_link_marks(painter)
+            self.paint_table_cell_mark(painter)
         if show_selection and self.stroke_points and self.draw_tool in PENS:
             self.draw_live_ink(painter)
 
@@ -1884,6 +2190,21 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         menu = presentation_menu(self)
         menu.aboutToHide.connect(menu.deleteLater)
         if index < 0:
+            shared = self.master_item_at(x, y)
+            if shared is not None:
+                # An object from the slide master: say so, and offer to take it away first.
+                ref = shared.get("master_ref", "")
+                heading = menu.addAction(msg("From the slide master"))
+                heading.setEnabled(False)
+                menu.addSeparator()
+                remove = menu.addAction("✕  " + str(msg("Remove from every slide")))
+                edit = menu.addAction(msg("Edit slide master"))
+                hide = menu.addAction(msg("Hide slide master on this slide"))
+                choice = menu.exec(global_pos)
+                action = {remove: "remove", edit: "edit", hide: "hide"}.get(choice) if choice is not None else None
+                if action:
+                    self.masterAction.emit(action, ref)
+                return
             paste_here = menu.addAction(msg("Paste")) if self.clipboard_item is not None else None
             create = menu.addAction(msg("Create text"))
             background = menu.addAction(msg("Background color"))
@@ -1919,6 +2240,27 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.draw_tool = None
         if index not in self.selection_group:
             self.set_selection(self.members(index))
+        if not self.selection_group and item.get("type") == "table":
+            from app.table_items import (add_col, add_row, cell_at, merge_cells, merge_of, normalize,
+                                         remove_col, remove_row, unmerge)
+            cell = cell_at(normalize(item), x, y) or (item["rows"] - 1, item["cols"] - 1)
+            chosen = self.chosen_table_range(index)
+            if not (chosen and chosen[0] <= cell[0] <= chosen[2] and chosen[1] <= cell[1] <= chosen[3]):
+                self.table_cell, self.table_cell_end = (item, *cell), None
+                chosen = self.chosen_table_range(index)
+            row, col = cell
+            if chosen and (chosen[0], chosen[1]) != (chosen[2], chosen[3]) and not item.get("locked"):
+                menu.addAction(msg("Merge cells"), lambda r=chosen: self.change_table(index, lambda t: merge_cells(t, *r)))
+            if merge_of(item, row, col) and not item.get("locked"):
+                menu.addAction(msg("Unmerge cells"), lambda: self.change_table(index, lambda t: unmerge(t, row, col)))
+            menu.addAction(msg("Insert row below"), lambda: self.change_table(index, lambda t: add_row(t, row + 1)))
+            menu.addAction(msg("Insert column right"), lambda: self.change_table(index, lambda t: add_col(t, col + 1)))
+            menu.addAction(msg("Delete row"), lambda: self.change_table(index, lambda t: remove_row(t, row))).setEnabled(item["rows"] > 1)
+            menu.addAction(msg("Delete column"), lambda: self.change_table(index, lambda t: remove_col(t, col))).setEnabled(item["cols"] > 1)
+            menu.addSeparator()
+        if not self.selection_group and item.get("type") == "poll" and not item.get("locked"):
+            menu.addAction(msg("Edit poll…"), lambda: self.pollRequested.emit(index))
+            menu.addSeparator()
         if not self.selection_group and item.get("type") == "chart":
             menu.addAction(msg("Edit chart data"), lambda: self.chartRequested.emit(index))
             kinds = menu.addMenu(msg("Chart type"))
@@ -1927,11 +2269,16 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 action.setCheckable(True)
                 action.setChecked(item.get("chart") == kind)
                 action.triggered.connect(lambda checked=False, name=kind: self.set_chart_kind(item, name))
-        if item.get("type") in ("text","shape","line","image","stroke","chart"):
+        if item.get("type") in ("text","shape","line","image","stroke","chart","table","poll"):
             locked = any(self.items[i].get("locked") for i in self.lock_targets(index))
             lock = menu.addAction(("🔓 " if locked else "🔒 ") +
                                   str(msg("Unlock position" if locked else "Lock position")))
             lock.triggered.connect(lambda: self.toggle_item_lock(index))
+            from app.slide_links import valid_link
+            linked = valid_link(item.get("link"))
+            menu.addAction(msg("Edit link…" if linked else "Add link…"), lambda: self.linkRequested.emit(index))
+            if linked:
+                menu.addAction(msg("Remove link"), lambda: self.set_link(index, {}))
         if not self.selection_group and item.get("type") in ("shape","line"):
             submenu = menu.addMenu(msg("Change shape"))
             for kind in (SHAPES if item["type"]=="shape" else LINES):
@@ -2114,6 +2461,21 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.stop_entry_reveal()
         self.pending_text_edit = None
         self.finish_inline_edit()
+        if event.button() == Qt.MouseButton.LeftButton and not self.draw_tool:
+            # A click on a table chooses the cell under it: the panel's row, column and colour act on it.
+            point = self.scene_position(event.position())
+            hit = self.item_at_point(*point)
+            if 0 <= hit < len(self.items) and self.items[hit].get("type") == "table":
+                # The first click takes the whole table; a click on the chosen table picks a cell,
+                # Shift+click picks every cell from there to the one clicked.
+                from app.table_items import cell_at, normalize
+                cell = cell_at(normalize(self.items[hit]), *point) if hit == self.selected else None
+                if (cell and event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                        and self.chosen_table_cell(hit) is not None):
+                    self.table_cell_end = (self.items[hit], *cell)
+                else:
+                    self.table_cell = (self.items[hit], *cell) if cell else None
+                    self.table_cell_end = None
         if 0<=self.selected<len(self.items) and self.layer_locked(self.selected):
             self.release_selection()
         self.drag_origin = None
@@ -2182,6 +2544,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 )
                 self.resize_mouse_start = (x, y)
                 self.setCursor(self.resize_cursor(handle))
+                return
+            boundary = self.table_boundary(x, y)
+            if boundary:
+                self.start_table_line_drag(boundary)
                 return
 
         target = self.items[self.selected] if 0 <= self.selected < len(self.items) else None
@@ -2280,6 +2646,13 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 self.pending_text_edit = None
         x, y = self.scene_position(event.position())
 
+        if getattr(self, "table_line_drag", None):
+            if 0 <= self.selected < len(self.items):
+                from app.table_items import drag_boundary
+                kind, line = self.table_line_drag
+                drag_boundary(self.items[self.selected], kind, line, x if kind == "col" else y)
+                self.update()
+            return
         if self.marquee_start is not None:
             self.update_marquee(x,y)
             return
@@ -2490,13 +2863,19 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                     self.items[self.selected], x, y
                 )
 
+            boundary = None if handle else self.table_boundary(x, y)
             if handle:
                 self.setCursor(self.resize_cursor(handle))
+            elif boundary:
+                self.setCursor(Qt.CursorShape.SplitHCursor if boundary[0] == "col" else Qt.CursorShape.SplitVCursor)
             else:
                 self.setCursor(Qt.CursorShape.ArrowCursor)
 
 
     def mouseReleaseEvent(self, event):
+        if event.button()==Qt.LeftButton and getattr(self, "table_line_drag", None):
+            self.finish_table_line_drag()
+            return
         if event.button()==Qt.LeftButton:
             if self.transfer:
                 self.finish_slide_drag(event.position().toPoint())
@@ -2614,6 +2993,20 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 # Double-clicking a chart opens its data, as in other presentation apps.
                 self.chartRequested.emit(index)
                 return
+            if index>=0 and self.items[index].get("type")=="poll" and not self.layer_locked(index):
+                # Double-clicking a poll opens its question and choices.
+                self.pollRequested.emit(index)
+                return
+            if index>=0 and self.items[index].get("type")=="table" and not self.layer_locked(index):
+                # Double-clicking a table types in the cell under the pointer.
+                from app.table_items import cell_at, normalize
+                item = normalize(self.items[index])
+                cell = cell_at(item, *self.scene_position(event.position()))
+                if cell is not None:
+                    if self.selected != index:
+                        self.set_selection([index])
+                    self.start_table_edit(index, *cell)
+                    return
             if index>=0 and self.items[index].get("type","text") in ("text","shape"):
                 self.mousePressEvent(event)
                 if (self.selected==index and self.dragging) or index in self.selection_group:

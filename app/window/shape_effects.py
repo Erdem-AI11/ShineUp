@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.color_pick import get_color
 from app.core import localized_widget, msg, set_caption
 from app.graphics import (
     EFFECT_DEFAULTS,
@@ -827,7 +828,7 @@ class ShapeEffectsMixin:
             current = item.get("fill2") or self.default_second_color(item)
         else:
             current = item.get(key) or "#2B2E34"
-        color = QColorDialog.getColor(QColor(current), self, str(msg(caption)))
+        color = get_color(QColor(current), self, str(msg(caption)))
         if not color.isValid():
             return
         if key == "effect":
