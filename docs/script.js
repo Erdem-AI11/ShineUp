@@ -9,8 +9,8 @@
 
   const t = {
     "cap.editor": "Slides on the left, the canvas in the middle, the Properties panel on the right. The insert bar sits right under the canvas.",
-    "cap.create": "Start blank, import a PowerPoint, or pick a ready-made template.",
-    "cap.home": "Create, open, import or search — every start is one shortcut away.",
+    "cap.create": "Start blank or with a tall 9:16 slide, import PowerPoint, Google Slides or PDF, or pick a ready-made template.",
+    "cap.home": "Get started on the left, your recent presentations on the right — every action one shortcut away.",
     "cap.settings": "Theme, language, interface size and startup page, all in one place.",
     "fb.empty": "Pick a face or write a few words.",
     "fb.sending": "Sending…",
