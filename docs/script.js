@@ -1,7 +1,7 @@
 // Shine Up website: screenshot tabs, the latest GitHub release and the feedback form.
 (function () {
   // Bump when the screenshots change, so browsers fetch the new ones instead of a cached copy.
-  const SHOTS_VERSION = "20261213b";
+  const SHOTS_VERSION = "20261213c";
   // Never run inside someone else's frame (a hidden copy of the page could trick clicks).
   if (window.top !== window.self) {
     try { window.top.location.replace(window.self.location.href); } catch (_) { document.documentElement.hidden = true; }
@@ -62,15 +62,11 @@
     });
   });
 
-  // Total downloads: every installer of every published release, as GitHub counts them.
-  function showDownloads(releases) {
-    const total = releases.filter((r) => !r.draft)
-      .flatMap((r) => r.assets || [])
-      .filter((a) => /\.(exe|msi)$/i.test(a.name))
-      .reduce((sum, a) => sum + (a.download_count || 0), 0);
+  // Clicks on the Download buttons, counted by Supabase (in-app updates never come through here).
+  function showDownloads(total) {
     const box = document.getElementById("stat-downloads");
     const out = document.getElementById("stat-downloads-count");
-    if (!box || !out) return;
+    if (!box || !out || total < 1) return;   // a fresh counter at 0 stays hidden
     box.hidden = false;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const start = performance.now(), length = still ? 0 : 900;
@@ -144,7 +140,6 @@
   fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers: { Accept: "application/vnd.github+json" } })
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((releases) => {
-      showDownloads(releases);
       showReleaseNotes(releases);
       const release = releases.find((r) => !r.draft);
       if (!release) return;
@@ -260,5 +255,22 @@
   }
   heartbeat();
   setInterval(heartbeat, 20000);
+
+  const DOWNLOAD_URL = FEEDBACK_URL.replace("/rest/v1/feedback", "/rest/v1/rpc/site_download");
+  const rpc = (url, body) => fetch(url, {
+    method: "POST",
+    headers: { apikey: FEEDBACK_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+    keepalive: true,   // the click also starts the download, so the request must outlive the page
+  }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
+  rpc(DOWNLOAD_URL + "_count")
+    .then((n) => { if (Number.isFinite(n)) showDownloads(n); })
+    .catch(() => { /* Offline: the counter stays hidden. */ });
+  document.querySelectorAll("[data-download]").forEach((link) => link.addEventListener("click", () => {
+    const version = (link.href.match(/ShineUp-Setup-([\w.+-]+?)-x64\.exe/) || [])[1] || null;
+    rpc(DOWNLOAD_URL, { version })
+      .then((n) => { if (Number.isFinite(n)) showDownloads(n); })
+      .catch(() => { /* Counting is best effort; the download goes ahead regardless. */ });
+  }));
   document.addEventListener("visibilitychange", heartbeat);
 })();
