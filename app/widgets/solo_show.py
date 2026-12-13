@@ -3,7 +3,7 @@ right half moves on, a tap on the left half goes back, and holding (or right-cli
 import time
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPolygonF
 from PySide6.QtWidgets import QMenu
 
 from app.core import msg
@@ -212,7 +212,44 @@ class SoloShow(DesignPreview):
             bottom = rect.height() - 34
             pill(str(msg("Hold or right-click for the menu")), QPointF(22, bottom), "left", 10, QFont.Weight.Normal)
             pill(f"{self.index + 1} / {len(self.pages)}", QPointF(rect.width() - 22, bottom), "right", 10, QFont.Weight.Normal)
+        self.paint_music_button(painter)
         painter.end()
+
+    def music_button_rect(self):
+        """The small play / pause button of a slide's own music, left of the slide number."""
+        if self.kiosk or self.screen_mode or self.at_end or self.current_slide_track() is None:
+            return None
+        player = self.slide_music.player if self.slide_music else None
+        if player is None or player.source().isEmpty():
+            return None
+        font = QFont("Segoe UI", 10)
+        number = QFontMetrics(font).horizontalAdvance(f"{self.index + 1} / {len(self.pages)}") + 30
+        height = QFontMetrics(font).height() + 14
+        right = self.width() - 22 - number - 10
+        return QRectF(right - 64, self.height() - 34 - height / 2, 64, height)
+
+    def paint_music_button(self, painter):
+        box = self.music_button_rect()
+        if box is None:
+            return
+        # It fades with the other guides but never quite away, so the music can always be stopped.
+        level = max(self.hint_level, .35)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(16, 17, 22, int(150 * level)))
+        painter.drawRoundedRect(box, box.height() / 2, box.height() / 2)
+        white = QColor(255, 255, 255, int(235 * level))
+        font = QFont("Segoe UI Symbol", 11)
+        painter.setFont(font)
+        painter.setPen(white)
+        painter.drawText(QRectF(box.x() + 8, box.y(), 24, box.height()), Qt.AlignmentFlag.AlignCenter, "\u266a")
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        cx, cy, s = box.right() - 20, box.center().y(), box.height() * .2
+        if self.slide_music_playing():
+            painter.drawRect(QRectF(cx - s * .9, cy - s, s * .6, s * 2))
+            painter.drawRect(QRectF(cx + s * .3, cy - s, s * .6, s * 2))
+        else:
+            painter.drawPolygon(QPolygonF([QPointF(cx - s * .7, cy - s), QPointF(cx + s, cy), QPointF(cx - s * .7, cy + s)]))
 
     # ----- pointer, touch and pen ------------------------------------------------------------
     def mousePressEvent(self, event):
@@ -244,6 +281,11 @@ class SoloShow(DesignPreview):
                 return
             self.turn(1 if moved.x() < 0 else -1, start)
         elif moved.manhattanLength() <= TAP_SLOP * 2:
+            music = self.music_button_rect()
+            if music is not None and music.adjusted(-8, -8, 8, 8).contains(event.position()):
+                self.toggle_slide_music()
+                self.wake_hint()
+                return
             if self.follow_link(event.position()):
                 return
             if self.kiosk:
@@ -457,6 +499,7 @@ class SoloShow(DesignPreview):
         if self.slide_music is None:
             from app.widgets.media import SlideMusic
             self.slide_music = SlideMusic(self)
+            self.slide_music.playingChanged.connect(lambda _: self.update())
         key = (self.index, track.get("path")) if track else None
         try:
             self.slide_music.enter(key, track, self.music_folder)
