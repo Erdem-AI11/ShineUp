@@ -7,6 +7,8 @@ A table is one slide object:
      "fill": "#ffffff", "header": True, "header_fill": "#6f4f88",
      "border": "#9a9ea6", "border_width": 1,
      "cell_fills": {"1,2": "#ffeeaa"},                        # cells coloured on their own
+     "cell_texts": {"0,1": "#e5484d"},                        # cells whose text has its own colour
+     "text_chosen": True,          # the text colour was picked for the whole table: header too
      "font": 14, "font_family": "Segoe UI", "color": QColor (the text colour), "opacity": 100}
 """
 from PySide6.QtCore import QRectF, Qt
@@ -49,6 +51,7 @@ def normalize(item):
                 col_widths=_shares(item.get("col_widths"), cols),
                 row_heights=_shares(item.get("row_heights"), rows))
     item.setdefault("cell_fills", {})
+    item.setdefault("cell_texts", {})
     return item
 
 
@@ -87,9 +90,15 @@ def cell_fill(item, row, col):
 
 
 def text_color(item, row, col):
-    """The table's text colour; header cells (and dark cells) get white or black, whichever reads."""
+    """A cell's own text colour, else the table's. Until a text colour is picked for the whole table,
+    header cells (and cells with their own fill) get white or black, whichever reads on them."""
+    key = f"{row},{col}"
+    if (item.get("cell_texts") or {}).get(key):
+        return QColor(item["cell_texts"][key])
+    if item.get("text_chosen"):
+        return QColor(item.get("color", QColor("#1f2328")))
     fill = cell_fill(item, row, col)
-    own = (item.get("cell_fills") or {}).get(f"{row},{col}")
+    own = (item.get("cell_fills") or {}).get(key)
     if (item.get("header") and row == 0) or own:
         return QColor("#ffffff") if fill.lightnessF() < .55 else QColor("#1f2328")
     return QColor(item.get("color", QColor("#1f2328")))
@@ -141,16 +150,17 @@ def paint_table(painter, item, rect=None, hide_cell=None):
 # ----- changes ---------------------------------------------------------------------------------
 def _move_cell_fills(item, axis, at, step):
     """Keeps a coloured cell on its row/column when one is added (+1) or taken out (-1) before it."""
-    moved = {}
-    for key, value in (item.get("cell_fills") or {}).items():
-        row, col = (int(n) for n in key.split(","))
-        here = row if axis == "row" else col
-        if step < 0 and here == at:
-            continue
-        if here >= at + (0 if step > 0 else 1):
-            here += step
-        moved[f"{here},{col}" if axis == "row" else f"{row},{here}"] = value
-    item["cell_fills"] = moved
+    for name in ("cell_fills", "cell_texts"):
+        moved = {}
+        for key, value in (item.get(name) or {}).items():
+            row, col = (int(n) for n in key.split(","))
+            here = row if axis == "row" else col
+            if step < 0 and here == at:
+                continue
+            if here >= at + (0 if step > 0 else 1):
+                here += step
+            moved[f"{here},{col}" if axis == "row" else f"{row},{here}"] = value
+        item[name] = moved
 
 
 def add_row(item, at=None):

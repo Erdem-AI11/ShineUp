@@ -40,6 +40,11 @@ class EditorTableMixin:
         self.table_size_label = QLabel("")
         self.table_size_label.setObjectName("inspectorHint")
         column.addWidget(self.table_size_label)
+        self.table_whole = self.make_button(msg("Whole table"), "secondary", self.choose_whole_table)
+        self.table_whole.setObjectName("inspectorAction")
+        self.table_whole.setFixedHeight(28)
+        set_caption(self.table_whole, "setToolTip", msg("Colours then apply to every cell"))
+        column.addWidget(self.table_whole)
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(6)
@@ -101,11 +106,11 @@ class EditorTableMixin:
         panel.setVisible(shown)
         if not shown:
             return
-        from app.table_items import MAX_COLS, MAX_ROWS, cell_fill, normalize
+        from app.table_items import MAX_COLS, MAX_ROWS, cell_fill, normalize, text_color
         item = normalize(canvas.items[index])
         locked = bool(item.get("locked"))
         cell = canvas.chosen_table_cell(index)
-        where = f"  ·  {msg('Cell')} {cell[0] + 1}, {cell[1] + 1}" if cell else ""
+        where = f"  ·  {msg('Cell')} {cell[0] + 1}, {cell[1] + 1}" if cell else f"  ·  {msg('Whole table')}"
         self.table_size_label.setText(f"{label(item)}{where}")
         self.table_buttons["add_row"].setEnabled(not locked and item["rows"] < MAX_ROWS)
         self.table_buttons["remove_row"].setEnabled(not locked and item["rows"] > 1)
@@ -119,14 +124,23 @@ class EditorTableMixin:
         from app.widgets.inspector_controls import swatch_icon
         colors = {"cell": cell_fill(item, *(cell or (1 if item["rows"] > 1 else 0, 0))),
                   "header_fill": QColor(item.get("header_fill", "#6f4f88")),
-                  "border": QColor(item.get("border", "#9a9ea6")), "text": QColor(item.get("color", QColor("#1f2328")))}
+                  "border": QColor(item.get("border", "#9a9ea6")),
+                  "text": text_color(item, *(cell or (1 if item["rows"] > 1 else 0, 0)))}
         for key, button in self.table_color_buttons.items():
             button.setIcon(swatch_icon(colors[key]))
             button.setIconSize(QSize(16, 16))
             button.setEnabled(not locked)
         self.table_color_buttons["header_fill"].setVisible(bool(item.get("header")))
-        set_caption(self.table_color_buttons["cell"], "setToolTip",
-                    msg("Colours the chosen cell; with no cell chosen, every cell"))
+        self.table_whole.setVisible(cell is not None)
+        for key in ("cell", "text"):
+            set_caption(self.table_color_buttons[key], "setToolTip",
+                        msg("Colours the chosen cell; with no cell chosen, every cell"))
+
+    def choose_whole_table(self):
+        canvas = self.slide_canvas
+        canvas.table_cell = None
+        canvas.update()
+        self.refresh_table_panel()
 
     def table_step(self, name):
         index = self.selected_table_index()
@@ -154,14 +168,14 @@ class EditorTableMixin:
         index = self.selected_table_index()
         if index < 0:
             return
-        from app.table_items import cell_fill
+        from app.table_items import cell_fill, text_color
         canvas = self.slide_canvas
         item = canvas.items[index]
         cell = canvas.chosen_table_cell(index)
         start = {"cell": cell_fill(item, *(cell or (min(1, item["rows"] - 1), 0))),
                  "header_fill": QColor(item.get("header_fill", "#6f4f88")),
                  "border": QColor(item.get("border", "#9a9ea6")),
-                 "text": QColor(item.get("color", QColor("#1f2328")))}[name]
+                 "text": text_color(item, *(cell or (min(1, item["rows"] - 1), 0)))}[name]
         color = QColorDialog.getColor(start, self, str(msg("Color")))
         if not color.isValid():
             return
@@ -174,7 +188,13 @@ class EditorTableMixin:
                     table["fill"] = color.name()
                     table["cell_fills"] = {}
             elif name == "text":
-                table["color"] = QColor(color)
+                if cell is not None:
+                    table.setdefault("cell_texts", {})[f"{cell[0]},{cell[1]}"] = color.name()
+                else:
+                    # The whole table, header row included.
+                    table["color"] = QColor(color)
+                    table["text_chosen"] = True
+                    table["cell_texts"] = {}
             else:
                 table[name] = color.name()
         canvas.change_table(index, paint)

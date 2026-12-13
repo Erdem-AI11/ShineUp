@@ -2365,8 +2365,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             point = self.scene_position(event.position())
             hit = self.item_at_point(*point)
             if 0 <= hit < len(self.items) and self.items[hit].get("type") == "table":
+                # The first click takes the whole table; a click on the chosen table picks a cell.
                 from app.table_items import cell_at, normalize
-                cell = cell_at(normalize(self.items[hit]), *point)
+                cell = cell_at(normalize(self.items[hit]), *point) if hit == self.selected else None
                 self.table_cell = (self.items[hit], *cell) if cell else None
         if 0<=self.selected<len(self.items) and self.layer_locked(self.selected):
             self.release_selection()
