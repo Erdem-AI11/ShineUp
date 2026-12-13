@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://fiykzrspqpibppsijkvk.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0a12">
+  <title>Shine Up · Oy ver</title>
+  <link rel="icon" type="image/png" href="../favicon.png">
+  <link rel="stylesheet" href="vote.css?v=1">
+  <script src="vote.js?v=1" defer></script>
+</head>
+<body>
+  <main class="vote">
+    <header class="brand"><img src="../favicon.png" alt="" width="28" height="28"><span>Shine Up</span></header>
+
+    <section id="enter" hidden>
+      <h1 data-text="enterTitle">Kodu gir</h1>
+      <p class="muted" data-text="enterHint">Ekrandaki 6 haneli kodu yaz.</p>
+      <form id="codeForm" autocomplete="off">
+        <input id="codeInput" inputmode="numeric" pattern="[0-9]*" maxlength="7" placeholder="123 456" aria-label="Kod">
+        <button type="submit" class="primary" data-text="join">Katıl</button>
+      </form>
+    </section>
+
+    <section id="poll" hidden>
+      <h1 id="question"></h1>
+      <div id="choices" class="choices"></div>
+      <p id="note" class="note" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="message" hidden>
+      <h1 id="messageTitle"></h1>
+      <p id="messageText" class="muted"></p>
+      <button id="retry" class="secondary" hidden data-text="retry">Tekrar dene</button>
+    </section>
+
+    <footer class="foot muted" data-text="privacy">Oyun isimsizdir: adın ya da hesabın istenmez.</footer>
+  </main>
+</body>
+</html>
