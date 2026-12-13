@@ -1,5 +1,7 @@
 // Shine Up website: screenshot tabs, the latest GitHub release and the feedback form.
 (function () {
+  // Bump when the screenshots change, so browsers fetch the new ones instead of a cached copy.
+  const SHOTS_VERSION = "20261213b";
   // Never run inside someone else's frame (a hidden copy of the page could trick clicks).
   if (window.top !== window.self) {
     try { window.top.location.replace(window.self.location.href); } catch (_) { document.documentElement.hidden = true; }
@@ -26,7 +28,7 @@
   const tabs = [...document.querySelectorAll("[data-tab]")];
   // Load every screenshot up front, so switching is instant and never waits on the network.
   const shots = {};
-  tabs.forEach((b) => { const img = new Image(); img.src = `img/${b.dataset.tab}-en.webp`; shots[b.dataset.tab] = img; });
+  tabs.forEach((b) => { const img = new Image(); img.src = `img/${b.dataset.tab}-en.webp?v=${SHOTS_VERSION}`; shots[b.dataset.tab] = img; });
   let switching = 0;
   function selectTab(button) {
     const tab = button.dataset.tab;
@@ -43,7 +45,7 @@
       screen.onload = show;
       screen.onerror = show;
       screen.dataset.shot = tab;
-      screen.src = `img/${tab}-en.webp`;
+      screen.src = `img/${tab}-en.webp?v=${SHOTS_VERSION}`;
       caption.textContent = t["cap." + tab];
       if (screen.complete) show();               // already in the cache: no load event comes
       setTimeout(show, 1500);                    // never leave the picture hidden
