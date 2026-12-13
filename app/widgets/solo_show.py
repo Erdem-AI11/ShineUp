@@ -80,7 +80,20 @@ class SoloShow(DesignPreview):
         self.hint_idle.start()
 
     # ----- moving through the deck --------------------------------------------------------
+    @property
+    def polls(self):
+        hub = self.__dict__.get("_polls")
+        if hub is None:
+            from app.poll_items import PollHub
+            hub = self._polls = PollHub(self.render_frame, self)
+            self.finished.connect(lambda _: hub.shutdown())
+        return hub
+
     def go(self, step):
+        if step > 0 and not self.screen_mode and not self.at_end and self.polls.advance():
+            # The first "next" on a poll closes the voting (and shows a quiz's answer).
+            self.schedule_advance()
+            return
         if self.screen_mode:
             # The first tap after blanking only brings the slide back.
             self.screen_mode = ""
@@ -99,6 +112,7 @@ class SoloShow(DesignPreview):
             return
         target = self.index + step
         if target >= len(self.pages):
+            self.polls.leave()
             self.at_end = True
             self.renderer.motion.sync([])
             self.sync_slide_music()
@@ -428,6 +442,8 @@ class SoloShow(DesignPreview):
         if tools is not None and tools.is_open():
             tools.new_slide()
         super().show_page()
+        if any(item.get("type") == "poll" for item in self.renderer.items) or self.__dict__.get("_polls"):
+            self.polls.enter(self.renderer.items)
         self.sync_slide_music()
         if self.advance_timer is not None or self.loop or self.kiosk or any(
                 page.get("advance_after") for page in self.pages):

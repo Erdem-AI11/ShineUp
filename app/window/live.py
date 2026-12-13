@@ -1297,6 +1297,8 @@ class LiveMixin:
         renderer.shape_animation.stop()
         renderer.motion.sync([])
         renderer.items = []
+        if self.__dict__.get("_live_polls") is not None:
+            self.live_polls.leave()
         if not path or not self.active_project_path:
             return
         manifest = self._project_manifest(self.active_project_path)
@@ -1316,6 +1318,9 @@ class LiveMixin:
             renderer.items = []
             return
         renderer.background_image = page.get("background_image","")
+        if any(i.get("type") == "poll" for i in renderer.items):
+            self.live_polls.enter(renderer.items)
+            QTimer.singleShot(0, self.draw_live_motion)
         if any(motion_item(i) or (animate and animated_shape(i)) for i in renderer.items):
             renderer.motion.sync(renderer.items)
             if animate:
@@ -1397,7 +1402,19 @@ class LiveMixin:
             self.navigate_live(target)
         return True
 
+    @property
+    def live_polls(self):
+        hub = self.__dict__.get("_live_polls")
+        if hub is None:
+            from app.poll_items import PollHub
+            hub = self._live_polls = PollHub(self.draw_live_motion, self)
+        return hub
+
     def next_slide(self):
+        # On a poll that is still taking votes, "next" first closes the voting.
+        hub = self.__dict__.get("_live_polls")
+        if hub is not None and hub.advance():
+            return
         self.navigate_live(self.selected_index+1)
 
     def previous_slide(self):

@@ -110,6 +110,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     previewChanged = Signal()
     imageRequested = Signal()
     chartRequested = Signal(int)
+    pollRequested = Signal(int)
     linkRequested = Signal(int)
     masterAction = Signal(str, str)     # "remove" / "edit" / "hide", the object's master_ref
     mediaDropped = Signal(object, object)
@@ -1703,6 +1704,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             elif item_type == "chart":
                 draw_chart(painter, item, rect)
 
+            elif item_type == "poll":
+                from app.poll_items import paint_poll
+                paint_poll(painter, item, rect)
+
             elif item_type == "table":
                 from app.table_items import paint_table
                 editing = self.table_editing
@@ -2253,6 +2258,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             menu.addAction(msg("Delete row"), lambda: self.change_table(index, lambda t: remove_row(t, row))).setEnabled(item["rows"] > 1)
             menu.addAction(msg("Delete column"), lambda: self.change_table(index, lambda t: remove_col(t, col))).setEnabled(item["cols"] > 1)
             menu.addSeparator()
+        if not self.selection_group and item.get("type") == "poll" and not item.get("locked"):
+            menu.addAction(msg("Edit poll…"), lambda: self.pollRequested.emit(index))
+            menu.addSeparator()
         if not self.selection_group and item.get("type") == "chart":
             menu.addAction(msg("Edit chart data"), lambda: self.chartRequested.emit(index))
             kinds = menu.addMenu(msg("Chart type"))
@@ -2261,7 +2269,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 action.setCheckable(True)
                 action.setChecked(item.get("chart") == kind)
                 action.triggered.connect(lambda checked=False, name=kind: self.set_chart_kind(item, name))
-        if item.get("type") in ("text","shape","line","image","stroke","chart","table"):
+        if item.get("type") in ("text","shape","line","image","stroke","chart","table","poll"):
             locked = any(self.items[i].get("locked") for i in self.lock_targets(index))
             lock = menu.addAction(("🔓 " if locked else "🔒 ") +
                                   str(msg("Unlock position" if locked else "Lock position")))
@@ -2984,6 +2992,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             if index>=0 and self.items[index].get("type")=="chart" and not self.layer_locked(index):
                 # Double-clicking a chart opens its data, as in other presentation apps.
                 self.chartRequested.emit(index)
+                return
+            if index>=0 and self.items[index].get("type")=="poll" and not self.layer_locked(index):
+                # Double-clicking a poll opens its question and choices.
+                self.pollRequested.emit(index)
                 return
             if index>=0 and self.items[index].get("type")=="table" and not self.layer_locked(index):
                 # Double-clicking a table types in the cell under the pointer.

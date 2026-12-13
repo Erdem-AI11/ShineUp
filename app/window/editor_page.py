@@ -161,6 +161,10 @@ class EditorPageMixin:
         action_row(self.chart_data_button, "chart")
         header.addWidget(self.chart_data_button)
         self.chart_data_button.hide()
+        self.poll_button = self.make_button(msg("Edit poll…"),"secondary",lambda: self.edit_canvas_poll())
+        action_row(self.poll_button, "poll")
+        header.addWidget(self.poll_button)
+        self.poll_button.hide()
         self.table_panel = self.build_table_panel()
         header.addWidget(self.table_panel)
         self.table_panel.hide()
@@ -373,6 +377,7 @@ class EditorPageMixin:
         table_button = insert_button("table","Table")
         table_button.setMenu(self.table_menu(table_button))
         table_button.setPopupMode(QToolButton.InstantPopup)
+        insert_button("poll","Poll",self.add_canvas_poll)
         self.import_image_button = insert_button("media","Media",self.add_canvas_image)
         set_caption(self.import_image_button,"setToolTip",msg("Import media"))
         self.slide_music_button = insert_button("music","Music")
@@ -515,6 +520,7 @@ class EditorPageMixin:
         bar.hide()
         self.slide_canvas.imageRequested.connect(self.add_canvas_image)
         self.slide_canvas.chartRequested.connect(self.edit_chart)
+        self.slide_canvas.pollRequested.connect(self.edit_canvas_poll)
         self.slide_canvas.linkRequested.connect(lambda index: self.edit_canvas_link(index))
         self.slide_canvas.masterAction.connect(self.master_action)
         self.slide_canvas.setAcceptDrops(True)
@@ -1493,6 +1499,12 @@ class EditorPageMixin:
             p.drawLine(5, 12, 8, 12)
             p.drawLine(3, 15, 8, 15)
 
+        def poll(p):
+            # Three bars of a vote, and a phone corner.
+            for top, width in ((5, 9), (10.5, 14), (16, 6)):
+                p.drawRect(QRectF(3.5, top, width, 3.2))
+            p.drawRoundedRect(QRectF(15.5, 13, 5.5, 8), 1.2, 1.2)
+
         def table(p):
             p.drawRect(QRectF(3.5, 5, 17, 14))
             p.drawLine(QPointF(3.5, 9.7), QPointF(20.5, 9.7))
@@ -1509,7 +1521,7 @@ class EditorPageMixin:
 
         return {"text": draw(text), "shape": draw(shape), "draw": draw(draw_tool), "line": draw(line),
                 "chart": draw(chart), "media": draw(media), "music": music_action_icon("slide", ink),
-                "animation": draw(animation), "link": draw(link), "table": draw(table)}
+                "animation": draw(animation), "link": draw(link), "table": draw(table), "poll": draw(poll)}
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""
