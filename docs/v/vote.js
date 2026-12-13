@@ -11,6 +11,7 @@
   const TEXT = turkish ? {
     enterTitle: "Kodu gir", enterHint: "Ekrandaki 6 haneli kodu yaz.", join: "Katıl", retry: "Tekrar dene",
     privacy: "Oyun isimsizdir: adın ya da hesabın istenmez.",
+    privacyLink: "Gizlilik",
     sent: "Oyun alındı ✓ İstersen değiştirebilirsin.", sending: "Gönderiliyor…",
     closed: "Oylama kapandı", closedText: "Bu ankete artık oy verilemiyor.",
     missing: "Anket bulunamadı", missingText: "Kodu kontrol edip tekrar dene.",
@@ -19,6 +20,7 @@
   } : {
     enterTitle: "Enter the code", enterHint: "Type the 6-digit code shown on the screen.", join: "Join", retry: "Try again",
     privacy: "Your vote is anonymous: no name or account is asked for.",
+    privacyLink: "Privacy",
     sent: "Vote received ✓ You can still change it.", sending: "Sending…",
     closed: "Voting has closed", closedText: "This poll no longer takes votes.",
     missing: "Poll not found", missingText: "Check the code and try again.",
