@@ -79,6 +79,61 @@
     })(start);
   }
 
+
+  // Release notes come straight from the GitHub releases, so a new release shows here by itself.
+  function escapeHtml(text) {
+    return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function inlineMarkdown(text) {
+    return escapeHtml(text)
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  }
+  // Each bullet keeps its bold title and first sentence, so the timeline stays short.
+  function shortBullet(line) {
+    const text = line.replace(/^\s*[-*]\s+/, "").trim();
+    const titled = /^\*\*(.+?)\*\*\s*(.*)$/.exec(text);
+    const rest = titled ? titled[2] : text;
+    const first = (/^.*?[.!?](?=\s|$)/.exec(rest) || [rest])[0];
+    return titled ? `<strong>${inlineMarkdown(titled[1])}</strong> ${inlineMarkdown(first)}` : inlineMarkdown(first);
+  }
+  function releaseSections(body) {
+    const sections = [];
+    let current = null;
+    (body || "").split(/\r?\n/).forEach((line) => {
+      const heading = /^#{2,3}\s+(.+)$/.exec(line);
+      if (heading) { current = { title: heading[1].trim(), items: [] }; sections.push(current); return; }
+      if (/^\s*[-*]\s+/.test(line)) {
+        if (!current) { current = { title: "", items: [] }; sections.push(current); }
+        current.items.push(shortBullet(line));
+      }
+    });
+    return sections.filter((s) => s.items.length);
+  }
+  function showReleaseNotes(releases) {
+    const list = document.getElementById("release-list");
+    if (!list) return;
+    const shown = releases.filter((r) => !r.draft).slice(0, 4);
+    if (!shown.length) {
+      list.innerHTML = '<li class="tl-empty">No releases yet.</li>';
+      return;
+    }
+    list.innerHTML = shown.map((release, i) => {
+      const version = release.tag_name.replace(/^v/, "");
+      const date = new Date(release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+      const limit = i ? 3 : 6;
+      const sections = releaseSections(release.body).map((section) =>
+        (section.title ? `<p class="tl-section">${inlineMarkdown(section.title)}</p>` : "") +
+        `<ul>${section.items.slice(0, limit).map((item) => `<li>${item}</li>`).join("")}</ul>`).join("");
+      return `<li>
+            <div class="tl-head"><span class="pill${i ? " pill-muted" : ""}">${escapeHtml(version)}</span>` +
+            `<span class="tl-ver">${escapeHtml(date)}</span>${i ? "" : '<span class="tl-latest">Latest</span>'}</div>
+            ${sections || `<p class="tl-section"><a href="${escapeHtml(release.html_url)}">Read the notes on GitHub</a></p>`}
+          </li>`;
+    }).join("");
+  }
+
   // The app ships as beta pre-releases, which /releases/latest skips, so list releases instead.
   function label(tag) {
     const m = /(alpha|beta|rc)\.?(\d+)/i.exec(tag);
@@ -88,6 +143,7 @@
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((releases) => {
       showDownloads(releases);
+      showReleaseNotes(releases);
       const release = releases.find((r) => !r.draft);
       if (!release) return;
       document.querySelectorAll("[data-version]").forEach((el) => { el.textContent = label(release.tag_name); });
@@ -101,7 +157,11 @@
         document.querySelectorAll("[data-download]").forEach((a) => { a.href = release.html_url; });
       }
     })
-    .catch(() => { /* Offline or rate-limited: the buttons keep linking to the releases page. */ });
+    .catch(() => {
+      // Offline or rate-limited: the buttons keep linking to the releases page.
+      const list = document.getElementById("release-list");
+      if (list) list.innerHTML = '<li class="tl-empty">The release notes could not be loaded right now. See them on GitHub below.</li>';
+    });
 
   // Feedback: the same Supabase table the app's Help > Send feedback writes to. The key is the
   // project's publishable key; row level security lets it add rows and nothing else.
