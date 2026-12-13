@@ -1706,7 +1706,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
             elif item_type == "poll":
                 from app.poll_items import paint_poll
-                paint_poll(painter, item, rect)
+                paint_poll(painter, item, rect, getattr(self, "live_polls", False))
 
             elif item_type == "table":
                 from app.table_items import paint_table

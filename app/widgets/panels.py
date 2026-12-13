@@ -461,6 +461,7 @@ class DesignPreview(QDialog):
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         self.editor,self.pages,self.index = editor,pages,start
         self.renderer = SlideCanvas()
+        self.renderer.live_polls = True            # polls take votes in the show
         self.renderer.setParent(self)
         self.renderer.hide()
         self.renderer.motion = SlideMotion(self.renderer)

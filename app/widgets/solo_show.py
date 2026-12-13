@@ -90,8 +90,11 @@ class SoloShow(DesignPreview):
         return hub
 
     def go(self, step):
-        if step > 0 and not self.screen_mode and not self.at_end and self.polls.advance():
-            # The first "next" on a poll closes the voting (and shows a quiz's answer).
+        hub = self.__dict__.get("_polls")
+        if hub is not None and not self.screen_mode and not self.at_end and (
+                hub.advance() if step > 0 else hub.back()):
+            # The first "next" on a poll closes the voting (and shows a quiz's answer);
+            # "previous" right after opens it again, in case it was closed by mistake.
             self.schedule_advance()
             return
         if self.screen_mode:

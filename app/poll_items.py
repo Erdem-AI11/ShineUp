@@ -63,11 +63,13 @@ def _font(family, size, bold=False):
     return font
 
 
-def paint_poll(painter, item, rect=None):
-    """The question, one bar per choice and, on the right, the card with the QR code."""
+def paint_poll(painter, item, rect=None, live=False):
+    """The question, one bar per choice and, on the right, the card with the QR code.
+    Only a show passes `live`: the editor, thumbnails and saved slide pictures never carry
+    a show's code, so no stale QR code ends up on a picture of the slide."""
     from app.qr import paint_qr
     x, y, w, h = float(item["x"]), float(item["y"]), float(item["w"]), float(item["h"])
-    live = LIVE.get(item.get("poll_id")) or {}
+    live = (LIVE.get(item.get("poll_id")) or {}) if live else {}
     state = live.get("state", "")
     options = option_labels(item)
     counts = list(live.get("counts") or [])[:len(options)]
@@ -182,6 +184,8 @@ def paint_poll(painter, item, rect=None):
         footer = msg("{0} votes", total) if state != "connecting" else ""
         if state == "open":
             footer += "  ·  " + msg("Next slide closes the voting")
+        elif state == "closed":
+            footer += "  ·  " + msg("Previous slide opens it again")
     else:
         footer = msg("Live poll: phones vote during the show")
     painter.drawText(QRectF(left.x(), left.bottom() - foot_h, left.width(), foot_h),
@@ -217,7 +221,11 @@ def _call(name, body, timeout=8):
 
 
 class PollHub(QObject):
-    """The polls of one show. `redraw()` is called whenever a poll's code or votes change."""
+    """The polls of one show. `redraw()` is called whenever a poll's code or votes change.
+
+    A poll on screen is open. Leaving its slide pauses it (it opens again on coming back);
+    "next" on its slide closes it, and "previous" right after opens it again. When the show
+    ends the server keeps only the counts."""
     answered = Signal(str, str, object)          # poll id, request, result (an Exception on failure)
     TICK_MS = 1500
 
@@ -225,7 +233,7 @@ class PollHub(QObject):
         super().__init__(parent)
         self.redraw = redraw
         self.call = call or (lambda name, body: _call(name, body))
-        self.sessions = {}                         # poll id -> {"code", "secret", "busy", ...}
+        self.sessions = {}                         # poll id -> {"code", "secret", "busy", "want", ...}
         self.active = []                           # poll ids on the slide being shown
         self.pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="shineup-poll")
         self.timer = QTimer(self)
@@ -236,19 +244,24 @@ class PollHub(QObject):
 
     # -- what the show tells the hub
     def enter(self, items):
-        """The slide now shown: its polls go live; polls of the slide before are closed."""
+        """The slide now shown: its polls are open; the polls of the slide before pause."""
         polls = [i for i in items or [] if i.get("type") == "poll" and not i.get("hidden")]
         ids = [p["poll_id"] for p in polls if p.get("poll_id")]
         for gone in [p for p in self.active if p not in ids]:
-            self.close(gone)
+            self.want(gone, "paused")
         self.active = ids
         for item in polls:
-            if item.get("poll_id") and item["poll_id"] not in self.sessions:
-                self.sessions[item["poll_id"]] = {"secret": secrets.token_urlsafe(24), "busy": False, "code": None,
-                                                  "question": str(item.get("question") or "")[:300],
-                                                  "options": [o[:120] for o in option_labels(item)]}
-                LIVE[item["poll_id"]] = {"state": "connecting", "code": None, "counts": []}
-                self.create(item["poll_id"])
+            poll_id = item.get("poll_id")
+            if not poll_id:
+                continue
+            if poll_id not in self.sessions:
+                self.sessions[poll_id] = {"secret": secrets.token_urlsafe(24), "busy": False, "code": None,
+                                          "want": "open", "question": str(item.get("question") or "")[:300],
+                                          "options": [o[:120] for o in option_labels(item)]}
+                LIVE[poll_id] = {"state": "connecting", "code": None, "counts": []}
+                self.create(poll_id)
+            elif LIVE.get(poll_id, {}).get("state") == "paused" or self.sessions[poll_id]["want"] == "paused":
+                self.want(poll_id, "open")         # back on its slide: voting goes on
         if self.active:
             self.timer.start()
         else:
@@ -262,92 +275,108 @@ class PollHub(QObject):
         True when that happened (the slide stays)."""
         open_ids = [p for p in self.active if LIVE.get(p, {}).get("state") == "open"]
         for poll_id in open_ids:
-            self.close(poll_id)
-        if open_ids:
-            self.redraw()
+            self.want(poll_id, "closed")
         return bool(open_ids)
 
+    def back(self):
+        """The presenter asked for the slide before: opens again a poll closed on this slide.
+        True when that happened (the slide stays)."""
+        closed = [p for p in self.active if LIVE.get(p, {}).get("state") == "closed"]
+        for poll_id in closed:
+            self.want(poll_id, "open")
+        return bool(closed)
+
     def shutdown(self):
+        """The show is over: the server keeps the counts and deletes the votes."""
         if self.closed_down:
             return
-        self.leave()
-        self.closed_down = True
         self.timer.stop()
-        self.pool.shutdown(wait=False, cancel_futures=False)
-        for poll_id in self.sessions:
+        for poll_id, session in self.sessions.items():
+            if session.get("code"):
+                body = {"p_code": session["code"], "p_secret": session["secret"]}
+                self.pool.submit(self._safe, "poll_end", body)
             LIVE.pop(poll_id, None)
+        self.closed_down = True
+        self.active = []
+        self.pool.shutdown(wait=False, cancel_futures=False)
 
     # -- requests
     def submit(self, poll_id, name, body):
         if self.closed_down:
             return
-        session = self.sessions[poll_id]
-        session["busy"] = True
+        self.sessions[poll_id]["busy"] = True
 
         def work():
+            result = self._safe(name, body)
             try:
-                result = self.call(name, body)
-            except Exception as error:          # no connection, timeout, server error
-                result = error
-            self.answered.emit(poll_id, name, result)
+                self.answered.emit(poll_id, name, result)
+            except RuntimeError:                   # the show closed meanwhile
+                pass
         self.pool.submit(work)
+
+    def _safe(self, name, body):
+        try:
+            return self.call(name, body)
+        except Exception as error:                 # no connection, timeout, server error
+            return error
 
     def create(self, poll_id):
         session = self.sessions[poll_id]
         self.submit(poll_id, "poll_create", {"p_question": session["question"], "p_options": session["options"],
                                              "p_secret": session["secret"]})
 
-    def close(self, poll_id):
-        state = LIVE.get(poll_id, {})
-        session = self.sessions.get(poll_id)
-        if not session or state.get("state") != "open":
-            if session and state.get("state") == "connecting":
-                session["close_when_ready"] = True
+    def want(self, poll_id, state):
+        """Sets what a poll should be ("open", "paused" or "closed"); shown at once, the server follows."""
+        session, live = self.sessions.get(poll_id), LIVE.get(poll_id)
+        if session is None or live is None:
             return
-        state["state"] = "closed"                  # shown at once; the server's final counts follow
-        session["closing"] = True
-        self.pool.submit(lambda: self.answered.emit(poll_id, "poll_close", self._safe("poll_close", {
-            "p_code": session["code"], "p_secret": session["secret"]})))
+        session["want"] = state
+        if live["state"] in ("connecting", "offline"):
+            return                                 # applied when the poll gets its code
+        if live["state"] != state:
+            live["state"] = state
+            self.redraw()
+        self.sync(poll_id)
 
-    def _safe(self, name, body):
-        try:
-            return self.call(name, body)
-        except Exception as error:
-            return error
+    def sync(self, poll_id):
+        """Tells the server whether the poll takes votes, unless a request for it is under way."""
+        session = self.sessions[poll_id]
+        if session.get("busy") or not session.get("code"):
+            return
+        wanted_open = session["want"] == "open"
+        if session.get("server_open") != wanted_open:
+            self.submit(poll_id, "poll_open" if wanted_open else "poll_close",
+                        {"p_code": session["code"], "p_secret": session["secret"]})
 
     def tick(self):
         for poll_id in self.active:
-            session, state = self.sessions.get(poll_id), LIVE.get(poll_id, {})
-            if not session or session.get("busy") or session.get("closing"):
+            session, live = self.sessions.get(poll_id), LIVE.get(poll_id, {})
+            if not session or session.get("busy"):
                 continue
-            if state.get("state") == "offline":
+            if live.get("state") == "offline":
                 self.create(poll_id)               # try again: the connection may be back
-            elif state.get("state") == "open":
+            elif session.get("code") and session.get("server_open") != (session["want"] == "open"):
+                self.sync(poll_id)                 # an open or close that did not get through
+            elif live.get("state") == "open":
                 self.submit(poll_id, "poll_results", {"p_code": session["code"], "p_secret": session["secret"]})
 
     def received(self, poll_id, name, result):
-        session, state = self.sessions.get(poll_id), LIVE.get(poll_id)
-        if session is None or state is None or self.closed_down:
+        session, live = self.sessions.get(poll_id), LIVE.get(poll_id)
+        if session is None or live is None or self.closed_down:
             return
-        if name != "poll_close":
-            session["busy"] = False
+        session["busy"] = False
         failed = isinstance(result, Exception)
         if name == "poll_create":
             if failed or not result:
-                state.update(state="offline")
+                live.update(state="offline")
             else:
                 session["code"] = str(result)
-                state.update(state="open", code=session["code"], counts=[0] * len(session["options"]))
-                if session.pop("close_when_ready", False) or poll_id not in self.active:
-                    self.close(poll_id)
-        elif name in ("poll_results", "poll_close") and not failed and isinstance(result, dict):
-            if name == "poll_close":
-                session["closing"] = False
-            if state.get("state") == "closed" and name == "poll_results":
-                return                             # an answer from before the close
-            state["counts"] = [int(n) for n in result.get("counts") or []]
-            if not result.get("open"):
-                state["state"] = "closed"
-        elif name == "poll_close":
-            session["closing"] = False
+                session["server_open"] = True
+                live.update(code=session["code"], counts=[0] * len(session["options"]), state=session["want"])
+                self.sync(poll_id)                 # paused or closed while it was being made
+        elif not failed and isinstance(result, dict):
+            if name in ("poll_open", "poll_close"):
+                session["server_open"] = name == "poll_open"
+            live["counts"] = [int(n) for n in result.get("counts") or []]
+            self.sync(poll_id)                     # the presenter may have changed it meanwhile
         self.redraw()

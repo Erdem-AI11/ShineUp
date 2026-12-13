@@ -696,6 +696,10 @@ class LiveMixin:
             self.note_ids = {name:p.get("cue_id",name) for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))}
 
     def end_live_session(self):
+        # The presentation is over: its polls stop and the server keeps only the counts.
+        hub = self.__dict__.pop("_live_polls", None)
+        if hub is not None:
+            hub.shutdown()
         if self.session_started is not None and self.active_project_path:
             self.record_presentation_session()
         self.close_live_playlist()
@@ -1319,6 +1323,7 @@ class LiveMixin:
             return
         renderer.background_image = page.get("background_image","")
         if any(i.get("type") == "poll" for i in renderer.items):
+            renderer.live_polls = True
             self.live_polls.enter(renderer.items)
             QTimer.singleShot(0, self.draw_live_motion)
         if any(motion_item(i) or (animate and animated_shape(i)) for i in renderer.items):
@@ -1418,6 +1423,10 @@ class LiveMixin:
         self.navigate_live(self.selected_index+1)
 
     def previous_slide(self):
+        # On a poll closed a moment ago, "previous" opens the voting again.
+        hub = self.__dict__.get("_live_polls")
+        if hub is not None and hub.back():
+            return
         self.navigate_live(self.selected_index-1)
 
     def toggle_hold(self):
