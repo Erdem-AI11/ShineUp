@@ -376,6 +376,8 @@ def _add_table(slide, item, x, y, w, h):
             from pptx.enum.text import MSO_ANCHOR
             cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             _cell_border(cell, item.get("border") or "#9a9ea6", float(item.get("border_width", 1) or 0))
+    for r, c, rs, cs in item.get("merges") or []:
+        table.cell(r, c).merge(table.cell(r + rs - 1, c + cs - 1))
     return shape
 
 

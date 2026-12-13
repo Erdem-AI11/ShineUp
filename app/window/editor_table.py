@@ -66,6 +66,20 @@ class EditorTableMixin:
         grid.setColumnStretch(0, 1)
         column.addLayout(grid)
 
+        merge_row = QHBoxLayout()
+        merge_row.setSpacing(6)
+        self.table_merge = self.make_button(msg("Merge cells"), "secondary", lambda: self.table_merge_cells(True))
+        self.table_unmerge = self.make_button(msg("Unmerge"), "secondary", lambda: self.table_merge_cells(False))
+        for button in (self.table_merge, self.table_unmerge):
+            button.setObjectName("inspectorAction")
+            button.setFixedHeight(30)
+            merge_row.addWidget(button)
+        column.addLayout(merge_row)
+        self.table_hint = localized_widget(QLabel, msg("Shift+click another cell to choose several. Drag a line between cells to change its size."))
+        self.table_hint.setObjectName("inspectorHint")
+        self.table_hint.setWordWrap(True)
+        column.addWidget(self.table_hint)
+
         self.table_header = QCheckBox(msg("Header row"))
         set_caption(self.table_header, "setText", msg("Header row"))
         self.table_header.toggled.connect(lambda on: self.table_set(header=bool(on)))
@@ -110,7 +124,16 @@ class EditorTableMixin:
         item = normalize(canvas.items[index])
         locked = bool(item.get("locked"))
         cell = canvas.chosen_table_cell(index)
-        where = f"  ·  {msg('Cell')} {cell[0] + 1}, {cell[1] + 1}" if cell else f"  ·  {msg('Whole table')}"
+        chosen = canvas.chosen_table_range(index)
+        if chosen and (chosen[0], chosen[1]) != (chosen[2], chosen[3]) and len(canvas.chosen_table_cells(index)) > 1:
+            where = f"  ·  {msg('Cells')} {chosen[0] + 1},{chosen[1] + 1} – {chosen[2] + 1},{chosen[3] + 1}"
+        elif cell:
+            where = f"  ·  {msg('Cell')} {cell[0] + 1}, {cell[1] + 1}"
+        else:
+            where = f"  ·  {msg('Whole table')}"
+        from app.table_items import merge_of
+        self.table_merge.setEnabled(not locked and bool(chosen) and len(canvas.chosen_table_cells(index)) > 1)
+        self.table_unmerge.setEnabled(not locked and bool(cell) and merge_of(item, *cell) is not None)
         self.table_size_label.setText(f"{label(item)}{where}")
         self.table_buttons["add_row"].setEnabled(not locked and item["rows"] < MAX_ROWS)
         self.table_buttons["remove_row"].setEnabled(not locked and item["rows"] > 1)
@@ -139,6 +162,7 @@ class EditorTableMixin:
     def choose_whole_table(self):
         canvas = self.slide_canvas
         canvas.table_cell = None
+        canvas.table_cell_end = None
         canvas.update()
         self.refresh_table_panel()
 
@@ -180,16 +204,20 @@ class EditorTableMixin:
         if not color.isValid():
             return
 
+        cells = canvas.chosen_table_cells(index)
+
         def paint(table):
             if name == "cell":
-                if cell is not None:
-                    table.setdefault("cell_fills", {})[f"{cell[0]},{cell[1]}"] = color.name()
+                if cells:
+                    for r, c in cells:
+                        table.setdefault("cell_fills", {})[f"{r},{c}"] = color.name()
                 else:
                     table["fill"] = color.name()
                     table["cell_fills"] = {}
             elif name == "text":
-                if cell is not None:
-                    table.setdefault("cell_texts", {})[f"{cell[0]},{cell[1]}"] = color.name()
+                if cells:
+                    for r, c in cells:
+                        table.setdefault("cell_texts", {})[f"{r},{c}"] = color.name()
                 else:
                     # The whole table, header row included.
                     table["color"] = QColor(color)
@@ -198,3 +226,20 @@ class EditorTableMixin:
             else:
                 table[name] = color.name()
         canvas.change_table(index, paint)
+
+    def table_merge_cells(self, merge):
+        from app.table_items import merge_cells, unmerge
+        index = self.selected_table_index()
+        if index < 0:
+            return
+        canvas = self.slide_canvas
+        if merge:
+            chosen = canvas.chosen_table_range(index)
+            if chosen and canvas.change_table(index, lambda t: merge_cells(t, *chosen)):
+                canvas.table_cell = (canvas.items[index], chosen[0], chosen[1])
+                canvas.table_cell_end = None
+        else:
+            cell = canvas.chosen_table_cell(index)
+            if cell:
+                canvas.change_table(index, lambda t: unmerge(t, *cell))
+        self.refresh_table_panel()

@@ -681,15 +681,17 @@ def _line_item(shape, element, x, y, w, h, scale, style):
 
 
 def _table_item(shape, x, y, w, h, scale, style):
-    """A PowerPoint table without merged cells as one Shine Up table; None when it has merged cells
-    (those come in cell by cell, see _table_items)."""
+    """A PowerPoint table as one Shine Up table, merged cells included; None when it is too big
+    (then it comes in cell by cell, see _table_items)."""
     table = shape.table
     rows, cols = len(table.rows), len(table.columns)
     if not rows or not cols or rows > 30 or cols > 12:
         return None
     cells = [[table.cell(r, c) for c in range(cols)] for r in range(rows)]
-    if any(cell.is_merge_origin or cell.is_spanned for row in cells for cell in row):
-        return None
+    merges = [[r, c, cells[r][c].span_height, cells[r][c].span_width]
+              for r in range(rows) for c in range(cols) if cells[r][c].is_merge_origin]
+    spanned = {(r, c) for r0, c0, rs, cs in merges for r in range(r0, r0 + rs) for c in range(c0, c0 + cs)
+               if (r, c) != (r0, c0)}
     pieces = _table_items(shape, x, y, w, h, scale, style)
     fills = {}
     texts = {}
@@ -701,10 +703,14 @@ def _table_item(shape, x, y, w, h, scale, style):
     tops = [y + sum(heights[:r]) * ky for r in range(rows)]
 
     def place(piece):
-        cx = piece["x"] + piece["w"] / 2
-        cy = piece["y"] + piece["h"] / 2
+        # The top-left corner of a piece is in the cell it belongs to (a merged area's first cell).
+        cx = piece["x"] + 1
+        cy = piece["y"] + 1
         col = max(0, max((c for c in range(cols) if lefts[c] <= cx + .01), default=0))
         row = max(0, max((r for r in range(rows) if tops[r] <= cy + .01), default=0))
+        for r0, c0, rs, cs in merges:
+            if r0 <= row < r0 + rs and c0 <= col < c0 + cs:
+                return r0, c0
         return row, col
     border, border_width, font, family, ink = "#9a9ea6", 1, 14, "Segoe UI", "#1f2328"
     for piece in pieces:
@@ -734,7 +740,8 @@ def _table_item(shape, x, y, w, h, scale, style):
         sample = body_text[0]
         font, family, ink = sample.get("font", 14), sample.get("font_family", "Segoe UI"), sample["color"].name()
     return {"type": "table", "x": round(x, 2), "y": round(y, 2), "w": max(1.0, w), "h": max(1.0, h),
-            "rows": rows, "cols": cols, "cells": [[cells[r][c].text_frame.text for c in range(cols)] for r in range(rows)],
+            "rows": rows, "cols": cols, "merges": merges,
+            "cells": [["" if (r, c) in spanned else cells[r][c].text_frame.text for c in range(cols)] for r in range(rows)],
             "col_widths": [v / (sum(widths) or 1) for v in widths], "row_heights": [v / (sum(heights) or 1) for v in heights],
             "fill": common, "header": header, "header_fill": header_fill, "border": border,
             "border_width": max(0.5, round(float(border_width), 1)), "cell_fills": own,
