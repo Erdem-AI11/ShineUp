@@ -193,6 +193,11 @@ h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 700; letter-spacing: -.015e
 .timeline ul { margin: 0; padding-left: 18px; color: var(--muted); }
 .timeline ul li { margin: 4px 0; }
 .more { margin: 8px 0 0; }
+.tl-empty { color: var(--muted); padding-bottom: 20px !important; }
+.timeline > li.tl-empty::before { display: none; }
+.tl-section { margin: 12px 0 4px; color: var(--ink); font-size: 13px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
+.tl-latest { font-size: 12px; color: var(--accent-2); }
+.timeline ul strong { color: var(--ink); font-weight: 600; }
 
 /* Download */
 .download { text-align: center; background: radial-gradient(50% 70% at 50% 100%, rgba(125, 15, 230, .22), transparent 70%); }
