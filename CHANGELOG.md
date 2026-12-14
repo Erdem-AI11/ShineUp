@@ -1,5 +1,12 @@
 # Version history
 
+## 0.2.1 Beta 1
+
+### Fixed
+- The arrow keys move the selected object in the slide editor again. Right, Left, Page Up, Page Down, B and H work only in Live Control, so they can no longer change the audience screen from the editor.
+- A poll exported to PowerPoint or PDF says phones vote in the Shine Up show.
+- Name, Font, Resize sidebar and one message showed in English in every language.
+
 ## 0.2.0 Beta 1
 
 ### Added

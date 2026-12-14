@@ -16,7 +16,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
 
 from app.core import msg
@@ -122,7 +122,7 @@ def paint_poll(painter, item, rect=None, live=False):
                          Qt.AlignmentFlag.AlignCenter, address)
     else:
         painter.setFont(_font(family, unit * .4, True))
-        text = msg("Connecting…") if state == "connecting" else msg("The QR code and the code appear during the show")
+        text = msg("Connecting…") if state == "connecting" else msg("The QR code and the code appear in the Shine Up show")
         painter.drawText(QRectF(below.x(), below.y() + unit * .55, below.width(), unit * 1.2),
                          Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, text)
 
@@ -187,7 +187,7 @@ def paint_poll(painter, item, rect=None, live=False):
         elif state == "closed":
             footer += "  ·  " + msg("Previous slide opens it again")
     else:
-        footer = msg("Live poll: phones vote during the show")
+        footer = msg("Live poll: phones vote in the Shine Up show")
     painter.drawText(QRectF(left.x(), left.bottom() - foot_h, left.width(), foot_h),
                      Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, footer)
     painter.restore()

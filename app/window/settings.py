@@ -6,7 +6,6 @@ from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
-    QColorDialog,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -370,6 +369,8 @@ class SettingsMixin:
     def apply_shortcut_preference(self):
         enabled=bool(self.settings.get("shortcuts_enabled",True))
         for shortcut in [*getattr(self,"shortcuts",[]),*getattr(self,"take_shortcuts",[])]: shortcut.setEnabled(enabled)
+        on_live = getattr(self,"pages",None) is not None and self.pages.currentWidget() is getattr(self,"live_page",None)
+        for shortcut in getattr(self,"live_key_shortcuts",[]): shortcut.setEnabled(enabled and on_live)
         if hasattr(self,"video_shortcuts"):
             self.update_video_shortcuts()
 

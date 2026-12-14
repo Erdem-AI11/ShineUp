@@ -1,7 +1,7 @@
 """Tables in the editor: the Table button on the insert bar and the table's settings panel."""
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton,
+from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton,
                                QSpinBox, QVBoxLayout, QWidget, QWidgetAction)
 
 from app.color_pick import get_color

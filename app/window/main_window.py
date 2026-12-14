@@ -210,11 +210,16 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
             ("Ctrl++", lambda: self.preview_panel.zoom_at(self.preview_panel.zoom*1.2)),
             ("Ctrl+-", lambda: self.preview_panel.zoom_at(self.preview_panel.zoom/1.2)),
         ]
+        # Keys that drive the audience screen work only in Live Control; elsewhere the arrows
+        # move the selected object and B, H type as usual.
+        self.live_key_shortcuts = []
         for sequence, callback in app_shortcuts:
             shortcut = QShortcut(QKeySequence(sequence), self)
             shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
             shortcut.activated.connect(callback)
             self.shortcuts.append(shortcut)
+            if sequence in ("Right", "Left", "PageDown", "PageUp", "B", "H"):
+                self.live_key_shortcuts.append(shortcut)
         for sequence, callback in canvas_shortcuts:
             shortcut = QShortcut(QKeySequence(sequence), self.slide_canvas)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -228,6 +233,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
             shortcut.activated.connect(self.live_transport.toggle)
             self.video_shortcuts.append(shortcut)
         self.live_renderer.motion.tracksChanged.connect(self.update_video_shortcuts)
+        self.pages.currentChanged.connect(lambda _index: self.apply_shortcut_preference())
         self.apply_shortcut_preference()
 
         self.projector = ProjectorWindow(self)
