@@ -700,6 +700,7 @@ class LiveMixin:
         hub = self.__dict__.pop("_live_polls", None)
         if hub is not None:
             hub.shutdown()
+        self.stop_phone_remote()
         if self.session_started is not None and self.active_project_path:
             self.record_presentation_session()
         self.close_live_playlist()
@@ -858,6 +859,14 @@ class LiveMixin:
         from app.audio_route import fill_audio_menu
         sound = menu.addMenu(msg("Sound output"))
         fill_audio_menu(sound)
+        # The phone remote lives here, out of the way: a second screen usually has a clicker or a
+        # keyboard at hand, and the single-screen show offers it in its own menu.
+        from app.phone_remote import phone_remote
+        remote = phone_remote(self)
+        if remote is not None and remote.status == "paired":
+            menu.addAction(msg("Turn off the phone remote"), self.stop_phone_remote)
+        else:
+            menu.addAction(msg("Control with your phone"), self.open_phone_remote)
         menu.addSeparator()
         if displays_mirrored():
             menu.addAction(msg("Extend screens"), lambda: extend_displays() or open_display_settings())
@@ -1473,6 +1482,47 @@ class LiveMixin:
             self.blank_screen(action == "white")
         elif action == "start":
             self.restore_output()
+
+    # Phone remote (see app.phone_remote): it works from any page while the show runs.
+    def open_phone_remote(self):
+        from app.phone_remote import open_phone_remote
+        open_phone_remote(self)
+
+    def stop_phone_remote(self):
+        from app.phone_remote import stop_phone_remote
+        stop_phone_remote(self)
+
+    def phone_slide_path(self):
+        index = getattr(self, "selected_index", -1)
+        return self.slides[index] if 0 <= index < len(self.slides) else None
+
+    def phone_state(self):
+        path = self.phone_slide_path()
+        notes = getattr(self, "live_page_meta", {}).get(path.name, {}).get("speaker_notes", "") if path else ""
+        mode = ("white" if getattr(self, "blank_white", False) else "black") if self.is_black else ""
+        try:
+            stamp = Path(path).stat().st_mtime_ns if path else 0
+        except OSError:
+            stamp = 0
+        started = self.session_started
+        return {"slide": self.selected_index + 1 if path else 0, "total": len(self.slides), "mode": mode,
+                "end": False, "notes": notes, "thumb_key": (str(path), stamp),
+                "elapsed": time.monotonic() - started if started is not None else None}
+
+    def phone_thumbnail(self):
+        from PySide6.QtGui import QImage
+        path = self.phone_slide_path()
+        return QImage(str(path)) if path else None
+
+    def phone_action(self, action):
+        if not self.slides:
+            return
+        if action == "next":
+            self.next_slide()
+        elif action == "previous":
+            self.previous_slide()
+        elif action in ("black", "white"):
+            self.blank_screen(action == "white")
 
     def toggle_blackout(self):
         if not self.slides:

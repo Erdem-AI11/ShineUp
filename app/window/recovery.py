@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app.core import msg
 from app.widgets.media import music_path
@@ -141,6 +141,7 @@ class RecoveryMixin:
             for p in draft["pages"])
 
     def recover_drafts(self):
+        self.prune_hidden_drafts()
         candidates = {}
         copies = {}
         for path in self.recovery_dir.glob("*.json"):
@@ -164,18 +165,80 @@ class RecoveryMixin:
                 candidates[signature] = (modified, path, draft, pages, index, page, title)
         if not candidates:
             return
+        # One card for each draft, newest first. "Don't show again" hides only that draft: its
+        # file is set aside (not deleted at once) and the others are still offered.
         choices = sorted(candidates.values(), key=lambda entry: entry[0], reverse=True)
-        selected = 0
-        if len(choices) == 1:
-            if QMessageBox.question(self, msg("Recover draft"), choices[0][-1] + " — " + str(msg("Recover draft")) + "?") != QMessageBox.Yes:
-                return
-        else:
-            labels = [f"{n}. {entry[-1]}  ·  {time.strftime('%d.%m.%Y %H:%M', time.localtime(entry[0]))}" for n, entry in enumerate(choices, 1)]
-            label, accepted = QInputDialog.getItem(self, msg("Recover draft"), msg("Recover draft"), labels, 0, False)
-            if not accepted:
-                return
-            selected = labels.index(label)
-        _, path, draft, pages, index, page, _ = choices[selected]
+        for number, entry in enumerate(choices, 1):
+            answer = self.ask_recover_draft(entry[-1], entry[0], number, len(choices))
+            if answer == "recover":
+                self.restore_draft(entry, candidates, copies)
+            elif answer == "hide":
+                self.hide_draft(entry[1], copies.get(next(s for s, e in candidates.items() if e[1] == entry[1]), []))
+
+    def hide_draft(self, path, copies=()):
+        """Never offer this draft again. The file is kept for a while, then removed with the
+        other set-aside drafts (see prune_hidden_drafts)."""
+        for copy in {path, *copies}:
+            try:
+                copy.replace(copy.with_suffix(".hidden"))
+            except OSError:
+                pass
+
+    def prune_hidden_drafts(self, days=30):
+        limit = time.time() - days * 86400
+        for path in self.recovery_dir.glob("*.hidden"):
+            try:
+                if path.stat().st_mtime < limit:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def ask_recover_draft(self, title, modified, number=1, count=1):
+        """Recover, Not now (asked again next time) or Don't show again (for this draft only)."""
+        from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton
+        from app.import_dialogs import _Card
+        dialog = _Card(self, 440)
+        layout = dialog.body_layout((26, 22, 26, 20))
+        heading = QLabel(str(msg("Unsaved presentation")) + (f"  ·  {number} / {count}" if count > 1 else ""))
+        heading.setObjectName("cardTitle")
+        layout.addWidget(heading)
+        layout.addSpacing(10)
+        name = QLabel(title or str(msg("Untitled presentation")))
+        name.setObjectName("cardFile")
+        name.setWordWrap(True)
+        layout.addWidget(name)
+        layout.addSpacing(2)
+        when = QLabel(str(msg("Last change: {0}", time.strftime("%d.%m.%Y %H:%M", time.localtime(modified)))))
+        when.setObjectName("cardMuted")
+        layout.addWidget(when)
+        layout.addSpacing(10)
+        note = QLabel(str(msg("Shine Up closed before this presentation was saved. Its last draft can be opened again.")))
+        note.setObjectName("cardMuted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addSpacing(20)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        answer = {"value": "later"}
+        def button(text, kind, value):
+            b = QPushButton(str(msg(text)))
+            b.setObjectName(kind)
+            b.clicked.connect(lambda: (answer.update(value=value), dialog.accept()))
+            return b
+        hide = button("Don't show again", "cardSecondary", "hide")
+        hide.setToolTip(str(msg("Only this presentation is no longer offered")))
+        row.addWidget(hide)
+        row.addStretch()
+        row.addWidget(button("Not now", "cardSecondary", "later"))
+        recover = button("Recover", "cardPrimary", "recover")
+        recover.setDefault(True)
+        row.addWidget(recover)
+        layout.addLayout(row)
+        dialog.exec()
+        return answer["value"]
+
+    def restore_draft(self, entry, candidates, copies):
+        _, path, draft, pages, index, page, _ = entry
         folder = draft.get("folder")
         self.create_scratch_tab({"design_pages":pages,"design_index":index,"canvas_items":page["items"],
             "canvas_background":page["background"],"canvas_background_image":page.get("background_image",""),

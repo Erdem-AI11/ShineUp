@@ -178,7 +178,8 @@ EN = [
          ("list", [
              "<b>Ctrl+S</b> saves. The first time, you name the presentation.",
              "While you work, Shine Up keeps a draft in the background. If Shine Up or Windows closes unexpectedly, you are "
-             "offered the draft (<b>Recover draft</b>) the next time Shine Up starts.",
+             "offered the draft (<b>Recover</b>) the next time Shine Up starts. <b>Don't show again</b> stops offering "
+             "that one draft; other drafts are still offered.",
              "Deleting a presentation in <b>All slides</b> moves it to the <b>recycle bin</b>, where you can restore it.",
          ]),
          ("warn", "Emptying the recycle bin deletes its presentations permanently."),
@@ -445,7 +446,8 @@ TR = [
          ("list", [
              "<b>Ctrl+S</b> kaydeder. İlk kayıtta sunuma bir ad verirsin.",
              "Sen çalışırken Shine Up arka planda bir taslak tutar. Shine Up ya da Windows beklenmedik şekilde kapanırsa, "
-             "Shine Up bir sonraki açılışta taslağı geri yüklemeyi önerir (<b>Taslağı kurtar</b>).",
+             "Shine Up bir sonraki açılışta taslağı geri yüklemeyi önerir (<b>Kurtar</b>). <b>Bir daha gösterme</b> "
+             "yalnızca o taslağı bir daha sormaz; diğer taslaklar yine sorulur.",
              "<b>Tüm slaytlar</b>'da silinen sunum <b>geri dönüşüm kutusuna</b> taşınır; oradan geri yükleyebilirsin.",
          ]),
          ("warn", "Geri dönüşüm kutusunu boşaltmak içindeki sunumları kalıcı olarak siler."),

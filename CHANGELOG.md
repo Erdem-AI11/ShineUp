@@ -1,5 +1,19 @@
 # Version history
 
+## 0.2.2 Beta 1
+
+### New
+- Phone remote: scan a QR code and run the show from your phone, with Next and Previous, black and white screen, the slide number, a small picture of the slide, the speaker notes and the time. The first phone that opens the code is the remote. Single screen: Control with your phone in the right-click menu. Live Control: in the audience screen menu.
+- Without internet, Shine Up asks whether to use your phone's hotspot, shows how, and shows the code as soon as the computer joins the phone's network; the remote then works with no internet at all. "We're on the same Wi-Fi" shows the code at once.
+- Unsaved presentation card: Recover, Not now or Don't show again, for that one presentation. Several unsaved presentations each get their own card.
+
+### Changed
+- The single-screen right-click menu is smaller and shorter: Start from the beginning is under Go to slide, and the slide's music, the playlist and the sound output are under Sound.
+
+### Fixed
+- The pen in the slide editor is smooth on big screens and smart boards: a move used to repaint the whole slide and its shadow; now only the area round the tip is repainted.
+- A new-version notification shows when the version came out, not when Shine Up noticed it.
+
 ## 0.2.1 Beta 1
 
 ### Fixed

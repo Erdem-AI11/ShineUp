@@ -7,6 +7,15 @@ from app.core import msg
 from app.widgets.notifications import NotificationLayer, store
 
 
+def release_time(asset):
+    """The moment GitHub published the release, as a timestamp (None when it is not known)."""
+    from datetime import datetime
+    text = str((asset or {}).get("published_at") or "")
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() if text else None
+    except ValueError:
+        return None
+
 class NotificationsMixin:
     def build_notifications(self):
         self.notifications = NotificationLayer(self, self.run_notification)
@@ -26,9 +35,9 @@ class NotificationsMixin:
                     "url", {"url": f"https://github.com/{REPOSITORY}/releases/tag/v{VERSION}"},
                     key=f"installed:{VERSION}")
 
-    def notify(self, kind, title, body="", action="", data=None, key=""):
+    def notify(self, kind, title, body="", action="", data=None, key="", when=None):
         """Post a notification: the bell counts it and a notice slides in on the window in use."""
-        return store().post(kind, title, body, action, data, key)
+        return store().post(kind, title, body, action, data, key, when)
 
     def notification_top(self):
         """The notification window starts where the pages' area does (below the tab strip, if any)."""
@@ -112,7 +121,8 @@ class NotificationsMixin:
         self.updater.pending = (tag, notes, asset)
         version = str(tag).lstrip("v")
         item = self.notify("update", msg("A new version is ready: {0}", version),
-                           msg("Click to see what's new and update."), "update", {"tag": tag}, key=f"update:{tag}")
+                           msg("Click to see what's new and update."), "update", {"tag": tag}, key=f"update:{tag}",
+                           when=release_time(asset))
         if item is None:
             # Already announced on an earlier run and still not installed: show the notice again.
             known = next((i for i in store().items if i.get("key") == f"update:{tag}"), None)
