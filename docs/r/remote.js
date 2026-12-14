@@ -36,6 +36,8 @@
   $("previous").setAttribute("aria-label", TEXT.previous);
   $("next").setAttribute("aria-label", TEXT.nextLabel);
 
+  // Served by Shine Up itself on the local network (no internet): the socket is on this same address.
+  const local = !!document.querySelector('meta[name="shineup-local"]');
   const token = (location.hash || "").slice(1).toLowerCase();
   const topic = "realtime:shineup-remote-" + token;
 
@@ -80,6 +82,7 @@
   }
   function send(payload) {
     if (!joined) return;
+    if (local) { write({ id: me, key: token, ...payload }); return; }
     ref += 1;
     write({ topic, event: "broadcast", ref: String(ref), join_ref: joinRef,
       payload: { type: "broadcast", event: "m", payload: { id: me, ...payload } } });
@@ -98,9 +101,10 @@
     clearTimeout(retry);
     if (socket) { try { socket.close(); } catch (_) { /* already closed */ } }
     joined = false;
-    const current = socket = new WebSocket(SOCKET);
+    const current = socket = new WebSocket(local ? "ws://" + location.host + "/ws" : SOCKET);
     current.onopen = () => {
       if (current !== socket) return;
+      if (local) { joined = true; helloTries = 0; sayHello(); return; }
       ref += 1;
       joinRef = String(ref);
       write({ topic, event: "phx_join", ref: joinRef, join_ref: joinRef,
@@ -110,6 +114,7 @@
       if (current !== socket) return;
       let data;
       try { data = JSON.parse(event.data); } catch (_) { return; }
+      if (local) { handle(data || {}); return; }
       if (data.event === "phx_reply" && data.ref === joinRef) {
         if (data.payload && data.payload.status === "ok") {
           joined = true;

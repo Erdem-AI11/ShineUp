@@ -73,6 +73,7 @@
       <p>The server gives the poll a 6-digit code. Nothing is sent for a presentation without polls, or before a poll is shown.</p>
       <h3>Phone remote</h3>
       <p>Only when you choose <b>Control with your phone</b>, Shine Up shows a QR code holding a random key. The phone that opens it first becomes the remote; another phone that opens it is refused. While it is connected, Shine Up sends that phone the slide number, a small picture of the current slide and its speaker notes, and the phone sends back next, previous, black screen and white screen. These messages pass through a live channel at Supabase named after the key and are not stored. The key is part of the address after <code>#</code>, which the browser sends to no server, and it stops working when the presentation ends or you turn the remote off.</p>
+      <p>Without internet, Shine Up offers to use your phone's hotspot or the Wi-Fi you share, and serves the remote page itself from your computer. The phone then talks straight to your computer on that local network, and nothing goes to Supabase or anywhere else. Only phones that hold the key from the QR code receive anything, and Shine Up stops serving the page when the presentation ends.</p>
 
       <h2>This website</h2>
       <ul>
