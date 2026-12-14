@@ -503,6 +503,14 @@ class DesignPreview(QDialog):
         if self.pages:
             self.render_frame()
 
+    def event(self, event):
+        # Moved to a screen with other scaling (a 4K board after the laptop): the same size in
+        # points is more real pixels there, so the slide is drawn again for them.
+        if event.type() == QEvent.Type.DevicePixelRatioChange and self.pages:
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, self.render_frame)
+        return super().event(event)
+
     def paintEvent(self,event):
         painter = QPainter(self)
         painter.fillRect(self.rect(),Qt.GlobalColor.black)

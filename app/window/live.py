@@ -1306,6 +1306,7 @@ class LiveMixin:
         if self.pages.currentWidget() is not self.live_page or self.live_motion_key==path:
             return
         self.live_motion_key = path
+        self.live_designed = False       # set once this slide is drawn live (see draw_live_motion)
         renderer = self.live_renderer
         renderer.shape_animation.stop()
         renderer.motion.sync([])
@@ -1331,6 +1332,7 @@ class LiveMixin:
             renderer.items = []
             return
         renderer.background_image = page.get("background_image","")
+        self.live_designed = True
         if any(i.get("type") == "poll" for i in renderer.items):
             renderer.live_polls = True
             self.live_polls.enter(renderer.items)
@@ -1342,7 +1344,10 @@ class LiveMixin:
 
     def draw_live_motion(self):
         renderer = self.live_renderer
-        if not renderer.items or self.is_black or self.held or self.pages.currentWidget() is not self.live_page:
+        # Every designed slide, also one with only a colour or picture behind it: the picture saved
+        # with the slide is full HD and looked soft on a 4K screen.
+        if (not getattr(self, "live_designed", False) or self.is_black or self.held
+                or self.pages.currentWidget() is not self.live_page):
             return
         # As many pixels as the sharpest view needs: the projector's real resolution (4K on a
         # smart board). Moving pictures are capped lower so every frame still keeps up.
