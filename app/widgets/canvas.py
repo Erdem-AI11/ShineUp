@@ -1923,12 +1923,26 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             path.addPath(ink_path(self.stroke_points[max(0, done):]))
             if self.draw_tool == "highlighter":
                 painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+            # Only the area round the tip is repainted while drawing (see ink_tip_rect), so stroking
+            # the whole line stays cheap however long it gets, and looks exactly as it will when saved.
             painter.strokePath(path,QPen(settings["color"],settings["thickness"],Qt.PenStyle.SolidLine,
                                         Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
         else:
             paint_stroke(painter, {"type": "stroke", "tool": self.draw_tool, "smooth": True,
                                    "x": 0, "y": 0, "w": 1, "h": 1, "points": self.stroke_points, **settings})
         painter.restore()
+
+    def ink_tip_rect(self, since, back=2):
+        """The widget area a pen move changes: from the last finished span to the pointer."""
+        points = self.stroke_points[max(0, since - back):]
+        if not points:
+            return QRect()
+        settings = self.pen_settings[self.draw_tool]
+        sx, sy = self.width() / self.slide_w, self.height() / self.slide_h
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        pad = settings["thickness"] * max(sx, sy) / 2 + 3
+        return QRectF(min(xs) * sx - pad, min(ys) * sy - pad, (max(xs) - min(xs)) * sx + 2 * pad,
+                      (max(ys) - min(ys)) * sy + 2 * pad).toAlignedRect()
 
     def ink_spacing(self):
         """About a screen pixel and a bit in slide units: closer pointer samples are only jitter."""
@@ -1944,6 +1958,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.ink_done = 0
         self.stroke_points = [(x, y)]
         self.ink_preview = QPainterPath(QPointF(x, y))
+        self.ink_tip = QRect()       # where the tip was drawn last time
 
     def add_ink(self, x, y):
         """A new pointer sample: evens it out (two passes of a 1-2-1 average, as steady_ink does) and
@@ -2699,8 +2714,17 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             self.update_text_mark(x,y)
             return
         if self.stroke_points:
+            since = self.ink_done
             self.add_ink(x,y)
-            self.update()
+            if self.ink_backdrop is not None and self.draw_tool in ("pen", "brush", "highlighter", "pencil",
+                                                                    "marker", "calligraphy"):
+                # Only around the tip: the rest of the slide and the finished line stay as they are.
+                # (The signature pen is left out: its width comes from the speed along the whole line.)
+                tip = self.ink_tip_rect(since, 2 if self.draw_tool in ("pen", "brush", "highlighter") else 5)
+                self.update(tip.united(self.ink_tip))
+                self.ink_tip = tip
+            else:
+                self.update()
             return
         if self.erasing:
             self.continue_erase(x,y)

@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -704,10 +704,16 @@ class CanvasSurface(QFrame):
     def paintEvent(self, event):
         if not hasattr(self, "canvas"):
             return
+        slide = self.canvas.geometry()
+        if slide.contains(event.rect()):
+            # Only the slide changed (a pen line, a moved object): the shadow round it is unchanged,
+            # and repainting its 17 layers under a big slide made every pen move slow.
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        rect = QRectF(self.canvas.geometry()).translated(0, 4)
+        painter.setClipRegion(QRegion(self.rect()).subtracted(QRegion(slide)))   # the slide hides the rest
+        rect = QRectF(slide).translated(0, 4)
         for spread in range(17, 0, -1):
             light = getattr(self.window(), "_theme_is_light", False)
             alpha = (1 if spread > 7 else 3) if light else (3 if spread > 7 else 9)

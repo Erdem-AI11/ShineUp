@@ -142,12 +142,13 @@ class NotificationStore(QObject):
         except OSError:
             pass
 
-    def post(self, kind, title, body="", action="", data=None, key=""):
-        """Add a notification (once per key) and announce it. Returns it, or None if it was already there."""
+    def post(self, kind, title, body="", action="", data=None, key="", when=None):
+        """Add a notification (once per key) and announce it. Returns it, or None if it was already there.
+        `when` is the time it is about (a release's publication), when that is not now."""
         if key and any(item.get("key") == key for item in self.items):
             return None
         item = {"id": uuid.uuid4().hex[:12], "key": key, "kind": kind, "title": str(title), "body": str(body),
-                "time": time.time(), "read": False, "shown": True, "action": action, "data": data or {}}
+                "time": min(time.time(), float(when)) if when else time.time(), "read": False, "shown": True, "action": action, "data": data or {}}
         self.items.insert(0, item)
         del self.items[KEEP:]
         self.save()

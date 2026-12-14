@@ -50,6 +50,8 @@ def select_release(releases):
                     and url.startswith(f"https://github.com/{REPOSITORY}/releases/download/")
                     and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)
                     and 0 < asset.get("size", 0) <= 1024**3):
+                # When the release came out, for the notification's "3 h ago".
+                asset = {**asset, "published_at": release.get("published_at") or asset.get("updated_at") or ""}
                 candidates.append((version, release["tag_name"], asset, release.get("body") or ""))
                 break
     if newer and not candidates:
