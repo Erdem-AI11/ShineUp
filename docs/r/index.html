@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss://fiykzrspqpibppsijkvk.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0c0a12">
+  <title>Shine Up · Kumanda</title>
+  <link rel="icon" type="image/png" href="../favicon.png">
+  <link rel="stylesheet" href="remote.css?v=1">
+  <script src="remote.js?v=1" defer></script>
+</head>
+<body>
+  <main class="remote">
+    <header class="bar">
+      <span class="brand"><img src="../favicon.png" alt="" width="22" height="22"><span id="count">–</span></span>
+      <span id="clock" class="clock">0:00</span>
+    </header>
+
+    <section id="control" hidden>
+      <div class="slide"><img id="thumb" alt=""><span id="shade" class="shade" hidden></span></div>
+      <div id="notes" class="notes" hidden></div>
+      <div class="screens">
+        <button id="black" class="mode" data-text="black">Siyah ekran</button>
+        <button id="white" class="mode" data-text="white">Beyaz ekran</button>
+      </div>
+      <div class="turn">
+        <button id="previous" class="back" data-label="previous" aria-label="Önceki slayt">‹</button>
+        <button id="next" class="next" data-label="next" aria-label="Sonraki slayt"><span data-text="next">Sonraki</span> ›</button>
+      </div>
+    </section>
+
+    <section id="message" class="message">
+      <h1 id="messageTitle" data-text="connecting">Bağlanıyor…</h1>
+      <p id="messageText" class="muted"></p>
+    </section>
+
+    <footer class="foot muted"><span data-text="privacy">Yalnızca bu sunumu yönetir; hiçbir şey saklanmaz.</span> <a href="../privacy.html" data-text="privacyLink">Gizlilik</a></footer>
+  </main>
+</body>
+</html>

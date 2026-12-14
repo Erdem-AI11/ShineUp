@@ -31,6 +31,7 @@ class SoloShow(DesignPreview):
         self._press = None
         self._held = False
         self._menu_closed = 0.0
+        self.shown_at = time.monotonic()
         super().__init__(editor, pages, max(0, min(start, len(pages) - 1)))
         self.setObjectName("soloShow")
         self.setMouseTracking(True)
@@ -65,6 +66,7 @@ class SoloShow(DesignPreview):
             self.hint_level = 0.0    # a kiosk shows the slides only, without tap guides
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.finished.connect(lambda _: self.stop_music())
+        self.finished.connect(lambda _: self.stop_phone_remote())
 
     # ----- guides ------------------------------------------------------------------------
     def _set_hint(self, value):
@@ -427,56 +429,100 @@ class SoloShow(DesignPreview):
         menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         menu.setStyleSheet("""
-            QMenu#soloMenu {background:#1d1e23;color:#eceef2;border:1px solid #3a3c44;border-radius:14px;padding:8px;}
-            QMenu#soloMenu::item {padding:13px 40px 13px 22px;border-radius:9px;font:600 16px "Segoe UI";}
+            QMenu#soloMenu {background:#1d1e23;color:#eceef2;border:1px solid #3a3c44;border-radius:12px;padding:6px;}
+            QMenu#soloMenu::item {padding:8px 30px 8px 14px;border-radius:7px;font:500 14px "Segoe UI";}
             QMenu#soloMenu::item:selected {background:#644c88;color:#ffffff;}
             QMenu#soloMenu::item:disabled {color:#6b7079;}
-            QMenu#soloMenu::separator {height:1px;background:#33353d;margin:6px 12px;}
+            QMenu#soloMenu::separator {height:1px;background:#33353d;margin:5px 10px;}
+            QMenu#soloMenu::right-arrow {width:8px;height:8px;margin-right:10px;}
         """)
+
+        def submenu(title):
+            sub = menu.addMenu(str(msg(title)))
+            sub.setObjectName("soloMenu")
+            sub.setWindowFlags(sub.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+            sub.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            sub.setStyleSheet(menu.styleSheet())
+            return sub
+
+        def mark(action, on):
+            action.setCheckable(True)
+            action.setChecked(on)
+            return action
+
+        # Moving: the everyday two, then the rest under one entry.
         end = self.at_end
         menu.addAction(str(msg("Next slide")), lambda: self.go(1)).setEnabled(not end)
         menu.addAction(str(msg("Previous slide")), lambda: self.go(-1)).setEnabled(self.index > 0 or end)
-        jump = menu.addMenu(str(msg("Go to slide")))
-        jump.setObjectName("soloMenu")
-        jump.setStyleSheet(menu.styleSheet())
+        jump = submenu("Go to slide")
+        jump.addAction(str(msg("Start from the beginning")), lambda: self.go_to(0))
+        jump.addSeparator()
         for number in range(len(self.pages)):
-            action = jump.addAction(f"{number + 1}   {msg('Slide')} {number + 1}", lambda n=number: self.go_to(n))
-            action.setCheckable(True)
-            action.setChecked(number == self.index and not end)
-        menu.addAction(str(msg("Start from the beginning")), lambda: self.go_to(0))
+            mark(jump.addAction(f"{msg('Slide')} {number + 1}", lambda n=number: self.go_to(n)),
+                 number == self.index and not end)
         menu.addSeparator()
-        black = menu.addAction(str(msg("Black screen")), lambda: self.set_screen_mode("black"))
-        black.setCheckable(True)
-        black.setChecked(self.screen_mode == "black")
-        white = menu.addAction(str(msg("White screen")), lambda: self.set_screen_mode("white"))
-        white.setCheckable(True)
-        white.setChecked(self.screen_mode == "white")
-        if self.current_slide_track() is not None:
-            menu.addSeparator()
-            menu.addAction(str(msg("Pause slide music" if self.slide_music_playing() else "Play slide music")),
-                           self.toggle_slide_music)
-        if self.playlist_tracks:
-            if self.current_slide_track() is None:
-                menu.addSeparator()
-            if self.playlist_window is not None and self.playlist_window.isVisible():
-                menu.addAction(str(msg("Close playlist")), self.close_playlist)
-            else:
-                menu.addAction(str(msg("Open playlist")), self.open_playlist)
-        menu.addSeparator()
-        from app.audio_route import fill_audio_menu
-        sound = menu.addMenu(str(msg("Sound output")))
-        sound.setObjectName("soloMenu")
-        sound.setStyleSheet(menu.styleSheet())
-        fill_audio_menu(sound)
+        mark(menu.addAction(str(msg("Black screen")) + "\tB", lambda: self.set_screen_mode("black")),
+             self.screen_mode == "black")
+        mark(menu.addAction(str(msg("White screen")) + "\tW", lambda: self.set_screen_mode("white")),
+             self.screen_mode == "white")
         menu.addSeparator()
         tools = getattr(self, "tools", None)
         if tools is not None and tools.is_open():
             menu.addAction(str(msg("Close toolbox")), self.close_toolbox)
         else:
             menu.addAction(str(msg("Open toolbox")), self.open_toolbox)
+        from app.phone_remote import phone_remote
+        remote = phone_remote(self)
+        if remote is not None and remote.status == "paired":
+            menu.addAction(str(msg("Turn off the phone remote")), self.stop_phone_remote)
+        else:
+            menu.addAction(str(msg("Control with your phone")), self.open_phone_remote)
+        # Sound: the slide's music, the playlist and where the sound goes, in one place.
+        sound = submenu("Sound")
+        if self.current_slide_track() is not None:
+            sound.addAction(str(msg("Pause slide music" if self.slide_music_playing() else "Play slide music")),
+                            self.toggle_slide_music)
+        if self.playlist_tracks:
+            if self.playlist_window is not None and self.playlist_window.isVisible():
+                sound.addAction(str(msg("Close playlist")), self.close_playlist)
+            else:
+                sound.addAction(str(msg("Open playlist")), self.open_playlist)
+        if not sound.isEmpty():
+            sound.addSeparator()
+        from app.audio_route import fill_audio_menu
+        output = sound.addMenu(str(msg("Sound output")))
+        output.setObjectName("soloMenu")
+        output.setWindowFlags(output.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+        output.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        output.setStyleSheet(menu.styleSheet())
+        fill_audio_menu(output)
         menu.addSeparator()
         menu.addAction(str(msg("Exit presentation")), self.reject)
         return menu
+
+    # ----- phone remote ----------------------------------------------------------------------------
+    def open_phone_remote(self):
+        from app.phone_remote import open_phone_remote
+        self.hold_timer.stop()
+        open_phone_remote(self)
+
+    def stop_phone_remote(self):
+        from app.phone_remote import stop_phone_remote
+        stop_phone_remote(self)
+
+    def phone_state(self):
+        page = self.pages[self.index] if self.pages else {}
+        return {"slide": self.index + 1, "total": len(self.pages), "mode": self.screen_mode, "end": self.at_end,
+                "notes": page.get("speaker_notes", ""), "elapsed": time.monotonic() - self.shown_at,
+                "thumb_key": (self.index, self.at_end)}
+
+    def phone_thumbnail(self):
+        if self.at_end or not self.pages:
+            return None
+        return self.editor.render_design_page(self.pages[self.index], 480, 480)
+
+    def phone_action(self, action):
+        self.remote_action(action)
 
     # ----- presenter toolbox -------------------------------------------------------------------
     def slide_rect(self):
