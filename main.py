@@ -36,15 +36,22 @@ if __name__ == "__main__":
         sys.exit(0)
     instance = InstanceServer()
 
-    from app.core import brand_logo
+    from app.core import brand_logo, saved_language, set_ui_language
     from app.widgets.common import StartupSplash
     from app.window.main_window import StageOne
 
     app.setWindowIcon(QIcon(brand_logo()))
+    # The start-up card speaks the chosen language from its first moment (it used to start in English).
+    set_ui_language(saved_language())
     screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
     splash = StartupSplash(screen)
     splash.show()
     app.processEvents()
+    if not (pictures or jump_task or jump_project):
+        # A newer version comes in now, before the window and any work are open.
+        from app.startup_update import update_first
+        if update_first(splash):
+            sys.exit(0)
     window = StageOne(splash.advance)
     window.setScreen(screen)
     splash.advance(4)

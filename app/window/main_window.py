@@ -237,6 +237,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         self.apply_shortcut_preference()
 
         self.projector = ProjectorWindow(self)
+        self.projector.redraw = self.draw_live_motion
         if hasattr(self, "live_link_clicks"):
             self.live_link_clicks.watch(self.projector.label)
         from app.remote import remote_filter
@@ -265,8 +266,15 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         if not secondary:
             QTimer.singleShot(0, self.open_startup_page)
             if getattr(sys, "frozen", False):
-                # A new version found as Shine Up opens is downloaded and installed at once.
-                QTimer.singleShot(1500, lambda: self.updater.check(manual=False, at_start=True))
+                from app import startup_update
+                before = startup_update.outcome
+                if before is None:
+                    # Not looked for on the start-up card (offline then, or opened with a file):
+                    # a new version found now is downloaded and installed at once.
+                    QTimer.singleShot(1500, lambda: self.updater.check(manual=False, at_start=True))
+                elif before != "current":
+                    # Found on the card but not installed (skipped, or No in Windows' prompt).
+                    QTimer.singleShot(1500, lambda: self.notify_update(*before))
                 # Looked for again now and then, so a long-open Shine Up hears about new versions too.
                 self.update_poll = QTimer(self)
                 self.update_poll.setInterval(6 * 60 * 60 * 1000)

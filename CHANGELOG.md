@@ -1,5 +1,15 @@
 # Version history
 
+## 0.2.3 Beta 1
+
+### Changed
+- New versions install before Shine Up opens: the start-up card downloads the new version, its setup runs and Shine Up opens again on it. "Skip this time" opens Shine Up at once with the usual notice; so do no internet (after 4 seconds at most), a failed download and No in Windows' permission prompt. A setup already downloaded is not downloaded again.
+- The start-up card speaks the chosen language from its first moment.
+
+### Fixed
+- 4K audience screens: the slide is drawn again for the screen's real pixels when its size or scaling changes. When Windows set a full-screen show's 4K size a moment after it opened, the first slide stayed soft until the next one.
+- A slide with only a colour or picture behind it is drawn at the screen's resolution instead of from its saved full-HD picture.
+
 ## 0.2.2 Beta 1
 
 ### New

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "0.2.2-beta.1"
+VERSION = "0.2.3-beta.1"
 
 
 def version_key(value):
@@ -290,6 +290,35 @@ class UpdateDialog(QDialog):
             self.resize(480, 200)
 
 
+def update_cache():
+    return Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "ShineUp" / "updates"
+
+
+def cached_installer(asset):
+    """The installer for `asset`, when an earlier start already downloaded and checked it (the
+    Windows prompt was answered No, say): it need not come down again."""
+    digest = asset["digest"][7:].lower()
+    path = update_cache() / ("ShineUp-Setup-" + digest[:16] + ".exe")
+    try:
+        if path.stat().st_size != asset["size"]:
+            return None
+        checksum = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                checksum.update(chunk)
+        return path if checksum.hexdigest() == digest else None
+    except OSError:
+        return None
+
+
+def run_installer(path):
+    """Starts the downloaded setup over this copy; it closes Shine Up and opens it again when it is
+    done. Raises OSError as Windows reports it (winerror 1223: No in the permission prompt)."""
+    arguments = subprocess.list2cmdline([
+        "/DIR=" + str(Path(sys.executable).parent), "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
+    os.startfile(str(path), operation="runas", arguments=arguments)
+
+
 class UpdateJob(QThread):
     result = Signal(object)
     failed = Signal(str)
@@ -327,7 +356,7 @@ class UpdateJob(QThread):
                         raise ValueError("Release response too large")
                     self.result.emit(select_release(json.loads(data)))
                     return None
-                cache = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "ShineUp" / "updates"
+                cache = update_cache()
                 cache.mkdir(parents=True, exist_ok=True)
                 checksum = hashlib.sha256()
                 received = 0
@@ -565,10 +594,8 @@ class UpdateController:
             if checksum.hexdigest() != self.expected_digest:
                 raise ValueError("Installer verification failed")
             self.prepare_install()
-            arguments = subprocess.list2cmdline([
-                "/DIR=" + str(Path(sys.executable).parent), "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
             try:
-                os.startfile(str(self.installer), operation="runas", arguments=arguments)
+                run_installer(self.installer)
             except OSError as error:
                 code = getattr(error, "winerror", None)
                 if code == 1223:

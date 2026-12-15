@@ -53,6 +53,9 @@ class StartupSplash(QWidget):
         self.mark = brand_wordmark().copy(8, 26, 296, 242)
         self.marks = {}
         self.step = 0
+        self.status = ""          # set while a new version comes in before the window opens
+        self.percent = None       # that download's progress, 0-100
+        self.skip_button = None
         area = screen.availableGeometry()
         self.zoom = min(1, area.width() * .8 / self.W, area.height() * .8 / self.H)
         self.setFixedSize(round(self.W * self.zoom), round(self.H * self.zoom))
@@ -65,6 +68,31 @@ class StartupSplash(QWidget):
 
     def advance(self, step):
         self.step = step
+        self.repaint()
+
+    def show_update(self, status, percent=None, skip=None):
+        """A new version is downloaded and installed before Shine Up opens: what is happening, its
+        progress on the line along the card's foot and, with `skip`, a "Skip this time" button."""
+        self.status, self.percent = status, percent
+        if skip is not None and self.skip_button is None:
+            # The card takes clicks only now; until then it lets them through to the desktop.
+            self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, False)
+            self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, False)
+            button = QPushButton(str(msg("Skip this time")), self)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet("QPushButton { background: transparent; border: 1px solid #3a3d42; color: #c8ccd2;"
+                                 " padding: 4px 12px; font: 12px 'Segoe UI'; }"
+                                 " QPushButton:hover { background: #2a2c30; color: #ffffff; }")
+            button.adjustSize()
+            card = self.CARD
+            button.move(round((card.right() - 24) * self.zoom) - button.width(),
+                        round((card.bottom() - 58) * self.zoom) - button.height() // 2)
+            button.clicked.connect(skip)
+            self.skip_button = button
+            self.show()
+            button.show()
+        elif skip is None and self.skip_button is not None:
+            self.skip_button.hide()
         self.repaint()
 
     # ----- the slide that stands out ----------------------------------------------------------
@@ -175,8 +203,8 @@ class StartupSplash(QWidget):
                    str(msg("Version {0}", release_label(RELEASE))))
         # What is happening, and a thin line along the card's foot that fills as start-up goes on.
         p.setPen(self.INK)
-        p.drawText(QRectF(card.left() + 32, card.bottom() - 50, 300, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   str(msg("Preparing your workspace")))
+        p.drawText(QRectF(card.left() + 32, card.bottom() - 50, 340, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   self.status or str(msg("Preparing your workspace")))
         p.setPen(self.MUTED)
         tiny = QFont("Segoe UI")
         tiny.setPixelSize(10)
@@ -185,7 +213,8 @@ class StartupSplash(QWidget):
                    "© 2026 Erdem Corporation")
         track = QRectF(card.left() + 1, card.bottom() - 3, card.width() - 2, 2)
         p.fillRect(track, QColor("#2a2c30"))
-        p.fillRect(QRectF(track.left(), track.top(), track.width() * max(0, min(4, self.step)) / 4, 2), self.ACCENT)
+        done = self.percent / 100 if self.percent is not None else max(0, min(4, self.step)) / 4
+        p.fillRect(QRectF(track.left(), track.top(), track.width() * max(0, min(1, done)), 2), self.ACCENT)
         p.end()
 
 class SphereLogo(QLabel):
@@ -361,6 +390,14 @@ class ProjectorWindow(QWidget):
         self.pixmap = QPixmap()
         self.is_black = False
         self.loading = False
+        # Draws the slide again for this window's real size. Windows sets a full-screen window's
+        # size and scaling a moment after it opens on a 4K screen: until the slide was drawn again
+        # it stayed at the earlier, smaller size, stretched and soft.
+        self.redraw = None
+        self.redraw_timer = QTimer(self)
+        self.redraw_timer.setSingleShot(True)
+        self.redraw_timer.setInterval(120)
+        self.redraw_timer.timeout.connect(lambda: self.redraw and self.isVisible() and self.redraw())
 
         self.label = QLabel()
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -387,6 +424,8 @@ class ProjectorWindow(QWidget):
         self.is_black = enabled
         self.blank_white = bool(enabled and white)
         self.refresh()
+        if not enabled:
+            self.redraw_timer.start()    # the screen may have changed while it was dark
 
     def refresh(self):
         if self.loading:
@@ -407,12 +446,14 @@ class ProjectorWindow(QWidget):
         # The projector usually sits on another screen, often with other scaling than the laptop.
         if event.type() == QEvent.Type.DevicePixelRatioChange:
             QTimer.singleShot(0, self.refresh)
+            self.redraw_timer.start()
         return super().event(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.loading_scene.setGeometry(self.rect())
         self.refresh()
+        self.redraw_timer.start()
 
 
 

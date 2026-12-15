@@ -45,6 +45,16 @@ _language_column = 0
 _qt_translator = None
 
 
+def saved_language():
+    """The language chosen in Settings, read before the window loads them (for the start-up card)."""
+    import json
+    try:
+        stored = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        return str(stored.get("language", "tr")) if isinstance(stored, dict) else "tr"
+    except (OSError, ValueError, TypeError):
+        return "tr"
+
+
 def set_ui_language(code):
     global _language_column, _qt_translator
     code = code if code in LANGUAGE_NAMES else "tr"
