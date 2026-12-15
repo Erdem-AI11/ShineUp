@@ -6,11 +6,11 @@
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#0c0a12">
+  <meta name="theme-color" content="#191a1d">
   <title>Shine Up · Kumanda</title>
   <link rel="icon" type="image/png" href="../favicon.png">
-  <link rel="stylesheet" href="remote.css?v=2">
-  <script src="remote.js?v=2" defer></script>
+  <link rel="stylesheet" href="remote.css?v=3">
+  <script src="remote.js?v=3" defer></script>
 </head>
 <body>
   <main class="remote">
@@ -20,15 +20,69 @@
     </header>
 
     <section id="control" hidden>
-      <div class="slide"><img id="thumb" alt=""><span id="shade" class="shade" hidden></span></div>
-      <div id="notes" class="notes" hidden></div>
-      <div class="screens">
-        <button id="black" class="mode" data-text="black">Siyah ekran</button>
-        <button id="white" class="mode" data-text="white">Beyaz ekran</button>
+      <nav id="tabs" class="tabs" role="tablist" hidden>
+        <button id="tabSlide" role="tab" aria-selected="true" aria-controls="slideView" data-text="slideTab">Slayt</button>
+        <button id="tabMusic" role="tab" aria-selected="false" aria-controls="musicView" data-text="musicTab">Müzik</button>
+      </nav>
+
+      <div id="slideView" class="view" role="tabpanel" aria-labelledby="tabSlide">
+        <div class="slide"><img id="thumb" alt=""><span id="shade" class="shade" hidden></span></div>
+        <div id="notes" class="notes" hidden></div>
+        <div id="noNotes" class="gap"></div>
+        <div id="mini" class="mini" hidden>
+          <button id="miniPlay" class="icon" data-label="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l11-6.5z"/><path class="i-pause" d="M6.5 5.5h4v13h-4zM13.5 5.5h4v13h-4z"/></svg></button>
+          <button id="miniName" class="mini-name"></button>
+        </div>
+        <div class="screens">
+          <button id="black" class="mode" data-text="black">Siyah ekran</button>
+          <button id="white" class="mode" data-text="white">Beyaz ekran</button>
+        </div>
       </div>
+
+      <div id="musicView" class="view" role="tabpanel" aria-labelledby="tabMusic" hidden>
+        <div id="slideMusic" class="player" hidden>
+          <div class="now">
+            <button id="ownPlay" class="icon" data-label="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l11-6.5z"/><path class="i-pause" d="M6.5 5.5h4v13h-4zM13.5 5.5h4v13h-4z"/></svg></button>
+            <div class="names"><span class="kicker" data-text="slideMusic">Slayt müziği</span><span id="ownName" class="name"></span></div>
+          </div>
+          <div class="seek">
+            <span id="ownPos" class="time">0:00</span>
+            <input id="ownSeek" type="range" min="0" max="0" value="0" step="1000" data-label="seek">
+            <span id="ownLen" class="time">0:00</span>
+          </div>
+          <div class="volume">
+            <button id="ownMute" class="icon" data-label="mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="i-on line" d="M15 9a4.2 4.2 0 0 1 0 6M17.5 6.5a7.8 7.8 0 0 1 0 11"/><path class="i-off line" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg></button>
+            <input id="ownVolume" type="range" min="0" max="100" value="70" data-label="volume">
+            <span id="ownPercent" class="time">70%</span>
+          </div>
+        </div>
+        <div id="listMusic" class="player grow" hidden>
+          <div class="names"><span class="kicker" data-text="listMusic">Sunum müziği</span><span id="listName" class="name"></span></div>
+          <div class="seek">
+            <span id="listPos" class="time">0:00</span>
+            <input id="listSeek" type="range" min="0" max="0" value="0" step="1000" data-label="seek">
+            <span id="listLen" class="time">0:00</span>
+          </div>
+          <div class="transport">
+            <button id="listRepeat" class="icon" data-label="repeat"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M5 11V9.5a3 3 0 0 1 3-3h10M15.5 4l2.7 2.5L15.5 9M19 13v1.5a3 3 0 0 1-3 3H6M8.5 20l-2.7-2.5L8.5 15"/></svg><span id="repeatCount" class="badge"></span></button>
+            <button id="listBack" class="icon ten" data-label="back10">−10</button>
+            <button id="listPrevious" class="icon" data-label="previousTrack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5.5v13L8.5 12zM5.5 5.5H8v13H5.5z"/></svg></button>
+            <button id="listPlay" class="icon primary" data-label="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l11-6.5z"/><path class="i-pause" d="M6.5 5.5h4v13h-4zM13.5 5.5h4v13h-4z"/></svg></button>
+            <button id="listNext" class="icon" data-label="nextTrack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5v13l9.5-6.5zM16 5.5h2.5v13H16z"/></svg></button>
+            <button id="listForward" class="icon ten" data-label="forward10">+10</button>
+          </div>
+          <div class="volume">
+            <button id="listMute" class="icon" data-label="mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="i-on line" d="M15 9a4.2 4.2 0 0 1 0 6M17.5 6.5a7.8 7.8 0 0 1 0 11"/><path class="i-off line" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg></button>
+            <input id="listVolume" type="range" min="0" max="100" value="70" data-label="volume">
+            <span id="listPercent" class="time">70%</span>
+          </div>
+          <ol id="tracks" class="tracks"></ol>
+        </div>
+      </div>
+
       <div class="turn">
-        <button id="previous" class="back" data-label="previous" aria-label="Önceki slayt">‹</button>
-        <button id="next" class="next" data-label="next" aria-label="Sonraki slayt"><span data-text="next">Sonraki</span> ›</button>
+        <button id="previous" class="back" data-label="previous"><span aria-hidden="true">‹</span> <span data-text="back">Önceki</span></button>
+        <button id="next" class="next" data-label="nextLabel"><span data-text="next">Sonraki</span> <span aria-hidden="true">›</span></button>
       </div>
     </section>
 

@@ -514,7 +514,25 @@ class SoloShow(DesignPreview):
         page = self.pages[self.index] if self.pages else {}
         return {"slide": self.index + 1, "total": len(self.pages), "mode": self.screen_mode, "end": self.at_end,
                 "notes": page.get("speaker_notes", ""), "elapsed": time.monotonic() - self.shown_at,
+                "light": bool(getattr(self.editor, "_theme_is_light", False)),
                 "thumb_key": (self.index, self.at_end)}
+
+    @property
+    def phone_music(self):
+        music = self.__dict__.get("_phone_music")
+        if music is None:
+            from app.phone_music import PhoneMusic
+            music = self._phone_music = PhoneMusic(
+                lambda: self.playlist_tracks, self.playlist_panel, self.phone_slide_music)
+        return music
+
+    def phone_slide_music(self):
+        from app.widgets.music_player import track_name
+        track = self.current_slide_track()
+        music = self.slide_music
+        if track is None or music is None or music.player is None or music.key is None:
+            return None
+        return music, track_name(track)
 
     def phone_thumbnail(self):
         if self.at_end or not self.pages:
@@ -645,12 +663,18 @@ class SoloShow(DesignPreview):
         if self.slide_music is not None:
             self.slide_music.toggle()
 
-    def open_playlist(self):
-        from app.widgets.music_player import PlaylistPlayer
-        if self.playlist_window is None:
+    def playlist_panel(self, make=True):
+        """The playlist's player; the phone remote uses it without its window covering the slide."""
+        if self.playlist_window is None and make and self.playlist_tracks:
+            from app.widgets.music_player import PlaylistPlayer
             panel = self.playlist_window = PlaylistPlayer(self, self.playlist_tracks, self.music_folder)
             area = self.geometry()
             panel.move(area.right() - panel.width() - 36, area.bottom() - panel.height() - 60)
+        return self.playlist_window
+
+    def open_playlist(self):
+        if self.playlist_panel() is None:
+            return None
         self.playlist_window.showNormal()
         self.playlist_window.raise_()
         self.playlist_window.activateWindow()

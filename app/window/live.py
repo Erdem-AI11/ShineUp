@@ -1495,6 +1495,7 @@ class LiveMixin:
 
     def stop_phone_remote(self):
         from app.phone_remote import stop_phone_remote
+        self._phone_tracks = None       # read again next time: the playlist may have been edited
         stop_phone_remote(self)
 
     def phone_slide_path(self):
@@ -1512,7 +1513,34 @@ class LiveMixin:
         started = self.session_started
         return {"slide": self.selected_index + 1 if path else 0, "total": len(self.slides), "mode": mode,
                 "end": False, "notes": notes, "thumb_key": (str(path), stamp),
+                "light": bool(getattr(self, "_theme_is_light", False)),
                 "elapsed": time.monotonic() - started if started is not None else None}
+
+    @property
+    def phone_music(self):
+        music = self.__dict__.get("_phone_music")
+        if music is None:
+            from app.phone_music import PhoneMusic
+            music = self._phone_music = PhoneMusic(
+                self.phone_tracks, self.live_playlist_panel, self.phone_slide_music,
+                lambda volume: self.live_music.transport.volume.setValue(volume))
+        return music
+
+    def phone_tracks(self):
+        panel = getattr(self, "playlist_window", None)
+        if panel is not None:
+            return panel.tracks
+        # Read from the project file: kept for this presentation, as the phone asks three times a second.
+        kept = self.__dict__.get("_phone_tracks")
+        if kept is None or kept[0] != self.active_project_path:
+            kept = self._phone_tracks = (self.active_project_path, list(self.live_playlist_tracks() or []))
+        return kept[1]
+
+    def phone_slide_music(self):
+        audio = self.live_music.audio
+        if audio.key is None or audio.player is None or audio.player.source().isEmpty():
+            return None
+        return audio, self.live_music.name.text()
 
     def phone_thumbnail(self):
         from PySide6.QtGui import QImage

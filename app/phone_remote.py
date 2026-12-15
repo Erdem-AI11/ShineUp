@@ -16,12 +16,15 @@ A host (the single-screen show or Live Control) gives:
     phone_state()      -> {"slide", "total", "mode", "end", "notes", "elapsed", "thumb_key"}
     phone_thumbnail()  -> QImage of the slide, asked for only when thumb_key changes
     phone_action(name) -> "next", "previous", "black" or "white" from the phone
+    phone_music        -> the show's app.phone_music.PhoneMusic (a host without music has none)
 """
 import base64
 import hmac
 import json
 import secrets
 import sys
+import threading
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QIODevice, QObject, Qt, QTimer, QUrl, Signal
@@ -33,15 +36,48 @@ REMOTE_PAGE = "https://erdem-ai11.github.io/ShineUp/r/"
 PRIVACY_PAGE = "https://erdem-ai11.github.io/ShineUp/privacy.html"
 SOCKET = f"wss://fiykzrspqpibppsijkvk.supabase.co/realtime/v1/websocket?apikey={KEY}&vsn=1.0.0"
 ACTIONS = ("next", "previous", "black", "white")
+MUSIC = ("toggle", "next", "previous", "play", "repeat", "seek", "volume")
 NOTES_LIMIT = 6000
 LOCAL_PORTS = range(8790, 8800)      # a fixed port first, so the phone's address stays the same
-CLOUD_WAIT_MS = 8000                 # no channel by then: treated as no internet
+CLOUD_WAIT_MS = 8000                 # no channel by then: say so, and say why (see judge)
+CHECK_TIMEOUT = 6                    # seconds for the internet check itself
 VIRTUAL = ("vethernet", "virtualbox", "vmware", "hyper-v", "wsl", "docker", "loopback", "tailscale", "zerotier")
 
 
 def _socket():
     from PySide6.QtWebSockets import QWebSocket
     return QWebSocket()
+
+
+def look_for_internet():
+    """Is there internet, and which proxies does Windows use? Runs on a thread of its own: asking
+    Windows can take seconds. Returns (online, [(host, port), ...]).
+
+    The remote's own channel says little about this: school and office networks often let web
+    pages through and stop everything else, which is not the same as having no internet."""
+    from urllib.error import HTTPError, URLError
+    from urllib.request import Request, urlopen
+    import ssl
+    proxies = []
+    try:
+        from PySide6.QtNetwork import QNetworkProxy, QNetworkProxyFactory, QNetworkProxyQuery
+        web = QUrl(SOCKET.split("?")[0].replace("wss://", "https://"))
+        kinds = (QNetworkProxy.ProxyType.HttpProxy, QNetworkProxy.ProxyType.HttpCachingProxy)
+        for proxy in QNetworkProxyFactory.systemProxyForQuery(QNetworkProxyQuery(web)):
+            if proxy.type() in kinds and proxy.hostName():
+                proxies.append((proxy.hostName(), proxy.port()))
+    except Exception:
+        pass
+    try:
+        with urlopen(Request(REMOTE_PAGE, headers={"User-Agent": "ShineUp"}), timeout=CHECK_TIMEOUT):
+            online = True
+    except HTTPError:
+        online = True                # something answered
+    except URLError as error:
+        online = isinstance(error.reason, ssl.SSLError)      # reached, but its certificate was refused
+    except Exception:
+        online = False
+    return online, proxies
 
 
 def page_folder():
@@ -61,7 +97,10 @@ def local_addresses():
         if flags & QNetworkInterface.InterfaceFlag.IsLoopBack:
             continue
         name = f"{interface.name()} {interface.humanReadableName()}".lower()
-        if any(word in name for word in VIRTUAL):
+        # Hyper-V can move the real network card's address to a "vEthernet" of its own; only its
+        # inner networks (Default Switch, WSL, ...) lead nowhere.
+        bridged = "vethernet" in name and not any(w in name for w in ("default switch", "wsl", "docker", "nat"))
+        if any(word in name for word in VIRTUAL) and not bridged:
             continue
         wifi = interface.type() == QNetworkInterface.InterfaceType.Wifi
         for entry in interface.addressEntries():
@@ -71,7 +110,7 @@ def local_addresses():
             text = ip.toString()
             if text.startswith(("127.", "169.254.", "0.")):
                 continue
-            found.append((0 if wifi else 1, text))
+            found.append((0 if wifi else 2 if bridged else 1, text))
     return [text for _, text in sorted(found)]
 
 
@@ -203,14 +242,16 @@ class LocalServer(QObject):
 class PhoneRemote(QObject):
     """One pairing: a token, a way to meet the phone, and the phone that took it first."""
     changed = Signal()
+    checked = Signal(bool, object)      # the internet check's answer, from its thread
 
     def __init__(self, host, parent=None, socket_factory=None, server_factory=None):
         super().__init__(parent)
         self.host = host
         self.token = secrets.token_hex(16)
         self.topic = f"realtime:shineup-remote-{self.token}"
-        # connecting, offline (no internet: ask about the hotspot), network (waiting for one),
-        # waiting (QR shown), paired, blocked (no local server) or stopped
+        # connecting, offline (no internet: ask about the hotspot), unreachable (internet, but this
+        # network does not let the remote through), network (waiting for one), waiting (QR shown),
+        # paired, blocked (no local server) or stopped
         self.status = "connecting"
         self.mode = "cloud"
         self.phone = None               # the id of the phone that is the remote
@@ -225,6 +266,13 @@ class PhoneRemote(QObject):
         self.join_ref = None
         self.sent_state = None
         self.sent_thumb = None
+        self.online = None              # what the internet check found (None: not known yet)
+        self.checking, self.looked = False, 0.0
+        self.proxies = []               # Windows' proxies, tried in turn with a direct connection
+        self.tries = 0
+        self.waited = False             # enough time has passed to say the channel does not open
+        self.reason = ""                # the last connection error, in Qt's words
+        self.checked.connect(self.internet_checked)
         self.beat = QTimer(self)
         self.beat.setInterval(25_000)       # the server drops a socket that stays quiet for a minute
         self.beat.timeout.connect(self.heartbeat)
@@ -234,18 +282,19 @@ class PhoneRemote(QObject):
         self.watch = QTimer(self)
         self.watch.setInterval(300)         # the phone follows the slide, the screen mode and the notes
         self.watch.timeout.connect(self.push_state)
+        self.watch.timeout.connect(self.push_music)
         self.give_up = QTimer(self)
         self.give_up.setSingleShot(True)
         self.give_up.setInterval(CLOUD_WAIT_MS)
-        self.give_up.timeout.connect(self.cloud_failed)
+        self.give_up.timeout.connect(self.gave_up)
         self.network = QTimer(self)
         self.network.setInterval(1500)      # a network the computer joins is noticed by itself
         self.network.timeout.connect(self.check_network)
         if not local_addresses():
-            self.status = "offline"         # no network at all: no use waiting for the internet
+            self.status = "offline"         # no network at all: no use waiting for the check
         self.connect_socket()
-        if self.status == "connecting":
-            self.give_up.start()
+        self.check_internet()
+        self.give_up.start()
 
     # ----- what the QR code opens ----------------------------------------------------------------
     def address(self):
@@ -268,9 +317,16 @@ class PhoneRemote(QObject):
             old.deleteLater()
         self.joined = False
         socket = self.socket = self.factory()
+        # Direct first, then through Windows' proxy, in turn: some networks need it.
+        ways = [None, *self.proxies]
+        way = ways[self.tries % len(ways)]
+        self.tries += 1
+        if way is not None and hasattr(socket, "setProxy"):
+            from PySide6.QtNetwork import QNetworkProxy
+            socket.setProxy(QNetworkProxy(QNetworkProxy.ProxyType.HttpProxy, way[0], way[1]))
         socket.connected.connect(lambda: self.opened(socket))
         socket.disconnected.connect(lambda: self.closed(socket))
-        socket.errorOccurred.connect(lambda *_: self.closed(socket))
+        socket.errorOccurred.connect(lambda *_: self.failed(socket))
         socket.textMessageReceived.connect(lambda text: self.received(socket, text))
         socket.open(QUrl(SOCKET))
 
@@ -290,19 +346,64 @@ class PhoneRemote(QObject):
                     "payload": {"config": {"broadcast": {"self": False, "ack": False},
                                            "presence": {"key": ""}, "private": False}}})
 
+    def failed(self, socket):
+        if socket is self.socket and hasattr(socket, "errorString"):
+            self.reason = socket.errorString()
+        self.closed(socket)
+
     def closed(self, socket):
         if socket is not self.socket or self.status == "stopped" or self.mode != "cloud":
             return
-        self.joined = False
+        if self.joined:
+            # It was working: a short drop mends itself, so look again before saying anything.
+            self.joined, self.waited, self.online = False, False, None
+            self.give_up.start()
         self.beat.stop()
         self.watch.stop()
-        self.cloud_failed()
         if not self.retry.isActive():
-            self.retry.start(3000)
+            self.retry.start(3000 if self.waited else 1000)
+            self.check_internet()        # the network may have come or gone since the last look
+        self.judge()
 
-    def cloud_failed(self):
-        if self.mode == "cloud" and not self.joined and self.status not in ("stopped",):
+    def gave_up(self):
+        self.waited = True
+        self.judge()
+
+    def check_internet(self):
+        if self.checking or (self.online and time.monotonic() - self.looked < 15):
+            return
+        self.checking, self.looked = True, time.monotonic()
+
+        def look():
+            online, proxies = look_for_internet()
+            try:
+                self.checked.emit(online, proxies)
+            except RuntimeError:
+                pass                     # the remote was turned off meanwhile
+        threading.Thread(target=look, daemon=True).start()
+
+    def internet_checked(self, online, proxies):
+        self.checking = False
+        self.online = online
+        new, self.proxies = proxies != self.proxies, list(proxies)
+        if self.status == "stopped" or self.mode != "cloud" or self.joined:
+            return
+        if new and self.proxies:
+            self.tries = 1               # through the proxy now, not after the direct try times out
+            self.retry.stop()
+            self.connect_socket()
+        self.judge()
+
+    def judge(self):
+        """Says what is wrong only once it is known: no internet, or internet without the remote."""
+        if self.mode != "cloud" or self.joined or self.status == "stopped" or self.online is None:
+            return
+        if not self.online:
             self.set_status("offline")
+        elif self.waited:
+            self.set_status("unreachable")
+        elif self.status == "offline":
+            self.set_status("connecting")       # the internet is back; the channel follows
 
     def heartbeat(self):
         self.write({"topic": "phoenix", "event": "heartbeat", "payload": {}, "ref": self.next_ref()})
@@ -321,6 +422,9 @@ class PhoneRemote(QObject):
                 self.closed(socket)
                 return
             self.joined = True
+            self.waited = True           # if it drops later there is no need to wait again
+            self.online = True
+            self.tries -= 1              # this way works: the next connection takes it again
             self.give_up.stop()
             self.beat.start()
             self.watch.start()
@@ -410,11 +514,28 @@ class PhoneRemote(QObject):
                 self.send({"t": "welcome", "to": phone})
                 self.sent_state = self.sent_thumb = None
                 self.push_state()
+                self.push_music(everything=True)
             else:
                 self.send({"t": "busy", "to": phone})
         elif kind == "cmd" and phone == self.phone and message.get("do") in ACTIONS:
             self.host.phone_action(message["do"])
             self.push_state()
+        elif kind == "music" and phone == self.phone and message.get("do") in MUSIC:
+            music = getattr(self.host, "phone_music", None)
+            if music is not None:
+                music.command(message.get("target"), message["do"], message.get("value"))
+                self.push_music()
+
+    def push_music(self, everything=False):
+        music = getattr(self.host, "phone_music", None)
+        if music is None or not self.joined or self.phone is None:
+            return
+        try:
+            changes = music.changes(everything)
+        except RuntimeError:          # the show or its music window closed under us
+            return
+        if changes is not None:
+            self.send({"t": "music", "to": self.phone, **changes})
 
     def push_state(self):
         if not self.joined or self.phone is None:
@@ -586,12 +707,16 @@ def show_phone_card(parent, remote):
     ask_box = QVBoxLayout(ask_view)
     ask_box.setContentsMargins(0, 6, 0, 0)
     ask_box.setSpacing(0)
-    ask_box.addWidget(label("No internet. Turn on your phone's hotspot?", "cardFile"))
+    ask_title = label("No internet. Turn on your phone's hotspot?", "cardFile")
+    ask_box.addWidget(ask_title)
     ask_box.addSpacing(8)
-    ask_box.addWidget(label("The phone remote needs your phone and this computer on the same network. Turn on your "
+    ask_text = label("The phone remote needs your phone and this computer on the same network. Turn on your "
                             "phone's hotspot and connect this computer to it: the remote then works without internet, "
                             "and its messages stay between the two. If mobile data is on, this computer may also use "
-                            "the phone's internet."))
+                            "the phone's internet.")
+    ask_box.addWidget(ask_text)
+    ask_reason = label("")
+    ask_box.addWidget(ask_reason)
     layout.addWidget(ask_view)
 
     # --- the hotspot, step by step ---------------------------------------------------------------
@@ -646,6 +771,11 @@ def show_phone_card(parent, remote):
     texts = {"connecting": "Connecting…", "waiting": "Waiting for the phone…", "paired": "Phone connected ✓"}
 
     def fit():
+        for view in (code_view, ask_view, guide_view):     # a text that changed has another height
+            view.layout().invalidate()
+            view.layout().activate()
+            view.updateGeometry()
+        layout.invalidate()
         dialog.layout().invalidate()
         dialog.layout().activate()
         height = dialog.layout().totalHeightForWidth(dialog.width())
@@ -653,7 +783,16 @@ def show_phone_card(parent, remote):
 
     def refresh():
         state = remote.status
-        asking, guiding = state == "offline", state == "network"
+        reached = state == "unreachable"        # there is internet, but not for the remote
+        asking, guiding = state == "offline" or reached, state == "network"
+        ask_title.setText(str(msg("There is internet, but this network does not let the phone remote through."
+                                  if reached else "No internet. Turn on your phone's hotspot?")))
+        ask_text.setVisible(not reached)
+        ask_reason.setVisible(reached)
+        ask_reason.setText(str(msg("School and office networks often do this. If your phone is on the same Wi-Fi, "
+                                   "choose that below; otherwise use your phone's hotspot. Shine Up keeps trying over the "
+                                   "internet meanwhile."))
+                           + (f"\n({remote.reason})" if remote.reason else ""))
         showing = state in ("connecting", "waiting", "paired")
         code_view.setVisible(showing)
         ask_view.setVisible(asking)
@@ -668,6 +807,8 @@ def show_phone_card(parent, remote):
         turn_off.setVisible(state == "paired")
         same.setVisible(asking and bool(local_addresses()))
         yes.setVisible(asking)
+        yes.setText(str(msg("Use the hotspot" if reached else "Yes, I'll turn it on")))
+        yes.setMinimumWidth(yes.sizeHint().width())
         cancel.setVisible(asking or guiding)
         close.setVisible(not asking and not guiding)
         code.update()

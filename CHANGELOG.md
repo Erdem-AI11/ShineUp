@@ -1,5 +1,17 @@
 # Version history
 
+## 0.2.4 Beta 1
+
+### New
+- Phone remote: a Music tab for the show's music. The playlist with a tap to play any track, play and pause, previous and next, 10 seconds back and forward, seeking, volume, mute and repeat; a slide's own music has its own play, seek and volume. On a single screen the playlist plays without its window opening over the slide.
+
+### Changed
+- The phone remote's page has Shine Up's own colours, light or dark like the app, and buttons of an ordinary size.
+- A new version found as Shine Up starts is always installed first; "Skip this time" is gone. Opened with a file, Shine Up updates first and then opens that file. It opens without the update when there is no internet or no answer within 15 seconds, the download fails, or Windows' permission prompt gets a No.
+
+### Fixed
+- The phone remote said "No internet" on computers that had it. It now checks the internet itself, tries again before giving up, uses the proxy set in Windows, and says so when the network blocks the remote, with the same Wi-Fi or the phone's hotspot as ways round it.
+
 ## 0.2.3 Beta 1
 
 ### Changed

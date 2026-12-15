@@ -269,11 +269,11 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
                 from app import startup_update
                 before = startup_update.outcome
                 if before is None:
-                    # Not looked for on the start-up card (offline then, or opened with a file):
+                    # Not answered on the start-up card (no internet then, or a very slow line):
                     # a new version found now is downloaded and installed at once.
                     QTimer.singleShot(1500, lambda: self.updater.check(manual=False, at_start=True))
                 elif before != "current":
-                    # Found on the card but not installed (skipped, or No in Windows' prompt).
+                    # Found on the card but not installed (download failed, or No in Windows' prompt).
                     QTimer.singleShot(1500, lambda: self.notify_update(*before))
                 # Looked for again now and then, so a long-open Shine Up hears about new versions too.
                 self.update_poll = QTimer(self)

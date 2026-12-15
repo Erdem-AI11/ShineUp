@@ -55,7 +55,6 @@ class StartupSplash(QWidget):
         self.step = 0
         self.status = ""          # set while a new version comes in before the window opens
         self.percent = None       # that download's progress, 0-100
-        self.skip_button = None
         area = screen.availableGeometry()
         self.zoom = min(1, area.width() * .8 / self.W, area.height() * .8 / self.H)
         self.setFixedSize(round(self.W * self.zoom), round(self.H * self.zoom))
@@ -70,29 +69,10 @@ class StartupSplash(QWidget):
         self.step = step
         self.repaint()
 
-    def show_update(self, status, percent=None, skip=None):
-        """A new version is downloaded and installed before Shine Up opens: what is happening, its
-        progress on the line along the card's foot and, with `skip`, a "Skip this time" button."""
+    def show_update(self, status, percent=None):
+        """A new version is downloaded and installed before Shine Up opens: what is happening, and
+        its progress on the line along the card's foot."""
         self.status, self.percent = status, percent
-        if skip is not None and self.skip_button is None:
-            # The card takes clicks only now; until then it lets them through to the desktop.
-            self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, False)
-            self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, False)
-            button = QPushButton(str(msg("Skip this time")), self)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setStyleSheet("QPushButton { background: transparent; border: 1px solid #3a3d42; color: #c8ccd2;"
-                                 " padding: 4px 12px; font: 12px 'Segoe UI'; }"
-                                 " QPushButton:hover { background: #2a2c30; color: #ffffff; }")
-            button.adjustSize()
-            card = self.CARD
-            button.move(round((card.right() - 24) * self.zoom) - button.width(),
-                        round((card.bottom() - 58) * self.zoom) - button.height() // 2)
-            button.clicked.connect(skip)
-            self.skip_button = button
-            self.show()
-            button.show()
-        elif skip is None and self.skip_button is not None:
-            self.skip_button.hide()
         self.repaint()
 
     # ----- the slide that stands out ----------------------------------------------------------

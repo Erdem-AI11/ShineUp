@@ -79,20 +79,31 @@ class EditorDeckMixin:
         self.refresh_music_badge()
         self.save_recovery_copy()
 
-    def show_live_playlist(self):
-        """The presentation music in its own window. With two screens it sits on the control screen."""
-        from app.widgets.music_player import PlaylistPlayer
-        self._playlist_dismissed = False
+    def live_playlist_tracks(self):
+        folder = self.active_project_path
+        return self.presentation_tracks(self._project_manifest(folder)) if folder else self.project_playlist
+
+    def live_playlist_panel(self, make=True):
+        """The presentation music's player, made without showing its window."""
         panel = getattr(self,"playlist_window",None)
-        if panel is None:
+        if panel is None and make:
+            from app.widgets.music_player import PlaylistPlayer
             folder = self.active_project_path
-            tracks = self.presentation_tracks(self._project_manifest(folder)) if folder else self.project_playlist
+            tracks = self.live_playlist_tracks()
             if not tracks:
-                return
+                return None
             panel = self.playlist_window = PlaylistPlayer(self,tracks,folder)
             panel.rejected.connect(lambda: setattr(self,"_playlist_dismissed",True))
             area = self.frameGeometry()
             panel.move(area.right()-panel.width()-40,area.top()+110)
+        return panel
+
+    def show_live_playlist(self):
+        """The presentation music in its own window. With two screens it sits on the control screen."""
+        self._playlist_dismissed = False
+        panel = self.live_playlist_panel()
+        if panel is None:
+            return
         panel.showNormal()
         panel.raise_()
         panel.activateWindow()
