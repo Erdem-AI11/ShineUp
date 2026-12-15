@@ -306,7 +306,7 @@ class LibraryMixin:
                 min-height:24px;max-height:24px;}}
             QPushButton#createLink:hover {{text-decoration:underline;}}
         """
-        page.setStyleSheet(self._scaled_stylesheet(sheet))
+        page.setStyleSheet(self.borderless_buttons(sheet))
         ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])
         self.create_back_button.setIcon(QIcon(ui_icon_pixmap("back", muted, 16, ratio)))
         for card in self.create_choices + getattr(self, "template_cards", []):

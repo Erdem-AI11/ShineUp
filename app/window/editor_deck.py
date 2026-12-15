@@ -134,7 +134,7 @@ class EditorDeckMixin:
         light = self._theme_is_light
         bg,card,ink,edge,hover = (("#f6f7f8","#ffffff","#2b3036","#d7dade","#ebecee") if light else
                                   ("#191a1d","#24262a","#e2e8f0","#414449","#303236"))
-        dialog.setStyleSheet(self._scaled_stylesheet(f"""
+        dialog.setStyleSheet(self.borderless_buttons(f"""
             QDialog {{background:{bg};color:{ink};}}
             QLabel,QCheckBox {{background:transparent;color:{ink};}}
             QListWidget,QComboBox,QLineEdit,QComboBox QAbstractItemView {{background:{card};color:{ink};border:1px solid {edge};border-radius:8px;padding:6px;selection-background-color:#5c5d5f;selection-color:white;}}

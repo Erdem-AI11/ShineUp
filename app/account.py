@@ -6,7 +6,7 @@ Everything talks to Shine Up's Supabase project over HTTPS (Auth, the REST API, 
 row level security lets each account reach only its own rows and files.
 
 The session (access and refresh token) is kept in the user data folder, encrypted for this
-Windows user with DPAPI. Passwords are never stored: they go once to the sign-in server.
+Windows user with DPAPI. There are no passwords: people come in with Google, Microsoft or a code by email.
 
 All calls here are blocking: the window runs them on a worker thread (see run_async).
 """
@@ -38,16 +38,16 @@ from app.core import msg
 # Still being set up: on when Shine Up runs from its source, off in the installed app (the account
 # button stays hidden there and nothing is synced).
 ACCOUNTS_ENABLED = not getattr(sys, "frozen", False)
-# Email and password or a code by email: off until the sign-in emails go out through Shine Up's own
-# mail server (custom SMTP in Supabase). Google and Microsoft show when the sign-in server has them on.
-EMAIL_SIGN_IN = False
+# A code by email, sent through Shine Up's own mailbox (custom SMTP in Supabase). Google and
+# Microsoft show when the sign-in server has them on.
+EMAIL_SIGN_IN = True
 
 PROJECT_URL = "https://fiykzrspqpibppsijkvk.supabase.co"
 PUBLIC_KEY = "sb_publishable_wIQdfLv8dTfVJxAgIZrRGw_QO9HQ2hA"
 CALLBACK_PORT = 53682            # http://127.0.0.1:53682/callback receives Google / Microsoft sign-in
 MAX_CLOUD_FILE = 50 * 1024 * 1024
 # Settings that follow the account to another computer (screens, windows and recent files stay put).
-SYNCED_SETTINGS = ("theme_mode", "language", "ui_scale", "startup_page", "reopen_last_project",
+SYNCED_SETTINGS = ("theme_mode", "language", "startup_page", "reopen_last_project",
                    "animations_enabled", "shortcuts_enabled", "confirm_before_delete", "confirm_close_tab",
                    "default_slide_color", "remote_keys")
 
@@ -59,6 +59,20 @@ class AccountError(Exception):
     def __init__(self, text, status=0):
         super().__init__(text)
         self.status = status
+
+
+class PlanError(AccountError):
+    """The account's plan does not allow it."""
+
+
+class NotPro(PlanError):
+    def __init__(self):
+        super().__init__("Cloud backup comes with Shine Up Pro.")
+
+
+class CloudFull(PlanError):
+    def __init__(self):
+        super().__init__("There is no room left in your cloud space. Remove a presentation from the cloud, then try again.")
 
 
 # ----- keeping the session --------------------------------------------------------------------
@@ -121,27 +135,20 @@ def _message(error_body, status):
     text = str(data.get("msg") or data.get("error_description") or data.get("message") or data.get("error") or "")
     code = str(data.get("error_code") or data.get("code") or "")
     known = {
-        "invalid_credentials": "Wrong email or password.",
-        "email_not_confirmed": "Confirm your email first: open the link we sent you.",
-        "user_already_exists": "An account with this email already exists. Sign in instead.",
-        "weak_password": "Choose a stronger password (at least 8 characters).",
         "over_email_send_rate_limit": "Too many emails were sent. Try again in a little while.",
         "over_request_rate_limit": "Too many tries. Wait a minute and try again.",
         "otp_expired": "The code is wrong or has expired. Ask for a new one.",
         "validation_failed": "Check the email address.",
         "email_address_invalid": "Check the email address.",
+        "email_address_not_authorized": "This way of signing in is not switched on yet.",
         "signup_disabled": "New accounts cannot be made right now.",
         "provider_disabled": "This way of signing in is not switched on yet.",
     }
+    lowered = text.lower()
+    if "only request this after" in lowered:
+        return "A code was just sent. Wait a minute before asking for another."
     if code in known:
         return known[code]
-    lowered = text.lower()
-    if "invalid login" in lowered:
-        return known["invalid_credentials"]
-    if "already registered" in lowered:
-        return known["user_already_exists"]
-    if "password should be" in lowered:
-        return known["weak_password"]
     if "expired" in lowered or "invalid" in lowered and "token" in lowered:
         return known["otp_expired"]
     if "rate limit" in lowered:
@@ -285,11 +292,6 @@ class Account:
     def email(self):
         return self.user.get("email", "")
 
-    @property
-    def has_password(self):
-        """Whether this account signs in with an email and password (a Google one has none to change)."""
-        return "email" in ((self.user.get("app_metadata") or {}).get("providers") or ())
-
     def _keep(self, session):
         if not session or not session.get("access_token"):
             raise AccountError("Signing in did not finish. Try again.")
@@ -317,29 +319,12 @@ class Account:
             return self.session["access_token"]
 
     # signing in
-    def sign_up(self, email, password, name):
-        result = _call("POST", "/auth/v1/signup", {"email": email.strip(), "password": password,
-                                                   "data": {"display_name": name.strip()[:60]}})
-        if isinstance(result, dict) and result.get("access_token"):
-            self._keep(result)
-            return True
-        return False      # the account waits for its email to be confirmed
-
-    def sign_in(self, email, password):
-        self._keep(_call("POST", "/auth/v1/token?grant_type=password", {"email": email.strip(), "password": password}))
-
     def send_code(self, email):
         _call("POST", "/auth/v1/otp", {"email": email.strip(), "create_user": True})
 
     def verify_code(self, email, code):
         self._keep(_call("POST", "/auth/v1/verify", {"type": "email", "email": email.strip(),
                                                      "token": "".join(code.split())}))
-
-    def reset_password(self, email):
-        _call("POST", "/auth/v1/recover", {"email": email.strip()})
-
-    def change_password(self, password):
-        _call("PUT", "/auth/v1/user", {"password": password}, token=self.token())
 
     def sign_in_with(self, provider, cancelled=None, timeout=300):
         """Google ("google") or Microsoft ("azure") in the browser, back to a one-time local page.
@@ -399,6 +384,18 @@ class Account:
         _call("POST", "/rest/v1/profiles?on_conflict=id", change, token=self.token(),
               headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
 
+    # plan
+    def plan(self):
+        """{"plan": "free" or "pro", "until": date or None, "used": bytes, "limit": bytes}, or None when the
+        server has no plans. Only for showing: the server itself refuses what the plan does not allow."""
+        try:
+            answer = _call("POST", "/rest/v1/rpc/my_plan", {}, token=self.token())
+        except AccountError as error:
+            if error.status == 404:
+                return None
+            raise
+        return answer if isinstance(answer, dict) and "plan" in answer else None
+
     # settings
     def pull_settings(self):
         rows = _call("GET", f"/rest/v1/user_settings?user_id=eq.{self.user_id}&select=data,updated_at", token=self.token())
@@ -423,6 +420,9 @@ class Account:
     def back_up(self, folder):
         """Upload one presentation folder as a zip (replacing the older copy)."""
         folder = Path(folder)
+        plan = self.plan()
+        if plan and not plan["limit"]:
+            raise NotPro()
         manifest = {}
         try:
             manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
@@ -432,8 +432,17 @@ class Account:
         if len(data) > MAX_CLOUD_FILE:
             raise AccountError("This presentation is too large for the cloud (50 MB at most).")
         slug = self.slug(folder)
-        _call("POST", f"/storage/v1/object/projects/{self.user_id}/{slug}.zip", raw=data, token=self.token(),
-              headers={"Content-Type": "application/zip", "x-upsert": "true"}, timeout=300)
+        if plan:
+            older = sum(row.get("size") or 0 for row in self.cloud_projects() if row.get("slug") == slug)
+            if plan["used"] - older + len(data) > plan["limit"]:
+                raise CloudFull()
+        try:
+            _call("POST", f"/storage/v1/object/projects/{self.user_id}/{slug}.zip", raw=data, token=self.token(),
+                  headers={"Content-Type": "application/zip", "x-upsert": "true"}, timeout=300)
+        except AccountError as error:
+            if "row-level security" in str(error):      # filled up from another computer meanwhile
+                raise CloudFull() from None
+            raise
         edited = manifest.get("edited_at") or (folder / "project.json").stat().st_mtime
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(edited))) if isinstance(edited, (int, float)) else str(edited)
         _call("POST", "/rest/v1/cloud_projects?on_conflict=user_id,slug",

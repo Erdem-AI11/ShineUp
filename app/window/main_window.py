@@ -177,6 +177,9 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
                 if self.settings.get("theme_mode") == "system" else None
             )
         self.setup_loading_overlay()
+        if sys.platform == "win32":
+            from app.widgets.window_edge import WindowEdge
+            self.window_edge = WindowEdge(self)
 
 
         self.shortcuts = []

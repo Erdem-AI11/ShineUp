@@ -1392,6 +1392,19 @@ def _ui_icon_path(kind):
             path.lineTo(point)
         path.closeSubpath()
         path.addEllipse(QPointF(12, 12), 3, 3)
+    elif kind == "user":
+        path.addEllipse(QPointF(12, 8), 4, 4)
+        path.moveTo(4.5, 20)
+        path.cubicTo(5, 13.6, 19, 13.6, 19.5, 20)
+    elif kind == "contrast":
+        # Light and dark: a circle with one half filled.
+        path.addEllipse(QPointF(12, 12), 8.5, 8.5)
+        fills.moveTo(12, 3.5)
+        fills.arcTo(QRectF(3.5, 3.5, 17, 17), 90, -180)
+        fills.closeSubpath()
+    elif kind == "pencil":
+        line((4, 20), (5, 15.5), (16, 4.5), (19.5, 8), (8.5, 19), (4, 20))
+        line((13.5, 7), (17, 10.5))
     elif kind == "more":
         for x in (6, 12, 18):
             fills.addEllipse(QPointF(x, 12), 1.6, 1.6)
@@ -1554,10 +1567,6 @@ def _ui_icon_path(kind):
         line((12, 3.5), (12, 11.5))
         path.moveTo(7.2, 6.6)
         path.arcTo(QRectF(3.5, 4.5, 17, 17), 128, 284)
-    elif kind == "scale":
-        line((4, 12), (20, 12))
-        line((7, 9), (4, 12), (7, 15))
-        line((17, 9), (20, 12), (17, 15))
     elif kind == "confirm":
         rounded(3.5, 4, 17, 13, 2.2)
         line((8.5, 10.5), (11, 13), (15.8, 8))

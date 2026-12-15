@@ -234,7 +234,7 @@ class LiveMixin:
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
             QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
         """
-        body.setStyleSheet(self._scaled_stylesheet(sheet))
+        body.setStyleSheet(self.borderless_buttons(sheet))
         self.launch_delegate.set_colors(card=card, hover=hover, edge=edge, ink=ink, muted=muted,
                                         accent="#7a5a93" if light else "#9785aa", placeholder=placeholder)
         ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])

@@ -28,7 +28,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSlider,
     QStackedWidget,
     QTabBar,
     QTabWidget,
@@ -76,7 +75,7 @@ class ShellMixin:
     def build_command_panel(self):
         """The logo menu: a plain drop-down under the logo, as application menus are; it opens at once."""
         from app.widgets.command_menu import (CommandMenuPanel, MenuDivider, MenuHeading, MenuRow,
-                                              MenuScaleRow, MenuSwitchRow)
+                                              MenuSwitchRow)
         panel = CommandMenuPanel()
         panel.setObjectName("commandPanel")
         panel.hide()
@@ -131,18 +130,6 @@ class ShellMixin:
         self.confirm_tab_close_action.setChecked(self.settings.get("confirm_close_tab", True))
         self.confirm_tab_close_action.toggled.connect(self.set_confirm_tab_close)
         column.addWidget(MenuSwitchRow("confirm", "Confirm before closing a tab", self.confirm_tab_close_action))
-        self.menu_scale_slider = QSlider(Qt.Orientation.Horizontal)
-        self.menu_scale_slider.setObjectName("commandScale")
-        self.menu_scale_slider.setRange(50, 100)
-        self.menu_scale_slider.setSingleStep(1)
-        self.menu_scale_slider.setPageStep(5)
-        self.menu_scale_slider.setValue(int(self.settings.get("ui_scale", 100)))
-        set_caption(self.menu_scale_slider, "setAccessibleName", msg("Interface scale"))
-        self.menu_scale_value = QLabel(f"{self.menu_scale_slider.value()}%")
-        scale_row = MenuScaleRow("Interface scale", self.menu_scale_slider, self.menu_scale_value)
-        self.menu_scale_slider.valueChanged.connect(self.on_interface_scale_changed)
-        self.menu_scale_slider.valueChanged.connect(lambda _value: scale_row.update())
-        column.addWidget(scale_row)
         settings_row = MenuRow("settings", "Settings", "Ctrl+,")
         settings_row.clicked.connect(run(self.open_settings))
         column.addWidget(settings_row)
@@ -156,11 +143,10 @@ class ShellMixin:
         return panel
 
     def style_command_panel(self, panel=None):
-        from app.widgets.command_menu import command_menu_style, menu_palette, scale_slider_style
+        from app.widgets.command_menu import command_menu_style, menu_palette
         panel = panel or self.command_panel
         colors = menu_palette(self)
         panel.setStyleSheet(command_menu_style(colors))
-        self.menu_scale_slider.setStyleSheet(scale_slider_style(colors))
         panel.update()
         for child in panel.findChildren(QWidget):
             child.update()

@@ -4,9 +4,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QToolButton
+from PySide6.QtWidgets import QLabel, QMessageBox, QToolButton
 
-from app.core import msg, set_caption
+from app.core import localized_widget, msg, set_caption
 
 BACKUP_DELAY_MS = 20000      # a quiet moment after saving, so several saves make one upload
 
@@ -36,6 +36,7 @@ class AccountMixin:
         self.settings_push_timer.setInterval(4000)
         self.settings_push_timer.timeout.connect(self.account_push_settings)
         signals.changed.connect(self.refresh_account_button)
+        signals.changed.connect(self.refresh_account_settings)
         self.refresh_account_button()
         QTimer.singleShot(2500, self.account_start)
 
@@ -51,6 +52,7 @@ class AccountMixin:
     def _got_profile(self, profile):
         self._account_profile = profile or {}
         self.refresh_account_button(fetch=False)
+        self.refresh_account_settings()
 
     def refresh_account_button(self, fetch=True):
         from app.account import account, run_async
@@ -98,6 +100,109 @@ class AccountMixin:
         dialog.deleteLater()
         self.refresh_account_button()
 
+    # ----- Settings → Account ----------------------------------------------------------------------------
+    def build_account_settings(self, section, row, button, add):
+        """Who is signed in, what the account carries along, and leaving it (deleting it comes last)."""
+        from app.widgets.common import ToggleSwitch
+        group = section()
+        row(group, "You are not signed in", "Shine Up works fully without an account.",
+            button("Sign in", self.open_account))
+        self.account_out_card = group.parentWidget()
+        group = section()
+        self.account_in_row = row(group, "Account", "Your name and picture, your plan and your presentations in the cloud.",
+                                  button("Open my account", self.open_account))
+        self.account_name = self.account_in_row.findChild(QLabel)
+        self.account_rows = [group.parentWidget()]
+        group = section("On every computer")
+        self.account_rows.append(group.parentWidget())
+        self.sync_settings_check = ToggleSwitch()
+        self.sync_settings_check.setChecked(bool(self.settings.get("account_sync_settings", True)))
+        self.sync_settings_check.toggled.connect(self.set_account_sync)
+        row(group, "Carry my settings to my other computers", "Theme, language, shortcuts and remote keys.",
+            self.sync_settings_check)
+        self.auto_backup_check = ToggleSwitch()
+        self.auto_backup_check.setChecked(bool(self.settings.get("account_auto_backup", False)))
+        self.auto_backup_check.toggled.connect(self.set_auto_backup)
+        self.auto_backup_row = row(group, "Back up my presentations automatically when I save",
+                                   "They go to your own space in the cloud a moment after you save.", self.auto_backup_check)
+        self.auto_backup_row.setVisible(self.auto_backup_check.isChecked())
+
+        group = section("Leaving")
+        self.account_rows.append(group.parentWidget())
+        row(group, "Sign out", "On this computer only. Your account and your presentations stay.", button("Sign out", self.sign_out_account))
+        self.delete_account_button = button("Delete account", self.delete_account, "settingsDanger")
+        row(group, "Delete account", "Your profile, settings and everything in the cloud are removed for good. Presentations on this computer stay.",
+            self.delete_account_button)
+        self.account_note = localized_widget(QLabel, "")
+        self.account_note.setObjectName("settingsNote")
+        self.account_note.setWordWrap(True)
+        self.account_note.hide()
+        add(self.account_note)
+        self.refresh_account_settings()
+
+    def refresh_account_settings(self, ask_plan=False):
+        from app.account import account, run_async
+        if getattr(self, "account_note", None) is None:
+            return
+        me = account()
+        self.account_out_card.setVisible(not me.signed_in)
+        for part in self.account_rows:
+            part.setVisible(me.signed_in)
+            if part.heading is not None:
+                part.heading.setVisible(me.signed_in)
+        if me.signed_in:
+            name = getattr(self, "_account_profile", {}).get("display_name")
+            set_caption(self.account_name, "setText", f"{name} \u00b7 {me.email}" if name else me.email)
+            if ask_plan:
+                run_async(self, me.plan, self._got_plan, lambda _text: None)
+
+    def _got_plan(self, plan):
+        """Automatic backup comes with Pro; a server without plans holds nothing back."""
+        self.auto_backup_row.setVisible(plan is None or plan["plan"] == "pro")
+
+    def say_account(self, text="", good=False):
+        self.account_note.setProperty("good", "true" if good else "false")
+        self.account_note.style().unpolish(self.account_note)
+        self.account_note.style().polish(self.account_note)
+        set_caption(self.account_note, "setText", msg(text) if text else "")
+        self.account_note.setVisible(bool(text))
+
+    def set_account_sync(self, on):
+        self.settings["account_sync_settings"] = bool(on)
+        self.save_settings()
+        if on:
+            self.account_push_settings()
+
+    def set_auto_backup(self, on):
+        self.settings["account_auto_backup"] = bool(on)
+        self.save_settings()
+
+    def sign_out_account(self):
+        from app.account import account, signals
+        account().sign_out()
+        signals.changed.emit()
+        self.say_account("You are signed out.", True)
+
+    def delete_account(self):
+        from app.account import account, run_async, signals
+        yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+        if QMessageBox.question(self, str(msg("Delete account")), str(msg(
+                "Delete your Shine Up account? Your profile, settings and every presentation in the cloud are removed for good. Presentations on this computer stay.")),
+                yes | no, no) != yes:
+            return
+        self.say_account()
+        self.delete_account_button.setEnabled(False)
+
+        def gone(_result):
+            self.delete_account_button.setEnabled(True)
+            signals.changed.emit()
+            self.say_account("Your account was deleted.", True)
+
+        def failed(text):
+            self.delete_account_button.setEnabled(True)
+            self.say_account(text)
+        run_async(self, account().delete_account, gone, failed)
+
     # ----- settings that follow the account ------------------------------------------------------------
     def account_push_settings(self):
         from app.account import account, run_async
@@ -141,8 +246,6 @@ class AccountMixin:
                 box = getattr(self, name, None)
                 if key in changes and box is not None:
                     box.setChecked(bool(changes[key]))
-            if "ui_scale" in changes and getattr(self, "scale_slider", None) is not None:
-                self.scale_slider.setValue(int(changes["ui_scale"]))
             self.save_settings()
             if "theme_mode" in changes:
                 self.apply_theme()
@@ -160,13 +263,24 @@ class AccountMixin:
         self.backup_timer.start()
 
     def run_cloud_backup(self):
-        from app.account import account, run_async
+        from app.account import PlanError, account, run_async
         folders, self._backup_queue = list(self._backup_queue), set()
         if not folders or not account().signed_in:
             return
 
         def job():
+            problem = ""
             for folder in folders:
                 if (Path(folder) / "project.json").is_file():
-                    account().back_up(folder)
-        run_async(self, job, None, lambda _text: None)
+                    try:
+                        account().back_up(folder)
+                    except PlanError as error:
+                        problem = str(error)
+            return problem
+        run_async(self, job, self._backup_went, lambda _text: None)
+
+    def _backup_went(self, problem):
+        """Pro ended or the cloud is full: say once that saving no longer makes a backup."""
+        if problem and problem != getattr(self, "_backup_problem", ""):
+            self.notify("warning", msg("Automatic backup has stopped"), msg(problem), "account")
+        self._backup_problem = problem

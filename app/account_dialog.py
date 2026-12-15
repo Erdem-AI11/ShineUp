@@ -1,18 +1,18 @@
-"""The account window: sign in or create an account, then your profile, your presentations in the
+"""The account window: sign in (the first time makes the account), then your profile, your presentations in the
 cloud, share codes and what follows you to other computers."""
 import base64
 import re
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QBuffer, QByteArray, QDateTime, QIODevice, QLocale, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
-from app.account import EMAIL_SIGN_IN, AccountError, account, run_async, sign_in_options, signals
-from app.core import APP_DIR, msg
+from app.account import EMAIL_SIGN_IN, AccountError, NotPro, account, run_async, sign_in_options, signals
+from app.core import msg
 from app.import_dialogs import colors_for
 
 
@@ -111,6 +111,19 @@ def outline_path(text):
     return path
 
 
+def size_text(size):
+    """A file size in the app's language: 3,4 MB or 5 GB."""
+    size = size / (1024 * 1024)
+    unit = "MB"
+    if size >= 1024:
+        size, unit = size / 1024, "GB"
+    return f"{QLocale().toString(float(size), 'f', 0 if size >= 100 or float(size).is_integer() else 1)} {unit}"
+
+
+def day_text(stamp):
+    return QLocale().toString(QDateTime.fromString(str(stamp), Qt.DateFormat.ISODate).toLocalTime().date(), "d MMMM yyyy")
+
+
 class AccountDialog(QDialog):
     def __init__(self, host):
         super().__init__(host)
@@ -157,6 +170,10 @@ class AccountDialog(QDialog):
         QLabel#accountSection {{ color: {c["muted"]}; font-size: 9pt; font-weight: 600; }}
         QLabel#accountStatus {{ color: {bad}; }}
         QLabel#accountStatus[good="true"] {{ color: {good}; }}
+        QFrame#accountPlan {{ background: {c["card"]}; border: 1px solid {c["line"]}; border-radius: 3px; }}
+        QLabel#accountPlanName {{ font-size: 11pt; font-weight: 600; }}
+        QProgressBar {{ background: {c["track"]}; border: 0; border-radius: 3px; }}
+        QProgressBar::chunk {{ background: {c["accent_hi"]}; border-radius: 3px; }}
         QLineEdit {{ background: {c["card"]}; color: {c["ink"]}; border: 1px solid {c["line"]}; border-radius: 3px;
             padding: 7px 10px; font-size: 10pt; selection-background-color: {c["accent"]}; selection-color: white; }}
         QLineEdit:focus {{ border-color: {c["accent_hi"]}; }}
@@ -174,22 +191,17 @@ class AccountDialog(QDialog):
         QPushButton#accountLink {{ background: transparent; color: {c["muted"]}; border: none; padding: 2px 0;
             font-size: 9.5pt; font-weight: 400; text-align: left; text-decoration: underline; }}
         QPushButton#accountLink:hover {{ color: {c["ink"]}; }}
-        QPushButton#accountDanger {{ background: transparent; color: {bad}; border: 1px solid {c["line"]};
-            border-radius: 3px; padding: 7px 14px; font-size: 9.5pt; }}
-        QPushButton#accountDanger:hover {{ border-color: {bad}; }}
-        QPushButton#accountTab {{ background: transparent; color: {c["muted"]}; border: none; border-radius: 0;
-            border-bottom: 2px solid transparent; padding: 6px 2px; font-weight: 600; font-size: 10pt; }}
-        QPushButton#accountTab:checked {{ color: {c["ink"]}; border-bottom-color: {c["accent_hi"]}; }}
         QListWidget {{ background: {c["card"]}; color: {c["ink"]}; border: 1px solid {c["line"]}; border-radius: 3px;
             padding: 4px; outline: 0; font-size: 10pt; }}
         QListWidget::item {{ padding: 7px 6px; border-radius: 2px; }}
         QListWidget::item:selected {{ background: {c["pick"]}; color: {c["ink"]}; }}
-        QCheckBox {{ color: {c["ink"]}; spacing: 8px; font-size: 10pt; background: transparent; }}
         QStackedWidget, QStackedWidget > QWidget, QWidget#accountPart, QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: 0; }}
+        QScrollBar:vertical {{ background: {c["back"]}; border: 0; width: 8px; margin: 0; }}
+        QScrollBar::handle:vertical {{ background: {c["line"]}; border-radius: 3px; min-height: 32px; margin: 0 1px; }}
+        QScrollBar::handle:vertical:hover {{ background: {c["muted"]}; }}
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
         QFrame#accountRule {{ background: {c["line"]}; border: 0; }}
-        QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c["muted"]}; border-radius: 2px; background: {c["card"]}; }}
-        QCheckBox::indicator:checked {{ background: {c["accent"]}; border-color: {c["accent"]};
-            image: url("{(APP_DIR / "assets" / "ui" / "check-white.svg").as_posix()}"); }}
         """
 
     def label(self, text, name=None, wrap=False):
@@ -220,6 +232,8 @@ class AccountDialog(QDialog):
                 widget.setEnabled(not on)
         if on:
             self.say("")
+        else:
+            self.refresh_cloud_buttons()      # these need a presentation picked
 
     def work(self, job, done=None, waiting=True):
         if waiting:
@@ -238,7 +252,7 @@ class AccountDialog(QDialog):
 
     # ----- signing in -------------------------------------------------------------------------------
     def build_sign_in(self):
-        """Google and Microsoft first; email and password below them once its mail server is there."""
+        """Google and Microsoft first; a code by email below them once its mail server is there."""
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -246,7 +260,7 @@ class AccountDialog(QDialog):
         layout.addWidget(self.label("Sign in to Shine Up", "accountTitle"))
         layout.addSpacing(6)
         layout.addWidget(self.label(
-            "Back up your presentations, share them with a code and take your settings to any computer. Shine Up works fully without an account too.",
+            "Take your settings to any computer. With Pro, back up your presentations and share them with a code too. Shine Up works fully without an account.",
             "accountLead", True))
         layout.addSpacing(18)
         self.provider_box = QWidget()
@@ -264,15 +278,15 @@ class AccountDialog(QDialog):
             self.provider_buttons[provider] = button
         self.provider_box.hide()
         layout.addWidget(self.provider_box)
+        self.email_box = self.build_email()
+        self.email_box.hide()
+        layout.addWidget(self.email_box)
         # What the sign-in server has switched on comes a moment later.
         self.provider_note = self.label("Checking how you can sign in…", "accountHint", True)
         layout.addWidget(self.provider_note)
         self.retry_link = self.button("Try again", "accountLink", self.ask_providers)
         self.retry_link.hide()
         layout.addWidget(self.retry_link)
-        self.email_box = self.build_email()
-        self.email_box.setVisible(EMAIL_SIGN_IN)
-        layout.addWidget(self.email_box)
         layout.addSpacing(16)
         foot = QHBoxLayout()
         foot.addWidget(self.button("What Shine Up stores", "accountLink", self.open_privacy))
@@ -280,16 +294,18 @@ class AccountDialog(QDialog):
         layout.addLayout(foot)
         layout.addStretch(1)
         self.pages.addWidget(page)
-        self.set_mode(False)
         self.ask_providers()
 
     def build_email(self):
         part = QWidget()
         part.setObjectName("accountPart")
         layout = QVBoxLayout(part)
-        layout.setContentsMargins(0, 14, 0, 0)
-        layout.setSpacing(0)
-        divider = QHBoxLayout()
+        layout.setContentsMargins(0, 2, 0, 12)
+        layout.setSpacing(8)
+        self.email_divider = QWidget()
+        self.email_divider.setObjectName("accountPart")
+        divider = QHBoxLayout(self.email_divider)
+        divider.setContentsMargins(0, 0, 0, 4)
         divider.setSpacing(10)
         for piece in ("line", "or", "line"):
             if piece == "or":
@@ -299,39 +315,14 @@ class AccountDialog(QDialog):
             line.setObjectName("accountRule")
             line.setFixedHeight(1)
             divider.addWidget(line, 1)
-        layout.addLayout(divider)
-        layout.addSpacing(8)
-        tabs = QHBoxLayout()
-        tabs.setSpacing(18)
-        self.tab_in = self.button("Sign in", "accountTab", lambda: self.set_mode(False))
-        self.tab_up = self.button("Create account", "accountTab", lambda: self.set_mode(True))
-        for tab in (self.tab_in, self.tab_up):
-            tab.setCheckable(True)
-            tabs.addWidget(tab)
-        tabs.addStretch(1)
-        layout.addLayout(tabs)
-        layout.addSpacing(12)
-        self.name_field = QLineEdit()
-        self.name_field.setPlaceholderText(str(msg("Your name")))
-        self.name_field.setMaxLength(60)
+        layout.addWidget(self.email_divider)
         self.email_field = QLineEdit()
         self.email_field.setPlaceholderText(str(msg("Email")))
-        self.password_field = QLineEdit()
-        self.password_field.setPlaceholderText(str(msg("Password")))
-        self.password_field.setEchoMode(QLineEdit.EchoMode.Password)
-        self.password_field.returnPressed.connect(self.submit)
-        for field in (self.name_field, self.email_field, self.password_field):
-            layout.addWidget(field)
-            layout.addSpacing(8)
-        self.submit_button = self.button("Sign in", "accountPrimary", self.submit)
-        layout.addWidget(self.submit_button)
-        links = QHBoxLayout()
-        self.forgot_link = self.button("Forgot password?", "accountLink", self.forgot)
-        links.addWidget(self.forgot_link)
-        links.addStretch(1)
-        links.addWidget(self.button("Email me a code instead", "accountLink", self.ask_code))
-        layout.addSpacing(4)
-        layout.addLayout(links)
+        self.email_field.setMaxLength(254)
+        self.email_field.returnPressed.connect(self.ask_code)
+        layout.addWidget(self.email_field)
+        self.email_button = self.button("Email me a code", "accountPrimary", self.ask_code)
+        layout.addWidget(self.email_button)
         return part
 
     def ask_providers(self):
@@ -348,11 +339,14 @@ class AccountDialog(QDialog):
     def show_providers(self, switched_on):
         for provider, button in self.provider_buttons.items():
             button.setVisible(bool(switched_on.get(provider)))
-        any_on = any(switched_on.get(p) for p in self.provider_buttons)
-        self.provider_box.setVisible(any_on)
+        others = any(switched_on.get(p) for p in self.provider_buttons)
+        email = bool(EMAIL_SIGN_IN and switched_on.get("email"))
+        any_on = others or email
+        self.provider_box.setVisible(others)
+        self.email_box.setVisible(email)
+        self.email_divider.setVisible(others)
         self.provider_note.setText(str(msg("The first time you sign in, your account is made too." if any_on
                                            else "Signing in is not open yet.")))
-        self.provider_note.setVisible(any_on or not EMAIL_SIGN_IN)
         self.fit()
 
     @staticmethod
@@ -368,7 +362,13 @@ class AccountDialog(QDialog):
         for index in range(self.pages.count()):
             rule = QSizePolicy.Policy.Preferred if index == self.pages.currentIndex() else QSizePolicy.Policy.Ignored
             self.pages.widget(index).setSizePolicy(QSizePolicy.Policy.Preferred, rule)
-        self.pages.widget(3).setMinimumHeight(560 if self.pages.currentIndex() == 3 else 0)
+        tall = 0
+        if self.pages.currentIndex() == 3:      # as tall as what the plan shows, then it scrolls
+            page = self.pages.widget(3).widget()
+            page.layout().activate()
+            inside = max(self.width(), 560) - self.layout().contentsMargins().left() * 2 - 8
+            tall = min(640, max(page.layout().totalHeightForWidth(inside), page.layout().totalSizeHint().height()))
+        self.pages.widget(3).setMinimumHeight(tall)
         self.pages.updateGeometry()
         self.layout().activate()
         width = max(self.minimumWidth(), 560 if self.pages.currentIndex() == 3 else 0)
@@ -376,7 +376,6 @@ class AccountDialog(QDialog):
 
     def show_signed_out(self, text):
         self.pages.setCurrentIndex(0)
-        self.set_mode(False)
         self.say(text, True)
 
     @staticmethod
@@ -396,54 +395,13 @@ class AccountDialog(QDialog):
         p.end()
         return pix
 
-    def set_mode(self, creating):
-        self.creating = creating
-        self.tab_in.setChecked(not creating)
-        self.tab_up.setChecked(creating)
-        self.name_field.setVisible(creating)
-        self.forgot_link.setVisible(not creating)
-        self.submit_button.setText(str(msg("Create account" if creating else "Sign in")))
-        self.password_field.setPlaceholderText(str(msg("Password (at least 8 characters)" if creating else "Password")))
-        self.say("")
-
     def entered_email(self):
         email = self.email_field.text().strip()
-        if "@" not in email or "." not in email.split("@")[-1]:
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s.]+", email):
             self.say("Check the email address.")
             self.email_field.setFocus()
             return None
         return email
-
-    def submit(self):
-        email = self.entered_email()
-        if not email:
-            return
-        password = self.password_field.text()
-        if self.creating:
-            if len(password) < 8:
-                self.say("Choose a stronger password (at least 8 characters).")
-                return
-            name = self.name_field.text().strip() or email.split("@")[0]
-
-            def created(signed_in):
-                if signed_in:
-                    self.signed_in_now()
-                else:
-                    self.say("Almost there: open the link we emailed you, then sign in.", True)
-                    self.set_mode(False)
-                    self.say("Almost there: open the link we emailed you, then sign in.", True)
-            self.work(lambda: self.account.sign_up(email, password, name), created)
-        else:
-            if not password:
-                self.say("Enter your password.")
-                return
-            self.work(lambda: self.account.sign_in(email, password), lambda _: self.signed_in_now())
-
-    def forgot(self):
-        email = self.entered_email()
-        if email:
-            self.work(lambda: self.account.reset_password(email),
-                      lambda _: self.say("We emailed you a link to choose a new password.", True))
 
     # ----- email code ------------------------------------------------------------------------------
     def build_code(self):
@@ -455,9 +413,11 @@ class AccountDialog(QDialog):
         layout.addSpacing(6)
         self.code_lead = self.label("", "accountLead", True)
         layout.addWidget(self.code_lead)
+        layout.addSpacing(4)
+        layout.addWidget(self.label("Not there? Look in your spam folder too.", "accountHint", True))
         layout.addSpacing(16)
         self.code_field = QLineEdit()
-        self.code_field.setMaxLength(10)
+        self.code_field.setMaxLength(16)      # pasted with spaces, too
         self.code_field.setPlaceholderText("123456")
         self.code_field.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.code_field.setStyleSheet("font-size: 18pt; letter-spacing: 6px;")
@@ -475,11 +435,10 @@ class AccountDialog(QDialog):
         self.pages.addWidget(page)
 
     def ask_code(self):
-        email = self.email_field.text().strip() if self.pages.currentIndex() != 1 else self.code_email
-        if self.pages.currentIndex() != 1:
-            email = self.entered_email()
-            if not email:
-                return
+        again = self.pages.currentIndex() == 1
+        email = self.code_email if again else self.entered_email()
+        if not email or not self.email_button.isEnabled():
+            return
         self.code_email = email
 
         def sent(_):
@@ -487,12 +446,12 @@ class AccountDialog(QDialog):
             self.pages.setCurrentIndex(1)
             self.code_field.clear()
             self.code_field.setFocus()
-            self.say("")
+            self.say("We sent a new code. The old one no longer works." if again else "", True)
         self.work(lambda: self.account.send_code(email), sent)
 
     def check_code(self):
-        code = self.code_field.text().strip()
-        if len(code) < 6:
+        code = "".join(self.code_field.text().split())
+        if len(code) < 6 or not code.isdigit():
             self.say("Enter the code from the email.")
             return
         self.work(lambda: self.account.verify_code(self.code_email, code), lambda _: self.signed_in_now())
@@ -571,10 +530,18 @@ class AccountDialog(QDialog):
         layout.addLayout(head)
         layout.addSpacing(18)
 
+        layout.addWidget(self.build_plan())
+        # The cloud shows once the account's plan is known (see show_plan).
+        self.cloud_part = QWidget()
+        self.cloud_part.setObjectName("accountPart")
+        self.cloud_part.hide()
+        page_layout, layout = layout, QVBoxLayout(self.cloud_part)
+        layout.setContentsMargins(0, 0, 0, 18)
+        layout.setSpacing(0)
         layout.addWidget(self.label("PRESENTATIONS IN THE CLOUD", "accountSection"))
         layout.addSpacing(6)
         self.cloud_list = QListWidget()
-        self.cloud_list.setMinimumHeight(150)
+        self.cloud_list.setFixedHeight(124)
         self.cloud_list.itemSelectionChanged.connect(self.refresh_cloud_buttons)
         layout.addWidget(self.cloud_list)
         layout.addSpacing(8)
@@ -588,7 +555,8 @@ class AccountDialog(QDialog):
             row.addWidget(button)
         row.addStretch(1)
         layout.addLayout(row)
-        layout.addSpacing(18)
+        layout = page_layout
+        layout.addWidget(self.cloud_part)
 
         layout.addWidget(self.label("OPEN A SHARED PRESENTATION", "accountSection"))
         layout.addSpacing(6)
@@ -603,37 +571,76 @@ class AccountDialog(QDialog):
         layout.addLayout(row)
         layout.addSpacing(18)
 
-        layout.addWidget(self.label("ON EVERY COMPUTER", "accountSection"))
-        layout.addSpacing(6)
-        settings = self.host.settings
-        self.auto_backup = QCheckBox(str(msg("Back up my presentations automatically when I save")))
-        self.auto_backup.setChecked(settings.get("account_auto_backup", False))
-        self.auto_backup.toggled.connect(lambda on: self.host_setting("account_auto_backup", on))
-        self.sync_settings = QCheckBox(str(msg("Carry my settings to my other computers")))
-        self.sync_settings.setChecked(settings.get("account_sync_settings", True))
-        self.sync_settings.toggled.connect(self.toggle_sync)
-        layout.addWidget(self.auto_backup)
-        layout.addSpacing(6)
-        layout.addWidget(self.sync_settings)
-        layout.addSpacing(22)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.password_button = self.button("Change password", "accountSecondary", self.change_password)
-        row.addWidget(self.password_button)
         row.addWidget(self.button("Sign out", "accountSecondary", self.sign_out))
         row.addStretch(1)
-        row.addWidget(self.button("Delete account", "accountDanger", self.delete_account))
+        # Centred, or the row would be no taller than this thin link and cut the button beside it.
+        row.addWidget(self.button("Account settings", "accountLink", self.open_account_settings), 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(row)
         layout.addStretch(1)
         scroll.setWidget(page)
         self.pages.addWidget(scroll)
 
-    def host_setting(self, key, value):
-        self.host.settings[key] = value
-        self.host.save_settings()
+    def build_plan(self):
+        """What the account has: free, or Pro with its end date and how full its cloud space is."""
+        self.plan_part = QWidget()
+        self.plan_part.setObjectName("accountPart")
+        self.plan_part.hide()
+        outer = QVBoxLayout(self.plan_part)
+        outer.setContentsMargins(0, 0, 0, 18)
+        outer.setSpacing(6)
+        outer.addWidget(self.label("YOUR PLAN", "accountSection"))
+        card = QFrame()
+        card.setObjectName("accountPlan")
+        outer.addWidget(card)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(14, 11, 14, 12)
+        layout.setSpacing(4)
+        self.plan_name = self.label("", "accountPlanName")
+        self.plan_text = self.label("", "accountHint", True)
+        self.plan_bar = QProgressBar()
+        self.plan_bar.setTextVisible(False)
+        self.plan_bar.setFixedHeight(6)
+        self.plan_bar.setRange(0, 1000)
+        self.plan_used = self.label("", "accountHint")
+        layout.addWidget(self.plan_name)
+        layout.addWidget(self.plan_text)
+        layout.addSpacing(4)
+        layout.addWidget(self.plan_bar)
+        layout.addWidget(self.plan_used)
+        return self.plan_part
+
+    def show_plan(self, plan, rows):
+        """`plan` is None when the server has no plans: then nothing is held back here."""
+        pro = plan is None or plan["plan"] == "pro"
+        self.plan_part.setVisible(plan is not None)
+        self.backup_button.setVisible(pro)
+        self.cloud_part.setVisible(pro or bool(rows))      # Pro that ended: what is there can still be fetched
+        if plan is None:
+            return
+        until = plan.get("until")
+        self.plan_name.setText(str(msg("Shine Up Pro" if pro else "Free")))
+        if pro:
+            text = msg("Your account has Pro until {0}.", day_text(until)) if until else msg("Your account has Pro, with no end date.")
+        elif until:
+            text = msg("Your Pro ended on {0}. You can still download or remove what is in the cloud.", day_text(until))
+        else:
+            text = msg("Cloud backup and sharing with a code come with Pro. It is not on sale yet. Everything you use today stays free.")
+        self.plan_text.setText(str(text))
+        used, limit = plan.get("used") or 0, plan.get("limit") or 0
+        self.plan_bar.setVisible(limit > 0)
+        self.plan_used.setVisible(limit > 0)
+        if limit:
+            self.plan_bar.setValue(min(1000, round(1000 * used / limit)))
+            self.plan_used.setText(str(msg("{0} of {1} used", size_text(used), size_text(limit))))
+
+    def open_account_settings(self):
+        """Automatic backup, settings on other computers and deleting the account are in Settings."""
+        self.accept()
+        self.host.open_settings_part("account")
 
     def signed_in_now(self):
-        self.password_field.clear()
         self.code_field.clear()
         signals.changed.emit()
         self.show_signed_in()
@@ -643,7 +650,6 @@ class AccountDialog(QDialog):
     def show_signed_in(self):
         self.pages.setCurrentIndex(3)
         self.email_label.setText(self.account.email)
-        self.password_button.setVisible(self.account.has_password)
         self.show_avatar()
         self.say("")
 
@@ -680,7 +686,9 @@ class AccountDialog(QDialog):
 
     # cloud
     def load_cloud(self):
-        def show(rows):
+        def show(answer):
+            plan, rows = answer
+            self.show_plan(plan, rows)
             self.cloud_list.clear()
             for row in rows or []:
                 size = row.get("size", 0) / (1024 * 1024)
@@ -693,7 +701,8 @@ class AccountDialog(QDialog):
                 empty.setFlags(Qt.ItemFlag.NoItemFlags)
                 self.cloud_list.addItem(empty)
             self.refresh_cloud_buttons()
-        self.work(self.account.cloud_projects, show, waiting=False)
+            self.fit()
+        self.work(lambda: (self.account.plan(), self.account.cloud_projects()), show, waiting=False)
 
     def selected_row(self):
         item = self.cloud_list.currentItem()
@@ -721,7 +730,7 @@ class AccountDialog(QDialog):
                     self.account.back_up(folder)
                     done += 1
                 except AccountError as error:
-                    if "connection" in str(error).lower() or "signed out" in str(error).lower():
+                    if isinstance(error, NotPro) or "connection" in str(error).lower() or "signed out" in str(error).lower():
                         raise
                     failed.append(f"{folder.name}: {msg(str(error))}")
             return done, failed
@@ -782,38 +791,11 @@ class AccountDialog(QDialog):
                 QTimer.singleShot(0, lambda: self.host.open_home_project(Path(folder)))
         self.work(lambda: self.account.open_shared(code, projects), opened)
 
-    def toggle_sync(self, on):
-        self.host_setting("account_sync_settings", on)
-        if on and hasattr(self.host, "account_push_settings"):
-            self.host.account_push_settings()
-
-    def change_password(self):
-        password, ok = QInputDialog.getText(self, str(msg("Change password")),
-                                            str(msg("New password (at least 8 characters):")), QLineEdit.EchoMode.Password)
-        if not ok:
-            return
-        if len(password) < 8:
-            self.say("Choose a stronger password (at least 8 characters).")
-            return
-        self.work(lambda: self.account.change_password(password), lambda _: self.say("Password changed.", True))
-
     def sign_out(self):
         self.account.sign_out()
         signals.changed.emit()
         self.profile = {}
         self.show_signed_out("You are signed out.")
-
-    def delete_account(self):
-        answer = QMessageBox.question(self, str(msg("Delete account")), str(msg(
-            "Delete your Shine Up account? Your profile, settings and every presentation in the cloud are removed for good. Presentations on this computer stay.")))
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-
-        def gone(_):
-            signals.changed.emit()
-            self.profile = {}
-            self.show_signed_out("Your account was deleted.")
-        self.work(self.account.delete_account, gone)
 
     def done(self, result):
         if self.browser_try:
