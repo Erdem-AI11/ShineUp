@@ -19,8 +19,8 @@ class AccountMixin:
         self.account_button.setFixedSize(32, 28)
         self.account_button.setIconSize(QSize(24, 24))
         self.account_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.account_button.setStyleSheet("QToolButton#accountButton {background:transparent;border:0;border-radius:16px;}"
-                                          " QToolButton#accountButton:hover {background:rgba(150,130,200,60);}")
+        self.account_button.setStyleSheet("QToolButton#accountButton {background:transparent;border:0;border-radius:3px;}"
+                                          " QToolButton#accountButton:hover {background:rgba(128,132,140,50);}")
         self.account_button.clicked.connect(self.open_account)
         row.addWidget(self.account_button)
         from app.account import ACCOUNTS_ENABLED
@@ -80,7 +80,7 @@ class AccountMixin:
         pix.fill(Qt.GlobalColor.transparent)
         p = QPainter(pix)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor("#9C94B0"), 1.5))
+        p.setPen(QPen(QColor("#8f949c"), 1.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(QRectF(1, 1, 22, 22))
         p.drawEllipse(QRectF(8.2, 5.5, 7.6, 7.6))
@@ -154,7 +154,7 @@ class AccountMixin:
     # ----- backing up after a save ----------------------------------------------------------------------
     def schedule_cloud_backup(self, folder):
         from app.account import account
-        if not account().signed_in or not self.settings.get("account_auto_backup", True) or folder is None:
+        if not account().signed_in or not self.settings.get("account_auto_backup", False) or folder is None:
             return
         self._backup_queue.add(str(Path(folder)))
         self.backup_timer.start()
