@@ -29,8 +29,13 @@ if __name__ == "__main__":
 
     from app.jump_list import parse_arguments
 
-    pictures = opened_files(sys.argv[1:])
-    jump_task, jump_project = parse_arguments(sys.argv[1:])
+    arguments = sys.argv[1:]
+    if not arguments and getattr(sys, "frozen", False):
+        # Just updated: open what the version before was opened with.
+        from app.startup_update import remembered
+        arguments = remembered()
+    pictures = opened_files(arguments)
+    jump_task, jump_project = parse_arguments(arguments)
     if hand_over(files=pictures, task=jump_task, project=jump_project):
         # Shine Up is already open: it comes to the front instead of a second copy starting.
         sys.exit(0)
@@ -47,11 +52,10 @@ if __name__ == "__main__":
     splash = StartupSplash(screen)
     splash.show()
     app.processEvents()
-    if not (pictures or jump_task or jump_project):
-        # A newer version comes in now, before the window and any work are open.
-        from app.startup_update import update_first
-        if update_first(splash):
-            sys.exit(0)
+    # A newer version comes in now, before the window and any work are open.
+    from app.startup_update import update_first
+    if update_first(splash, arguments):
+        sys.exit(0)
     window = StageOne(splash.advance)
     window.setScreen(screen)
     splash.advance(4)

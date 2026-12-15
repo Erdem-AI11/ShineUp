@@ -1,19 +1,22 @@
 """Before Shine Up's window opens, a newer version is downloaded and installed first.
 
-Some people never press Update: a version found as Shine Up starts now comes in on the start-up
-card, before any work is open, and Shine Up opens again on it. Offline or slow to answer, Shine Up
-opens as usual and the update notice comes later; "Skip this time" opens it at once.
+Some people never press Update: a version found as Shine Up starts comes in on the start-up card,
+before any work is open, and Shine Up opens again on it, with the file it was opened with. Shine Up
+opens without it only when it cannot be done: no internet, a download that fails, or No in Windows'
+permission prompt (someone without the administrator's password could never open it otherwise).
 """
+import json
 import sys
+import time
 
 from PySide6.QtCore import QEventLoop, QTimer
 
 from app.core import msg
 
-CHECK_WAIT_MS = 4000      # how long the card waits for GitHub's answer before opening anyway
+CHECK_WAIT_MS = 15000     # for GitHub's answer on a slow line; with no internet it fails at once
 
 # What happened, for the window that opens next (see StageOne):
-#   None       not looked (not the installed app, opened with a file) or no answer in time
+#   None       not looked (not the installed app) or no answer in time
 #   "current"  this is the newest version
 #   (tag, notes, asset)   a newer version that did not install now: the usual notice instead
 outcome = None
@@ -32,7 +35,33 @@ def _wait(loop, timeout=None):
     loop.exec()
 
 
-def update_first(splash):
+def _note():
+    from updater import update_cache
+    return update_cache() / "reopen.json"
+
+
+def remember(arguments):
+    """What Shine Up was opened with (a file, a task), for the new version to open."""
+    try:
+        _note().parent.mkdir(parents=True, exist_ok=True)
+        _note().write_text(json.dumps({"time": time.time(), "arguments": list(arguments)}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def remembered():
+    """What the version before the update was opened with; only once, and only just after it."""
+    try:
+        note = json.loads(_note().read_text(encoding="utf-8"))
+        _note().unlink()
+        if 0 <= time.time() - float(note["time"]) < 1800:
+            return [str(argument) for argument in note["arguments"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return []
+
+
+def update_first(splash, arguments=()):
     """Returns True when the new version's setup has started and Shine Up should close now."""
     global outcome
     from app.packaged import store_package
@@ -46,7 +75,14 @@ def update_first(splash):
     check.failed.connect(lambda error: (answer.setdefault("error", error), loop.quit()))
     _keep(check)
     check.start()
+    # Said only when the answer takes a moment; usually it is there before anyone could read this.
+    slow = QTimer()
+    slow.setSingleShot(True)
+    slow.timeout.connect(lambda: splash.show_update(str(msg("Checking for updates…"))))
+    slow.start(1200)
     _wait(loop, CHECK_WAIT_MS)
+    slow.stop()
+    splash.show_update("")
     if "release" not in answer:
         return False
     if not answer["release"]:
@@ -62,16 +98,11 @@ def update_first(splash):
         loop = QEventLoop()
         job = UpdateJob(asset)
         _keep(job)
-
-        def skip():
-            got["skipped"] = True
-            job.requestInterruption()
-            loop.quit()
         job.progress.connect(lambda value: splash.show_update(
-            str(msg("Downloading Shine Up {0}…", name)), value, skip))
+            str(msg("Downloading Shine Up {0}…", name)), value))
         job.result.connect(lambda path: (got.setdefault("path", path), loop.quit()))
         job.failed.connect(lambda error: (got.setdefault("error", error), loop.quit()))
-        splash.show_update(str(msg("Downloading Shine Up {0}…", name)), 0, skip)
+        splash.show_update(str(msg("Downloading Shine Up {0}…", name)), 0)
         job.start()
         _wait(loop)
         installer = got.get("path")
@@ -79,9 +110,11 @@ def update_first(splash):
             splash.show_update("", None)
             return False
     splash.show_update(str(msg("Installing Shine Up {0}…", name)), 100)
+    remember(arguments)
     try:
         run_installer(installer)
     except OSError:
+        remembered()        # this copy opens them itself
         # No in the Windows permission prompt, or the file was stopped: open as usual, with the notice.
         splash.show_update("", None)
         return False
