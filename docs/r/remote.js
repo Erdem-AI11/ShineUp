@@ -10,7 +10,12 @@
   const turkish = (navigator.language || "").toLowerCase().startsWith("tr");
   const TEXT = turkish ? {
     title: "Shine Up · Kumanda", next: "Sonraki", previous: "Önceki slayt", nextLabel: "Sonraki slayt",
-    black: "Siyah ekran", white: "Beyaz ekran", end: "Son",
+    back: "Önceki", black: "Siyah ekran", white: "Beyaz ekran", end: "Son",
+    slideTab: "Slayt", musicTab: "Müzik", slideMusic: "Slayt müziği", listMusic: "Sunum müziği",
+    choose: "Çalmak için bir parça seç", play: "Çal / duraklat", seek: "Parçada ilerle", volume: "Ses düzeyi",
+    mute: "Sesi kapat / aç", repeat: "Tekrar", back10: "10 saniye geri", forward10: "10 saniye ileri",
+    previousTrack: "Önceki parça", nextTrack: "Sonraki parça",
+    repeats: ["Tekrar: kapalı", "Bir kez daha çal", "İki kez daha çal"],
     connecting: "Bağlanıyor…", waiting: "Shine Up bekleniyor…",
     waitingText: "Sunumdaki QR kod penceresi açık olsun; bağlantı kendiliğinden kurulur.",
     busy: "Kumanda başka bir telefonda", busyText: "Bu sunumu şu an başka bir telefon yönetiyor.",
@@ -20,7 +25,12 @@
     privacy: "Yalnızca bu sunumu yönetir; hiçbir şey saklanmaz.", privacyLink: "Gizlilik",
   } : {
     title: "Shine Up · Remote", next: "Next", previous: "Previous slide", nextLabel: "Next slide",
-    black: "Black screen", white: "White screen", end: "End",
+    back: "Previous", black: "Black screen", white: "White screen", end: "End",
+    slideTab: "Slide", musicTab: "Music", slideMusic: "Slide music", listMusic: "Presentation music",
+    choose: "Choose a track to play", play: "Play / pause", seek: "Seek", volume: "Volume",
+    mute: "Mute / unmute", repeat: "Repeat", back10: "Back 10 seconds", forward10: "Forward 10 seconds",
+    previousTrack: "Previous track", nextTrack: "Next track",
+    repeats: ["Repeat: off", "Repeat once more", "Repeat twice more"],
     connecting: "Connecting…", waiting: "Waiting for Shine Up…",
     waitingText: "Keep the QR code window open in the show; it connects by itself.",
     busy: "Another phone is the remote", busyText: "Another phone is running this presentation.",
@@ -32,9 +42,8 @@
   document.documentElement.lang = turkish ? "tr" : "en";
   document.title = TEXT.title;
   document.querySelectorAll("[data-text]").forEach((node) => { node.textContent = TEXT[node.dataset.text]; });
+  document.querySelectorAll("[data-label]").forEach((node) => { node.setAttribute("aria-label", TEXT[node.dataset.label]); });
   const $ = (id) => document.getElementById(id);
-  $("previous").setAttribute("aria-label", TEXT.previous);
-  $("next").setAttribute("aria-label", TEXT.nextLabel);
 
   // Served by Shine Up itself on the local network (no internet): the socket is on this same address.
   const local = !!document.querySelector('meta[name="shineup-local"]');
@@ -167,6 +176,8 @@
       $("message").hidden = true;
       $("control").hidden = false;
       showState(data);
+    } else if (data.t === "music") {
+      showMusic(data);
     }
   }
 
@@ -176,6 +187,11 @@
     const notes = String(state.notes || "").trim();
     $("notes").textContent = notes;
     $("notes").hidden = !notes;
+    $("noNotes").hidden = !!notes;
+    if ("light" in state) {
+      document.documentElement.classList.toggle("light", !!state.light);
+      document.querySelector('meta[name="theme-color"]').content = state.light ? "#f7f8f9" : "#191a1d";
+    }
     if ("thumb" in state) {
       const thumb = String(state.thumb || "");
       if (thumb.startsWith("data:image/jpeg;base64,")) $("thumb").src = thumb;
@@ -191,20 +207,175 @@
     tick();
   }
 
-  function tick() {
-    if (clockBase === null) return;
-    const seconds = Math.max(0, Math.floor((Date.now() - clockBase) / 1000));
+  function time(milliseconds) {
+    const seconds = Math.max(0, Math.floor((Number(milliseconds) || 0) / 1000));
     const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = seconds % 60;
-    $("clock").textContent = (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
+    return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
+  }
+  function tick() {
+    if (clockBase !== null) $("clock").textContent = time(Date.now() - clockBase);
   }
   setInterval(tick, 1000);
 
+  // ----- music -------------------------------------------------------------------------------------
+  // "list" is the presentation's playlist, "own" the music of the slide on screen ("slide" in messages).
+  let names = [];
+  let index = -1;
+  const players = {};
+
+  function music(target, action, value) {
+    if (!paired) return;
+    const payload = { t: "music", target, do: action };
+    if (value !== undefined) payload.value = value;
+    send(payload);
+  }
+  function fill(range) {
+    const max = Number(range.max) || 0;
+    range.style.setProperty("--fill", (max ? (Number(range.value) / max) * 100 : 0) + "%");
+  }
+
+  function makePlayer(prefix, target) {
+    const seek = $(prefix + "Seek"), volume = $(prefix + "Volume"), mute = $(prefix + "Mute");
+    const player = { on: false, playing: false, pos: 0, at: 0, len: 0, volume: 70 };
+    let seeking = false, loud = 70, volumeTouched = 0, volumeTimer = null;
+
+    player.position = () => Math.min(player.len || Infinity, player.pos + (player.playing ? Date.now() - player.at : 0));
+    player.draw = () => {
+      if (!player.on || seeking) return;
+      seek.max = String(player.len);
+      seek.disabled = !player.len;
+      seek.value = String(player.position());
+      $(prefix + "Pos").textContent = time(player.position());
+      $(prefix + "Len").textContent = time(player.len);
+      fill(seek);
+    };
+    player.jump = (position) => {
+      player.pos = Math.max(0, Math.min(player.len, Math.round(position)));
+      player.at = Date.now();
+      music(target, "seek", player.pos);
+      player.draw();
+    };
+    function drawVolume() {
+      volume.value = String(player.volume);
+      $(prefix + "Percent").textContent = player.volume + "%";
+      mute.classList.toggle("muted-sound", player.volume === 0);
+      fill(volume);
+    }
+    function setVolume(value, now) {
+      if (value > 0) loud = value;
+      player.volume = value;
+      volumeTouched = Date.now();
+      drawVolume();
+      // A slider sends many values: at most eight a second, and always the last one.
+      if (now) { clearTimeout(volumeTimer); volumeTimer = null; music(target, "volume", player.volume); }
+      else if (!volumeTimer) volumeTimer = setTimeout(() => { volumeTimer = null; volumeTouched = Date.now(); music(target, "volume", player.volume); }, 125);
+    }
+    player.show = (state) => {
+      player.on = !!state;
+      if (!state) { player.playing = false; return; }
+      player.playing = !!state.playing;
+      player.pos = Number(state.pos) || 0;
+      player.len = Number(state.len) || 0;
+      player.at = Date.now();
+      if (Date.now() - volumeTouched > 900) {       // not under the finger that is moving it
+        player.volume = Math.max(0, Math.min(100, Math.round(Number(state.volume) || 0)));
+        if (player.volume > 0) loud = player.volume;
+        drawVolume();
+      }
+      $(prefix + "Play").classList.toggle("playing", player.playing);
+      player.draw();
+    };
+    player.toggle = () => { buzz(); music(target, "toggle"); };
+
+    seek.addEventListener("input", () => { seeking = true; $(prefix + "Pos").textContent = time(seek.value); fill(seek); });
+    seek.addEventListener("change", () => { seeking = false; player.jump(Number(seek.value)); });
+    seek.addEventListener("pointercancel", () => { seeking = false; player.draw(); });
+    volume.addEventListener("input", () => setVolume(Number(volume.value), false));
+    volume.addEventListener("change", () => setVolume(Number(volume.value), true));
+    mute.addEventListener("click", () => { buzz(); setVolume(player.volume > 0 ? 0 : loud || 70, true); });
+    $(prefix + "Play").addEventListener("click", player.toggle);
+    return player;
+  }
+  players.list = makePlayer("list", "list");
+  players.own = makePlayer("own", "slide");
+  setInterval(() => { players.list.draw(); players.own.draw(); }, 500);
+
+  function showTracks() {
+    $("tracks").replaceChildren(...names.map((name, number) => {
+      const row = document.createElement("li"), button = document.createElement("button");
+      const count = document.createElement("span"), title = document.createElement("span");
+      count.className = "number"; count.textContent = String(number + 1);
+      title.className = "title"; title.textContent = name;
+      button.append(count, title);
+      button.addEventListener("click", () => { buzz(); music("list", "play", number); });
+      row.append(button);
+      return row;
+    }));
+  }
+
+  function showMusic(data) {
+    if (Array.isArray(data.tracks)) { names = data.tracks.map(String); showTracks(); }
+    const list = data.list || null, own = data.slide || null;
+    players.list.show(list);
+    players.own.show(own);
+    $("listMusic").hidden = !list;
+    $("slideMusic").hidden = !own;
+    $("tabs").hidden = !list && !own;
+    if (!list && !own) showTab("slide");
+    if (own) $("ownName").textContent = String(own.name || "");
+    if (list) {
+      const before = index;
+      index = Number(list.index);
+      $("listName").textContent = names[index] || TEXT.choose;
+      $("listPrevious").disabled = index < 0;
+      $("listNext").disabled = index + 1 >= names.length;
+      $("listBack").disabled = $("listForward").disabled = index < 0;
+      const repeat = Math.max(0, Math.min(2, Number(list.repeat) || 0));
+      $("listRepeat").classList.toggle("on", repeat > 0);
+      $("listRepeat").setAttribute("aria-label", TEXT.repeats[repeat]);
+      $("repeatCount").textContent = repeat ? String(repeat) : "";
+      [...$("tracks").children].forEach((row, number) => row.firstChild.setAttribute("aria-current", String(number === index)));
+      if (index !== before && $("tracks").children[index]) $("tracks").children[index].scrollIntoView({ block: "nearest" });
+    }
+    showMini();
+  }
+
+  // On the slide page: what plays (or what was paused last), to stop it without leaving the slide.
+  let mini = null;
+  function showMini() {
+    const options = [players.own, players.list].filter((player) => player.on && (player !== players.list || index >= 0));
+    mini = options.find((player) => player.playing) || (options.includes(mini) ? mini : options[0]) || null;
+    $("mini").hidden = !mini;
+    if (!mini) return;
+    $("miniPlay").classList.toggle("playing", mini.playing);
+    $("miniName").textContent = mini === players.own ? $("ownName").textContent : $("listName").textContent;
+  }
+
+  function showTab(name) {
+    const musicTab = name === "music";
+    $("tabSlide").setAttribute("aria-selected", String(!musicTab));
+    $("tabMusic").setAttribute("aria-selected", String(musicTab));
+    $("slideView").hidden = musicTab;
+    $("musicView").hidden = !musicTab;
+    if (musicTab && $("tracks").children[index]) $("tracks").children[index].scrollIntoView({ block: "nearest" });
+  }
+
   // ----- buttons ------------------------------------------------------------------------------
+  function buzz() { if (navigator.vibrate) navigator.vibrate(12); }
   function command(name) {
     if (!paired) return;
-    if (navigator.vibrate) navigator.vibrate(12);
+    buzz();
     send({ t: "cmd", do: name });
   }
+  $("tabSlide").addEventListener("click", () => showTab("slide"));
+  $("tabMusic").addEventListener("click", () => showTab("music"));
+  $("miniPlay").addEventListener("click", () => { if (mini) mini.toggle(); });
+  $("miniName").addEventListener("click", () => showTab("music"));
+  $("listRepeat").addEventListener("click", () => { buzz(); music("list", "repeat"); });
+  $("listPrevious").addEventListener("click", () => { buzz(); music("list", "previous"); });
+  $("listNext").addEventListener("click", () => { buzz(); music("list", "next"); });
+  $("listBack").addEventListener("click", () => { buzz(); players.list.jump(players.list.position() - 10000); });
+  $("listForward").addEventListener("click", () => { buzz(); players.list.jump(players.list.position() + 10000); });
   $("next").addEventListener("click", () => command("next"));
   $("previous").addEventListener("click", () => command("previous"));
   $("black").addEventListener("click", () => command("black"));

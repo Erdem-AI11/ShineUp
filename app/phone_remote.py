@@ -16,6 +16,7 @@ A host (the single-screen show or Live Control) gives:
     phone_state()      -> {"slide", "total", "mode", "end", "notes", "elapsed", "thumb_key"}
     phone_thumbnail()  -> QImage of the slide, asked for only when thumb_key changes
     phone_action(name) -> "next", "previous", "black" or "white" from the phone
+    phone_music        -> the show's app.phone_music.PhoneMusic (a host without music has none)
 """
 import base64
 import hmac
@@ -35,6 +36,7 @@ REMOTE_PAGE = "https://erdem-ai11.github.io/ShineUp/r/"
 PRIVACY_PAGE = "https://erdem-ai11.github.io/ShineUp/privacy.html"
 SOCKET = f"wss://fiykzrspqpibppsijkvk.supabase.co/realtime/v1/websocket?apikey={KEY}&vsn=1.0.0"
 ACTIONS = ("next", "previous", "black", "white")
+MUSIC = ("toggle", "next", "previous", "play", "repeat", "seek", "volume")
 NOTES_LIMIT = 6000
 LOCAL_PORTS = range(8790, 8800)      # a fixed port first, so the phone's address stays the same
 CLOUD_WAIT_MS = 8000                 # no channel by then: say so, and say why (see judge)
@@ -280,6 +282,7 @@ class PhoneRemote(QObject):
         self.watch = QTimer(self)
         self.watch.setInterval(300)         # the phone follows the slide, the screen mode and the notes
         self.watch.timeout.connect(self.push_state)
+        self.watch.timeout.connect(self.push_music)
         self.give_up = QTimer(self)
         self.give_up.setSingleShot(True)
         self.give_up.setInterval(CLOUD_WAIT_MS)
@@ -511,11 +514,28 @@ class PhoneRemote(QObject):
                 self.send({"t": "welcome", "to": phone})
                 self.sent_state = self.sent_thumb = None
                 self.push_state()
+                self.push_music(everything=True)
             else:
                 self.send({"t": "busy", "to": phone})
         elif kind == "cmd" and phone == self.phone and message.get("do") in ACTIONS:
             self.host.phone_action(message["do"])
             self.push_state()
+        elif kind == "music" and phone == self.phone and message.get("do") in MUSIC:
+            music = getattr(self.host, "phone_music", None)
+            if music is not None:
+                music.command(message.get("target"), message["do"], message.get("value"))
+                self.push_music()
+
+    def push_music(self, everything=False):
+        music = getattr(self.host, "phone_music", None)
+        if music is None or not self.joined or self.phone is None:
+            return
+        try:
+            changes = music.changes(everything)
+        except RuntimeError:          # the show or its music window closed under us
+            return
+        if changes is not None:
+            self.send({"t": "music", "to": self.phone, **changes})
 
     def push_state(self):
         if not self.joined or self.phone is None:
