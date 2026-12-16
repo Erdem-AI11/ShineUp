@@ -478,7 +478,8 @@ class EditorToolsMixin:
         self.draw_menu_button.setChecked(bool(pen))
         kind = item.get("type") if item else None
         target = self.tool_target()
-        name = pen or (item.get("shape") or item.get("tool") or kind if item else "slide")
+        name = pen or ("countdown" if item and item.get("countdown") else
+                       item.get("shape") or item.get("tool") or kind if item else "slide")
         if canvas.selection_group and item is None and not pen:
             set_caption(self.context_title,"setText",msg("Group"))
         else:
@@ -505,6 +506,7 @@ class EditorToolsMixin:
         self.poll_button.setVisible(kind == "poll" and not pen)
         self.poll_button.setEnabled(bool(item and not item.get("locked")))
         self.refresh_table_panel()
+        self.refresh_countdown_panel()
         self.chart_data_button.setEnabled(bool(item and not item.get("locked")))
         if ink and not pen:
             from app.widgets.inspector_controls import swatch_icon
@@ -742,7 +744,9 @@ class EditorToolsMixin:
     def _layer_labels(self):
         for item in self.slide_canvas.items:
             kind = item.get("type", "text")
-            if kind == "text":
+            if item.get("countdown"):
+                yield "◔", f"{msg('Countdown')} {item.get('text', '')}"
+            elif kind == "text":
                 yield "T", item.get("text", "").replace("\n", " ")
             elif kind == "image":
                 yield "▧", Path(item.get("path", "Image")).name

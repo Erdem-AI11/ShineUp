@@ -168,6 +168,8 @@ class EditorPageMixin:
         self.table_panel = self.build_table_panel()
         header.addWidget(self.table_panel)
         self.table_panel.hide()
+        header.addWidget(self.build_countdown_panel())
+        self.countdown_panel.hide()
         self.context_controls = {}
         for field,caption in (("opacity","Opacity"),("soft_edge","Soft edges"),("thickness","Thickness"),("dash","Line style")):
             group = QWidget()
@@ -378,6 +380,9 @@ class EditorPageMixin:
         table_button.setMenu(self.table_menu(table_button))
         table_button.setPopupMode(QToolButton.InstantPopup)
         insert_button("poll","Poll",self.add_canvas_poll)
+        countdown_button = insert_button("countdown","Countdown")
+        countdown_button.setMenu(self.countdown_menu(countdown_button))
+        countdown_button.setPopupMode(QToolButton.InstantPopup)
         self.import_image_button = insert_button("media","Media",self.add_canvas_image)
         set_caption(self.import_image_button,"setToolTip",msg("Import media"))
         self.slide_music_button = insert_button("music","Music")
@@ -521,6 +526,7 @@ class EditorPageMixin:
         self.slide_canvas.imageRequested.connect(self.add_canvas_image)
         self.slide_canvas.chartRequested.connect(self.edit_chart)
         self.slide_canvas.pollRequested.connect(self.edit_canvas_poll)
+        self.slide_canvas.countdownRequested.connect(self.edit_canvas_countdown)
         self.slide_canvas.linkRequested.connect(lambda index: self.edit_canvas_link(index))
         self.slide_canvas.masterAction.connect(self.master_action)
         self.slide_canvas.setAcceptDrops(True)
@@ -634,6 +640,14 @@ class EditorPageMixin:
         slides_title = localized_widget(QLabel, msg("Slides"))
         slides_title.setObjectName("panelHeading")
         slides_heading.addWidget(slides_title, 1)
+        self.all_text_button = QToolButton()
+        self.all_text_button.setFixedSize(32,32)
+        self.all_text_button.setIconSize(QSize(18,18))
+        self.all_text_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        set_caption(self.all_text_button,"setToolTip",msg("All text (Ctrl+F)"))
+        set_caption(self.all_text_button,"setAccessibleName",msg("All text"))
+        self.all_text_button.clicked.connect(lambda: self.open_all_text())
+        slides_heading.addWidget(self.all_text_button)
         slides_heading.addWidget(add_page)
         geometry_layout.addLayout(slides_heading)
         geometry_layout.addWidget(self.slide_strip,1)
@@ -1327,12 +1341,14 @@ class EditorPageMixin:
 
     def refresh_history_buttons(self):
         canvas = getattr(self,"slide_canvas",None)
-        if canvas is None or not hasattr(self,"undo_button"):
+        if canvas is None or not hasattr(self,"undo_button") or self.all_text_open():
             return
         self.undo_button.setEnabled(bool(canvas.undo_stack))
         self.redo_button.setEnabled(bool(canvas.redo_stack))
 
     def undo_design(self):
+        if self.all_text_open():
+            return self.all_text_view.undo()
         canvas = self.slide_canvas
         if canvas.stroke_points or canvas.dragging or canvas.resizing:
             return
@@ -1340,6 +1356,8 @@ class EditorPageMixin:
         self.refresh_history_buttons()
 
     def redo_design(self):
+        if self.all_text_open():
+            return self.all_text_view.redo()
         canvas = self.slide_canvas
         if canvas.stroke_points or canvas.dragging or canvas.resizing:
             return
@@ -1433,6 +1451,8 @@ class EditorPageMixin:
             QToolButton#zoomButton:hover {{background:{hover};border-color:{edge};}}
         """)
         self.style_inspector(light, surface, field, ink, muted, edge, hover)
+        if self.all_text_open():
+            self.all_text_view.restyle()
         self.preview_panel.music_badge.setStyleSheet(f"""
             QFrame#editorMusicBar {{background:{surface};border:1px solid {edge};border-radius:5px;}}
             QToolButton,QLabel {{background:transparent;color:{ink};border:0;}}
@@ -1505,6 +1525,12 @@ class EditorPageMixin:
                 p.drawRect(QRectF(3.5, top, width, 3.2))
             p.drawRoundedRect(QRectF(15.5, 13, 5.5, 8), 1.2, 1.2)
 
+        def countdown(p):
+            # A ring that has partly run out, with its hand.
+            p.drawArc(QRectF(4, 5, 16, 16), 90 * 16, 270 * 16)
+            p.drawPolyline([QPointF(12, 9), QPointF(12, 13), QPointF(14.8, 14.8)])
+            p.drawLine(QPointF(9.8, 2.2), QPointF(14.2, 2.2))
+
         def table(p):
             p.drawRect(QRectF(3.5, 5, 17, 14))
             p.drawLine(QPointF(3.5, 9.7), QPointF(20.5, 9.7))
@@ -1521,14 +1547,15 @@ class EditorPageMixin:
 
         return {"text": draw(text), "shape": draw(shape), "draw": draw(draw_tool), "line": draw(line),
                 "chart": draw(chart), "media": draw(media), "music": music_action_icon("slide", ink),
-                "animation": draw(animation), "link": draw(link), "table": draw(table), "poll": draw(poll)}
+                "animation": draw(animation), "link": draw(link), "table": draw(table), "poll": draw(poll),
+                "countdown": draw(countdown)}
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""
         return [("Slide master", self.open_slide_master), ("Show settings", self.show_settings),
                 ("Master layout", self.edit_master_layout), ("Slide versions", self.slide_versions),
                 ("Compare slides", self.compare_slides), (None, None),
-                ("Find and replace", self.deck_replace), ("Inspect presentation", self.inspect_deck), (None, None),
+                ("All text", self.open_all_text), ("Find and replace", self.deck_replace), ("Inspect presentation", self.inspect_deck), (None, None),
                 ("Import presentation", self.import_presentation)]
 
     def refresh_zoom_label(self, zoom=None):
@@ -1609,5 +1636,6 @@ class EditorPageMixin:
             button.setIcon(inspector_icon(kind, ink))
         self.inspector_stack.setStyleSheet("QStackedWidget#inspectorStack {background:transparent;border:0;}")
         self.inspector_stack.widget(0).setStyleSheet(sheet)
+        self.countdown_panel.restyle()
         self.typography_toolbar.setStyleSheet("")
         self.context_bar.setStyleSheet("")

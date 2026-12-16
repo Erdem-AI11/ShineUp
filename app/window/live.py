@@ -700,6 +700,11 @@ class LiveMixin:
         hub = self.__dict__.pop("_live_polls", None)
         if hub is not None:
             hub.shutdown()
+        hub = self.__dict__.pop("_live_countdowns", None)
+        if hub is not None:
+            hub.close()
+            self.countdown_strip.deleteLater()
+            self.live_motion_key = None
         self.stop_phone_remote()
         if self.session_started is not None and self.active_project_path:
             self.record_presentation_session()
@@ -1313,6 +1318,8 @@ class LiveMixin:
         renderer.items = []
         if self.__dict__.get("_live_polls") is not None:
             self.live_polls.leave()
+        if self.__dict__.get("_live_countdowns") is not None:
+            self.live_countdowns.enter(None)
         if not path or not self.active_project_path:
             return
         manifest = self._project_manifest(self.active_project_path)
@@ -1337,6 +1344,8 @@ class LiveMixin:
             renderer.live_polls = True
             self.live_polls.enter(renderer.items)
             QTimer.singleShot(0, self.draw_live_motion)
+        if any(i.get("countdown") for i in renderer.items):
+            self.live_countdowns.enter(str(path), renderer.items)
         if any(motion_item(i) or (animate and animated_shape(i)) for i in renderer.items):
             renderer.motion.sync(renderer.items)
             if animate:
@@ -1435,6 +1444,29 @@ class LiveMixin:
             from app.poll_items import PollHub
             hub = self._live_polls = PollHub(self.draw_live_motion, self)
         return hub
+
+    @property
+    def live_countdowns(self):
+        """The countdowns of this show, with the strip under the slide that runs them."""
+        hub = self.__dict__.get("_live_countdowns")
+        if hub is None:
+            from app.countdown import CountdownHub
+            from app.widgets.countdown_panel import CountdownStrip
+            hub = self._live_countdowns = CountdownHub(self.live_renderer, self.redraw_countdown, self.countdown_over, self)
+            strip = self.countdown_strip = CountdownStrip(hub)
+            page = self.live_music_bar.parentWidget().layout()
+            page.insertWidget(page.indexOf(self.live_music_bar), strip)
+        return hub
+
+    def redraw_countdown(self):
+        self.draw_live_motion()
+        self.countdown_strip.refresh()
+
+    def countdown_over(self):
+        """A countdown that ends with the next slide; not while the audience sees a black or held screen."""
+        if (self.pages.currentWidget() is self.live_page and not self.is_black and not self.held
+                and self.selected_index < len(self.slides) - 1 and self.output_path == self.slides[self.selected_index]):
+            self.navigate_live(self.selected_index + 1)
 
     def next_slide(self):
         # On a poll that is still taking votes, "next" first closes the voting.
@@ -1612,5 +1644,8 @@ class LiveMixin:
             self.toggle_hold()
         elif key == Qt.Key.Key_Escape:
             self.restore_output()
+        elif key in (Qt.Key.Key_T, Qt.Key.Key_R, Qt.Key.Key_Plus) and self.__dict__.get("_live_countdowns"):
+            hub = self.live_countdowns
+            {Qt.Key.Key_T: hub.toggle, Qt.Key.Key_R: hub.restart}.get(key, hub.add)()
         else:
             super().keyPressEvent(event)

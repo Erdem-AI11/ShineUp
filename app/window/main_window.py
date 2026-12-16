@@ -28,9 +28,11 @@ from app.window.settings import SettingsMixin
 from app.window.editor_page import EditorPageMixin
 from app.window.editor_text import EditorTextMixin
 from app.window.editor_deck import EditorDeckMixin
+from app.window.editor_alltext import AllTextMixin
 from app.window.editor_charts import EditorChartsMixin
 from app.window.editor_table import EditorTableMixin
 from app.window.editor_poll import EditorPollMixin
+from app.window.editor_countdown import EditorCountdownMixin
 from app.window.editor_tools import EditorToolsMixin
 from app.window.shape_effects import ShapeEffectsMixin
 from app.window.signatures import SignaturesMixin
@@ -46,7 +48,7 @@ from app.window.account_link import AccountMixin
 from app.window.notify_link import NotificationsMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, EditorCountdownMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
@@ -190,7 +192,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
             ("B", lambda: self.blank_screen(False)), ("H", self.toggle_hold), ("Escape", self.restore_output),
             ("Ctrl+N", self.open_create_hub), ("Ctrl+Shift+N", self.start_blank_slide),
             ("Ctrl+O", self.open_projects), ("Ctrl+Shift+O", self.import_presentation),
-            ("Ctrl+S", self.save_project_from_page),
+            ("Ctrl+S", self.save_project_from_page), ("Ctrl+F", lambda: self.open_all_text(find=True)),
             ("Ctrl+Shift+S", self.save_created_slide),
             ("Ctrl+1", lambda: self.workspace_tabs.setCurrentIndex(0)),
             ("Ctrl+2", self.open_projects), ("Ctrl+3", self.open_live_control),

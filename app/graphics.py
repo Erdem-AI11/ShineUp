@@ -1420,11 +1420,6 @@ def _ui_icon_path(kind):
         line((12, 3.5), (12, 14.5))
         line((7.5, 10), (12, 14.5), (16.5, 10))
         line((4, 14), (4, 19.5), (20, 19.5), (20, 14))
-    elif kind == "crown":
-        fills.moveTo(3, 7.5)
-        for x, y in ((7.8, 11.5), (12, 4.5), (16.2, 11.5), (21, 7.5), (19.2, 19), (4.8, 19)):
-            fills.lineTo(x, y)
-        fills.closeSubpath()
     elif kind == "forward":
         line((5, 12), (19, 12))
         line((13, 6), (19, 12), (13, 18))
@@ -1510,6 +1505,13 @@ def _ui_icon_path(kind):
     elif kind == "history":
         path.addEllipse(QPointF(12, 12), 8.5, 8.5)
         line((12, 7.5), (12, 12), (15.5, 14))
+    elif kind == "text-lines":
+        # A big letter, and lines of text beside and under it.
+        line((4, 5), (11, 5))
+        line((7.5, 5), (7.5, 12.5))
+        line((15, 7), (20, 7))
+        line((15, 12), (20, 12))
+        line((4, 17), (20, 17))
     elif kind == "chevron-left":
         line((14.5, 6), (8.5, 12), (14.5, 18))
     elif kind == "chevron-right":

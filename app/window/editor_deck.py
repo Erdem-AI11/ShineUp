@@ -355,7 +355,7 @@ class EditorDeckMixin:
                 return
             for i,page in enumerate(self.design_pages):
                 for j,item in enumerate(page["items"]):
-                    if item.get("type","text") not in ("text","shape"):
+                    if item.get("type","text") not in ("text","shape") or item.get("countdown") and not mode.currentIndex():
                         continue
                     value = item.get("font_family","Segoe UI") if mode.currentIndex() else item.get("text","")
                     if (value.casefold()==term.casefold() if mode.currentIndex() else term in value):
@@ -380,8 +380,12 @@ class EditorDeckMixin:
             item = page["items"][j]
             if mode.currentIndex():
                 item["font_family"] = replacement.text().strip()
+                if item.get("countdown"):
+                    from app.countdown import fit_box
+                    fit_box(self.slide_canvas,item)
             else:
-                item["text"] = item["text"].replace(find.text(),replacement.text())
+                from app.all_text import write
+                write(page["items"],(j,"text"),item["text"].replace(find.text(),replacement.text()))
         self.page_tool_done()
 
     def inspect_deck(self):
@@ -471,6 +475,9 @@ class EditorDeckMixin:
     def capture_design_page(self):
         if getattr(self, "master_editing", False):
             return self.capture_slide_master()
+        view = self.all_text_open()
+        if view:
+            view.flush()               # what was typed there comes first
         c = self.slide_canvas
         previous = {o["layout_slot"]:o for o in self.design_pages[self.design_index]["items"] if "layout_slot" in o}
         self.design_pages[self.design_index] = {
@@ -481,6 +488,8 @@ class EditorDeckMixin:
             "undo":list(c.undo_stack),"redo":list(c.redo_stack),"selection":c.saved_selection()
         }
         self.sync_master_layout(self.design_pages[self.design_index],previous)
+        if view:
+            view.adopt()
         return list(self.design_pages)
 
     # ----- slide master ---------------------------------------------------------------------
@@ -689,6 +698,9 @@ class EditorDeckMixin:
             self.show_design_page(row)
 
     def show_design_page(self,index):
+        view = self.all_text_open()
+        if view and not view.writing:
+            view.forget()              # another tab, or a tool changed the slides under it
         if getattr(self, "master_editing", False):
             # Somewhere else took the canvas while the master was open: leave the master as it was.
             self.master_editing = False
@@ -915,6 +927,13 @@ class EditorDeckMixin:
         button = getattr(self, "add_page_button", None)
         if button is None:
             return
+        if hasattr(self, "all_text_button"):
+            from app.graphics import ui_icon_pixmap
+            self.all_text_button.setIcon(QIcon(ui_icon_pixmap("text-lines", "#2b3036" if light else "#e2e8f0", 18,
+                                                              self.devicePixelRatioF())))
+            self.all_text_button.setStyleSheet(
+                "QToolButton {background:transparent;border:0;border-radius:8px;padding:0;min-height:32px;max-height:32px;}"
+                f" QToolButton:hover {{background:{'#ebecee' if light else '#303236'};}}")
         surface, hover, ink, line = (("#ffffff", "#ebecee", "#2b3036", "#d7dade") if light else
                                      ("#24262a", "#303236", "#e2e8f0", "#3a3c41"))
         chevron = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if light else 'dark'}.svg").as_posix()

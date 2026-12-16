@@ -1104,3 +1104,54 @@ Poll reports	Anket raporları	Umfrageberichte	Rapports de sondage	Informes de en
 The answers of every live poll, saved as a table and charts when the show ends.	Sunum bitince her canlı anketin cevapları tablo ve grafik olarak kaydedilir.	Die Antworten jeder Live-Umfrage, nach der Präsentation als Tabelle und Diagramme gespeichert.	Les réponses de chaque sondage en direct, enregistrées en tableau et en graphiques à la fin.	Las respuestas de cada encuesta en directo, guardadas como tabla y gráficos al terminar.	Le risposte di ogni sondaggio dal vivo, salvate come tabella e grafici alla fine.	As respostas de cada sondagem ao vivo, guardadas como tabela e gráficos no final.	De antwoorden van elke live peiling, na afloop bewaard als tabel en grafieken.
 Resolution: {0} × {1}	Çözünürlük: {0} × {1}	Auflösung: {0} × {1}	Résolution : {0} × {1}	Resolución: {0} × {1}	Risoluzione: {0} × {1}	Resolução: {0} × {1}	Resolutie: {0} × {1}
 {0} can show {1}, but over this connection the computer only sends {2}. Try another HDMI port or a cable made for 4K.	{0}, {1} gösterebiliyor ama bilgisayar bu bağlantıyla ona yalnızca {2} gönderiyor. Başka bir HDMI girişi ya da 4K destekli bir kablo dene.	{0} kann {1} anzeigen, der Computer sendet über diese Verbindung aber nur {2}. Versuche einen anderen HDMI-Anschluss oder ein 4K-Kabel.	{0} peut afficher {1}, mais avec cette connexion l’ordinateur n’envoie que {2}. Essayez un autre port HDMI ou un câble prévu pour la 4K.	{0} puede mostrar {1}, pero con esta conexión el ordenador solo envía {2}. Prueba otro puerto HDMI o un cable para 4K.	{0} può mostrare {1}, ma con questo collegamento il computer invia solo {2}. Prova un'altra porta HDMI o un cavo per il 4K.	{0} consegue mostrar {1}, mas com esta ligação o computador só envia {2}. Experimente outra porta HDMI ou um cabo próprio para 4K.	{0} kan {1} tonen, maar via deze aansluiting stuurt de computer maar {2}. Probeer een andere HDMI-poort of een kabel voor 4K.
+All text	Tüm yazılar	Alle Texte	Tous les textes	Todos los textos	Tutti i testi	Todos os textos	Alle teksten
+All text (Ctrl+F)	Tüm yazılar (Ctrl+F)	Alle Texte (Strg+F)	Tous les textes (Ctrl+F)	Todos los textos (Ctrl+F)	Tutti i testi (Ctrl+F)	Todos os textos (Ctrl+F)	Alle teksten (Ctrl+F)
+Done	Bitti	Fertig	Terminé	Listo	Fine	Concluído	Klaar
+Replace	Değiştir	Ersetzen	Remplacer	Reemplazar	Sostituisci	Substituir	Vervangen
+Replace all	Tümünü değiştir	Alle ersetzen	Tout remplacer	Reemplazar todo	Sostituisci tutto	Substituir tudo	Alles vervangen
+Previous match	Önceki sonuç	Voriger Treffer	Résultat précédent	Resultado anterior	Risultato precedente	Resultado anterior	Vorig resultaat
+Next match	Sonraki sonuç	Nächster Treffer	Résultat suivant	Resultado siguiente	Risultato successivo	Resultado seguinte	Volgend resultaat
+Match case	Büyük/küçük harfe dikkat et	Groß-/Kleinschreibung beachten	Respecter la casse	Distinguir mayúsculas	Maiuscole/minuscole	Diferenciar maiúsculas	Hoofdlettergevoelig
+No matches	Sonuç yok	Keine Treffer	Aucun résultat	Sin resultados	Nessun risultato	Sem resultados	Geen resultaten
+{0} replaced	{0} değiştirildi	{0} ersetzt	{0} remplacés	{0} reemplazados	{0} sostituiti	{0} substituídos	{0} vervangen
+{0} slides · {1} words	{0} slayt · {1} kelime	{0} Folien · {1} Wörter	{0} diapos · {1} mots	{0} diapositivas · {1} palabras	{0} diapositive · {1} parole	{0} diapositivos · {1} palavras	{0} dia's · {1} woorden
+Open this slide in the editor	Bu slaytı düzenleyicide aç	Diese Folie im Editor öffnen	Ouvrir cette diapo dans l’éditeur	Abrir esta diapositiva en el editor	Apri questa diapositiva nell'editor	Abrir este diapositivo no editor	Deze dia in de editor openen
+There is no text to edit on this slide.	Bu slaytta düzenlenecek yazı yok.	Auf dieser Folie gibt es keinen Text zum Bearbeiten.	Il n’y a pas de texte à modifier sur cette diapo.	No hay texto para editar en esta diapositiva.	In questa diapositiva non c'è testo da modificare.	Não há texto para editar neste diapositivo.	Op deze dia staat geen tekst om te bewerken.
+Add speaker notes	Konuşmacı notu ekle	Notizen hinzufügen	Ajouter des notes	Añadir notas	Aggiungi note	Adicionar notas	Notities toevoegen
+This text runs off the slide.	Bu yazı slaytın dışına taşıyor.	Dieser Text ragt über die Folie hinaus.	Ce texte dépasse de la diapo.	Este texto se sale de la diapositiva.	Questo testo esce dalla diapositiva.	Este texto sai do diapositivo.	Deze tekst loopt van de dia af.
+Make it fit	Sığdır	Einpassen	Ajuster	Ajustar	Adatta	Ajustar	Passend maken
+Next text	Sonraki yazı	Nächster Text	Texte suivant	Texto siguiente	Testo successivo	Próximo texto	Volgende tekst
+Split into a new slide	Yeni slayta böl	Auf neue Folie teilen	Scinder en une nouvelle diapositive	Dividir en otra diapositiva	Dividi in una nuova diapositiva	Dividir em novo slide	Splitsen naar nieuwe dia
+Back to the slide	Slayta dön	Zurück zur Folie	Retour à la diapositive	Volver a la diapositiva	Torna alla diapositiva	Voltar ao slide	Terug naar de dia
+Skipped	Atlanıyor	Übersprungen	Ignorée	Omitida	Saltata	Ignorado	Overgeslagen
+Countdown	Geri sayım	Countdown	Compte à rebours	Cuenta atrás	Conto alla rovescia	Contagem regressiva	Aftelklok
+How long?	Ne kadar sürsün?	Wie lange?	Combien de temps ?	¿Cuánto tiempo?	Quanto tempo?	Quanto tempo?	Hoe lang?
+{0} min	{0} dk	{0} Min.	{0} min	{0} min	{0} min	{0} min	{0} min
++{0} min	+{0} dk	+{0} Min.	+{0} min	+{0} min	+{0} min	+{0} min	+{0} min
+Count to a time of day	Belirli bir saate kadar say	Bis zu einer Uhrzeit zählen	Compter jusqu’à une heure	Contar hasta una hora	Conta fino a un orario	Contar até um horário	Aftellen tot een tijdstip
+Countdown length	Geri sayım süresi	Dauer des Countdowns	Durée du compte à rebours	Duración de la cuenta atrás	Durata del conto alla rovescia	Duração da contagem	Duur van de aftelklok
+hour	saat	Stunde	heure	hora	ora	hora	uur
+minute	dakika	Minute	minute	minuto	minuto	minuto	minuut
+second	saniye	Sekunde	seconde	segundo	secondo	segundo	seconde
+Length	Süre	Dauer	Durée	Duración	Durata	Duração	Duur
+Time of day	Saat	Uhrzeit	Heure	Hora	Orario	Horário	Tijdstip
+Figures	Rakam	Ziffern	Chiffres	Cifras	Cifre	Números	Cijfers
+When the time is up	Süre bitince	Wenn die Zeit um ist	Quand le temps est écoulé	Cuando acabe el tiempo	Allo scadere del tempo	Quando o tempo acabar	Als de tijd om is
+Stay at 0:00	0:00'da kalsın	Bei 0:00 stehen bleiben	Rester à 0:00	Quedarse en 0:00	Resta a 0:00	Ficar em 0:00	Op 0:00 blijven staan
+Show a text	Bir yazı göster	Einen Text zeigen	Afficher un texte	Mostrar un texto	Mostra un testo	Mostrar um texto	Een tekst tonen
+Go to the next slide	Sonraki slayta geç	Zur nächsten Folie gehen	Passer à la diapositive suivante	Pasar a la siguiente diapositiva	Passa alla diapositiva successiva	Ir para o próximo slide	Naar de volgende dia gaan
+Time is up	Süre doldu	Die Zeit ist um	Le temps est écoulé	Se acabó el tiempo	Tempo scaduto	O tempo acabou	De tijd is om
+Last 10 seconds in red	Son 10 saniye kırmızı	Letzte 10 Sekunden in Rot	10 dernières secondes en rouge	Últimos 10 segundos en rojo	Ultimi 10 secondi in rosso	Últimos 10 segundos em vermelho	Laatste 10 seconden in rood
+Ring at the end	Bitince zil çal	Am Ende läuten	Sonner à la fin	Sonar al final	Suona alla fine	Tocar no final	Bel aan het einde
+Start again	Baştan başlat	Neu starten	Recommencer	Empezar de nuevo	Ricomincia	Recomeçar	Opnieuw starten
+Line	Çizgi	Linie	Ligne	Línea	Linea	Linha	Lijn
+Set the countdown…	Geri sayımı ayarla…	Countdown einstellen…	Régler le compte à rebours…	Ajustar la cuenta atrás…	Imposta il conto alla rovescia…	Ajustar a contagem…	Aftelklok instellen…
+Design	Tasarım	Design	Design	Diseño	Design	Design	Ontwerp
+Number spacing	Sayı aralığı	Ziffernabstand	Espacement des chiffres	Espaciado de cifras	Spaziatura delle cifre	Espaçamento dos números	Cijferafstand
+Dial	Kadran	Zifferblatt	Cadran	Esfera	Quadrante	Mostrador	Wijzerplaat
+Pie timer	Dilim	Kreis	Disque	Disco	Disco	Disco	Schijf
+Blocks	Bloklar	Blöcke	Blocs	Bloques	Blocchi	Blocos	Blokken
+Flip clock	Kartlı saat	Klappzahlen	Horloge à volets	Reloj de paletas	Orologio a palette	Relógio de placas	Klapklok
+Digital	Dijital	Digital	Numérique	Digital	Digitale	Digital	Digitaal
+Filled	Dolgulu	Gefüllt	Rempli	Relleno	Pieno	Preenchido	Gevuld
+Another color	Başka bir renk	Andere Farbe	Autre couleur	Otro color	Altro colore	Outra cor	Andere kleur

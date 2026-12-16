@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QLibraryInfo, QLocale, QRect, QTranslator, Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QBitmap, QColor, QImage, QLinearGradient, QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import QApplication, QMenu
 
 from updater import VERSION
@@ -194,6 +194,25 @@ def brand_logo():
     if not hasattr(app, "_brand_logo"):
         app._brand_logo = transparent_brand_region(QRect(160, 285, 320, 300))
     return app._brand_logo
+
+def gold_logo(height, ratio=1.0):
+    """The logo in gold, cut to its edges: the mark of what belongs to Shine Up Pro."""
+    app = QApplication.instance()
+    kept = app.__dict__.setdefault("_gold_logos", {})
+    key = (height, round(ratio, 3))
+    if key not in kept:
+        image = brand_logo().toImage()
+        image = image.copy(QRegion(QBitmap.fromImage(image.createAlphaMask())).boundingRect())
+        painter = QPainter(image)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        gold = QLinearGradient(0, 0, image.width() * .5, image.height())
+        for place, colour in ((0, "#ffe49a"), (.5, "#f6bd45"), (1, "#d9922a")):
+            gold.setColorAt(place, QColor(colour))
+        painter.fillRect(image.rect(), gold)
+        painter.end()
+        kept[key] = brand_scaled(QPixmap.fromImage(image), height * 4, height, ratio)
+    return kept[key]
+
 
 def brand_wordmark():
     app = QApplication.instance()

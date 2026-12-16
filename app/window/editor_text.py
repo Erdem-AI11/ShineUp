@@ -16,7 +16,7 @@ class EditorTextMixin:
         if not (0 <= index < len(self.slide_canvas.items)):
             toolbar.hide()
             return
-        toolbar.show()
+        toolbar.setVisible(not self.slide_canvas.items[index].get("countdown"))
 
     def fit_dock_tools(self):
         """Insert bar: labelled buttons when there is room, icons only on narrow windows."""
@@ -57,7 +57,8 @@ class EditorTextMixin:
         valid = not self.slide_canvas.selection_group and 0 <= index < len(self.slide_canvas.items)
         item = self.slide_canvas.items[index] if valid else None
         is_text = valid and item.get("type", "text") == "text"
-        self.toolbar_slot.setVisible(is_text)
+        # A countdown is set in its own panel: lines, letters and text styles mean nothing to it.
+        self.toolbar_slot.setVisible(is_text and not item.get("countdown"))
         self.refresh_tool_context(item)
         self.refresh_shape_effects()
         compact = not valid and not self.slide_canvas.selection_group and not self.slide_canvas.draw_tool
@@ -265,7 +266,10 @@ class EditorTextMixin:
             item["line_spacing"]
         )
 
-        if new_width_signature != old_width_signature:
+        if item.get("countdown"):
+            from app.countdown import fit_box
+            fit_box(canvas, item)      # its box follows the digits, about its centre
+        elif new_width_signature != old_width_signature:
             item.setdefault("_auto_base_w", item["w"])
             item.setdefault("_auto_base_x", item["x"])
 
@@ -279,7 +283,7 @@ class EditorTextMixin:
             if not item.get("locked"):
                 item["x"] = base_center - new_width / 2
 
-        if new_height_signature != old_height_signature:
+        if new_height_signature != old_height_signature and not item.get("countdown"):
             new_required_height = canvas.required_text_height(item)
             item["h"] = max(
                 50,

@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core import localized_widget, msg, set_caption
+from app.core import gold_logo, localized_widget, msg, set_caption
 from app.graphics import ui_icon_pixmap
 from app.market import CATEGORY_NAMES, FEATURES, catalogue, matches, price_text
 from app.widgets.market_art import feature_picture
@@ -100,14 +100,15 @@ class PictureButton(QAbstractButton):
         self.paint_details(painter, rect, c)
         painter.end()
 
-    def paint_crown(self, painter, rect):
-        """Marks what is paid."""
-        chip = QRectF(rect.right() - 38, rect.bottom() - 30, 30, 22)
+    def paint_gold_logo(self, painter, rect):
+        """Marks what is paid: Shine Up's logo in gold on a dark chip, readable on any picture."""
+        logo = gold_logo(15, self.devicePixelRatioF())
+        size = logo.deviceIndependentSize()
+        chip = QRectF(rect.right() - size.width() - 26, rect.bottom() - 34, size.width() + 18, 26)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(17, 18, 22, 190))
-        painter.drawRoundedRect(chip, 11, 11)
-        painter.drawPixmap(QPointF(chip.left() + 8, chip.top() + 4),
-                           ui_icon_pixmap("crown", "#f7bd4a", 14, self.devicePixelRatioF()))
+        painter.setBrush(QColor(17, 18, 22, 228))
+        painter.drawRoundedRect(chip, 13, 13)
+        painter.drawPixmap(QPointF(chip.left() + 9, chip.top() + (chip.height() - size.height()) / 2), logo)
 
     def enterEvent(self, event):
         self.update()
@@ -146,7 +147,7 @@ class MarketCard(PictureButton):
             painter.setPen(QColor("#26282c"))
             painter.drawText(chip.adjusted(26, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, count)
         if self.item.usd:
-            self.paint_crown(painter, rect)
+            self.paint_gold_logo(painter, rect)
         line = QRectF(rect.left() + 3, rect.bottom() + 7, rect.width() - 6, 22)
         font = self.words(13)
         painter.setFont(font)
@@ -177,7 +178,7 @@ class FeatureTile(PictureButton):
         super().paintEvent(event)
 
     def paint_details(self, painter, rect, c):
-        self.paint_crown(painter, rect)
+        self.paint_gold_logo(painter, rect)
         font = self.words(14)
         painter.setFont(font)
         painter.setPen(QColor(c["ink"]))

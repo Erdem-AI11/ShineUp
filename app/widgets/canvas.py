@@ -143,6 +143,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     imageRequested = Signal()
     chartRequested = Signal(int)
     pollRequested = Signal(int)
+    countdownRequested = Signal(int)
     linkRequested = Signal(int)
     masterAction = Signal(str, str)     # "remove" / "edit" / "hide", the object's master_ref
     mediaDropped = Signal(object, object)
@@ -434,6 +435,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def start_inline_edit(self, item, point):
         self.finish_inline_edit()
+        if item.get("countdown"):
+            # Its time is set in the panel, not typed on the slide.
+            self.countdownRequested.emit(next((n for n, one in enumerate(self.items) if one is item), -1))
+            return
         editor = InlineTextEdit(self)
         self.inline_editor, self.edited_item = editor, item
         editor.setAcceptRichText(False)
@@ -1446,6 +1451,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         return max(100, min(9600, int(longest_word + 19)))
 
     def required_text_height(self, item, width=None):
+        if item.get("countdown"):
+            from app.countdown import needed_size
+            return needed_size(self, item)[1]
         text_width = max(
             1.0, float(item["w"] if width is None else width)
         )
@@ -1505,6 +1513,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             QFont.SpacingType.AbsoluteSpacing,
             float(item.get("letter_spacing", 0.0))
         )
+        if item.get("countdown"):
+            font.setFeature(QFont.Tag("tnum"), 1)      # figures of one width: the time does not shiver
 
         alignment_name = resolved_text_alignment(item)
         if alignment_name == "center":
@@ -1630,7 +1640,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 continue
             if not rect.contains(x, y):
                 continue
-            if item.get("type") == "text":
+            if item.get("type") == "text" and not item.get("countdown"):
                 layout = self.text_layout(item)
                 local = QPointF(x - rect.x(), y - rect.y())
                 if any(layout.lineAt(i).naturalTextRect().contains(local) for i in range(layout.lineCount())):
@@ -1687,7 +1697,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                     painter.translate(-center)
                 elif item["entry_effect"] == "slide":
                     painter.translate(-64 * (1 - progress), 0)
-                elif item["entry_effect"] == "typewriter" and item_type == "text":
+                elif item["entry_effect"] == "typewriter" and item_type == "text" and not item.get("countdown"):
                     content = item.get("text", "")
                     # Keep the full text layout so centered lines stay in place.
                     layout = self.text_layout(item)
@@ -1749,6 +1759,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                     if pattern:
                         pen.setDashPattern(pattern)
                     painter.strokePath(path,pen)
+
+            elif item.get("countdown"):
+                from app.countdown import paint_countdown
+                paint_countdown(painter, self, item, rect, getattr(self, "countdowns", {}).get(index))
 
             elif not (show_selection and self.edited_item is item):
                 layout = self.text_layout(item)
@@ -2296,6 +2310,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             menu.addSeparator()
         if not self.selection_group and item.get("type") == "poll" and not item.get("locked"):
             menu.addAction(msg("Edit poll…"), lambda: self.pollRequested.emit(index))
+            menu.addSeparator()
+        if not self.selection_group and item.get("countdown") and not item.get("locked"):
+            menu.addAction(msg("Set the countdown…"), lambda: self.countdownRequested.emit(index))
             menu.addSeparator()
         if not self.selection_group and item.get("type") == "chart":
             menu.addAction(msg("Edit chart data"), lambda: self.chartRequested.emit(index))
@@ -2870,6 +2887,14 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 if "w" in self.active_handle:
                     nx = self.resize_start[0] + self.resize_start[2] - side
                 nw = nh = side
+            if item.get("countdown"):
+                # A countdown grows as a whole from any side: its box always fits its digits.
+                x0, y0, w0, h0, f0 = self.resize_start
+                size = nh / h0 if self.active_handle in ("n", "s") else nw / w0
+                nf = max(8, min(1000, round(f0 * size)))
+                nw, nh = w0 * nf / f0, h0 * nf / f0
+                nx = x0 + (w0 - nw) * (1 if "w" in self.active_handle else 0 if "e" in self.active_handle else .5)
+                ny = y0 + (h0 - nh) * (1 if "n" in self.active_handle else 0 if "s" in self.active_handle else .5)
             if angle:
                 fx = 1 if "w" in self.active_handle else 0 if "e" in self.active_handle else 0.5
                 fy = 1 if "n" in self.active_handle else 0 if "s" in self.active_handle else 0.5
@@ -2885,7 +2910,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             item["h"] = nh
             item["font"] = nf
 
-            if item.get("type", "text") == "text" and self.active_handle in ("e", "w"):
+            if item.get("type", "text") == "text" and self.active_handle in ("e", "w") and not item.get("countdown"):
                 needed_height = self.required_text_height(item, nw)
                 if needed_height > item["h"]:
                     item["h"] = needed_height
@@ -2933,7 +2958,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 self.group_drag = None
                 self.set_selection([index])
                 self.start_inline_edit(item,origin)
-                if item.get("type","text")=="text":
+                if self.inline_editor is not None and item.get("type","text")=="text":
                     from PySide6.QtGui import QTextCursor
                     self.inline_editor.moveCursor(QTextCursor.End)
                 event.accept()

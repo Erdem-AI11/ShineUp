@@ -98,6 +98,72 @@ class SoloShow(DesignPreview):
             self.finished.connect(lambda _: hub.shutdown())
         return hub
 
+    # ----- countdowns ------------------------------------------------------------------------
+    @property
+    def countdowns(self):
+        hub = self.__dict__.get("_countdowns")
+        if hub is None:
+            from app.countdown import CountdownHub
+            hub = self._countdowns = CountdownHub(self.renderer, self.render_frame, self.countdown_over, self)
+            self.finished.connect(lambda _: hub.close())
+        return hub
+
+    def countdown_shown(self):
+        hub = self.__dict__.get("_countdowns")
+        return hub if hub is not None and hub.here and not (self.kiosk or self.screen_mode or self.at_end) else None
+
+    def countdown_over(self):
+        """A countdown that ends with the next slide; never over a black screen, nor off the last slide."""
+        if not self.screen_mode and not self.at_end and (self.loop or self.index < len(self.pages) - 1):
+            self.go(1)
+
+    def countdown_keys(self):
+        """Start again, pause and one more minute: small keys at the bottom while a countdown is shown."""
+        if self.countdown_shown() is None:
+            return {}
+        bar = QRectF(0, 0, 184, 44)
+        bar.moveCenter(QPointF(self.width() / 2, self.height() - 40))
+        return {"again": QRectF(bar.left(), bar.top(), 56, 44), "toggle": QRectF(bar.left() + 56, bar.top(), 56, 44),
+                "more": QRectF(bar.left() + 112, bar.top(), 72, 44)}
+
+    def countdown_command(self, name):
+        hub = self.countdown_shown()
+        if hub is not None:
+            {"again": hub.restart, "toggle": hub.toggle, "more": hub.add}[name]()
+
+    def paint_countdown_keys(self, painter):
+        keys, hub = self.countdown_keys(), self.countdown_shown()
+        # One that waits to be started shows its keys; a running one leaves the slide clear.
+        level = max(self.hint_level, .7 if hub is not None and not hub.running() and not hub.over() else 0)
+        if not keys or level <= .01:
+            return
+        from app.widgets.countdown_panel import draw_glyph, face
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(16, 17, 22, int(190 * level)))
+        painter.drawRoundedRect(keys["again"].united(keys["more"]), 22, 22)
+        white = QColor(255, 255, 255, int(235 * level))
+        for name, glyph in (("again", "again"), ("toggle", "pause" if hub.running() else "play")):
+            middle = keys[name].center()
+            draw_glyph(painter, glyph, QRectF(middle.x() - 10, middle.y() - 10, 20, 20), white)
+        painter.setFont(face(15, True))
+        painter.setPen(white)
+        painter.drawText(keys["more"].adjusted(0, 0, -8, 0), Qt.AlignmentFlag.AlignCenter, str(msg("+{0} min", 1)))
+
+    def tap_countdown(self, point):
+        """A tap on the keys works them; one on the countdown itself only brings them up."""
+        for name, box in self.countdown_keys().items():
+            if box.contains(point) and (self.hint_level > .01 or not self.countdowns.running()):
+                self.countdown_command(name)
+                return True
+        hub = self.countdown_shown()
+        if hub is None or self.pixmap.isNull():
+            return False
+        from app.slide_links import slide_point
+        spot = slide_point(self.slide_rect(), self.renderer.slide_w, self.renderer.slide_h, point)
+        return spot is not None and any(
+            QRectF(item["x"], item["y"], item["w"], item["h"]).contains(QPointF(*spot))
+            for item in (self.renderer.items[number] for number in hub.here if number < len(self.renderer.items)))
+
     def go(self, step):
         hub = self.__dict__.get("_polls")
         if hub is not None and not self.screen_mode and not self.at_end and (
@@ -125,6 +191,8 @@ class SoloShow(DesignPreview):
         target = self.index + step
         if target >= len(self.pages):
             self.polls.leave()
+            if self.__dict__.get("_countdowns"):
+                self.countdowns.enter(None)
             self.at_end = True
             self.renderer.motion.sync([])
             self.sync_slide_music()
@@ -222,6 +290,7 @@ class SoloShow(DesignPreview):
             pill(str(msg("Hold or right-click for the menu")), QPointF(22, bottom), "left", 10, QFont.Weight.Normal)
             pill(f"{self.index + 1} / {len(self.pages)}", QPointF(rect.width() - 22, bottom), "right", 10, QFont.Weight.Normal)
         self.paint_music_button(painter)
+        self.paint_countdown_keys(painter)
         painter.end()
 
     def music_button_rect(self):
@@ -371,7 +440,7 @@ class SoloShow(DesignPreview):
                     self.toggle_slide_music()    # the other half plays or pauses
                 self.wake_hint()
                 return
-            if self.follow_link(event.position()):
+            if self.follow_link(event.position()) or self.tap_countdown(event.position()):
                 return
             if self.kiosk:
                 return     # a kiosk turns its pages by itself
@@ -467,6 +536,12 @@ class SoloShow(DesignPreview):
         mark(menu.addAction(str(msg("White screen")) + "\tW", lambda: self.set_screen_mode("white")),
              self.screen_mode == "white")
         menu.addSeparator()
+        hub = self.countdown_shown()
+        if hub is not None:
+            count = submenu("Countdown")
+            count.addAction(str(msg("Pause" if hub.running() else "Start")) + "\tT", hub.toggle)
+            count.addAction(str(msg("+{0} min", 1)) + "\t+", hub.add)
+            count.addAction(str(msg("Start again")) + "\tR", hub.restart)
         tools = getattr(self, "tools", None)
         if tools is not None and tools.is_open():
             menu.addAction(str(msg("Close toolbox")), self.close_toolbox)
@@ -614,6 +689,8 @@ class SoloShow(DesignPreview):
             self.set_screen_mode("black")
         elif key in (Qt.Key.Key_W, Qt.Key.Key_Comma):
             self.set_screen_mode("white")
+        elif self.countdown_shown() and key in (Qt.Key.Key_T, Qt.Key.Key_R, Qt.Key.Key_Plus):
+            self.countdown_command({Qt.Key.Key_T: "toggle", Qt.Key.Key_R: "again"}.get(key, "more"))
         elif key == Qt.Key.Key_Menu:
             self.open_menu(self.mapToGlobal(self.rect().center()))
         else:
@@ -627,6 +704,10 @@ class SoloShow(DesignPreview):
         super().show_page()
         if any(item.get("type") == "poll" for item in self.renderer.items) or self.__dict__.get("_polls"):
             self.polls.enter(self.renderer.items)
+        if any(item.get("countdown") for item in self.renderer.items) or self.__dict__.get("_countdowns"):
+            if self.loop:
+                self.countdowns.forget_over(self.index)     # the next round counts again
+            self.countdowns.enter(self.index, self.renderer.items)
         self.sync_slide_music()
         if self.advance_timer is not None or self.loop or self.kiosk or any(
                 page.get("advance_after") for page in self.pages):
