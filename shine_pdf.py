@@ -19,7 +19,7 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QPainte
                            QTransform)
 
 SLIDE_W, SLIDE_H = 960, 540
-ART_SCALE = 3          # picture layers are drawn at 3x so they stay sharp when enlarged
+ART_SCALE = 4          # pictures are drawn at 4x, 3840 x 2160 for a whole slide: every pixel of a 4K screen
 MAX_SHAPES = 60
 
 
@@ -1306,11 +1306,11 @@ class Interpreter:
 
 
 # ======================================================================================= images
-def _png(image):
+def _png(image, quality=-1):
     data = QByteArray()
     buffer = QBuffer(data)
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    image.save(buffer, "PNG")
+    image.save(buffer, "PNG", quality)
     return bytes(data)
 
 
@@ -1320,6 +1320,13 @@ def _jpeg(image):
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, "JPEG", 90)
     return bytes(data)
+
+
+def _page_file(image):
+    """A whole page as a file: lossless where that is no larger (writing and flat colour), so letters
+    keep clean edges; JPEG for photos and scans."""
+    png, jpeg = _png(image, 80), _jpeg(image)        # 80: packed lightly, several times quicker
+    return png if len(png) <= len(jpeg) * 1.5 else jpeg
 
 
 def decode_image(doc, stream, fill=(0, 0, 0), describe=None):
@@ -2015,11 +2022,10 @@ def page_picture_slide(render, number, size=None, document=None):
         size = (point.width(), point.height())
     size = size or (612, 792)
     scale = min(SLIDE_W / size[0], SLIDE_H / size[1])
-    image = render(number, size, scale * 2.2)
+    image = render(number, size, scale * ART_SCALE)
     if image is None or image.isNull():
         return None
-    image = image.convertToFormat(QImage.Format.Format_RGB32)
-    data = _jpeg(image)
+    data = _page_file(image.convertToFormat(QImage.Format.Format_RGB32))
     w, h = size[0] * scale, size[1] * scale
     item = {"type": "image", "path": "embedded-" + hashlib.sha256(data).hexdigest(),
             "poster": base64.b64encode(data).decode("ascii"), "x": (SLIDE_W - w) / 2, "y": (SLIDE_H - h) / 2,
@@ -2036,7 +2042,7 @@ def split_page_slide(render, number, document):
     point = document.pagePointSize(number)
     size = (point.width(), point.height()) if point.width() > 0 else (612, 792)
     scale = min(SLIDE_W / size[0], SLIDE_H / size[1])
-    image = render(number, size, scale * 2.2)
+    image = render(number, size, scale * ART_SCALE)
     if image is None or image.isNull():
         return None
     image = image.convertToFormat(QImage.Format.Format_RGB888)

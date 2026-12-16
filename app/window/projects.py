@@ -15,7 +15,6 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageB
 
 from app.core import IMAGE_DIR, IMAGE_EXTENSIONS, msg, set_caption, write_text_atomic
 from app.graphics import motion_item, studio_action_icon
-from app.widgets.common import StudioCue
 from app.widgets.media import music_path
 
 
@@ -244,9 +243,6 @@ class ProjectsMixin:
         except OSError:
             entry.rmdir()
             raise
-        row = self.project_list.currentItem()
-        animating = (row and Path(row.data(Qt.UserRole)).resolve()==folder and self.project_list.isVisible()
-                     and self.settings.get("animations_enabled",True) and self.project_list.animate_removal(row))
         key = str(folder.resolve())
         index = self._project_tab_index(folder)
         if index>=0:
@@ -267,11 +263,14 @@ class ProjectsMixin:
         self.last_pages.pop(folder.name,None)
         self.home_names.pop(folder,None)
         self.save_home_preferences()
-        if not animating:
-            self.refresh_project_list()
-        else:
+        row = self.project_list.currentItem()
+        if row and Path(row.data(Qt.UserRole)).resolve()==folder:
+            # Only this card leaves, so the list stays where it was scrolled to.
+            self.project_list.takeItem(self.project_list.row(row))
             name = self.active_project_path.name if self.active_project_path else None
             set_caption(self.project_active_label,"setText",msg("Active project: {0}",name) if name else msg("No project open"))
+        else:
+            self.refresh_project_list()
         self.refresh_live_project_list()
         self.refresh_recent_activity()
 
@@ -531,7 +530,6 @@ class ProjectsMixin:
         self.discard_recovery_copy(recovery_key)
         self.discard_recovery_copy(saved_key)
         self.save_feedback_timer.start(1000)
-        StudioCue.play(self.project_save_button,"save",self.project_save_button.rect())
         self.schedule_cloud_backup(folder)
         return True
 

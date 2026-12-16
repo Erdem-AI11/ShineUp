@@ -1350,13 +1350,20 @@ class LiveMixin:
                 or self.pages.currentWidget() is not self.live_page):
             return
         # As many pixels as the sharpest view needs: the projector's real resolution (4K on a
-        # smart board). Moving pictures are capped lower so every frame still keeps up.
-        views = [self.current_view] + ([self.projector] if self.has_projector else [])
-        moving = any(motion_item(i) for i in renderer.items) or renderer.shape_animation.state() == renderer.shape_animation.State.Running
-        limit = 2560 if moving else 3840
-        width = max(960, min(limit, round(max(v.width() * v.devicePixelRatioF() for v in views))))
-        height = max(960, min(limit, round(max(v.height() * v.devicePixelRatioF() for v in views))))
+        # smart board). With a video or GIF on the slide that stays so as long as the computer
+        # keeps up; a slow one draws them smaller.
+        from app.widgets.common import real_size
+        sizes = [real_size(self.current_view)] + ([real_size(self.projector)] if self.has_projector else [])
+        playing = any(motion_item(i) for i in renderer.items)
+        entering = renderer.shape_animation.state() == renderer.shape_animation.State.Running
+        limit = 2560 if entering or (playing and getattr(self, "live_draw_ms", 0) > 34) else 7680
+        width = max(960, min(limit, max(s.width() for s in sizes)))
+        height = max(960, min(limit, max(s.height() for s in sizes)))
+        began = time.perf_counter()
         frame = QPixmap.fromImage(self.create_slide_image(width, height, renderer))
+        if playing and limit > 2560:
+            took = (time.perf_counter() - began) * 1000
+            self.live_draw_ms = took if not getattr(self, "live_draw_ms", 0) else self.live_draw_ms * .8 + took * .2
         self.current_view.original = frame
         self.current_view.refresh()
         if self.has_projector and not self.projector.loading:

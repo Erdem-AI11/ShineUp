@@ -2,6 +2,7 @@
 import math
 import time
 import uuid
+from collections import OrderedDict
 from copy import deepcopy
 from pathlib import Path
 
@@ -67,7 +68,38 @@ from app.graphics import (
 from app.rich_text import remap_runs, run_formats
 from app.widgets.canvas_touch import CanvasTouchMixin
 from app.widgets.canvas_marking import TextMarkMixin
-from app.widgets.common import CanvasSurface, InlineTextEdit, StudioCue
+from app.widgets.common import CanvasSurface, InlineTextEdit
+
+
+class PictureCache(OrderedDict):
+    """The slides' opened pictures, by path. A 4K picture takes 32 MB, so those not used for longest
+    are let go beyond ROOM; they are read again from the slide or the file when needed."""
+    ROOM = 480 * 2 ** 20
+
+    def __init__(self):
+        super().__init__()
+        self.held = 0
+
+    @staticmethod
+    def weight(pixmap):
+        return pixmap.width() * pixmap.height() * 4
+
+    def get(self, path, default=None):
+        if path not in self:
+            return default
+        self.move_to_end(path)
+        return self[path]
+
+    def __setitem__(self, path, pixmap):
+        if path in self:
+            self.held -= self.weight(self[path])
+        super().__setitem__(path, pixmap)
+        self.move_to_end(path)
+        self.held += self.weight(pixmap)
+        while self.held > self.ROOM and len(self) > 1:
+            oldest = next(iter(self))
+            self.held -= self.weight(self[oldest])
+            del self[oldest]
 
 
 class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
@@ -187,7 +219,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.eraser_recorded = False
         self.clipboard_item = None
         self.motion = None
-        self.image_cache = {}
+        self.image_cache = PictureCache()
         self.undo_stack = []
         self.redo_stack = []
 
@@ -255,17 +287,6 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             self.items = [obj for i,obj in enumerate(self.items) if i not in front] + front_items
             indices = range(len(self.items)-len(front),len(self.items))
         self.set_selection(indices)
-
-        if not ungroup:
-            box = self.selection_bounds()
-            scale = QTransform.fromScale(self.width()/self.slide_w, self.height()/self.slide_h)
-            StudioCue.play(self, "group", scale.mapRect(box).toAlignedRect())
-
-    def cue_center_guides(self):
-        centered = set(self.guides) & {("v",480), ("h",270)}
-        for axis, _ in centered - getattr(self, "_centered_guides", set()):
-            StudioCue.play(self, axis, self.rect())
-        self._centered_guides = centered
 
     def lock_targets(self, index):
         """What Lock position acts on: the whole selection when `index` is part of it, else its layer."""
@@ -2615,7 +2636,6 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             self.transfer = {"source":host.design_index,"index":index,"item":dict(item),"point":None}
         self.transfer["point"] = None
         host.slide_strip.setCurrentRow(row)
-        StudioCue.play(host.slide_strip.viewport(),"slide",host.slide_strip.visualItemRect(host.slide_strip.item(row)))
 
     def finish_slide_drag(self,point=None):
         transfer,self.transfer = self.transfer,None
@@ -2646,9 +2666,6 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.set_selection([index])
         host.capture_design_page()
         host.update_current_thumbnail()
-        area = QRect(round(item["x"]*self.width()/self.slide_w),round(item["y"]*self.height()/self.slide_h),
-                     round(item["w"]*self.width()/self.slide_w),round(item["h"]*self.height()/self.slide_h))
-        StudioCue.play(self,"save",area.intersected(self.rect()))
 
     def mouseMoveEvent(self, event):
         self.pointer_at = event.position()
@@ -2704,7 +2721,6 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 sx,sy = (sx if lock_x else ex),(sy if lock_y else ey)
                 delta = QPointF(sx-box.left(),sy-box.top())
                 self.guides = [(axis,value) for axis,value in (("v",gx),("h",gy)) if value is not None]
-            self.cue_center_guides()
             for item,px,py in members:
                 item["x"],item["y"] = px+delta.x(),py+delta.y()
                 item["_auto_base_x"] = item["x"]
@@ -2779,7 +2795,6 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 self.guides.append(("v", vertical_guide))
             if horizontal_guide is not None:
                 self.guides.append(("h", horizontal_guide))
-            self.cue_center_guides()
             self.update()
 
         elif (
@@ -2876,7 +2891,6 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                     item["h"] = needed_height
 
             self.guides = resize_guides
-            self.cue_center_guides()
             self.update()
 
         else:
@@ -2924,7 +2938,6 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                     self.inline_editor.moveCursor(QTextCursor.End)
                 event.accept()
                 return
-        self._centered_guides = set()
         if event.button()==Qt.MouseButton.LeftButton and self.marquee_start is not None:
             self.update_marquee(*self.scene_position(event.position()))
             group = {j for i in self.selection_group for j in self.members(i)}

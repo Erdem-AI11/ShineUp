@@ -1392,6 +1392,13 @@ def _ui_icon_path(kind):
             path.lineTo(point)
         path.closeSubpath()
         path.addEllipse(QPointF(12, 12), 3, 3)
+    elif kind == "market":
+        # A shopping bag with its handle.
+        line((5.5, 8), (18.5, 8), (19.8, 20), (4.2, 20), (5.5, 8))
+        path.moveTo(8.8, 11)
+        path.lineTo(8.8, 7.2)
+        path.cubicTo(8.8, 3, 15.2, 3, 15.2, 7.2)
+        path.lineTo(15.2, 11)
     elif kind == "user":
         path.addEllipse(QPointF(12, 8), 4, 4)
         path.moveTo(4.5, 20)
@@ -1413,6 +1420,14 @@ def _ui_icon_path(kind):
         line((12, 3.5), (12, 14.5))
         line((7.5, 10), (12, 14.5), (16.5, 10))
         line((4, 14), (4, 19.5), (20, 19.5), (20, 14))
+    elif kind == "crown":
+        fills.moveTo(3, 7.5)
+        for x, y in ((7.8, 11.5), (12, 4.5), (16.2, 11.5), (21, 7.5), (19.2, 19), (4.8, 19)):
+            fills.lineTo(x, y)
+        fills.closeSubpath()
+    elif kind == "forward":
+        line((5, 12), (19, 12))
+        line((13, 6), (19, 12), (13, 18))
     elif kind == "back":
         line((19, 12), (5, 12))
         line((11, 6), (5, 12), (11, 18))

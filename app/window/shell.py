@@ -57,6 +57,7 @@ from app.widgets.common import (
     ToggleSwitch,
 )
 from app.graphics import ui_icon_pixmap
+from app.market import MARKET_ENABLED
 from app.widgets.media import OperatorNote, SlideMotion, SlideMusic, StageAudio, VideoTransport
 from app.widgets.canvas import SlideCanvas
 from app.widgets.panels import (
@@ -788,6 +789,9 @@ class ShellMixin:
         self.pages.addWidget(self.help_page)
         self.create_hub_page = self.build_create_hub_page()
         self.pages.addWidget(self.create_hub_page)
+        if MARKET_ENABLED:
+            self.market_page = self.build_market_page()
+            self.pages.addWidget(self.market_page)
 
         # The navigation rail stays beside every page, the slide editor's included (a live window has none).
         self.create_page = self.build_create_slide_page()

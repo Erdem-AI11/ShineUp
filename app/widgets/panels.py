@@ -1,5 +1,4 @@
 """Library, home and editor side-panel widgets, and the workspace tab bar."""
-import math
 
 from PySide6.QtCore import (
     QEasingCurve,
@@ -24,7 +23,6 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
-    QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -55,7 +53,7 @@ from PySide6.QtWidgets import (
 
 from app.core import LIVE_TAB, UPDATE_TAB, localized_widget, msg, presentation_menu, set_caption
 from app.graphics import transition_overlay
-from app.widgets.common import StudioCue, hairline
+from app.widgets.common import hairline, real_size
 from app.widgets.media import SlideMotion
 from app.widgets.canvas import SlideCanvas
 
@@ -290,60 +288,6 @@ class RecentSlidePreview(QFrame):
         super().mousePressEvent(event)
 
 
-class PinBurst(QWidget):
-    def __init__(self, card):
-        super().__init__(card)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
-        self.setGeometry(card.rect())
-        card.installEventFilter(self)
-        self.motion = QVariantAnimation(self)
-        self.motion.setStartValue(0.0)
-        self.motion.setEndValue(1.0)
-        self.motion.setDuration(650)
-        self.motion.valueChanged.connect(self.update_frame)
-        self.motion.finished.connect(self.hide)
-        self.motion.finished.connect(self.deleteLater)
-        self.show()
-        self.raise_()
-        self.motion.start()
-
-    def eventFilter(self, obj, event):
-        if event.type() == QEvent.Type.Resize:
-            self.setGeometry(obj.rect())
-        return False
-
-    def update_frame(self, value):
-        self.update()
-
-    def paintEvent(self, event):
-        card = self.parentWidget()
-        pin = card.pin_button
-        origin = QPointF(pin.mapTo(card, pin.rect().center()))
-        t = self.motion.currentValue()
-        travel = 1 - (1-t)**2
-        radius = 6 + travel * min(self.width()*.85, self.height()*1.8)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        bounds = QPainterPath()
-        bounds.addRoundedRect(QRectF(self.rect()), 14, 14)
-        painter.setClipPath(bounds)
-        glow = QRadialGradient(origin, radius)
-        glow.setColorAt(0, QColor(211, 155, 255, int(115*(1-t))))
-        glow.setColorAt(.74, QColor(151, 65, 255, int(69*(1-t))))
-        glow.setColorAt(1, QColor(151, 65, 255, 0))
-        painter.fillPath(bounds, glow)
-        painter.setPen(QPen(QColor(193, 108, 255, int(188*(1-t)**1.3)), 1.6))
-        painter.drawEllipse(origin, radius*.8, radius*.8)
-        for i in range(22):
-            angle = i*2.39996
-            direction = QPointF(math.cos(angle), math.sin(angle))
-            distance = radius*(.4 + (i*7 % 13)/20)
-            painter.setPen(QPen(QColor(223, 170+i%4*12, 255, int(230*(1-t))), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            tip = origin + direction*distance
-            painter.drawLine(tip, tip-direction*(2+6*(1-t)))
-
-
 # The fonts offered for text: 21 that ship with Windows, read Turkish, keep a normal line height
 # (no symbol fonts, none whose tall lines throw a text box off) and do not look alike.
 # Sans serif, serif, monospaced, display, then handwriting.
@@ -488,12 +432,12 @@ class DesignPreview(QDialog):
         self.render_frame()
 
     def render_frame(self):
-        # Drawn at the screen's real resolution, so a 4K smart board shows a sharp slide.
-        ratio = max(1.0, self.devicePixelRatioF())
+        # Drawn at the screen's real resolution, so a 4K smart board shows a sharp slide. Only
+        # while shapes move in (half a second) is it drawn smaller, so every frame keeps up.
         moving = self.renderer.shape_animation.state() == self.renderer.shape_animation.State.Running
-        limit = 2560 if moving else 3840
-        width = max(1280, min(limit, round(self.width() * ratio)))
-        height = max(1280, min(limit, round(self.height() * ratio)))
+        limit = 2560 if moving else 7680
+        size = real_size(self)
+        width, height = min(limit, size.width()), min(limit, size.height())
         image = self.editor.create_slide_image(width, height, self.renderer)
         self.pixmap = QPixmap.fromImage(image)
         self.update()
@@ -514,10 +458,14 @@ class DesignPreview(QDialog):
     def paintEvent(self,event):
         painter = QPainter(self)
         painter.fillRect(self.rect(),Qt.GlobalColor.black)
-        size = self.pixmap.size().scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatio)
-        target = QRect(QPoint(0,0),size)
-        target.moveCenter(self.rect().center())
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        window = real_size(self)
+        size = self.pixmap.size().scaled(window,Qt.AspectRatioMode.KeepAspectRatio)
+        if abs(size.width()-self.pixmap.width()) <= 2 and abs(size.height()-self.pixmap.height()) <= 2:
+            size = self.pixmap.size()     # one pixel of the slide on one pixel of the screen
+        target = QRect(QPoint((window.width()-size.width())//2,(window.height()-size.height())//2),size)
+        ratio = self.devicePixelRatioF()
+        painter.scale(1/ratio,1/ratio)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,size != self.pixmap.size())
         painter.drawPixmap(target,self.pixmap)
         painter.end()
 
@@ -721,37 +669,6 @@ class ProjectRows(QListWidget):
         self.setItemDelegate(TransientRowDelegate(self))
         self.setContextMenuPolicy(Qt.PreventContextMenu)
 
-    def animate_removal(self,row):
-        from PySide6.QtCore import QPersistentModelIndex
-        area = self.visualItemRect(row)
-        if not self.viewport().rect().intersects(area): return False
-        cue = StudioCue(self.viewport(),"remove",area)
-        tracked = QPersistentModelIndex(self.indexFromItem(row))
-        row.setData(Qt.UserRole+10,True)
-        row.setFlags(Qt.NoItemFlags)
-        if self.viewMode() == QListWidget.ViewMode.IconMode:
-            # Cards sit in a fixed grid: the card leaves after its cue, the others close up.
-            def drop():
-                if tracked.isValid(): self.takeItem(tracked.row())
-            cue.motion.finished.connect(drop)
-            return True
-        collapse = QVariantAnimation(self)
-        collapse.setDuration(360)
-        collapse.setStartValue(row.sizeHint().height())
-        collapse.setEndValue(1)
-        collapse.setEasingCurve(QEasingCurve.Type.InOutCubic)
-        def shrink(height):
-            if tracked.isValid():
-                self.item(tracked.row()).setSizeHint(QSize(0,height))
-                self.doItemsLayout()
-        def finish():
-            if tracked.isValid(): self.takeItem(tracked.row())
-            collapse.deleteLater()
-        collapse.valueChanged.connect(shrink)
-        collapse.finished.connect(finish)
-        cue.motion.finished.connect(collapse.start)
-        return True
-
     def mouseReleaseEvent(self,event):
         super().mouseReleaseEvent(event)
         point = event.position().toPoint()
@@ -844,8 +761,7 @@ class LibraryViewport(QScrollArea):
 
 
 class LibraryOutline(QWidget):
-    """Lies over the pages' area: thin straight lines on its top, left and bottom, as in desktop editors.
-    The area itself runs to the window's right edge, with square corners."""
+    """Lies over the pages' area: thin straight lines on its four sides, as in desktop editors."""
 
     def __init__(self, frame):
         super().__init__(frame)
@@ -864,6 +780,10 @@ class LibraryOutline(QWidget):
         line = QColor("#d9dce0" if light else "#303236")
         painter.fillRect(QRectF(0, 0, area.width(), width), line)
         painter.fillRect(QRectF(0, 0, width, area.height()), line)
+        window = self.window()
+        edge = getattr(window, "right_edge", 0)
+        if edge and window.shell_layout.columnMinimumWidth(2) == edge:     # the notification window has its own line
+            painter.fillRect(QRectF(area.width() - width, 0, width, area.height()), line)
         painter.fillRect(QRectF(0, area.height() - width, area.width(), width), line)
 
 

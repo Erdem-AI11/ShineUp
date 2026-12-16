@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPolygonF
 from PySide6.QtWidgets import QMenu
 
 from app.core import msg
+from app.widgets.common import real_size
 from app.widgets.panels import DesignPreview
 
 HOLD_MS = 550          # press and hold this long for the menu
@@ -497,6 +498,9 @@ class SoloShow(DesignPreview):
         output.setStyleSheet(menu.styleSheet())
         fill_audio_menu(output)
         menu.addSeparator()
+        # What the screen gets, to see at once whether it runs at its full resolution.
+        size = real_size(self)
+        menu.addAction(str(msg("Resolution: {0} × {1}", size.width(), size.height()))).setEnabled(False)
         menu.addAction(str(msg("Exit presentation")), self.reject)
         return menu
 

@@ -27,9 +27,10 @@ from app.core import (
     write_text_atomic,
 )
 from app.graphics import ui_icon_pixmap
+from app.market import MARKET_ENABLED
 from app.widgets.common import ElidedLabel
 from app.widgets.home_parts import RailFrame
-from app.widgets.panels import DashboardGrid, PinBurst, RecentSlidePreview
+from app.widgets.panels import DashboardGrid, RecentSlidePreview
 
 
 class HomeMixin:
@@ -85,6 +86,7 @@ class HomeMixin:
             ("Home","home",self.open_workspace_home),
             ("All presentations","presentations",self.open_projects),
             ("Launch Slide","launch",self.open_live_control),
+            *([("Market","market",self.open_market)] if MARKET_ENABLED else []),
             ("Recycle bin","bin",self.open_bin),
             ("Settings","settings",self.open_settings),
         ]
@@ -516,11 +518,6 @@ class HomeMixin:
             self.pinned_projects.insert(0,name)
         self.save_home_preferences()
         self.refresh_recent_activity()
-        if name in self.pinned_projects and self.settings.get("animations_enabled", True):
-            for card in self.recent_cards:
-                if card.project_folder == folder:
-                    PinBurst(card)
-                    break
 
     def open_home_project(self,folder):
         self.open_project(folder,destination="create")

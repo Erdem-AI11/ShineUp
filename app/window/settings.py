@@ -182,42 +182,83 @@ class SettingsMixin:
             return result + ",".join(buttons)+"{"+clean+";border:0;outline:0;}"
         return re.sub(r"([^{}]+)\{([^{}]*)\}",restyle,stylesheet)
 
-    def apply_theme(self):
+    def theme_wants_light(self):
         mode=self.settings.get("theme_mode","system")
-        light=mode=="light"
         if mode=="system":
             app=QApplication.instance()
-            light=bool(app and app.styleHints().colorScheme()==Qt.ColorScheme.Light)
+            return bool(app and app.styleHints().colorScheme()==Qt.ColorScheme.Light)
+        return mode=="light"
+
+    def apply_theme_to_new(self):
+        """After a page change: colour what was added or restyled since the last time, and leave the rest.
+
+        Giving every widget its unchanged style sheet again took half a second on each page change."""
+        light=self.theme_wants_light()
+        if light!=getattr(self,"_settled_light",None):
+            return self.apply_theme()
+        unsettled=[widget for widget in [self,*self.findChildren(QWidget)]
+                   if widget.property("_sparkleSettledSheet")!=widget.styleSheet()]
+        studio=getattr(self,"create_page",None)
+        if studio is not None and any(studio.isAncestorOf(widget) for widget in unsettled):
+            return self.apply_theme()      # the editor styles its parts together
+        QTimer.singleShot(0, self.refresh_status_strip)
+        for widget in unsettled:
+            fresh=widget.property("sparkleLightTheme")!=light
+            self._theme_widget(widget,light)
+            cleaned=self.borderless_buttons(widget.styleSheet())
+            if cleaned!=widget.styleSheet():
+                widget.setStyleSheet(cleaned)
+            elif fresh and widget.testAttribute(Qt.WidgetAttribute.WA_WState_Polished):
+                # A parent's [sparkleLightTheme] rules must see the new widget's theme.
+                widget.style().unpolish(widget)
+                widget.style().polish(widget)
+                widget.update()
+        self._settle(unsettled)
+        if unsettled and hasattr(self,"rail_stack"):
+            self.refresh_rail_icons()
+
+    @staticmethod
+    def _settle(widgets):
+        for widget in widgets:
+            sheet=widget.styleSheet()
+            if widget.property("_sparkleSettledSheet")!=sheet:
+                widget.setProperty("_sparkleSettledSheet",sheet)
+
+    def _theme_widget(self,widget,light):
+        widget.setProperty("sparkleLightTheme",light)
+        if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): return
+        if widget.objectName() in ("settingsPanel","launchBody","createHubPage","marketPage","commandPanel","updatePage"): return  # styled by style_*_page / their own colours
+        base=widget.property("_sparkleBaseStyleSheet")
+        applied=widget.property("_sparkleAppliedStyleSheet")
+        current=widget.styleSheet()
+        if base is None or current!=applied:
+            base=current
+            widget.setProperty("_sparkleBaseStyleSheet",base)
+        use_light = light
+        if current == applied and getattr(widget, "_applied_theme_key", None) == use_light:
+            return
+        widget._applied_theme_key = use_light
+        themed=self._light_theme_stylesheet(base) if use_light else base
+        if widget.objectName() in ("workspaceChrome", "homeRail"):
+            themed = base
+        themed=self.borderless_buttons(themed)
+        if current != themed or widget.objectName() in ("workspaceChrome", "homeRail"):
+            widget.setStyleSheet(themed)
+        elif "sparkleLightTheme" in themed:
+            # Same style sheet, but its [sparkleLightTheme] rules must be matched again.
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+            widget.update()
+        widget.setProperty("_sparkleAppliedStyleSheet",themed)
+
+    def apply_theme(self):
+        light=self.theme_wants_light()
         self._theme_is_light=light
         studio = getattr(self, "create_page", None)
         # The status line's icons and text are painted in the theme's colours.
         QTimer.singleShot(0, lambda: self.refresh_status_strip() if hasattr(self, "refresh_status_strip") else None)
         for widget in [self,*self.findChildren(QWidget)]:
-            widget.setProperty("sparkleLightTheme",light)
-            if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): continue
-            if widget.objectName() in ("settingsPanel","launchBody","createHubPage","commandPanel","updatePage"): continue  # styled by style_*_page / their own colours
-            base=widget.property("_sparkleBaseStyleSheet")
-            applied=widget.property("_sparkleAppliedStyleSheet")
-            current=widget.styleSheet()
-            if base is None or current!=applied:
-                base=current
-                widget.setProperty("_sparkleBaseStyleSheet",base)
-            use_light = light
-            if current == applied and getattr(widget, "_applied_theme_key", None) == use_light:
-                continue
-            widget._applied_theme_key = use_light
-            themed=self._light_theme_stylesheet(base) if use_light else base
-            if widget.objectName() in ("workspaceChrome", "homeRail"):
-                themed = base
-            themed=self.borderless_buttons(themed)
-            if current != themed or widget.objectName() in ("workspaceChrome", "homeRail"):
-                widget.setStyleSheet(themed)
-            elif "sparkleLightTheme" in themed:
-                # Same style sheet, but its [sparkleLightTheme] rules must be matched again.
-                widget.style().unpolish(widget)
-                widget.style().polish(widget)
-                widget.update()
-            widget.setProperty("_sparkleAppliedStyleSheet",themed)
+            self._theme_widget(widget,light)
         if studio is not None:
             ink = "#282c32" if light else "#e2e8f0"
             hover = "#e7e9ec" if light else "#303236"
@@ -310,10 +351,13 @@ class SettingsMixin:
         self.style_settings_page(light)
         self.style_launch_page(light)
         self.style_create_hub(light)
+        self.style_market_page(light)
         if hasattr(self, "style_add_page_button"):
             self.style_add_page_button(light)
         if hasattr(self, "rail_stack"):
             self.refresh_rail_icons()
+        self._settled_light=light
+        self._settle([self,*self.findChildren(QWidget)])
 
     def apply_language(self):
         code = self.settings.get("language", "tr")

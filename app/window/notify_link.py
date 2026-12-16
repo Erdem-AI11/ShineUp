@@ -63,13 +63,24 @@ class NotificationsMixin:
         footer = getattr(self, "library_footer", None)
         frame = getattr(self, "library_frame", None)
         layout = getattr(self, "shell_layout", None)
-        if footer is None or frame is None or not footer.isVisible() or (layout and layout.columnMinimumWidth(2)):
+        beside = layout is not None and layout.columnMinimumWidth(2) > self.right_edge
+        if footer is None or frame is None or not footer.isVisible() or beside:
             return self.rect().width()
         return frame.mapTo(self, QPoint(frame.width(), 0)).x()
+
+    RIGHT_EDGE = 28       # the empty edge to the right of the pages
+    right_edge = 0        # how much of it shows now
+
+    def set_right_edge(self, width):
+        beside = self.shell_layout.columnMinimumWidth(2) > self.right_edge
+        self.right_edge = width
+        if not beside:
+            self.reserve_notification_room(0)
 
     def reserve_notification_room(self, width):
         """Narrow the pages from the right, so the notification window sits beside them, not over them."""
         layout = getattr(self, "shell_layout", None)
+        width = max(width, self.right_edge)
         if layout is not None and layout.columnMinimumWidth(2) != width:
             layout.setColumnMinimumWidth(2, width)
 

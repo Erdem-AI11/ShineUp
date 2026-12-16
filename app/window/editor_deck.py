@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, QTimer, Qt
-from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtGui import QGuiApplication, QColor, QCursor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -27,7 +27,6 @@ from app.core import APP_DIR, add_choice, localized_widget, menu_caption, msg, p
 from app.graphics import TRANSITIONS, motion_item
 from app.slide_size import is_portrait, refit_items, slide_size
 from app.themes import LAYOUT_NAMES, LAYOUTS, THEMES, build_layout, derived_theme, restyle_page
-from app.widgets.common import StudioCue
 from app.widgets.media import SlidePlaylist
 from app.widgets.panels import DesignPreview
 
@@ -785,7 +784,7 @@ class EditorDeckMixin:
         self.design_pages.insert(row+1,clone)
         self.show_design_page(row+1)
         self.rebuild_slide_strip()
-        self.cue_new_slide()
+        self.show_new_slide()
 
     def slide_options(self):
         dialog, layout = self.tool_dialog("Slide settings")
@@ -910,7 +909,7 @@ class EditorDeckMixin:
         self.design_pages.insert(index, new_page)
         self.show_design_page(index)
         self.rebuild_slide_strip()
-        self.cue_new_slide()
+        self.show_new_slide()
 
     def style_add_page_button(self, light):
         button = getattr(self, "add_page_button", None)
@@ -1001,12 +1000,18 @@ class EditorDeckMixin:
         """Full screen on one screen: tap right for the next slide, left for the previous, hold for the menu."""
         from app.widgets.solo_show import SoloShow
         from app.sharp_display import prepare_show
-        restore_display = prepare_show(self)
+        target = screen or self.screen()
+        from app.displays import device_for_screen, screen_for_device
+        device = device_for_screen(target)
+        restore_display = prepare_show(self, target)
         editing = self.pages.currentWidget() is getattr(self, "create_page", None)
         if editing:
             self.slide_canvas.motion.sync([])
             self.slide_canvas.media_suspended = True
-        screen = screen or self.screen()
+        # Looked up again: a display that was switched may have become a new screen to Qt.
+        screen = (screen_for_device(device) if device else None) or screen or self.screen()
+        if screen not in QGuiApplication.screens():
+            screen = self.screen()
         show = SoloShow(self,pages,start,playlist,folder,options)
         show.setScreen(screen)
         show.setGeometry(screen.geometry())
@@ -1072,13 +1077,12 @@ class EditorDeckMixin:
         self.design_pages.insert(index,self.blank_design_page())
         self.show_design_page(index)
         self.rebuild_slide_strip()
-        self.cue_new_slide()
+        self.show_new_slide()
 
-    def cue_new_slide(self):
+    def show_new_slide(self):
         strip = self.slide_strip
         strip.doItemsLayout()
         strip.scrollToItem(strip.currentItem())
-        StudioCue.play(strip.viewport(),"slide",strip.visualItemRect(strip.currentItem()))
 
     def move_design_page(self,source,target):
         self.slide_canvas.finish_inline_edit()
