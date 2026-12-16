@@ -12,7 +12,7 @@ ToolLayer paints the shared state over its own picture of the slide.
 import math
 import time
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QToolButton, QWidget
 
@@ -23,17 +23,23 @@ TOOLS = (("pen", "Pen"), ("highlighter", "Highlighter"), ("laser", "Laser pointe
          ("timer", "Stopwatch"), ("close", "Close toolbox"))
 DRAWING = ("pen", "highlighter", "laser", "spotlight", "magnifier")
 INK = {"pen": (QColor("#ff3b4f"), .006), "highlighter": (QColor(255, 222, 40, 120), .028)}
+PIECE = 16      # the line being drawn is kept in pieces of so many points, to find the ones near the tip
 
 
 class ToolState(QObject):
     """What the tools show, in slide coordinates, shared by every screen showing the slide."""
 
     changed = Signal()
+    inked = Signal(int)            # so many new points at the end of the line being drawn
+    ticked = Signal()              # the laser's trail or the stopwatch moved on
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.tool = None
         self.strokes = []          # [(kind, [QPointF, ...])]
+        self.drawing = False       # the last stroke is still being drawn
+        self.cleared = 0           # how many times the slide was wiped clean
+        self.pieces = []           # its [left, top, right, bottom] for every PIECE points
         self.pointer = None        # QPointF in 0..1, for laser, spotlight and magnifier
         self.trail = []            # recent laser points with their time
         self.timer_on = False
@@ -47,7 +53,7 @@ class ToolState(QObject):
         self.trail = [(p, t) for p, t in self.trail if now - t < .35]
         if not self.trail and not self.timer_on and self.tool != "laser":
             self.fade.stop()
-        self.changed.emit()
+        self.ticked.emit()
 
     def set_tool(self, tool):
         self.tool = tool
@@ -64,20 +70,38 @@ class ToolState(QObject):
             self.trail = self.trail[-24:]
             if not self.fade.isActive():
                 self.fade.start()
-        self.changed.emit()
+        self.ticked.emit() if self.tool == "laser" else self.changed.emit()
 
     def begin_ink(self, spot):
         self.strokes.append((self.tool, [spot]))
-        self.changed.emit()
+        self.drawing = True
+        self.pieces = [[spot.x(), spot.y(), spot.x(), spot.y()]]
+        self.inked.emit(1)
 
-    def add_ink(self, spot):
-        if self.strokes:
-            points = self.strokes[-1][1]
-            if (points[-1] - spot).manhattanLength() > .0008:
-                points.append(spot)
-                self.changed.emit()
+    def add_ink(self, *spots):
+        """Lengthen the line being drawn by every place the pointer passed."""
+        if not self.strokes or not self.drawing:
+            return
+        points, before = self.strokes[-1][1], len(self.strokes[-1][1])
+        for spot in spots:
+            if (points[-1] - spot).manhattanLength() <= .0002:
+                continue
+            x, y = spot.x(), spot.y()
+            if len(points) % PIECE == 0:
+                self.pieces.append([x, y, x, y])
+            else:
+                box = self.pieces[-1]
+                box[0], box[1], box[2], box[3] = min(box[0], x), min(box[1], y), max(box[2], x), max(box[3], y)
+            points.append(spot)
+        if len(points) > before:
+            self.inked.emit(len(points) - before)
+
+    def end_ink(self):
+        self.drawing = False
 
     def clear(self):
+        self.drawing = False
+        self.cleared += 1
         if self.strokes:
             self.strokes = []
             self.changed.emit()
@@ -160,6 +184,24 @@ def tool_icon(kind, size=26):
     return QIcon(pix)
 
 
+def add_line(path, at, first, last):
+    """Add a line through the points at[first..last] to the path, rounded between them.
+
+    Each point bends only its own short stretch, from halfway before it to halfway after it, so any
+    part of a line drawn on its own lies exactly where it does in the whole line."""
+    end = len(at) - 1
+    if first <= 0:
+        path.moveTo(at[0])
+        path.lineTo((at[0] + at[1]) / 2)
+        first = 1
+    else:
+        path.moveTo((at[first - 1] + at[first]) / 2)
+    for i in range(first, min(last, end - 1) + 1):
+        path.quadTo(at[i], (at[i] + at[i + 1]) / 2)
+    if last >= end:
+        path.lineTo(at[end])
+
+
 class ToolLayer(QWidget):
     """Covers a widget showing the slide and paints the toolbox's ink, laser, spotlight and lens.
 
@@ -172,7 +214,15 @@ class ToolLayer(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setMouseTracking(True)
         self.drawing = False
+        from app.pointer_trail import PointerTrail
+        self.way = PointerTrail(self)
+        self.ink = None            # picture of the finished strokes, so they are not drawn again and again
+        self.ink_for = None        # what it was made for, and how many strokes it holds
+        self.ink_count = 0
+        self.moving = QRect()      # where the laser and the stopwatch were last painted
         state.changed.connect(self.refresh)
+        state.inked.connect(self.show_ink)
+        state.ticked.connect(self.show_tick)
         self.setGeometry(host.rect())
         host.installEventFilter(self)
         self.refresh()
@@ -194,7 +244,114 @@ class ToolLayer(QWidget):
             self.setCursor(cursor)
         else:
             self.unsetCursor()
+        self.moving = self.moving_area()
         self.update()
+
+    def show_ink(self, count):
+        """Paint only round the tip, and at once: the line has to keep up with the hand."""
+        kind, points = self.state.strokes[-1]
+        tip = self.all_to_screen(points[-count - 3:])
+        room = self.ink_width(kind) / 2 + 3
+        left, right = min(p.x() for p in tip), max(p.x() for p in tip)
+        top, bottom = min(p.y() for p in tip), max(p.y() for p in tip)
+        area = QRectF(left - room, top - room, right - left + 2 * room, bottom - top + 2 * room).toAlignedRect()
+        if self.interactive:
+            self.repaint(area)
+        else:
+            self.update(area)
+
+    def show_tick(self):
+        """The laser's trail and the stopwatch move by themselves: leave the rest of the slide alone."""
+        now = self.moving_area()
+        self.update(self.moving.united(now))
+        self.moving = now
+
+    def moving_area(self):
+        state, area = self.state, QRectF()
+        rect = self.slide_rect()
+        if state.tool == "laser":
+            room = rect.height() * .022 * 2.2 + 3
+            for spot in [p for p, _ in state.trail] + ([state.pointer] if state.pointer is not None else []):
+                at = self.to_screen(spot)
+                area = area.united(QRectF(at.x() - room, at.y() - room, 2 * room, 2 * room))
+        if state.timer_on:
+            size = max(14, round(rect.height() * .034))
+            area = area.united(QRectF(rect.left() + 10, rect.top() + 10, size * 8, size * 1.9 + 16))
+        return area.toAlignedRect()
+
+    def ink_width(self, kind):
+        return max(1.5, INK.get(kind, INK["pen"])[1] * self.slide_rect().height())
+
+    def ink_pen(self, kind):
+        return QPen(INK.get(kind, INK["pen"])[0], self.ink_width(kind), Qt.PenStyle.SolidLine,
+                    Qt.PenCapStyle.RoundCap if kind == "pen" else Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.RoundJoin)
+
+    def paint_stroke(self, p, kind, points):
+        p.setPen(self.ink_pen(kind))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        at = self.all_to_screen(points)
+        if len(at) == 1:
+            p.drawPoint(at[0])
+            return
+        path = QPainterPath()
+        add_line(path, at, 0, len(at) - 1)
+        p.drawPath(path)
+
+    def paint_live_stroke(self, p, rect, area):
+        """The line being drawn, only its pieces that reach into the area: a long one costs no more."""
+        kind, points = self.state.strokes[-1]
+        if len(points) <= PIECE:
+            self.paint_stroke(p, kind, points)
+            return
+        room = self.ink_width(kind) / 2 + 3
+        left, right = ((x - rect.x()) / rect.width() for x in (area.left() - room, area.right() + 1 + room))
+        top, bottom = ((y - rect.y()) / rect.height() for y in (area.top() - room, area.bottom() + 1 + room))
+        boxes, runs = self.state.pieces, []
+        for n, box in enumerate(boxes):
+            # Its stretch reaches halfway to the next piece's first point.
+            after = boxes[n + 1] if n + 1 < len(boxes) else box
+            if min(box[0], after[0]) <= right and max(box[2], after[2]) >= left \
+                    and min(box[1], after[1]) <= bottom and max(box[3], after[3]) >= top:
+                if runs and runs[-1][1] == n - 1:
+                    runs[-1][1] = n
+                else:
+                    runs.append([n, n])
+        path = QPainterPath()
+        for first, last in runs:
+            # One stretch more at each end, so the cut ends stay outside the area.
+            first, last = max(0, first * PIECE - 2), min(len(points) - 1, (last + 1) * PIECE + 1)
+            start = max(0, first - 1)
+            at = self.all_to_screen(points[start:last + 2])
+            if start == 0:
+                add_line(path, at, 0, len(at) - 1)
+            else:
+                add_line(path, at, 1, len(at) - 1)
+        p.setPen(self.ink_pen(kind))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+
+    def finished_ink(self, rect):
+        """The picture of every finished stroke, made for this size of the slide."""
+        strokes = self.state.strokes[:-1] if self.state.drawing else self.state.strokes
+        if not strokes:
+            self.ink, self.ink_count = None, 0
+            return None
+        ratio = self.devicePixelRatioF()
+        made_for = (self.width(), self.height(), ratio, rect.getRect(), self.state.cleared)
+        if self.ink is None or self.ink_for != made_for or self.ink_count > len(strokes):
+            self.ink = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
+            self.ink.setDevicePixelRatio(ratio)
+            self.ink.fill(Qt.GlobalColor.transparent)
+            self.ink_for, self.ink_count = made_for, 0
+        if self.ink_count < len(strokes):
+            p = QPainter(self.ink)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setClipRect(rect)
+            for kind, points in strokes[self.ink_count:]:
+                self.paint_stroke(p, kind, points)
+            p.end()
+            self.ink_count = len(strokes)
+        return self.ink
 
     def to_slide(self, position):
         rect = self.slide_rect()
@@ -206,12 +363,19 @@ class ToolLayer(QWidget):
         rect = self.slide_rect()
         return QPointF(rect.x() + spot.x() * rect.width(), rect.y() + spot.y() * rect.height())
 
+    def all_to_screen(self, spots):
+        """The same for many places: where the slide sits is looked up once."""
+        rect = self.slide_rect()
+        x, y, width, height = rect.x(), rect.y(), rect.width(), rect.height()
+        return [QPointF(x + spot.x() * width, y + spot.y() * height) for spot in spots]
+
     def mousePressEvent(self, event):
         spot = self.to_slide(event.position())
         if spot is None:
             return
         if self.state.tool in INK and event.button() == Qt.MouseButton.LeftButton:
             self.drawing = True
+            self.way.start()
             self.state.begin_ink(spot)
         else:
             self.state.point(spot)
@@ -222,13 +386,18 @@ class ToolLayer(QWidget):
         if spot is None:
             return
         if self.drawing:
-            self.state.add_ink(spot)
+            self.state.add_ink(*(self.to_slide(place) for place in self.way.places(event)))
         elif self.state.tool in ("laser", "spotlight", "magnifier"):
             self.state.point(spot)
         event.accept()
 
     def mouseReleaseEvent(self, event):
-        self.drawing = False
+        if self.drawing and event.button() == Qt.MouseButton.LeftButton:
+            spot = self.to_slide(event.position())
+            if spot is not None:
+                self.state.add_ink(spot)
+            self.drawing = False
+            self.state.end_ink()
         event.accept()
 
     def leaveEvent(self, event):
@@ -244,18 +413,13 @@ class ToolLayer(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setClipRect(rect)
-        for kind, points in state.strokes:
-            color, width = INK.get(kind, INK["pen"])
-            pen = QPen(color, max(1.5, width * rect.height()), Qt.PenStyle.SolidLine,
-                       Qt.PenCapStyle.RoundCap if kind == "pen" else Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.RoundJoin)
-            p.setPen(pen)
-            path = QPainterPath(self.to_screen(points[0]))
-            for spot in points[1:]:
-                path.lineTo(self.to_screen(spot))
-            if len(points) == 1:
-                p.drawPoint(self.to_screen(points[0]))
-            else:
-                p.drawPath(path)
+        area = event.rect()
+        ink = self.finished_ink(rect)
+        if ink is not None:
+            ratio = ink.devicePixelRatio()
+            p.drawPixmap(QRectF(area), ink, QRectF(area.x() * ratio, area.y() * ratio, area.width() * ratio, area.height() * ratio))
+        if state.drawing and state.strokes:
+            self.paint_live_stroke(p, rect, area)
         spot = state.pointer
         if state.tool == "spotlight" and spot is not None:
             centre = self.to_screen(spot)

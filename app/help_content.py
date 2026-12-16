@@ -150,7 +150,7 @@ EN = [
          ("p", "Most presenter remotes (clickers) work straight away: they send Page Down / Page Up, the arrow keys, B, W or F5, "
                "which Shine Up already understands. Plug in the remote's USB receiver; no driver is needed."),
          ("steps", [
-             "Open <b>Settings</b> (Ctrl+,) and go to <b>Presenter remote</b>.",
+             "Open <b>Settings</b> (Ctrl+,) and go to <b>Presenting</b>; <b>Presenter remote</b> is there.",
              "Press a button on your remote: Shine Up shows which key it sends and what it does.",
              "Assign a different action to any key if you like. <b>Default keys</b> brings back the usual setup.",
          ]),
@@ -184,13 +184,12 @@ EN = [
          ]),
          ("warn", "Emptying the recycle bin deletes its presentations permanently."),
      ]},
-    {"id": "settings", "title": "Settings", "summary": "Theme, language, interface size and behaviour.",
+    {"id": "settings", "title": "Settings", "summary": "Theme, language and how Shine Up behaves.",
      "blocks": [
-         ("p", "Open Settings with <b>Ctrl+,</b> or from the logo menu."),
+         ("p", "Open Settings with <b>Ctrl+,</b> or from the logo menu, then pick a category on the left."),
          ("list", [
              "<b>App theme</b>: light, dark, or follow Windows.",
              "<b>Language</b>: Turkish, English, German, French, Spanish, Italian, Portuguese or Dutch.",
-             "<b>Interface size</b>: make text and controls smaller to fit more on the screen (also in the logo menu).",
              "<b>Startup page</b> and <b>Open last presentation at startup</b>: what you see when Shine Up opens.",
              "<b>Default slide color</b>: the background of new slides.",
              "<b>Use animations</b>, <b>Enable keyboard shortcuts</b>, <b>Confirm before deleting</b> and <b>Confirm before closing a tab</b>.",
@@ -212,7 +211,7 @@ EN = [
      ]},
     {"id": "keys", "title": "Keyboard shortcuts", "summary": "Every shortcut in one place.",
      "blocks": [
-         ("p", "Shortcuts can be turned off in Settings › <b>Enable keyboard shortcuts</b>."),
+         ("p", "Shortcuts can be turned off in Settings › Editing › <b>Enable keyboard shortcuts</b>."),
          ("h", "Presentations and windows"),
          ("keys", [
              ("Ctrl+N", "Create a presentation"),
@@ -262,9 +261,9 @@ EN = [
          ]),
          ("h", "Keys or the remote do nothing"),
          ("list", [
-             "Check Settings › <b>Enable keyboard shortcuts</b>.",
+             "Check Settings › Editing › <b>Enable keyboard shortcuts</b>.",
              "Shortcuts do not run while you are typing in a text box: press Esc first.",
-             "Remote keys act only on the Live Control page. Test the remote in Settings › <b>Presenter remote</b>.",
+             "Remote keys act only on the Live Control page. Test the remote in Settings › <b>Presenting</b>.",
          ]),
          ("h", "An imported file looks a little different"),
          ("p", "Install the fonts the file uses, then import it again. Very complex PowerPoint effects are simplified."),
@@ -418,7 +417,7 @@ TR = [
          ("p", "Çoğu sunum kumandası (clicker) hemen çalışır: Page Down / Page Up, ok tuşları, B, W ya da F5 gönderir ve "
                "Shine Up bunları zaten tanır. Kumandanın USB alıcısını tak; sürücü gerekmez."),
          ("steps", [
-             "<b>Ayarlar</b>'ı aç (Ctrl+,) ve <b>Sunum kumandası</b>'na git.",
+             "<b>Ayarlar</b>'ı aç (Ctrl+,) ve <b>Sunum yapma</b>'ya git; <b>Sunum kumandası</b> orada.",
              "Kumandandaki bir düğmeye bas: Shine Up hangi tuşu gönderdiğini ve ne yaptığını gösterir.",
              "İstersen herhangi bir tuşa başka bir işlem ata. <b>Varsayılan tuşlar</b> her zamanki düzeni geri getirir.",
          ]),
@@ -452,13 +451,12 @@ TR = [
          ]),
          ("warn", "Geri dönüşüm kutusunu boşaltmak içindeki sunumları kalıcı olarak siler."),
      ]},
-    {"id": "settings", "title": "Ayarlar", "summary": "Tema, dil, arayüz boyutu ve davranış.",
+    {"id": "settings", "title": "Ayarlar", "summary": "Tema, dil ve Shine Up'ın davranışı.",
      "blocks": [
-         ("p", "Ayarlar'ı <b>Ctrl+,</b> ile ya da logo menüsünden aç."),
+         ("p", "Ayarlar'ı <b>Ctrl+,</b> ile ya da logo menüsünden aç, sonra soldan bir sınıf seç."),
          ("list", [
              "<b>Uygulama teması</b>: açık, koyu ya da cihaza göre (Windows'a uyar).",
              "<b>Dil</b>: Türkçe, İngilizce, Almanca, Fransızca, İspanyolca, İtalyanca, Portekizce ya da Felemenkçe.",
-             "<b>Arayüz boyutu</b>: ekrana daha fazlası sığsın diye yazıları ve düğmeleri küçültür (logo menüsünde de var).",
              "<b>Açılış sayfası</b> ve <b>Açılışta son sunumu aç</b>: Shine Up açıldığında ne göreceğin.",
              "<b>Varsayılan slayt rengi</b>: yeni slaytların arka planı.",
              "<b>Animasyonları kullan</b>, <b>Klavye kısayollarını etkinleştir</b>, <b>Silmeden önce onay iste</b> ve "
@@ -481,7 +479,7 @@ TR = [
      ]},
     {"id": "keys", "title": "Klavye kısayolları", "summary": "Tüm kısayollar tek yerde.",
      "blocks": [
-         ("p", "Kısayollar Ayarlar › <b>Klavye kısayollarını etkinleştir</b> ile kapatılabilir."),
+         ("p", "Kısayollar Ayarlar › Düzenleme › <b>Klavye kısayollarını etkinleştir</b> ile kapatılabilir."),
          ("h", "Sunumlar ve pencereler"),
          ("keys", [
              ("Ctrl+N", "Sunum oluştur"),
@@ -532,9 +530,9 @@ TR = [
          ]),
          ("h", "Tuşlar ya da kumanda bir şey yapmıyor"),
          ("list", [
-             "Ayarlar › <b>Klavye kısayollarını etkinleştir</b> açık mı, kontrol et.",
+             "Ayarlar › Düzenleme › <b>Klavye kısayollarını etkinleştir</b> açık mı, kontrol et.",
              "Bir metin kutusuna yazarken kısayollar çalışmaz: önce Esc'ye bas.",
-             "Kumanda tuşları yalnızca Canlı Kontrol sayfasında çalışır. Kumandayı Ayarlar › <b>Sunum kumandası</b>'nda dene.",
+             "Kumanda tuşları yalnızca Canlı Kontrol sayfasında çalışır. Kumandayı Ayarlar › <b>Sunum yapma</b> bölümünde dene.",
          ]),
          ("h", "İçe aktarılan dosya biraz farklı görünüyor"),
          ("p", "Dosyanın kullandığı yazı tiplerini yükle ve dosyayı yeniden içe aktar. Çok karmaşık PowerPoint efektleri sadeleştirilir."),

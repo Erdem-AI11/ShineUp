@@ -32,7 +32,6 @@ from app.core import (
     set_caption,
 )
 from app.graphics import artwork_palette, motion_item, vector_path
-from app.widgets.common import StudioCue
 
 
 class EditorToolsMixin:
@@ -608,7 +607,6 @@ class EditorToolsMixin:
         row = next((layers.item(i) for i in range(layers.count()) if index in self.slide_canvas.layer_members(layers.item(i).data(Qt.ItemDataRole.UserRole))),None)
         if row:
             layers.scrollToItem(row)
-            StudioCue.play(layers.viewport(),"lock",layers.visualItemRect(row))
 
     def layer_row_text(self, index, label):
         lock = "🔒 " if self.slide_canvas.layer_locked(index) else ""

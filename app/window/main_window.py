@@ -38,6 +38,7 @@ from app.window.pen_palette import PenPaletteMixin
 from app.window.export import ExportMixin
 from app.window.projects import ProjectsMixin
 from app.window.library import LibraryMixin
+from app.window.market import MarketMixin
 from app.window.home import HomeMixin
 from app.window.live import LiveMixin
 from app.window.update_tab import UpdateTabMixin
@@ -45,7 +46,7 @@ from app.window.account_link import AccountMixin
 from app.window.notify_link import NotificationsMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, ExportMixin, ProjectsMixin, LibraryMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
@@ -177,6 +178,9 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
                 if self.settings.get("theme_mode") == "system" else None
             )
         self.setup_loading_overlay()
+        if sys.platform == "win32":
+            from app.widgets.window_edge import WindowEdge
+            self.window_edge = WindowEdge(self)
 
 
         self.shortcuts = []

@@ -1,5 +1,5 @@
 """Window-level widgets: splash, loading scene, projector, canvas surface."""
-import math
+import sys
 import time
 
 from PySide6.QtCore import (
@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -286,6 +286,24 @@ class SlideListWidget(QListWidget):
         self.orderChanged.emit()
 
 
+def real_size(widget):
+    """The widget's size in the screen's own pixels.
+
+    At 175 % or 225 % a 4K screen is not a whole number of Qt's pixels wide, so multiplying back
+    comes out a pixel off; for a window on screen, Windows says the exact size."""
+    ratio = max(1.0, widget.devicePixelRatioF())
+    size = QSize(max(1, round(widget.width() * ratio)), max(1, round(widget.height() * ratio)))
+    handle = int(widget.internalWinId() or 0) if widget.isWindow() else 0
+    if sys.platform == "win32" and handle and QGuiApplication.platformName() == "windows":
+        from ctypes import byref, c_void_p, windll
+        from ctypes.wintypes import RECT
+        area = RECT()
+        if (windll.user32.GetClientRect(c_void_p(handle), byref(area))
+                and abs(area.right - size.width()) <= 4 and abs(area.bottom - size.height()) <= 4):
+            return QSize(area.right, area.bottom)
+    return size
+
+
 def sharp_scaled(pixmap, widget, size):
     """pixmap fitted into size (logical pixels) at the screen's real pixel density.
 
@@ -293,7 +311,11 @@ def sharp_scaled(pixmap, widget, size):
     picture again, which blurs it: this scales once, to the real pixels, instead."""
     ratio = max(1.0, widget.devicePixelRatioF())
     target = QSize(max(1, round(size.width() * ratio)), max(1, round(size.height() * ratio)))
-    scaled = pixmap.scaled(target, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    fitted = pixmap.size().scaled(target, Qt.AspectRatioMode.KeepAspectRatio)
+    if abs(fitted.width() - pixmap.width()) <= 2 and abs(fitted.height() - pixmap.height()) <= 2:
+        scaled = QPixmap(pixmap)       # drawn for this screen already: scaling by a pixel would only soften it
+    else:
+        scaled = pixmap.scaled(target, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
     scaled.setDevicePixelRatio(ratio)
     return scaled
 
@@ -843,96 +865,6 @@ class LiveIconButton(QPushButton):
             painter.drawLine(-3,8,3,8)
             painter.drawLine(-7,6,7,-7)
         painter.end()
-
-
-class StudioCue(QWidget):
-    @classmethod
-    def play(cls, parent, kind, area):
-        if not parent.isVisible() or not getattr(parent.window(),"settings",{}).get("animations_enabled",True):
-            return
-        if area.isEmpty():
-            return
-        for old in parent.findChildren(cls, options=Qt.FindChildOption.FindDirectChildrenOnly):
-            if old.kind == kind:
-                old.hide()
-                old.deleteLater()
-        cls(parent, kind, area)
-
-    def __init__(self, parent, kind, area):
-        super().__init__(parent)
-        self.kind = kind
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
-        self.setGeometry(area)
-        self.snapshot = parent.grab(area) if kind in ("slide","remove") else None
-        self.motion = QVariantAnimation(self)
-        self.motion.setDuration(650 if kind == "save" else 490)
-        self.motion.setStartValue(0.0)
-        self.motion.setEndValue(1.0)
-        self.motion.valueChanged.connect(lambda _: self.update())
-        self.motion.finished.connect(self.hide)
-        self.motion.finished.connect(self.deleteLater)
-        self.show()
-        self.raise_()
-        self.motion.start()
-
-    def paintEvent(self, event):
-        t = self.motion.currentValue()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1,1,-1,-1)
-        p.setPen(QPen(QColor(161,93,221,round(215*(1-t))),2.6))
-        if self.kind == "remove":
-            center = r.center()
-            p.fillRect(r,QColor(46,32,55,round(65*math.sin(math.pi*t))))
-            p.setOpacity((1-t)**.8)
-            scale = 1-.45*t*t
-            target = QRectF(0,0,r.width()*scale,r.height()*scale)
-            target.moveCenter(center)
-            p.drawPixmap(target,self.snapshot,QRectF(self.snapshot.rect()))
-            p.setOpacity(1)
-            glow = QRadialGradient(center,18+55*t)
-            glow.setColorAt(0,QColor(234,193,255,round(100*math.sin(math.pi*t))))
-            glow.setColorAt(.58,QColor(168,94,218,round(67*(1-t))))
-            glow.setColorAt(1,QColor(168,94,218,0))
-            p.fillRect(r,glow)
-            p.setPen(QPen(QColor(209,151,248,round(150*(1-t))),1.6))
-            p.drawEllipse(center,12+55*t,7+18*t)
-            for i in range(28):
-                angle = i*2.39996
-                radius = (12+i%7*6)*math.sin(t*math.pi*.65)
-                point = center+QPointF(math.cos(angle)*radius*2.6,math.sin(angle)*radius*.55)
-                p.setPen(QPen(QColor(194,123+i%4*15,241,round(215*(1-t))),1.8))
-                p.drawLine(point,point+QPointF(3*math.cos(angle),2*math.sin(angle)))
-        elif self.kind == "slide":
-            inset = 3*(1-t)**2
-            card = r.adjusted(inset,inset,-inset,-inset)
-            p.fillRect(self.rect(),self.parentWidget().palette().base())
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            p.drawPixmap(card,self.snapshot,QRectF(self.snapshot.rect()))
-            p.drawRoundedRect(card,5,5)
-        elif self.kind == "group":
-            inset = min(4,r.width()/6,r.height()/6)*(1-t)
-            length = min(13,r.width()/3,r.height()/3)
-            for x,dx in ((r.left(),1),(r.right(),-1)):
-                for y,dy in ((r.top(),1),(r.bottom(),-1)):
-                    corner = QPointF(x+dx*inset,y+dy*inset)
-                    p.drawLine(corner,corner+QPointF(dx*length,0))
-                    p.drawLine(corner,corner+QPointF(0,dy*length))
-        elif self.kind in ("v","h"):
-            vertical = self.kind == "v"
-            length = r.height() if vertical else r.width()
-            start = (length+38)*t-38
-            point = lambda d: QPointF(self.width()/2,d) if vertical else QPointF(d,self.height()/2)
-            p.drawLine(point(start),point(start+38))
-        elif self.kind == "lock":
-            x,y = r.right()-16,r.center().y()
-            p.drawEllipse(QPointF(x,y),6+7*t,6+7*t)
-            p.drawArc(QRectF(x-3,y-6-2*(1-t),6,8),0,180*16)
-            p.drawRoundedRect(QRectF(x-5,y-1,10,7),2,2)
-        elif self.kind == "save":
-            p.fillRect(r,QColor(150,99,190,round(47*(1-t))))
-        p.end()
 
 
 class ToggleSwitch(QAbstractButton):

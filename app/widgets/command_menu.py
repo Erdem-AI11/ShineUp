@@ -261,43 +261,8 @@ class MenuTile(_HoverButton):
         painter.drawText(QRectF(5, 40, self.width() - 10, 18), Qt.AlignmentFlag.AlignCenter, text)
 
 
-class MenuScaleRow(QWidget):
-    """Caption with the current value in a small chip; the slider sits on the line below."""
-
-    def __init__(self, caption, slider, value_label):
-        super().__init__()
-        from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
-        self.caption = caption
-        self.value_label = value_label
-        column = QVBoxLayout(self)
-        column.setContentsMargins(40, 27, 14, 5)
-        column.setSpacing(0)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(slider, 1)
-        column.addLayout(row)
-        value_label.setParent(self)
-        value_label.hide()
-        self.setFixedHeight(58)
-
-    def paintEvent(self, event):
-        colors = menu_palette(self)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.drawPixmap(QPointF(14, 8), ui_icon_pixmap("scale", colors["soft"], 16, _ratio(self), weight=1.8))
-        painter.setFont(_font(self, 13))
-        painter.setPen(QColor(colors["ink"]))
-        painter.drawText(QRectF(40, 4, self.width() - 110, 24), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         str(msg(self.caption)))
-        # The value in plain grey on the right, like a shortcut.
-        painter.setFont(_font(self, 11))
-        painter.setPen(QColor(colors["muted"]))
-        painter.drawText(QRectF(0, 4, self.width() - 14, 24), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                         self.value_label.text())
-
-
 def command_menu_style(colors):
-    """Style sheet for the few stock widgets inside the menu: the scroll area and the slider."""
+    """Style sheet for the few stock widgets inside the menu: the scroll area."""
     return f"""
         QScrollArea, QScrollArea > QWidget > QWidget {{background:transparent;border:0;}}
         QScrollBar:vertical {{background:transparent;width:8px;margin:4px 2px 4px 0;border:0;}}
@@ -305,18 +270,4 @@ def command_menu_style(colors):
         QScrollBar::handle:vertical:hover {{background:{colors['muted']};}}
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height:0;border:0;background:transparent;}}
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{background:transparent;}}
-    """
-
-
-def scale_slider_style(colors):
-    """The slider's own sheet, so the window's general slider style cannot square its handle."""
-    groove = "#e3e5e9" if colors["light"] else "#33363d"
-    return f"""
-        QSlider {{background:transparent;min-height:22px;}}
-        QSlider::groove:horizontal {{height:2px;background:{groove};border:0;border-radius:0;}}
-        QSlider::sub-page:horizontal {{background:{colors['accent']};border:0;border-radius:0;}}
-        QSlider::add-page:horizontal {{background:{groove};border:0;border-radius:0;}}
-        QSlider::handle:horizontal {{width:10px;height:10px;margin:-4px 0;background:{colors['ink']};
-                                     border:0;border-radius:5px;}}
-        QSlider::handle:horizontal:hover {{background:{colors['accent_hover']};}}
     """

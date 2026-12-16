@@ -1,5 +1,26 @@
 # Version history
 
+## 0.2.5 Beta 1
+
+### New
+- Settings has its categories on the left (Appearance, Startup, Editing, Presenting, About) and shows one at a time.
+- 4K TVs and boards that recommend full HD to the computer are recognised by their own description and shown in 4K during the show. When the cable or port cannot carry it, Shine Up says so once.
+- The single-screen show's menu tells the resolution the screen gets.
+
+### Changed
+- Deleting a presentation, pinning, grouping, locking, saving and adding a slide no longer play an animation.
+- The pages of the app open faster.
+- A thin grey edge round the window and a grey strip on the right, in the colour of the notification strip.
+- A single-screen show checks only the display it opens on, also a built-in one. An unanswered "Does it look right?" card is asked once more the next time instead of being taken as a no.
+- The interface size setting is gone; Shine Up follows Windows' own scale.
+
+### Fixed
+- PDF pages came in as pictures of 2112 x 1188 pixels and looked soft on a 4K screen. They now come in at 3840 x 2160, and pages of flat writing are kept without loss. Presentations imported earlier keep their old pictures: import the PDF once more to get sharp ones.
+- With Windows' scale at 175, 225 or 350 %, the slide of a show was softened by a fraction of a pixel. It is now drawn pixel for pixel, for the projector too.
+- After a switch to 4K the show waits until the screen has taken up its new size.
+- The pen and highlighter in the single-screen show follow a fast hand: a quick circle stays round.
+- Notifications kept the old theme's text colours after a theme switch and were hard to read.
+
 ## 0.2.4 Beta 1
 
 ### New

@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
-    QSlider,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -31,8 +30,10 @@ from app.core import (
     set_ui_language,
     write_text_atomic,
 )
+from app.import_dialogs import colors_for
 from app.widgets.common import FrostedSidebar, ImageView, InlineTextEdit, ProjectorWindow, ToggleSwitch
 from app.widgets.canvas import SlideCanvas
+from app.widgets.settings_panel import SettingsPanel, SettingsRow, SettingsTab
 
 
 class SettingsMixin:
@@ -46,23 +47,10 @@ class SettingsMixin:
                 widget.blockSignals(False)
         self.save_settings()
 
-    def on_interface_scale_changed(self, value):
-        value = max(50, min(100, int(value)))
-        self.settings["ui_scale"] = value
-        set_caption(self.menu_scale_value, 'setText', f"{value}%")
-        self.refresh_scale_controls(value)
-        for slider in (getattr(self, "scale_slider", None), self.menu_scale_slider):
-            if slider is not None and slider.value() != value:
-                slider.blockSignals(True)
-                slider.setValue(value)
-                slider.blockSignals(False)
-        self.save_settings()
-        self.apply_theme()
-
     def load_settings(self):
         defaults = {
             "reopen_last_project": True, "theme_mode": "system", "language": "tr",
-            "ui_scale": 100, "startup_page": "home", "animations_enabled": True,
+            "startup_page": "home", "animations_enabled": True,
             "shortcuts_enabled": True, "confirm_before_delete": True, "confirm_close_tab": True,
             "default_slide_color": "#FFFFFF", "auto_full_resolution": True,
         }
@@ -70,7 +58,8 @@ class SettingsMixin:
             stored = json.loads(self.settings_file.read_text(encoding="utf-8"))
             if isinstance(stored, dict):
                 defaults.update(stored)
-                defaults.pop("default_slide_background", None)
+                for gone in ("default_slide_background", "ui_scale"):
+                    defaults.pop(gone, None)
         except (OSError, ValueError, TypeError):
             pass
         return defaults
@@ -193,48 +182,83 @@ class SettingsMixin:
             return result + ",".join(buttons)+"{"+clean+";border:0;outline:0;}"
         return re.sub(r"([^{}]+)\{([^{}]*)\}",restyle,stylesheet)
 
-    def _scaled_stylesheet(self, stylesheet):
-        stylesheet = self.borderless_buttons(stylesheet)
-        factor = max(50, min(100, int(self.settings.get("ui_scale", 100)))) / 100.0
-        return re.sub(r"font-size\s*:\s*(\d+(?:\.\d+)?)(px|pt)", lambda m: f"font-size: {max(7, float(m.group(1))*factor):.1f}{m.group(2)}", stylesheet, flags=re.I)
-
-    def apply_theme(self):
+    def theme_wants_light(self):
         mode=self.settings.get("theme_mode","system")
-        light=mode=="light"
         if mode=="system":
             app=QApplication.instance()
-            light=bool(app and app.styleHints().colorScheme()==Qt.ColorScheme.Light)
+            return bool(app and app.styleHints().colorScheme()==Qt.ColorScheme.Light)
+        return mode=="light"
+
+    def apply_theme_to_new(self):
+        """After a page change: colour what was added or restyled since the last time, and leave the rest.
+
+        Giving every widget its unchanged style sheet again took half a second on each page change."""
+        light=self.theme_wants_light()
+        if light!=getattr(self,"_settled_light",None):
+            return self.apply_theme()
+        unsettled=[widget for widget in [self,*self.findChildren(QWidget)]
+                   if widget.property("_sparkleSettledSheet")!=widget.styleSheet()]
+        studio=getattr(self,"create_page",None)
+        if studio is not None and any(studio.isAncestorOf(widget) for widget in unsettled):
+            return self.apply_theme()      # the editor styles its parts together
+        QTimer.singleShot(0, self.refresh_status_strip)
+        for widget in unsettled:
+            fresh=widget.property("sparkleLightTheme")!=light
+            self._theme_widget(widget,light)
+            cleaned=self.borderless_buttons(widget.styleSheet())
+            if cleaned!=widget.styleSheet():
+                widget.setStyleSheet(cleaned)
+            elif fresh and widget.testAttribute(Qt.WidgetAttribute.WA_WState_Polished):
+                # A parent's [sparkleLightTheme] rules must see the new widget's theme.
+                widget.style().unpolish(widget)
+                widget.style().polish(widget)
+                widget.update()
+        self._settle(unsettled)
+        if unsettled and hasattr(self,"rail_stack"):
+            self.refresh_rail_icons()
+
+    @staticmethod
+    def _settle(widgets):
+        for widget in widgets:
+            sheet=widget.styleSheet()
+            if widget.property("_sparkleSettledSheet")!=sheet:
+                widget.setProperty("_sparkleSettledSheet",sheet)
+
+    def _theme_widget(self,widget,light):
+        widget.setProperty("sparkleLightTheme",light)
+        if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): return
+        if widget.objectName() in ("settingsPanel","launchBody","createHubPage","marketPage","commandPanel","updatePage"): return  # styled by style_*_page / their own colours
+        base=widget.property("_sparkleBaseStyleSheet")
+        applied=widget.property("_sparkleAppliedStyleSheet")
+        current=widget.styleSheet()
+        if base is None or current!=applied:
+            base=current
+            widget.setProperty("_sparkleBaseStyleSheet",base)
+        use_light = light
+        if current == applied and getattr(widget, "_applied_theme_key", None) == use_light:
+            return
+        widget._applied_theme_key = use_light
+        themed=self._light_theme_stylesheet(base) if use_light else base
+        if widget.objectName() in ("workspaceChrome", "homeRail"):
+            themed = base
+        themed=self.borderless_buttons(themed)
+        if current != themed or widget.objectName() in ("workspaceChrome", "homeRail"):
+            widget.setStyleSheet(themed)
+        elif "sparkleLightTheme" in themed:
+            # Same style sheet, but its [sparkleLightTheme] rules must be matched again.
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+            widget.update()
+        widget.setProperty("_sparkleAppliedStyleSheet",themed)
+
+    def apply_theme(self):
+        light=self.theme_wants_light()
         self._theme_is_light=light
         studio = getattr(self, "create_page", None)
         # The status line's icons and text are painted in the theme's colours.
         QTimer.singleShot(0, lambda: self.refresh_status_strip() if hasattr(self, "refresh_status_strip") else None)
         for widget in [self,*self.findChildren(QWidget)]:
-            widget.setProperty("sparkleLightTheme",light)
-            if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): continue
-            if widget.objectName() in ("settingsScroll","launchBody","createHubPage","commandPanel","commandScale","updatePage"): continue  # styled by style_*_page / their own colours
-            base=widget.property("_sparkleBaseStyleSheet")
-            applied=widget.property("_sparkleAppliedStyleSheet")
-            current=widget.styleSheet()
-            if base is None or current!=applied:
-                base=current
-                widget.setProperty("_sparkleBaseStyleSheet",base)
-            use_light = light
-            theme_key = (use_light, self.settings.get("ui_scale", 100))
-            if current == applied and getattr(widget, "_applied_theme_key", None) == theme_key:
-                continue
-            widget._applied_theme_key = theme_key
-            themed=self._light_theme_stylesheet(base) if use_light else base
-            if widget.objectName() in ("workspaceChrome", "homeRail"):
-                themed = base
-            themed=self._scaled_stylesheet(themed)
-            if current != themed or widget.objectName() in ("workspaceChrome", "homeRail"):
-                widget.setStyleSheet(themed)
-            elif "sparkleLightTheme" in themed:
-                # Same style sheet, but its [sparkleLightTheme] rules must be matched again.
-                widget.style().unpolish(widget)
-                widget.style().polish(widget)
-                widget.update()
-            widget.setProperty("_sparkleAppliedStyleSheet",themed)
+            self._theme_widget(widget,light)
         if studio is not None:
             ink = "#282c32" if light else "#e2e8f0"
             hover = "#e7e9ec" if light else "#303236"
@@ -309,7 +333,7 @@ class SettingsMixin:
                 QPushButton#danger:checked {{background:#8d3751;color:white;}}
                 QPushButton:disabled {{background:{background};color:{muted};border:0;}}
             """
-            self.live_page.setStyleSheet(self._scaled_stylesheet(live_style))
+            self.live_page.setStyleSheet(self.borderless_buttons(live_style))
         for widget in [self,*self.findChildren(QWidget)]:
             current = widget.styleSheet()
             cleaned = self.borderless_buttons(current)
@@ -327,10 +351,13 @@ class SettingsMixin:
         self.style_settings_page(light)
         self.style_launch_page(light)
         self.style_create_hub(light)
+        self.style_market_page(light)
         if hasattr(self, "style_add_page_button"):
             self.style_add_page_button(light)
         if hasattr(self, "rail_stack"):
             self.refresh_rail_icons()
+        self._settled_light=light
+        self._settle([self,*self.findChildren(QWidget)])
 
     def apply_language(self):
         code = self.settings.get("language", "tr")
@@ -387,7 +414,6 @@ class SettingsMixin:
             self.settings.update({
                 "theme_mode":self.theme_selector.currentData(),
                 "language":self.language_selector.currentData(),
-                "ui_scale":int(self.scale_slider.value()),
                 "startup_page":self.startup_selector.currentData(),
                 "reopen_last_project":self.reopen_last_project_check.isChecked(),
                 "animations_enabled":self.animations_check.isChecked(),
@@ -423,65 +449,102 @@ class SettingsMixin:
         self.save_settings()
 
     def build_settings_page(self):
+        """The categories on the left; on the right only the settings of the one that is open."""
         page, root = self.library_page("Settings")
+        panel = SettingsPanel()
+        self.settings_panel = panel
+        root.addWidget(panel, 1)
+        sides = QHBoxLayout(panel)
+        sides.setContentsMargins(0, 0, 0, 0)
+        sides.setSpacing(28)
+        sides.addWidget(panel.nav)
+        tabs = QVBoxLayout(panel.nav)
+        tabs.setContentsMargins(0, 0, 0, 0)
+        tabs.setSpacing(2)
         scroll = QScrollArea()
         scroll.setObjectName("settingsScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.viewport().setObjectName("settingsViewport")
+        self.settings_scroll = scroll
         body = QWidget()
         body.setObjectName("settingsBody")
         body.setMaximumWidth(780)
-        column = QVBoxLayout(body)
-        column.setContentsMargins(0, 0, 14, 16)
-        column.setSpacing(8)
+        stack = QVBoxLayout(body)
+        stack.setContentsMargins(0, 0, 14, 16)
+        stack.setSpacing(0)
         scroll.setWidget(body)
-        self.settings_scroll = scroll
-        root.addWidget(scroll, 1)
+        sides.addWidget(scroll, 1)
+        self.settings_parts = {}
+        column = None
 
-        def section(title):
-            if column.count():
-                column.addSpacing(14)
+        def category(key, icon, title, lead):
+            """Start a category: its name on the left, its heading on the right."""
+            nonlocal column
+            tab = SettingsTab(icon)
+            set_caption(tab, "setText", msg(title))
+            tab.clicked.connect(lambda: self.show_settings_part(key))
+            tabs.addWidget(tab)
+            part = QWidget()
+            part.setObjectName("settingsPart")
+            part.hide()
+            column = QVBoxLayout(part)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(8)
             heading = localized_widget(QLabel, msg(title))
-            heading.setObjectName("settingsSectionTitle")
+            heading.setObjectName("settingsTitle")
             column.addWidget(heading)
+            note = localized_widget(QLabel, msg(lead))
+            note.setObjectName("settingsLead")
+            note.setWordWrap(True)
+            column.addWidget(note)
+            column.addSpacing(8)
+            stack.addWidget(part)
+            self.settings_parts[key] = (tab, part)
+
+        def section(title=None):
+            """A card of settings in the category being built, under a small heading when it needs one."""
+            if title:
+                heading = localized_widget(QLabel, msg(title))
+                heading.setObjectName("settingsSectionTitle")
+                heading.setContentsMargins(0, 12, 0, 0)
+                column.addWidget(heading)
             card = QFrame()
+            card.heading = heading if title else None      # shown and hidden with its card
             card.setObjectName("settingsCard")
             layout = QVBoxLayout(card)
-            layout.setContentsMargins(20, 2, 20, 2)
+            layout.setContentsMargins(1, 1, 1, 1)
             layout.setSpacing(0)
             column.addWidget(card)
             return layout
 
         def row(layout, title, hint, control):
             """One setting: name and a short explanation on the left, its control on the right."""
-            if layout.count():
-                divider = QFrame()
-                divider.setObjectName("settingsDivider")
-                divider.setFixedHeight(1)
-                layout.addWidget(divider)
-            line = QWidget()
-            line.setObjectName("settingsRow")
-            box = QHBoxLayout(line)
-            box.setContentsMargins(0, 13, 0, 13)
-            box.setSpacing(28)
             text = QVBoxLayout()
             text.setSpacing(3)
             name = localized_widget(QLabel, msg(title))
             name.setObjectName("settingsLabel")
+            name.setWordWrap(True)
             text.addWidget(name)
             if hint:
                 note = localized_widget(QLabel, msg(hint))
                 note.setObjectName("settingsHint")
                 note.setWordWrap(True)
                 text.addWidget(note)
-            box.addLayout(text, 1)
-            box.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
             if isinstance(control, ToggleSwitch):
+                control.stays_beside = True
                 set_caption(control, "setAccessibleName", msg(title))
+            line = SettingsRow(text, control, first=not layout.count())
             layout.addWidget(line)
             return line
+
+        def button(title, action, name="settingsButton"):
+            widget = localized_widget(QPushButton, msg(title))
+            widget.setObjectName(name)
+            widget.setCursor(Qt.CursorShape.PointingHandCursor)
+            widget.clicked.connect(lambda: action())
+            return widget
 
         def choice(combo, options, key, default):
             for label, value in options:
@@ -497,7 +560,13 @@ class SettingsMixin:
             toggle.setChecked(bool(self.settings.get(key, default)))
             return toggle
 
-        group = section("Appearance")
+        from app.account import ACCOUNTS_ENABLED
+        if ACCOUNTS_ENABLED:
+            category("account", "user", "Account", "Your sign-in, and what follows you to your other computers.")
+            self.build_account_settings(section, row, button, lambda widget: column.addWidget(widget))
+
+        category("appearance", "contrast", "Appearance", "How Shine Up looks on this computer.")
+        group = section()
         self.theme_selector = choice(QComboBox(), [("Dark", "dark"), ("Light", "light"), ("Use device setting", "system")],
                                      "theme_mode", "system")
         row(group, "App theme", "Choose how Shine Up looks.", self.theme_selector)
@@ -510,41 +579,11 @@ class SettingsMixin:
         self.language_selector.setCursor(Qt.CursorShape.PointingHandCursor)
         row(group, "Language", "Used in menus, dialogs and messages.", self.language_selector)
 
-        scale = QWidget()
-        scale.setObjectName("settingsInline")
-        scale_line = QHBoxLayout(scale)
-        scale_line.setContentsMargins(0, 0, 0, 0)
-        scale_line.setSpacing(6)
-        self.scale_presets = {}
-        for value in (75, 90, 100):
-            preset = QPushButton(f"{value}%")
-            preset.setObjectName("scalePreset")
-            preset.setCheckable(True)
-            preset.setFixedWidth(50)
-            preset.setCursor(Qt.CursorShape.PointingHandCursor)
-            preset.clicked.connect(lambda checked=False, v=value: self.scale_slider.setValue(v))
-            scale_line.addWidget(preset)
-            self.scale_presets[value] = preset
-        scale_line.addSpacing(8)
-        self.scale_slider = QSlider(Qt.Orientation.Horizontal)
-        self.scale_slider.setRange(50, 100)
-        self.scale_slider.setSingleStep(1)
-        self.scale_slider.setPageStep(5)
-        self.scale_slider.setFixedWidth(150)
-        self.scale_slider.setTracking(False)
-        self.scale_slider.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.scale_slider.setValue(max(50, min(100, int(self.settings.get("ui_scale", 100)))))
-        set_caption(self.scale_slider, "setAccessibleName", msg("Interface size"))
-        self.scale_value_label = QLabel()
-        self.scale_value_label.setObjectName("settingsValue")
-        self.scale_value_label.setFixedWidth(40)
-        self.scale_value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        scale_line.addWidget(self.scale_slider)
-        scale_line.addWidget(self.scale_value_label)
-        row(group, "Interface size", "Make text and controls smaller to fit more on screen.", scale)
-        self.refresh_scale_controls(self.scale_slider.value())
+        self.animations_check = switch("animations_enabled")
+        row(group, "Use animations", "Smooth transitions in menus and pages.", self.animations_check)
 
-        group = section("Startup")
+        category("startup", "power", "Startup", "What you see when Shine Up opens.")
+        group = section()
         self.startup_selector = choice(QComboBox(), [("Home", "home"), ("All slides", "all_slides"), ("Launch Slide", "live_control")],
                                        "startup_page", "home")
         row(group, "Startup page", "The page shown when Shine Up opens.", self.startup_selector)
@@ -552,7 +591,8 @@ class SettingsMixin:
         row(group, "Open last presentation at startup",
             "Reopen the most recently used presentation when Shine Up starts.", self.reopen_last_project_check)
 
-        group = section("Slides")
+        category("editing", "pencil", "Editing", "How you work while preparing a presentation.")
+        group = section()
         self.default_color_button = QToolButton()
         self.default_color_button.setObjectName("colorSwatch")
         self.default_color_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -564,15 +604,16 @@ class SettingsMixin:
         row(group, "Default slide color", "Background color for new slides.", self.default_color_button)
         self.refresh_default_color_button()
 
-        group = section("Behavior")
-        self.animations_check = switch("animations_enabled")
-        row(group, "Use animations", "Smooth transitions in menus and pages.", self.animations_check)
         self.shortcuts_check = switch("shortcuts_enabled")
         row(group, "Enable keyboard shortcuts", "Use shortcuts such as Ctrl+S and the arrow keys.", self.shortcuts_check)
+        group = section("Ask me first")
         self.confirm_delete_check = switch("confirm_before_delete")
         row(group, "Confirm before deleting", "Ask for confirmation before something is deleted.", self.confirm_delete_check)
         self.confirm_tab_close_check = switch("confirm_close_tab")
         row(group, "Confirm before closing a tab", "Ask before a workspace tab is closed.", self.confirm_tab_close_check)
+
+        category("show", "launch", "Presenting", "The audience screen and the remote in your hand.")
+        group = section()
         self.full_resolution_check = switch("auto_full_resolution")
         row(group, "Full resolution on the presentation screen",
             "When a show starts, a TV or smart board below its own resolution is switched to it, and set back afterwards.",
@@ -580,16 +621,25 @@ class SettingsMixin:
 
         self.build_remote_settings(section, row)
 
-        column.addSpacing(6)
+        category("about", "info", "About", "The version you have, updates and your privacy.")
+        group = section()
+        from app.about import release_label
+        from updater import VERSION
+        line = row(group, "Version", None, button("Check for updates", lambda: self.updater.check()))
+        set_caption(line.findChild(QLabel), "setText", msg("Version {0}", release_label(VERSION)))
+        row(group, "What Shine Up stores", "Opens the privacy page in your browser.", button("Open", self.open_privacy_page))
+        row(group, "About Shine Up", "Who makes Shine Up, and its licenses.", button("Open", self.open_about))
+
+        stack.addStretch(1)
+        tabs.addStretch(1)
         self.settings_status = localized_widget(QLabel, msg('Changes save automatically.'))
         self.settings_status.setObjectName("settingsFooter")
-        column.addWidget(self.settings_status)
-        column.addStretch()
+        self.settings_status.setWordWrap(True)
+        tabs.addWidget(self.settings_status)
+        self.show_settings_part("appearance")
 
         self.theme_selector.currentIndexChanged.connect(self.on_theme_changed)
         self.language_selector.currentIndexChanged.connect(self.on_language_changed)
-        self.scale_slider.valueChanged.connect(self.on_interface_scale_changed)
-        self.scale_slider.sliderMoved.connect(self.refresh_scale_controls)
         self.startup_selector.currentIndexChanged.connect(self.save_settings)
         self.reopen_last_project_check.toggled.connect(self.save_settings)
         self.animations_check.toggled.connect(self.on_animation_changed)
@@ -598,6 +648,28 @@ class SettingsMixin:
         self.confirm_tab_close_check.toggled.connect(self.set_confirm_tab_close)
         self.full_resolution_check.toggled.connect(self.save_settings)
         return page
+
+    def show_settings_part(self, key):
+        """Open one category of the settings page."""
+        if key not in self.settings_parts:
+            return
+        for name, (tab, part) in self.settings_parts.items():
+            tab.setChecked(name == key)
+            part.setVisible(name == key)
+        self.settings_scroll.verticalScrollBar().setValue(0)
+        if key == "account":
+            self.say_account()
+            self.refresh_account_settings(ask_plan=True)
+
+    def open_settings_part(self, key):
+        self.show_settings_part(key)
+        self.open_settings()
+
+    @staticmethod
+    def open_privacy_page():
+        from app.phone_remote import PRIVACY_PAGE
+        from app.slide_links import open_address
+        open_address(PRIVACY_PAGE)
 
     def build_remote_settings(self, section, row):
         """Settings → Presenter remote: which keys (remote buttons) do what during a show."""
@@ -650,13 +722,6 @@ class SettingsMixin:
                 set_caption(self.remote_test, "setText", msg("{0} → not assigned", display_name(name)))
         listener.pressed.connect(pressed)
 
-    def refresh_scale_controls(self, value):
-        value = int(value)
-        if hasattr(self, "scale_value_label"):
-            self.scale_value_label.setText(f"{value}%")
-        for preset, button in getattr(self, "scale_presets", {}).items():
-            button.setChecked(preset == value)
-
     def refresh_default_color_button(self):
         color = QColor(self.settings_default_color)
         swatch = QPixmap(18, 18)
@@ -680,60 +745,60 @@ class SettingsMixin:
         self.save_settings()
 
     def style_settings_page(self, light):
-        scroll = getattr(self, "settings_scroll", None)
-        if scroll is None:
+        panel = getattr(self, "settings_panel", None)
+        if panel is None:
             return
-        if light:
-            ink, muted, card, edge, divider, control, hover = (
-                "#26282c", "#6b6f76", "#ffffff", "#dfe0e3", "#ecedef", "#f2f2f4", "#e6e6ea")
-        else:
-            ink, muted, card, edge, divider, control, hover = (
-                "#e7e8ea", "#9a9da3", "#222427", "#34373b", "#2e3135", "#2c2e32", "#35383d")
-        accent = "#7a5a93"
+        c = colors_for(self)
+        ink, muted, card, edge, control, hover, accent = (
+            c["ink"], c["muted"], c["card"], c["line"], c["track"], c["pick"], c["accent"])
+        bad, good = ("#b4234a", "#1e7a45") if light else ("#f0a7b4", "#9be3b5")
+        link = "#6f4f88" if light else "#b39bd0"
         chevron = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if light else 'dark'}.svg").as_posix()
         sheet = f"""
+            QWidget#settingsPanel,QWidget#settingsNav,QWidget#settingsPart,
             QScrollArea#settingsScroll,QWidget#settingsViewport,QWidget#settingsBody {{background:transparent;border:0;}}
-            QWidget#settingsBody QLabel {{background:transparent;color:{ink};}}
-            QLabel#settingsSectionTitle {{font-size:13px;font-weight:700;padding:0 2px;}}
-            QFrame#settingsCard {{background:{card};border:1px solid {edge};border-radius:12px;}}
-            QWidget#settingsRow,QWidget#settingsInline {{background:transparent;}}
-            QFrame#settingsDivider {{background:{divider};border:0;}}
+            QWidget#settingsPanel QLabel {{background:transparent;color:{ink};}}
+            QLabel#settingsTitle {{font-size:18px;font-weight:600;}}
+            QWidget#settingsPanel QLabel#settingsLead {{color:{muted};font-size:12px;}}
+            QLabel#settingsSectionTitle {{font-size:13px;font-weight:600;}}
+            QFrame#settingsCard {{background:{card};border:1px solid {edge};border-radius:3px;}}
+            QWidget#settingsRow {{background:transparent;}}
+            QFrame#settingsDivider {{background:{edge};border:0;}}
+            QWidget#settingsPanel QLabel#settingsNote {{color:{bad};font-size:12px;}}
+            QWidget#settingsPanel QLabel#settingsNote[good="true"] {{color:{good};}}
+            QWidget#settingsButton,QWidget#settingsDanger,QWidget#remoteReset {{background:{control};color:{ink};
+                border:1px solid {edge};border-radius:3px;padding:6px 16px;font-size:12px;font-weight:600;min-height:20px;}}
+            QWidget#settingsButton:hover,QWidget#remoteReset:hover,
+            QWidget#settingsButton:focus,QWidget#remoteReset:focus {{border:1px solid {c["accent_hi"]};}}
+            QWidget#settingsDanger {{background:transparent;color:{bad};}}
+            QWidget#settingsDanger:hover,QWidget#settingsDanger:focus {{border:1px solid {bad};}}
+            QWidget#settingsDanger:disabled {{color:{muted};}}
             QLabel#settingsLabel {{font-size:13px;font-weight:600;}}
-            QWidget#settingsBody QLabel#settingsHint,QWidget#settingsBody QLabel#settingsValue,
-            QWidget#settingsBody QLabel#settingsFooter {{color:{muted};font-size:11px;}}
-            QWidget#settingsBody QLabel#remoteTest {{color:{accent};font-size:12px;font-weight:600;}}
-            QPushButton#remoteChip {{background:{control};color:{ink};border:1px solid {edge};border-radius:7px;
+            QWidget#settingsPanel QLabel#settingsHint,
+            QWidget#settingsPanel QLabel#settingsFooter {{color:{muted};font-size:11px;}}
+            QLabel#settingsFooter {{padding:0 0 4px 13px;}}
+            QWidget#settingsPanel QLabel#remoteTest {{color:{link};font-size:12px;font-weight:600;}}
+            QPushButton#remoteChip {{background:{control};color:{ink};border:1px solid {edge};border-radius:3px;
                 padding:4px 9px;font-size:12px;font-weight:600;min-height:20px;}}
             QPushButton#remoteChip:hover {{border-color:#c0607a;color:#c0607a;}}
-            QPushButton#remoteAdd {{background:transparent;color:{accent};border:1px dashed {accent};border-radius:7px;
+            QPushButton#remoteAdd {{background:transparent;color:{link};border:1px dashed {accent};border-radius:3px;
                 padding:4px 10px;font-size:12px;font-weight:600;min-height:20px;}}
             QPushButton#remoteAdd[listening="true"] {{background:{accent};color:white;border-style:solid;}}
-            QPushButton#remoteReset {{background:{control};color:{ink};border:1px solid {edge};border-radius:8px;
-                padding:6px 16px;font-size:12px;}}
-            QComboBox {{background:{control};color:{ink};border:1px solid {edge};border-radius:8px;padding:4px 10px;font-size:12px;}}
-            QComboBox:hover,QComboBox:focus {{border-color:#9785aa;}}
+            QComboBox {{background:{control};color:{ink};border:1px solid {edge};border-radius:3px;padding:4px 10px;font-size:12px;}}
+            QComboBox:hover,QComboBox:focus {{border-color:{c["accent_hi"]};}}
             QComboBox::drop-down {{border:0;width:26px;background:transparent;}}
             QComboBox::down-arrow {{image:url({chevron});width:12px;height:12px;margin-right:8px;}}
             QComboBox QAbstractItemView {{background:{card};color:{ink};border:1px solid {edge};outline:0;
                 selection-background-color:{accent};selection-color:white;}}
-            QPushButton#scalePreset {{background:{control};color:{ink};border-radius:7px;font-size:11px;font-weight:600;
-                padding:0;min-height:28px;max-height:28px;}}
-            QPushButton#scalePreset:hover {{background:{hover};}}
-            QPushButton#scalePreset:checked {{background:{accent};color:white;}}
-            QToolButton#colorSwatch {{background:{control};color:{ink};border-radius:8px;padding:4px 10px;font-size:12px;}}
+            QToolButton#colorSwatch {{background:{control};color:{ink};border-radius:3px;padding:4px 10px;font-size:12px;}}
             QToolButton#colorSwatch:hover {{background:{hover};}}
-            QSlider {{background:transparent;}}
-            QSlider::groove:horizontal {{height:4px;background:{edge};border:0;border-radius:2px;}}
-            QSlider::sub-page:horizontal {{background:{accent};border-radius:2px;}}
-            QSlider::add-page:horizontal {{background:{edge};border-radius:2px;}}
-            QSlider::handle:horizontal {{width:14px;margin:-5px 0;background:#ffffff;border:1px solid {accent};border-radius:7px;}}
             QScrollBar:vertical {{background:transparent;width:8px;margin:2px;}}
             QScrollBar::handle:vertical {{background:{edge};border-radius:3px;min-height:30px;}}
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
             QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
         """
-        scroll.setStyleSheet(self._scaled_stylesheet(sheet))
-        for toggle in scroll.findChildren(ToggleSwitch):
+        panel.setStyleSheet(self.borderless_buttons(sheet))
+        for toggle in panel.findChildren(ToggleSwitch) + panel.findChildren(SettingsTab):
             toggle.update()
 
     def open_settings(self):

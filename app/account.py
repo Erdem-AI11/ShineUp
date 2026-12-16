@@ -6,12 +6,13 @@ Everything talks to Shine Up's Supabase project over HTTPS (Auth, the REST API, 
 row level security lets each account reach only its own rows and files.
 
 The session (access and refresh token) is kept in the user data folder, encrypted for this
-Windows user with DPAPI. Passwords are never stored: they go once to the sign-in server.
+Windows user with DPAPI. There are no passwords: people come in with Google, Microsoft or a code by email.
 
 All calls here are blocking: the window runs them on a worker thread (see run_async).
 """
 import base64
 import hashlib
+import html
 import io
 import json
 import os
@@ -22,33 +23,56 @@ import threading
 import time
 import webbrowser
 import zipfile
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlparse, parse_qs
 from urllib.request import Request, urlopen
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, Qt, Signal
+from shiboken6 import isValid
 
-from app.core import USER_DATA_DIR
+from app import core
+from app.core import msg
 
-# Off until the sign-in emails go out through Shine Up's own mail server (custom SMTP in Supabase):
-# the account button stays hidden and nothing is synced.
-ACCOUNTS_ENABLED = False
+# Still being set up: on when Shine Up runs from its source, off in the installed app (the account
+# button stays hidden there and nothing is synced).
+ACCOUNTS_ENABLED = not getattr(sys, "frozen", False)
+# A code by email, sent through Shine Up's own mailbox (custom SMTP in Supabase). Google and
+# Microsoft show when the sign-in server has them on.
+EMAIL_SIGN_IN = True
 
 PROJECT_URL = "https://fiykzrspqpibppsijkvk.supabase.co"
 PUBLIC_KEY = "sb_publishable_wIQdfLv8dTfVJxAgIZrRGw_QO9HQ2hA"
-SESSION_FILE = USER_DATA_DIR / "account.bin"
 CALLBACK_PORT = 53682            # http://127.0.0.1:53682/callback receives Google / Microsoft sign-in
 MAX_CLOUD_FILE = 50 * 1024 * 1024
 # Settings that follow the account to another computer (screens, windows and recent files stay put).
-SYNCED_SETTINGS = ("theme_mode", "language", "ui_scale", "startup_page", "reopen_last_project",
+SYNCED_SETTINGS = ("theme_mode", "language", "startup_page", "reopen_last_project",
                    "animations_enabled", "shortcuts_enabled", "confirm_before_delete", "confirm_close_tab",
                    "default_slide_color", "remote_keys")
 
 
 class AccountError(Exception):
-    """A message for the person (already plain English, translated by the window)."""
+    """A message for the person (already plain English, translated by the window). `status` is the
+    server's answer, or 0 when there was none."""
+
+    def __init__(self, text, status=0):
+        super().__init__(text)
+        self.status = status
+
+
+class PlanError(AccountError):
+    """The account's plan does not allow it."""
+
+
+class NotPro(PlanError):
+    def __init__(self):
+        super().__init__("Cloud backup comes with Shine Up Pro.")
+
+
+class CloudFull(PlanError):
+    def __init__(self):
+        super().__init__("There is no room left in your cloud space. Remove a presentation from the cloud, then try again.")
 
 
 # ----- keeping the session --------------------------------------------------------------------
@@ -74,24 +98,30 @@ def _dpapi(data, protect):
         kernel32.LocalFree(result.pbData)
 
 
+def session_file():
+    """Beside the settings, so whatever keeps its own settings keeps its own sign-in too."""
+    return core.SETTINGS_FILE.with_name("account.bin")
+
+
 def load_session():
     try:
-        session = json.loads(_dpapi(SESSION_FILE.read_bytes(), False).decode("utf-8"))
+        session = json.loads(_dpapi(session_file().read_bytes(), False).decode("utf-8"))
         return session if isinstance(session, dict) and session.get("refresh_token") else None
     except (OSError, ValueError):
         return None
 
 
 def save_session(session):
-    SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
-    temp = SESSION_FILE.with_suffix(".tmp")
+    target = session_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_suffix(".tmp")
     temp.write_bytes(_dpapi(json.dumps(session).encode("utf-8"), True))
-    os.replace(temp, SESSION_FILE)
+    os.replace(temp, target)
 
 
 def forget_session():
     try:
-        SESSION_FILE.unlink()
+        session_file().unlink()
     except OSError:
         pass
 
@@ -105,27 +135,20 @@ def _message(error_body, status):
     text = str(data.get("msg") or data.get("error_description") or data.get("message") or data.get("error") or "")
     code = str(data.get("error_code") or data.get("code") or "")
     known = {
-        "invalid_credentials": "Wrong email or password.",
-        "email_not_confirmed": "Confirm your email first: open the link we sent you.",
-        "user_already_exists": "An account with this email already exists. Sign in instead.",
-        "weak_password": "Choose a stronger password (at least 8 characters).",
         "over_email_send_rate_limit": "Too many emails were sent. Try again in a little while.",
         "over_request_rate_limit": "Too many tries. Wait a minute and try again.",
         "otp_expired": "The code is wrong or has expired. Ask for a new one.",
         "validation_failed": "Check the email address.",
         "email_address_invalid": "Check the email address.",
+        "email_address_not_authorized": "This way of signing in is not switched on yet.",
         "signup_disabled": "New accounts cannot be made right now.",
         "provider_disabled": "This way of signing in is not switched on yet.",
     }
+    lowered = text.lower()
+    if "only request this after" in lowered:
+        return "A code was just sent. Wait a minute before asking for another."
     if code in known:
         return known[code]
-    lowered = text.lower()
-    if "invalid login" in lowered:
-        return known["invalid_credentials"]
-    if "already registered" in lowered:
-        return known["user_already_exists"]
-    if "password should be" in lowered:
-        return known["weak_password"]
     if "expired" in lowered or "invalid" in lowered and "token" in lowered:
         return known["otp_expired"]
     if "rate limit" in lowered:
@@ -151,7 +174,7 @@ def _call(method, path, body=None, token=None, headers=None, raw=None, timeout=3
             payload = response.read()
             kind = response.headers.get("Content-Type", "")
     except HTTPError as error:
-        raise AccountError(_message(error.read().decode("utf-8", "replace"), error.code)) from None
+        raise AccountError(_message(error.read().decode("utf-8", "replace"), error.code), error.code) from None
     except (URLError, socket.timeout, ConnectionError):
         raise AccountError("No connection to the internet.") from None
     if "json" in kind and payload:
@@ -171,12 +194,85 @@ def provider_enabled(provider):
     return bool((settings or {}).get("external", {}).get(provider))
 
 
+# ----- back from the browser ---------------------------------------------------------------------
+class _CallbackServer(ThreadingHTTPServer):
+    """Waits on this computer only for the browser to come back from Google or Microsoft with a
+    one-time code. The code is worth nothing without the verifier this sign-in keeps to itself."""
+    daemon_threads = True
+    block_on_close = False
+    allow_reuse_address = False      # on Windows "reuse" would let another program share the port
+
+    def __init__(self):
+        self.code = ""
+        self.arrived = threading.Event()
+        try:
+            super().__init__(("127.0.0.1", CALLBACK_PORT), _Callback)
+        except OSError:
+            raise AccountError("Another sign-in is still open. Finish or close it, then try again.") from None
+        threading.Thread(target=self.serve_forever, kwargs={"poll_interval": .1}, daemon=True).start()
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def handle_error(self, request, client_address):
+        pass      # the browser hung up: nothing to do about it
+
+    def close(self):
+        self.shutdown()
+        self.server_close()
+
+
+class _Callback(BaseHTTPRequestHandler):
+    timeout = 10      # browsers open spare connections and send nothing on them
+
+    def do_GET(self):
+        address = urlparse(self.path)
+        if address.path != "/callback":
+            self.send_error(404)
+            return
+        code = (parse_qs(address.query).get("code") or [""])[0]
+        if code:
+            title, text = msg("You are signed in"), msg("You can close this tab and go back to Shine Up.")
+        else:
+            title, text = msg("Signing in did not finish"), msg("Go back to Shine Up and try again.")
+        page = CALLBACK_PAGE.replace("{title}", html.escape(str(title))).replace(
+            "{text}", html.escape(str(text))).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(page)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(page)
+        self.wfile.flush()
+        if not self.server.arrived.is_set():
+            self.server.code = code
+            self.server.arrived.set()
+
+    def log_message(self, *args):
+        pass
+
+
+CALLBACK_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Shine Up</title>
+<meta name="color-scheme" content="light dark"><style>
+body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font-family:"Segoe UI",sans-serif;
+background:#f7f8f9;color:#1f2328}
+main{background:#fff;border:1px solid #d9dce0;border-radius:3px;padding:32px 40px;text-align:center;max-width:420px}
+b{color:#6f4f88;font-size:14px}h1{font-size:20px;font-weight:600;margin:12px 0 8px}p{margin:0;color:#656b74}
+@media (prefers-color-scheme:dark){body{background:#191a1d;color:#e6e8eb}main{background:#1f2024;border-color:#303236}
+b{color:#a98bc4}p{color:#9298a1}}</style></head>
+<body><main><b>Shine Up</b><h1>{title}</h1><p>{text}</p></main>
+<script>history.replaceState(null,"","/")</script></body></html>"""
+
+
 # ----- the account ------------------------------------------------------------------------------
 class Account:
     """The signed-in person, or nobody. Thread-safe enough for one worker at a time."""
 
     def __init__(self):
-        self.session = load_session()
+        self.session = load_session() if ACCOUNTS_ENABLED else None
         self.lock = threading.Lock()
 
     # who
@@ -214,7 +310,7 @@ class Account:
                     fresh = _call("POST", "/auth/v1/token?grant_type=refresh_token",
                                   {"refresh_token": self.session["refresh_token"]})
                 except AccountError as error:
-                    if "connection" not in str(error).lower():
+                    if error.status in (400, 401, 403):     # refused; a busy server or no internet is not a sign-out
                         self.session = None
                         forget_session()
                         raise AccountError("You were signed out. Sign in again.") from None
@@ -223,17 +319,6 @@ class Account:
             return self.session["access_token"]
 
     # signing in
-    def sign_up(self, email, password, name):
-        result = _call("POST", "/auth/v1/signup", {"email": email.strip(), "password": password,
-                                                   "data": {"display_name": name.strip()[:60]}})
-        if isinstance(result, dict) and result.get("access_token"):
-            self._keep(result)
-            return True
-        return False      # the account waits for its email to be confirmed
-
-    def sign_in(self, email, password):
-        self._keep(_call("POST", "/auth/v1/token?grant_type=password", {"email": email.strip(), "password": password}))
-
     def send_code(self, email):
         _call("POST", "/auth/v1/otp", {"email": email.strip(), "create_user": True})
 
@@ -241,75 +326,49 @@ class Account:
         self._keep(_call("POST", "/auth/v1/verify", {"type": "email", "email": email.strip(),
                                                      "token": "".join(code.split())}))
 
-    def reset_password(self, email):
-        _call("POST", "/auth/v1/recover", {"email": email.strip()})
-
-    def change_password(self, password):
-        _call("PUT", "/auth/v1/user", {"password": password}, token=self.token())
-
-    def sign_in_with(self, provider, timeout=240, opened=None):
-        """Google ("google") or Microsoft ("azure") in the browser, back to a one-time local page."""
+    def sign_in_with(self, provider, cancelled=None, timeout=300):
+        """Google ("google") or Microsoft ("azure") in the browser, back to a one-time local page.
+        Set `cancelled` (a threading.Event) to give up; every try has its own."""
+        cancelled = cancelled or threading.Event()
         if not provider_enabled(provider):
             raise AccountError("This way of signing in is not switched on yet.")
         verifier = secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-        received = {}
-
-        class Back(BaseHTTPRequestHandler):
-            def do_GET(self):
-                query = parse_qs(urlparse(self.path).query)
-                received.update({key: values[0] for key, values in query.items()})
-                page = ("<html><head><meta charset='utf-8'><title>Shine Up</title></head>"
-                        "<body style='font-family:Segoe UI,sans-serif;background:#16161b;color:#eee;"
-                        "display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>"
-                        "<div style='text-align:center'><h2>Shine Up</h2><p>"
-                        + ("You are signed in. You can close this tab and go back to Shine Up."
-                           if "code" in received else "Signing in did not finish. Go back to Shine Up and try again.")
-                        + "</p></div></body></html>").encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(page)))
-                self.end_headers()
-                self.wfile.write(page)
-
-            def log_message(self, *args):
-                pass
-
+        back = _CallbackServer()
         try:
-            server = HTTPServer(("127.0.0.1", CALLBACK_PORT), Back)
-        except OSError:
-            raise AccountError("Another sign-in is still open. Finish or close it, then try again.") from None
-        server.timeout = 1
-        redirect = f"http://127.0.0.1:{CALLBACK_PORT}/callback"
-        scopes = {"azure": "email openid profile"}.get(provider)
-        query = {"provider": provider, "redirect_to": redirect, "code_challenge": challenge,
-                 "code_challenge_method": "s256"}
-        if scopes:
-            query["scopes"] = scopes
-        webbrowser.open(f"{PROJECT_URL}/auth/v1/authorize?{urlencode(query)}")
-        if opened:
-            opened()
-        deadline = time.time() + timeout
-        try:
-            while not received and time.time() < deadline and not getattr(self, "cancel_browser", False):
-                server.handle_request()
+            query = {"provider": provider, "redirect_to": f"http://127.0.0.1:{CALLBACK_PORT}/callback",
+                     "code_challenge": challenge, "code_challenge_method": "s256",
+                     "prompt": "select_account"}      # a shared school computer: always ask whose account
+            if provider == "azure":
+                query["scopes"] = "email openid profile"
+            webbrowser.open(f"{PROJECT_URL}/auth/v1/authorize?{urlencode(query)}")
+            deadline = time.time() + timeout
+            while not back.arrived.wait(.2):
+                if cancelled.is_set():
+                    raise AccountError("Signing in was cancelled.")
+                if time.time() > deadline:
+                    raise AccountError("Signing in took too long. Try again.")
         finally:
-            server.server_close()
-            self.cancel_browser = False
-        if "code" not in received:
-            raise AccountError("Signing in did not finish. Try again." if received or time.time() < deadline
-                               else "Signing in took too long. Try again.")
-        self._keep(_call("POST", "/auth/v1/token?grant_type=pkce",
-                         {"auth_code": received["code"], "code_verifier": verifier}))
+            back.close()
+        if not back.code:
+            raise AccountError("Signing in did not finish. Try again.")
+        session = _call("POST", "/auth/v1/token?grant_type=pkce", {"auth_code": back.code, "code_verifier": verifier})
+        if cancelled.is_set():
+            raise AccountError("Signing in was cancelled.")
+        self._keep(session)
 
     def sign_out(self):
+        """Signed out here at once; the server is told in the background."""
         session, self.session = self.session, None
         forget_session()
-        if session:
+
+        def tell():
             try:
-                _call("POST", "/auth/v1/logout", token=session["access_token"], timeout=8)
+                _call("POST", "/auth/v1/logout?scope=local", token=session["access_token"], timeout=8)
             except AccountError:
                 pass
+        if session:
+            threading.Thread(target=tell, daemon=True).start()
 
     # profile
     def profile(self):
@@ -324,6 +383,18 @@ class Account:
             change["avatar"] = avatar or None
         _call("POST", "/rest/v1/profiles?on_conflict=id", change, token=self.token(),
               headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
+
+    # plan
+    def plan(self):
+        """{"plan": "free" or "pro", "until": date or None, "used": bytes, "limit": bytes}, or None when the
+        server has no plans. Only for showing: the server itself refuses what the plan does not allow."""
+        try:
+            answer = _call("POST", "/rest/v1/rpc/my_plan", {}, token=self.token())
+        except AccountError as error:
+            if error.status == 404:
+                return None
+            raise
+        return answer if isinstance(answer, dict) and "plan" in answer else None
 
     # settings
     def pull_settings(self):
@@ -349,6 +420,9 @@ class Account:
     def back_up(self, folder):
         """Upload one presentation folder as a zip (replacing the older copy)."""
         folder = Path(folder)
+        plan = self.plan()
+        if plan and not plan["limit"]:
+            raise NotPro()
         manifest = {}
         try:
             manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
@@ -358,8 +432,17 @@ class Account:
         if len(data) > MAX_CLOUD_FILE:
             raise AccountError("This presentation is too large for the cloud (50 MB at most).")
         slug = self.slug(folder)
-        _call("POST", f"/storage/v1/object/projects/{self.user_id}/{slug}.zip", raw=data, token=self.token(),
-              headers={"Content-Type": "application/zip", "x-upsert": "true"}, timeout=300)
+        if plan:
+            older = sum(row.get("size") or 0 for row in self.cloud_projects() if row.get("slug") == slug)
+            if plan["used"] - older + len(data) > plan["limit"]:
+                raise CloudFull()
+        try:
+            _call("POST", f"/storage/v1/object/projects/{self.user_id}/{slug}.zip", raw=data, token=self.token(),
+                  headers={"Content-Type": "application/zip", "x-upsert": "true"}, timeout=300)
+        except AccountError as error:
+            if "row-level security" in str(error):      # filled up from another computer meanwhile
+                raise CloudFull() from None
+            raise
         edited = manifest.get("edited_at") or (folder / "project.json").stat().st_mtime
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(edited))) if isinstance(edited, (int, float)) else str(edited)
         _call("POST", "/rest/v1/cloud_projects?on_conflict=user_id,slug",
@@ -391,11 +474,15 @@ class Account:
 
     def delete_account(self):
         token = self.token()
-        for row in self.cloud_projects():
-            try:
-                _call("DELETE", f"/storage/v1/object/projects/{self.user_id}/{row['slug']}.zip", token=token)
-            except AccountError:
-                pass
+        # Every file first, listed or not: if one cannot be removed the account stays, to try again.
+        while True:
+            files = _call("POST", "/storage/v1/object/list/projects",
+                          {"prefix": self.user_id, "limit": 100, "offset": 0}, token=token) or []
+            names = [f"{self.user_id}/{entry['name']}" for entry in files if entry.get("name")]
+            if not names:
+                break
+            if not _call("DELETE", "/storage/v1/object/projects", {"prefixes": names}, token=token, timeout=120):
+                raise AccountError("The presentations in the cloud could not be removed. Try again.")
         _call("POST", "/rest/v1/rpc/delete_my_account", {}, token=token)
         self.session = None
         forget_session()
@@ -440,31 +527,43 @@ def unpack_into(data, projects_dir, name):
 
 
 # ----- running calls off the window's thread ---------------------------------------------------------
-class _Job(QThread):
-    finished_ok = Signal(object)
-    failed = Signal(str)
+class _Job(QObject):
+    """One call on a plain thread. Closing the window it was for, or Shine Up itself, never waits for
+    it or trips over it: an answer nobody is there to hear is dropped."""
+    _answered = Signal(bool, object)
 
-    def __init__(self, work, parent=None):
-        super().__init__(parent)
-        self.work = work
+    def __init__(self, parent, work, done, failed):
+        super().__init__()
+        self.window, self.work, self.callbacks = parent, work, (failed, done)
+        self._answered.connect(self._hand_over, Qt.ConnectionType.QueuedConnection)
 
     def run(self):
         try:
-            self.finished_ok.emit(self.work())
+            answer = (True, self.work())
         except AccountError as error:
-            self.failed.emit(str(error))
+            answer = (False, str(error))
         except Exception as error:      # keep the window alive whatever happens
-            self.failed.emit(f"Something went wrong: {error}")
+            answer = (False, f"Something went wrong: {error}")
+        try:
+            self._answered.emit(*answer)
+        except RuntimeError:            # Shine Up is closing
+            pass
+
+    def _hand_over(self, good, result):
+        _JOBS.discard(self)
+        callback = self.callbacks[good]
+        if callback and isValid(self.window):
+            callback(result)
+
+
+_JOBS = set()
 
 
 def run_async(parent, work, done=None, failed=None):
-    job = _Job(work, parent)
-    if done:
-        job.finished_ok.connect(done)
-    if failed:
-        job.failed.connect(failed)
-    job.finished.connect(job.deleteLater)
-    job.start()
+    """Run `work()` on a thread, then done(result) or failed(text) on the window's, if it is still there."""
+    job = _Job(parent, work, done, failed)
+    _JOBS.add(job)
+    threading.Thread(target=job.run, daemon=True).start()
     return job
 
 

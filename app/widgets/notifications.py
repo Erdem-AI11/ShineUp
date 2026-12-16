@@ -537,40 +537,30 @@ class NotificationPanel(_Card):
         self.setAccessibleName(str(msg("Notifications")))
         self.setFixedWidth(PANEL_WIDTH)
         self.hide()
-        c = _colors(self)
-        self.c = c
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 14, 14)
         layout.setSpacing(10)
         head = QHBoxLayout()
-        title = QLabel(str(msg("Notifications")))
-        title.setStyleSheet(f"color:{c['ink']};font-size:11pt;font-weight:600;background:transparent;")
+        title = self.title = QLabel(str(msg("Notifications")))
         head.addWidget(title)
         head.addStretch(1)
-        close = QToolButton()
+        close = self.close_button = QToolButton()
         close.setText("✕")
         close.setFixedSize(28, 26)
         close.setToolTip(str(msg("Close")))
         close.setAccessibleName(str(msg("Close")))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.setStyleSheet(f"QToolButton{{background:transparent;border:none;border-radius:4px;color:{c['muted']};"
-                            f"font-size:10pt;}} QToolButton:hover{{background:{c['pick']};color:{c['ink']};}}")
         close.clicked.connect(self.slide_out)
         head.addWidget(close)
         layout.addLayout(head)
         tools = QHBoxLayout()
         tools.setSpacing(6)
-        link = (f"QPushButton{{background:transparent;border:none;color:{c['accent_hi'] if not c['light'] else c['accent']};"
-                f"font-size:9pt;font-weight:600;padding:2px 0;}} QPushButton:hover{{text-decoration:underline;}}"
-                f" QPushButton:disabled{{color:{c['muted']};}}")
         self.read_all = QPushButton(str(msg("Mark all as read")))
-        self.read_all.setStyleSheet(link)
         self.read_all.setCursor(Qt.CursorShape.PointingHandCursor)
         self.read_all.clicked.connect(lambda: store().mark_read())
         tools.addWidget(self.read_all)
         tools.addStretch(1)
         self.clear_all = QPushButton(str(msg("Clear all")))
-        self.clear_all.setStyleSheet(link)
         self.clear_all.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_all.clicked.connect(lambda: store().clear())
         tools.addWidget(self.clear_all)
@@ -579,12 +569,6 @@ class NotificationPanel(_Card):
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet(
-            "QScrollArea{background:transparent;border:none;}"
-            f"QScrollBar:vertical{{background:transparent;width:8px;margin:2px;}}"
-            f"QScrollBar::handle:vertical{{background:{c['line']};border-radius:3px;min-height:30px;}}"
-            "QScrollBar::add-line,QScrollBar::sub-line{height:0;}"
-            "QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}")
         self.list = QWidget()
         self.list.setObjectName("notificationList")
         self.list.setStyleSheet("QWidget#notificationList{background:transparent;}")
@@ -598,10 +582,31 @@ class NotificationPanel(_Card):
         if bell_inside:
             layout.addSpacing(BELL_INSET + BELL - 14)
         self.closing = False
+        self.colour()
         store().changed.connect(self.refill)
         self.refill()
 
+    def colour(self):
+        """The window's colours; called again when the theme was changed since."""
+        c = self.c = _colors(self)
+        self.title.setStyleSheet(f"color:{c['ink']};font-size:11pt;font-weight:600;background:transparent;")
+        self.close_button.setStyleSheet(f"QToolButton{{background:transparent;border:none;border-radius:4px;color:{c['muted']};"
+                                        f"font-size:10pt;}} QToolButton:hover{{background:{c['pick']};color:{c['ink']};}}")
+        link = (f"QPushButton{{background:transparent;border:none;color:{c['accent_hi'] if not c['light'] else c['accent']};"
+                f"font-size:9pt;font-weight:600;padding:2px 0;}} QPushButton:hover{{text-decoration:underline;}}"
+                f" QPushButton:disabled{{color:{c['muted']};}}")
+        self.read_all.setStyleSheet(link)
+        self.clear_all.setStyleSheet(link)
+        self.scroll.setStyleSheet(
+            "QScrollArea{background:transparent;border:none;}"
+            f"QScrollBar:vertical{{background:transparent;width:8px;margin:2px;}}"
+            f"QScrollBar::handle:vertical{{background:{c['line']};border-radius:3px;min-height:30px;}}"
+            "QScrollBar::add-line,QScrollBar::sub-line{height:0;}"
+            "QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}")
+
     def refill(self):
+        if _colors(self) != self.c:
+            self.colour()
         while self.rows.count():
             child = self.rows.takeAt(0).widget()
             if child is not None:
@@ -654,6 +659,8 @@ class NotificationPanel(_Card):
     def paintEvent(self, event):
         from app.widgets.common import hairline
         c = _colors(self)
+        if c != self.c:
+            QTimer.singleShot(0, self.refill)      # the theme changed while the window is open
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(c["back"]))
         p.fillRect(QRectF(0, 0, hairline(self), self.height()), QColor(c["line"]))

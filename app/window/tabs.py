@@ -474,13 +474,15 @@ class TabsMixin:
             self.library_frame.setProperty("libraryCorners", rounded)
             self.library_frame.style().unpolish(self.library_frame)
             self.library_frame.style().polish(self.library_frame)
-            # Room for the outline's thin top, left and bottom lines; the area runs to the right edge.
+            # Room for the outline's thin lines.
             inset = int(rounded)
-            self.library_inset.setContentsMargins(inset, inset, 0, inset)
+            self.library_inset.setContentsMargins(inset, inset, inset, inset)
             self.library_frame.parentWidget().layout().setHorizontalSpacing(0)
             self.library_viewport.setProperty("libraryCorners", rounded)
             self.library_viewport.refresh_corners()
             self.library_frame.outline.update()
+        # A quiet edge on the right, in the status line's grey; a small window keeps the room for its page.
+        self.set_right_edge(self.RIGHT_EDGE if rounded and self.width() >= 640 else 0)
         self.tab_strip.setVisible(True)
         if self.live_window:
             for button in [self.chrome_create, self.chrome_present, self.compact_menu, self.rail_toggle,
@@ -531,7 +533,7 @@ class TabsMixin:
             self.workspace_tabs.setCurrentIndex(0)
             self._active_workspace_tab_data = "__home__"
             self._tab_switching = False
-        self.apply_theme()
+        self.apply_theme_to_new()
 
     def close_workspace_tab(self, index):
         if index <= 0 or index >= self.workspace_tabs.count():

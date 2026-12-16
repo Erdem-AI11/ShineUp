@@ -108,6 +108,76 @@ def _display_targets():
     return result
 
 
+# 3840 x 2160 in the list of television formats (CTA-861), at any rate and shape.
+UHD_FORMATS = {*range(93, 98), *range(103, 108), 117, 118, 119, 120}
+
+
+def edid_sizes(edid):
+    """The picture sizes a display says it takes, from its own description (EDID): set((w, h))."""
+    sizes = set()
+
+    def timing(block):
+        if len(block) == 18 and (block[0] or block[1]):
+            sizes.add((block[2] | (block[4] & 0xF0) << 4, block[5] | (block[7] & 0xF0) << 4))
+
+    if len(edid) < 128:
+        return sizes
+    for at in (54, 72, 90, 108):
+        timing(edid[at:at + 18])
+    for start in range(128, len(edid) - 127, 128):
+        block = edid[start:start + 128]
+        if block[0] != 2:        # only the television extension holds what is looked for here
+            continue
+        end = block[2] if 4 <= block[2] <= 127 else 127
+        at = 4
+        while at < end and block[2] >= 4:
+            kind, length = block[at] >> 5, block[at] & 31
+            part = block[at + 1:at + 1 + length]
+            at += 1 + length
+            formats = []
+            if kind == 2:                                     # video formats
+                formats = [v & 127 if 129 <= v <= 192 else v for v in part]
+            elif kind == 7 and part[:1] == b"\x0e":           # formats in 4:2:0 only (4K at 60 Hz on HDMI 2.0)
+                formats = [v & 127 if 129 <= v <= 192 else v for v in part[1:]]
+            elif kind == 3 and part[:3] == b"\x03\x0c\x00" and len(part) > 7 and part[7] & 0x20:
+                place = 8 + (2 if part[7] & 0x80 else 0) + (2 if part[7] & 0x40 else 0) + 1
+                if len(part) > place:                         # 4K as HDMI 1.4 writes it
+                    own = part[place + 1:place + 1 + (part[place] >> 5)]
+                    if any(v in (1, 2, 3) for v in own):
+                        sizes.add((3840, 2160))
+            if any(v in UHD_FORMATS for v in formats):
+                sizes.add((3840, 2160))
+        if block[2] >= 4:
+            for at in range(end, 110, 18):
+                timing(block[at:at + 18])
+    return sizes
+
+
+def read_edid(path):
+    """The EDID Windows keeps for a monitor, by its device path (\\\\?\\DISPLAY#LGD1234#5&1...#{...})."""
+    import winreg
+    parts = str(path).split("#")
+    if len(parts) < 3:
+        return b""
+    key = "SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\" + parts[1] + "\\" + parts[2] + "\\Device Parameters"
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as place:
+            return bytes(winreg.QueryValueEx(place, "EDID")[0])
+    except OSError:
+        return b""
+
+
+def own_resolution(recommended, edid):
+    """A display's real resolution. Many 4K TVs and boards recommend full HD to computers although
+    they list 4K as well; taken at their word, slides stayed at full HD on them.
+
+    Computer monitors above full HD are believed: some of those accept 4K only to shrink it."""
+    if recommended[0] <= 1920 and (3840, 2160) in edid_sizes(edid):
+        upright = recommended[1] > recommended[0]
+        return (2160, 3840) if upright else (3840, 2160)
+    return recommended
+
+
 def display_modes():
     """Every active display: (GDI device, friendly name, built in?, (w, h) Windows draws, (w, h) native, wireless?).
 
@@ -195,6 +265,7 @@ def _display_modes():
         native = (0, 0)
         if not user32.DisplayConfigGetDeviceInfo(ctypes.byref(preferred)):
             native = (preferred.width, preferred.height)
+        native = own_resolution(native, read_edid(target.path))
         drawn = (0, 0)
         if path.sourceMode < count_modes.value and modes[path.sourceMode].infoType == 1:
             mode = modes[path.sourceMode].data.source
@@ -206,8 +277,11 @@ def _display_modes():
     return found
 
 
-def soft_displays():
+def soft_displays(shown_on=None):
     """External displays Windows feeds below their own resolution or in another shape.
+
+    shown_on: only this device, where a show is about to open; then a built-in screen counts as
+    well (the panel of a smart board with its own computer, a 4K laptop).
 
     [(friendly name, GDI device, (w, h) drawn, (w, h) native, mirrored?)]; mirrored when the
     laptop's own screen shares the same picture ("Duplicate"), which forces one resolution on both."""
@@ -218,11 +292,16 @@ def soft_displays():
     soft = []
     for device, friendly, internal, drawn, native, wireless in modes:
         # A wireless (cast) display gets the size the stream decides: nothing to fix from here.
-        if internal or wireless or 0 in drawn or 0 in native or drawn == native:
+        if (internal and device != shown_on) or wireless or 0 in drawn or 0 in native or drawn == native:
+            continue
+        if shown_on is not None and device != shown_on:
             continue
         other_shape = abs(drawn[0] / drawn[1] - native[0] / native[1]) > 0.02 * native[0] / native[1]
         smaller = drawn[0] < native[0] * 0.9
         if other_shape or smaller:
+            if internal and not friendly:
+                from app.core import msg
+                friendly = str(msg("This computer"))
             soft.append((friendly or device, device, drawn, native, sources[device] > 1))
     return soft
 
@@ -251,6 +330,30 @@ def _devmode():
                         ("dmPanningWidth", wintypes.DWORD), ("dmPanningHeight", wintypes.DWORD)]
         _DEVMODE = DEVMODEW
     return _DEVMODE
+
+
+def _rates(device, size):
+    """Refresh rates to try for a size, best first: what Windows has stored for it, then the smoothest
+    up to 60 Hz (4K over an older HDMI only runs at 30), then the rest."""
+    import ctypes
+    DEVMODEW = _devmode()
+    user32 = ctypes.windll.user32
+    found, index = set(), 0
+    while index < 4000:
+        mode = DEVMODEW()
+        mode.dmSize = ctypes.sizeof(DEVMODEW)
+        if not user32.EnumDisplaySettingsW(device, index, ctypes.byref(mode)):
+            break
+        if (mode.dmPelsWidth, mode.dmPelsHeight) == tuple(size) and not mode.dmDisplayFlags & 2:   # not interlaced
+            found.add(mode.dmDisplayFrequency)
+        index += 1
+    rates = sorted((r for r in found if r <= 60), reverse=True) + sorted(r for r in found if r > 60)
+    stored = DEVMODEW()
+    stored.dmSize = ctypes.sizeof(DEVMODEW)
+    if (user32.EnumDisplaySettingsW(device, -2, ctypes.byref(stored))      # ENUM_REGISTRY_SETTINGS
+            and (stored.dmPelsWidth, stored.dmPelsHeight) == tuple(size) and stored.dmDisplayFrequency > 1):
+        rates = [stored.dmDisplayFrequency] + [r for r in rates if r != stored.dmDisplayFrequency]
+    return rates
 
 
 def display_resolutions(device):
@@ -307,10 +410,16 @@ def set_resolution(device, size, keep=False):
         if not user32.EnumDisplaySettingsW(device, -1, ctypes.byref(mode)):  # ENUM_CURRENT_SETTINGS
             return False
         mode.dmPelsWidth, mode.dmPelsHeight = size
-        mode.dmFields = 0x80000 | 0x100000  # DM_PELSWIDTH | DM_PELSHEIGHT
-        if user32.ChangeDisplaySettingsExW(device, ctypes.byref(mode), None, 0x2, None):  # CDS_TEST
-            return False
-        return user32.ChangeDisplaySettingsExW(device, ctypes.byref(mode), None, 0x1 if keep else 0, None) == 0
+        for rate in _rates(device, size) + [0]:
+            mode.dmFields = 0x80000 | 0x100000  # DM_PELSWIDTH | DM_PELSHEIGHT
+            if rate:
+                mode.dmFields |= 0x400000       # DM_DISPLAYFREQUENCY
+                mode.dmDisplayFrequency = rate
+            if user32.ChangeDisplaySettingsExW(device, ctypes.byref(mode), None, 0x2, None):  # CDS_TEST
+                continue
+            if user32.ChangeDisplaySettingsExW(device, ctypes.byref(mode), None, 0x1 if keep else 0, None) == 0:
+                return True
+        return False
     except Exception:
         return False
 
@@ -333,6 +442,16 @@ def screen_for_device(device):
         point = screen.geometry().topLeft()
         if corner == (point.x(), point.y()):
             return screen
+    return None
+
+
+def device_for_screen(screen):
+    """Windows' name (\\\\.\\DISPLAY2) of a QScreen's display, or None."""
+    if sys.platform != "win32" or screen is None:
+        return None
+    for device in {mode[0] for mode in display_modes()}:
+        if screen_for_device(device) is screen:
+            return device
     return None
 
 

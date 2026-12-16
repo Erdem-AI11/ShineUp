@@ -13,8 +13,8 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, QVB
 
 from app import core
 from app.core import msg
-from app.displays import (best_resolution, open_display_settings, screen_for_device, set_resolution, soft_displays,
-                          use_native_resolution)
+from app.displays import (best_resolution, device_for_screen, open_display_settings, screen_for_device, set_resolution,
+                          soft_displays, use_native_resolution)
 
 CHECK_SECONDS = 10
 
@@ -45,11 +45,27 @@ def settle(milliseconds=900):
     loop.exec()
 
 
+def settle_at(device, size, patience=6000):
+    """Wait until Qt knows the display's new size: a TV takes a few seconds to take up 4K, and a show
+    placed before that opened at the old, smaller size."""
+    settle()
+    waited = 900
+    while waited < patience:
+        screen = screen_for_device(device)
+        if screen is None:
+            return
+        area, ratio = screen.geometry(), screen.devicePixelRatio()
+        if abs(area.width() * ratio - size[0]) <= 4 and abs(area.height() * ratio - size[1]) <= 4:
+            return
+        settle(150)
+        waited += 150
+
+
 def fix(parent, entry):
     """Switch the display to its own resolution; if Windows refuses, open Display settings."""
     name, device, _drawn, native, _mirrored = entry
     if use_native_resolution(device, native):
-        settle()
+        settle_at(device, native)
         return True
     open_display_settings()
     QMessageBox.information(parent, title_for(entry),
@@ -58,9 +74,13 @@ def fix(parent, entry):
     return False
 
 
-def offer_sharp_display(parent):
+def found_soft(device=None):
+    return soft_displays(device) if device else soft_displays()
+
+
+def offer_sharp_display(parent, device=None):
     """Before a show: if a TV or board runs below its resolution, say why it looks bad and offer the fix."""
-    for entry in soft_displays():
+    for entry in found_soft(device):
         offer_entry(parent, entry)
 
 
@@ -89,22 +109,26 @@ def offer_entry(parent, entry):
 
 # ----- automatic: switched for the show, checked on screen, set back afterwards -------------------
 
+KINDS = ("ok", "missed", "refused", "unreachable")
+
+
 def memory_file():
-    """Which displays were checked already: "ok" (keep switching, ask no more) or "refused"."""
+    """Which displays were checked already: "ok" (keep switching, ask no more), "missed" (no answer
+    once: asked again the next time), "refused", or "unreachable" (said once)."""
     return Path(core.SETTINGS_FILE).with_name("displays.json")
 
 
 def load_memory():
     try:
         data = json.loads(memory_file().read_text(encoding="utf-8"))
-        return {"ok": list(data.get("ok", [])), "refused": list(data.get("refused", []))}
+        return {kind: list(data.get(kind, [])) for kind in KINDS}
     except (OSError, ValueError, TypeError, AttributeError):
-        return {"ok": [], "refused": []}
+        return {kind: [] for kind in KINDS}
 
 
 def remember(kind, key):
     memory = load_memory()
-    for name in ("ok", "refused"):
+    for name in KINDS:
         if key in memory[name]:
             memory[name].remove(key)
     memory[kind].append(key)
@@ -199,7 +223,9 @@ class ResolutionCheck(QWidget):
 
 
 def confirm_display(window, device, name, size):
-    """Ask on the board (and on the presenter's screen, when that is another one). False = go back."""
+    """Ask on the board (and on the presenter's screen, when that is another one).
+
+    True: it looks right. False: go back. None: nobody answered, so go back as well."""
     screens = [screen for screen in (screen_for_device(device), window.screen()) if screen is not None]
     screens = list(dict.fromkeys(screens)) or [window.screen()]
     cards = [ResolutionCheck(screen, name, size) for screen in screens]
@@ -212,7 +238,7 @@ def confirm_display(window, device, name, size):
             loop.quit()
 
     for card in cards:
-        card.answered.connect(answer)
+        card.answered.connect(lambda value, card=card: answer(value if value or card.left > 0 else None))
         card.start()
     if not result:
         loop.exec()
@@ -220,16 +246,27 @@ def confirm_display(window, device, name, size):
         card.timer.stop()
         card.close()
         card.deleteLater()
-    return bool(result and result[0])
+    return result[0] if result else None
 
 
-def prepare_show(window):
+def say_unreachable(window, entry):
+    """The display could show more, but this computer cannot send it that much: said once, with a hint."""
+    name, _device, drawn, native, _mirrored = entry
+    QMessageBox.information(window, title_for(entry),
+                            str(msg("{0} can show {1}, but over this connection the computer only sends {2}. Try "
+                                    "another HDMI port or a cable made for 4K.", name, size_text(native), size_text(drawn))))
+
+
+def prepare_show(window, screen=None):
     """Before a show: run every TV or board that is below its own resolution at the best one it takes.
 
     The first time on a display, a card asks whether it looks right and goes back by itself after 10
     seconds without a yes (a display that cannot show the new size stays usable). A display that went
     back is not switched again: it gets the warning with its button instead. Returns restore(), which
-    sets every switched display back when the show ends, so the room's computer keeps its own setting."""
+    sets every switched display back when the show ends, so the room's computer keeps its own setting.
+
+    screen: where a one-screen show opens; then only that display is looked at, a built-in one too."""
+    shown_on = device_for_screen(screen) if screen is not None else None
     changed = []
 
     def restore():
@@ -238,27 +275,34 @@ def prepare_show(window):
             set_resolution(device, size)
 
     if not window.settings.get("auto_full_resolution", True):
-        offer_sharp_display(window)
+        offer_sharp_display(window, shown_on)
         return restore
     memory = load_memory()
-    for entry in soft_displays():
-        name, device, drawn, native, _mirrored = entry
+    for entry in found_soft(shown_on):
+        name, device, drawn, native, mirrored = entry
         key = display_key(entry)
         target = None if key in memory["refused"] else best_resolution(device, drawn, native)
+        if target is None and key not in memory["refused"] and not mirrored:
+            if key not in memory["unreachable"]:
+                remember("unreachable", key)
+                say_unreachable(window, entry)
+            continue
         if target is None or not set_resolution(device, target):
             offer_entry(window, entry)
             continue
         changed.append((device, drawn))
-        settle()
+        settle_at(device, target)
         if key in memory["ok"]:
             continue
-        if confirm_display(window, device, name, target):
+        answer = confirm_display(window, device, name, target)
+        if answer:
             remember("ok", key)
         else:
             changed.pop()
             set_resolution(device, drawn)
             settle()
-            remember("refused", key)  # next show: the warning instead (not again right after "Go back")
+            # "Go back", or no answer twice: next show the warning instead.
+            remember("missed" if answer is None and key not in memory["missed"] else "refused", key)
     return restore
 
 
