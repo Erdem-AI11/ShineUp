@@ -635,6 +635,7 @@ class ShellMixin:
         compact.addAction(str(msg("Save project")), self.save_project_from_page)
         compact.addAction(str(msg("Export to PowerPoint")), lambda: self.export_presentation(False))
         compact.addAction(str(msg("Export to Google Slides")), lambda: self.export_presentation(True))
+        compact.addAction(str(msg("Export video (MP4)")), self.export_video)
         compact.addAction(str(msg("Send feedback")), self.open_feedback)
         self.compact_menu.setMenu(compact)
         self.compact_menu.setPopupMode(QToolButton.InstantPopup)
