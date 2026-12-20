@@ -9,6 +9,7 @@ import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
+from app.font_fallback import qfont
 
 CHART_KINDS = ("column", "bar", "line", "pie", "donut")
 CHART_NAMES = {"column": "Column chart", "bar": "Bar chart", "line": "Line chart",
@@ -96,7 +97,7 @@ def clean_values(item):
 
 
 def _font(item, scale=1.0, bold=False):
-    font = QFont(item.get("font_family") or "Segoe UI")
+    font = qfont(item.get("font_family"))
     font.setPixelSize(max(6, round(float(item.get("font", 16)) * scale)))
     font.setBold(bold)
     return font

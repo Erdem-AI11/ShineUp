@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import os
+import re
 from pathlib import Path
 from PySide6.QtGui import QColor, QImage
 
@@ -503,9 +504,12 @@ def read_text(look, frame, item, scale, numbering=None):
             if tag in ("r", "fld"):
                 node = child.find(A + "t")
                 piece = (node.text or "") if node is not None else ""
+                # A line feed typed straight into the run text is marked for _tidy_raw_breaks.
+                piece = piece.replace("\r\n", "\n").replace("\r", "\n").replace("\n", RAW_BREAK)
                 pieces.append((piece.replace("\v", "\n"), child.find(A + "rPr")))
             elif tag == "br":
                 pieces.append(("\n", child.find(A + "rPr")))
+        pieces = _tidy_raw_breaks(pieces)
         for piece, rpr in pieces:
             if not piece:
                 continue
@@ -550,6 +554,34 @@ def read_text(look, frame, item, scale, numbering=None):
     return first
 
 
+RAW_BREAK = "\0"
+
+
+def _tidy_raw_breaks(pieces):
+    """Line feeds written straight into run text, as some deck generators do ("Arabalar: ", "\\n",
+    " Dünden"), break the line without the spaces around them. Kept, those spaces would indent the
+    next line, which PowerPoint does not show."""
+    texts = [piece for piece, _ in pieces]
+    if not any(RAW_BREAK in text for text in texts):
+        return pieces
+    for index, text in enumerate(texts):
+        if RAW_BREAK not in text:
+            continue
+        text = re.sub(f"[ \t]*{RAW_BREAK}[ \t]*", RAW_BREAK, text)
+        texts[index] = text
+        if text.startswith(RAW_BREAK):
+            for before in range(index - 1, -1, -1):
+                texts[before] = texts[before].rstrip(" \t")
+                if texts[before]:
+                    break
+        if text.endswith(RAW_BREAK):
+            for after in range(index + 1, len(texts)):
+                texts[after] = texts[after].lstrip(" \t")
+                if texts[after]:
+                    break
+    return [(text.replace(RAW_BREAK, "\n"), rpr) for text, (_, rpr) in zip(texts, pieces)]
+
+
 def _merge_runs(runs):
     merged = {}
     for start, end, style in runs:
@@ -560,8 +592,9 @@ def _merge_runs(runs):
 
 def _text_height(text, family, size, bold, italic, width):
     from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QFont, QFontMetricsF
-    font = QFont(family)
+    from PySide6.QtGui import QFontMetricsF
+    from app.font_fallback import qfont
+    font = qfont(family)
     font.setPixelSize(max(1, round(size)))
     font.setBold(bold)
     font.setItalic(italic)
