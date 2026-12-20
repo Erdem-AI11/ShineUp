@@ -52,8 +52,16 @@ def read_chart(chart, item, scale):
             ink = QColor("#" + str(font.color.rgb))
     except Exception:
         pass
-    # Export writes the axis text at 0.86 x the chart's base size; undo that here.
-    size = round(font.size * scale / 0.86) if font.size else 16
+    # Export writes the axis text at 0.86 x the chart's base size; undo that here. The axis
+    # labels' own size wins over the chart-wide one, which often only sizes the title.
+    base = font.size
+    C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+    for axis in ("catAx", "valAx"):
+        node = chart._chartSpace.find(f".//{C}{axis}/{C}txPr//{A}defRPr[@sz]")
+        if node is not None:
+            base = int(node.get("sz")) * 127     # hundredths of a point -> EMU
+            break
+    size = round(base * scale / 0.86) if base else 16
     item.update(type="chart", chart=kind, labels=labels, series=series,
                 colors=colors + [c for c in DEFAULT_COLORS if c not in colors], color=ink,
                 font=max(8, size), font_family=font.name or "Segoe UI",
@@ -393,6 +401,7 @@ class TextLook:
         if shape_style is not None:
             ref = shape_style.find(A + "fontRef")
             self.shape_color = deck_style.color(ref) if ref is not None else None
+        self.paragraph_defaults = None    # a:pPr/a:defRPr of the paragraph being read
         self.font_scale = 1.0
         for props in self.body_props:
             fit = props.find(A + "normAutofit")
@@ -430,21 +439,29 @@ class TextLook:
                     return child
         return None
 
+    def run_defaults(self, level):
+        """Where a run's unset properties come from: the paragraph's own a:defRPr (deck generators
+        such as python-pptx's paragraph.font write it there), then the list styles."""
+        if self.paragraph_defaults is not None:
+            yield self.paragraph_defaults
+        for node in self.level_props(level):
+            defaults = node.find(A + "defRPr")
+            if defaults is not None:
+                yield defaults
+
     def run_value(self, rpr, level, name):
         if rpr is not None and rpr.get(name) is not None:
             return rpr.get(name)
-        for node in self.level_props(level):
-            defaults = node.find(A + "defRPr")
-            if defaults is not None and defaults.get(name) is not None:
+        for defaults in self.run_defaults(level):
+            if defaults.get(name) is not None:
                 return defaults.get(name)
         return None
 
     def run_child(self, rpr, level, tag):
         if rpr is not None and rpr.find(A + tag) is not None:
             return rpr.find(A + tag)
-        for node in self.level_props(level):
-            defaults = node.find(A + "defRPr")
-            if defaults is not None and defaults.find(A + tag) is not None:
+        for defaults in self.run_defaults(level):
+            if defaults.find(A + tag) is not None:
                 return defaults.find(A + tag)
         return None
 
@@ -473,6 +490,7 @@ def read_text(look, frame, item, scale, numbering=None):
     for number, para in enumerate(frame.paragraphs):
         ppr = para._p.find(A + "pPr")
         level = para.level or 0
+        look.paragraph_defaults = ppr.find(A + "defRPr") if ppr is not None else None
         prefix = ""
         bullet = look.paragraph_child(ppr, level, ("buNone", "buChar", "buAutoNum", "buBlip"))
         if bullet is not None and para.text.strip():
