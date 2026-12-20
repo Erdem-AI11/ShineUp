@@ -590,6 +590,7 @@ class ShellMixin:
             ("Save project", self.save_design_project, True),
             ("Export to PowerPoint", lambda: self.export_presentation(False), True),
             ("Export to Google Slides", lambda: self.export_presentation(True), True),
+            ("Export video (MP4)", self.export_video, True),
             ("This slide as image (PNG)", self.export_slide, True),
         ])
         add_menu("Slide", [

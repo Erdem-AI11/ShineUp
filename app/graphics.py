@@ -1234,33 +1234,59 @@ class _TransitionLayer(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        w, t, old, new = self.width(), self.t, self.old, self.new
-        style = self.style if (new is not None or self.style not in _NEEDS_NEW) else "hold"
-        if style == "fade":
-            painter.setOpacity(1.0 - t)
-            painter.drawPixmap(QPointF(0, 0), old)
-        elif style == "slide":
-            painter.drawPixmap(QPointF(-t * w, 0), old)
-        elif style == "push":
-            painter.drawPixmap(QPointF(-t * w, 0), old)
-            painter.drawPixmap(QPointF(w - t * w, 0), new)
-        elif style == "cover":
-            painter.drawPixmap(QPointF(0, 0), old)
-            painter.drawPixmap(QPointF(w - t * w, 0), new)
-        elif style == "uncover":
-            painter.drawPixmap(QPointF(0, 0), new)
-            painter.drawPixmap(QPointF(t * w, 0), old)
-        elif style == "zoom":
-            painter.drawPixmap(QPointF(0, 0), old)
-            scale = 0.82 + 0.18 * t
-            size = QSizeF(self.width() * scale, self.height() * scale)
-            target = QRectF(QPointF(0, 0), size)
-            target.moveCenter(QRectF(self.rect()).center())
-            painter.setOpacity(t)
-            painter.drawPixmap(target, new, QRectF(new.rect()))
-        else:
-            painter.drawPixmap(QPointF(0, 0), old)
+        paint_transition(painter, self.style, self.t, self.old, self.new, QRectF(self.rect()))
         painter.end()
+
+
+def transition_timing(style):
+    """(milliseconds, easing curve) of a slide transition, in the show and in a video alike."""
+    return (320 if style in ("fade", "slide") else 480,
+            QEasingCurve.Type.OutCubic if style in ("fade", "slide", "zoom") else QEasingCurve.Type.InOutCubic)
+
+
+def paint_transition(painter, style, t, old, new, rect):
+    """One frame of a transition at progress t (0..1), over the incoming slide already drawn.
+
+    old and new are QPixmap or QImage pictures of the outgoing and incoming slide, the size of
+    rect; new may be None while it is not ready yet. Fade and slide draw only the outgoing slide,
+    moving away from the incoming one underneath."""
+    def draw(target, picture):
+        if isinstance(picture, QImage):
+            painter.drawImage(target, picture, QRectF(picture.rect()))
+        else:
+            painter.drawPixmap(target, picture, QRectF(picture.rect()))
+
+    w = rect.width()
+    def at(x):
+        return QRectF(rect.x() + x, rect.y(), rect.width(), rect.height())
+    style = style if (new is not None or style not in _NEEDS_NEW) else "hold"
+    if style == "fade":
+        painter.save()
+        painter.setOpacity(1.0 - t)
+        draw(at(0), old)
+        painter.restore()
+    elif style == "slide":
+        draw(at(-t * w), old)
+    elif style == "push":
+        draw(at(-t * w), old)
+        draw(at(w - t * w), new)
+    elif style == "cover":
+        draw(at(0), old)
+        draw(at(w - t * w), new)
+    elif style == "uncover":
+        draw(at(0), new)
+        draw(at(t * w), old)
+    elif style == "zoom":
+        draw(at(0), old)
+        scale = 0.82 + 0.18 * t
+        target = QRectF(QPointF(0, 0), QSizeF(rect.width() * scale, rect.height() * scale))
+        target.moveCenter(rect.center())
+        painter.save()
+        painter.setOpacity(t)
+        draw(target, new)
+        painter.restore()
+    else:
+        draw(at(0), old)
 
 
 def transition_overlay(widget, style):
@@ -1291,9 +1317,9 @@ def transition_overlay(widget, style):
         animation = QVariantAnimation(layer)
         animation.setStartValue(0.0)
         animation.setEndValue(1.0)
-        animation.setDuration(320 if style in ("fade", "slide") else 480)
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic if style in ("fade", "slide", "zoom")
-                                 else QEasingCurve.Type.InOutCubic)
+        duration, curve = transition_timing(style)
+        animation.setDuration(duration)
+        animation.setEasingCurve(curve)
         animation.valueChanged.connect(layer.set_progress)
 
         def finish():
