@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import os
+import re
 from pathlib import Path
 from PySide6.QtGui import QColor, QImage
 
@@ -51,8 +52,16 @@ def read_chart(chart, item, scale):
             ink = QColor("#" + str(font.color.rgb))
     except Exception:
         pass
-    # Export writes the axis text at 0.86 x the chart's base size; undo that here.
-    size = round(font.size * scale / 0.86) if font.size else 16
+    # Export writes the axis text at 0.86 x the chart's base size; undo that here. The axis
+    # labels' own size wins over the chart-wide one, which often only sizes the title.
+    base = font.size
+    C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+    for axis in ("catAx", "valAx"):
+        node = chart._chartSpace.find(f".//{C}{axis}/{C}txPr//{A}defRPr[@sz]")
+        if node is not None:
+            base = int(node.get("sz")) * 127     # hundredths of a point -> EMU
+            break
+    size = round(base * scale / 0.86) if base else 16
     item.update(type="chart", chart=kind, labels=labels, series=series,
                 colors=colors + [c for c in DEFAULT_COLORS if c not in colors], color=ink,
                 font=max(8, size), font_family=font.name or "Segoe UI",
@@ -392,6 +401,7 @@ class TextLook:
         if shape_style is not None:
             ref = shape_style.find(A + "fontRef")
             self.shape_color = deck_style.color(ref) if ref is not None else None
+        self.paragraph_defaults = None    # a:pPr/a:defRPr of the paragraph being read
         self.font_scale = 1.0
         for props in self.body_props:
             fit = props.find(A + "normAutofit")
@@ -429,21 +439,29 @@ class TextLook:
                     return child
         return None
 
+    def run_defaults(self, level):
+        """Where a run's unset properties come from: the paragraph's own a:defRPr (deck generators
+        such as python-pptx's paragraph.font write it there), then the list styles."""
+        if self.paragraph_defaults is not None:
+            yield self.paragraph_defaults
+        for node in self.level_props(level):
+            defaults = node.find(A + "defRPr")
+            if defaults is not None:
+                yield defaults
+
     def run_value(self, rpr, level, name):
         if rpr is not None and rpr.get(name) is not None:
             return rpr.get(name)
-        for node in self.level_props(level):
-            defaults = node.find(A + "defRPr")
-            if defaults is not None and defaults.get(name) is not None:
+        for defaults in self.run_defaults(level):
+            if defaults.get(name) is not None:
                 return defaults.get(name)
         return None
 
     def run_child(self, rpr, level, tag):
         if rpr is not None and rpr.find(A + tag) is not None:
             return rpr.find(A + tag)
-        for node in self.level_props(level):
-            defaults = node.find(A + "defRPr")
-            if defaults is not None and defaults.find(A + tag) is not None:
+        for defaults in self.run_defaults(level):
+            if defaults.find(A + tag) is not None:
                 return defaults.find(A + tag)
         return None
 
@@ -472,6 +490,7 @@ def read_text(look, frame, item, scale, numbering=None):
     for number, para in enumerate(frame.paragraphs):
         ppr = para._p.find(A + "pPr")
         level = para.level or 0
+        look.paragraph_defaults = ppr.find(A + "defRPr") if ppr is not None else None
         prefix = ""
         bullet = look.paragraph_child(ppr, level, ("buNone", "buChar", "buAutoNum", "buBlip"))
         if bullet is not None and para.text.strip():
@@ -503,9 +522,12 @@ def read_text(look, frame, item, scale, numbering=None):
             if tag in ("r", "fld"):
                 node = child.find(A + "t")
                 piece = (node.text or "") if node is not None else ""
+                # A line feed typed straight into the run text is marked for _tidy_raw_breaks.
+                piece = piece.replace("\r\n", "\n").replace("\r", "\n").replace("\n", RAW_BREAK)
                 pieces.append((piece.replace("\v", "\n"), child.find(A + "rPr")))
             elif tag == "br":
                 pieces.append(("\n", child.find(A + "rPr")))
+        pieces = _tidy_raw_breaks(pieces)
         for piece, rpr in pieces:
             if not piece:
                 continue
@@ -550,6 +572,34 @@ def read_text(look, frame, item, scale, numbering=None):
     return first
 
 
+RAW_BREAK = "\0"
+
+
+def _tidy_raw_breaks(pieces):
+    """Line feeds written straight into run text, as some deck generators do ("Arabalar: ", "\\n",
+    " Dünden"), break the line without the spaces around them. Kept, those spaces would indent the
+    next line, which PowerPoint does not show."""
+    texts = [piece for piece, _ in pieces]
+    if not any(RAW_BREAK in text for text in texts):
+        return pieces
+    for index, text in enumerate(texts):
+        if RAW_BREAK not in text:
+            continue
+        text = re.sub(f"[ \t]*{RAW_BREAK}[ \t]*", RAW_BREAK, text)
+        texts[index] = text
+        if text.startswith(RAW_BREAK):
+            for before in range(index - 1, -1, -1):
+                texts[before] = texts[before].rstrip(" \t")
+                if texts[before]:
+                    break
+        if text.endswith(RAW_BREAK):
+            for after in range(index + 1, len(texts)):
+                texts[after] = texts[after].lstrip(" \t")
+                if texts[after]:
+                    break
+    return [(text.replace(RAW_BREAK, "\n"), rpr) for text, (_, rpr) in zip(texts, pieces)]
+
+
 def _merge_runs(runs):
     merged = {}
     for start, end, style in runs:
@@ -560,8 +610,9 @@ def _merge_runs(runs):
 
 def _text_height(text, family, size, bold, italic, width):
     from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QFont, QFontMetricsF
-    font = QFont(family)
+    from PySide6.QtGui import QFontMetricsF
+    from app.font_fallback import qfont
+    font = qfont(family)
     font.setPixelSize(max(1, round(size)))
     font.setBold(bold)
     font.setItalic(italic)

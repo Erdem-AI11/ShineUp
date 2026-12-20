@@ -36,6 +36,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QMessageBox, QWidget
 
+from app.font_fallback import qfont
 from app.charts import CHART_KINDS, CHART_NAMES, draw_chart
 from app.core import LINES, PENS, SHAPES, SQUARE_SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
 from app.graphics import STAR_SHAPE
@@ -154,6 +155,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     def __init__(self):
         super().__init__()
         self.shape_target = None
+        self.entry_progress = None       # set (0..1) to draw entrance effects at that point (video export)
         self.shape_animation = QVariantAnimation(self)
         self.shape_animation.setStartValue(0.0)
         self.shape_animation.setEndValue(1.0)
@@ -490,7 +492,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         scale_x, scale = self.width() / self.slide_w, self.height() / self.slide_h
         editor.setGeometry(round(item["x"] * scale_x), round(item["y"] * scale),
                            max(1, round(item["w"] * scale_x)), max(1, round(item["h"] * scale)))
-        font = QFont(item.get("font_family", "Segoe UI"))
+        font = qfont(item.get("font_family"))
         font.setPixelSize(max(1, round(item["font"] * scale)))
         font.setStretch(max(1, round(100 * scale_x / scale)))
         font.setWeight(text_weight(item))
@@ -1409,7 +1411,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         return nx, ny, nw, nh, nf, guides
 
     def required_text_width(self, item):
-        font = QFont(item.get("font_family", "Segoe UI"))
+        font = qfont(item.get("font_family"))
         font.setPixelSize(item["font"])
         font.setWeight(text_weight(item))
         font.setItalic(item.get("italic", False))
@@ -1430,7 +1432,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         return max(100, min(9600, int(natural_width + 19)))
 
     def required_min_text_width(self, item):
-        font = QFont(item.get("font_family", "Segoe UI"))
+        font = qfont(item.get("font_family"))
         font.setPixelSize(item["font"])
         font.setWeight(text_weight(item))
         font.setItalic(item.get("italic", False))
@@ -1458,7 +1460,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             1.0, float(item["w"] if width is None else width)
         )
 
-        font = QFont(item.get("font_family", "Segoe UI"))
+        font = qfont(item.get("font_family"))
         font.setPixelSize(item["font"])
         font.setWeight(text_weight(item))
         font.setItalic(item.get("italic", False))
@@ -1503,7 +1505,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
         return max(50.0, total + 18.0)
     def text_layout(self, item):
-        font = QFont(item.get("font_family", "Segoe UI"))
+        font = qfont(item.get("font_family"))
         font.setPixelSize(item.get("font", 36))
         font.setWeight(text_weight(item))
         font.setItalic(item.get("italic", False))
@@ -1683,9 +1685,14 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 max(0, min(80 if item.get("tool")=="highlighter" else 100, int(item.get("opacity", 100)))) / 100.0
             )
 
-            if (animated_shape(item) and self.shape_animation.state() == QVariantAnimation.State.Running
-                    and (self.shape_target is None or (show_selection and item is self.shape_target))):
-                progress = self.shape_animation.currentValue()
+            progress = None
+            if animated_shape(item):
+                if self.entry_progress is not None:
+                    progress = self.entry_progress
+                elif (self.shape_animation.state() == QVariantAnimation.State.Running
+                        and (self.shape_target is None or (show_selection and item is self.shape_target))):
+                    progress = self.shape_animation.currentValue()
+            if progress is not None:
                 painter.setOpacity(painter.opacity() * progress)
                 if item["entry_effect"] == "rise":
                     painter.translate(0, 28 * (1 - progress))

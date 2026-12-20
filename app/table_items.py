@@ -14,6 +14,7 @@ A table is one slide object:
 """
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPen, QTextLayout, QTextOption
+from app.font_fallback import qfont
 
 MAX_ROWS, MAX_COLS = 30, 12
 PADDING = 6
@@ -203,7 +204,7 @@ def _set_heights(item, heights):
 
 # ----- text ------------------------------------------------------------------------------------
 def cell_font(item, row, size=None):
-    font = QFont(item.get("font_family") or "Segoe UI")
+    font = qfont(item.get("font_family"))
     font.setPixelSize(max(1, round(size if size is not None else float(item.get("font", 14)))))
     font.setBold(bool(item.get("header") and row == 0))
     return font
