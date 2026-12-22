@@ -34,3 +34,6 @@ installer/payload/
 account.bin
 account.tmp
 notifications.json
+
+# Screenshots made while checking UI changes
+docs/screens-*/
