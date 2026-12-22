@@ -3,13 +3,13 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QHBoxLayout,
-    QLabel,
+    QListWidgetItem,
     QPushButton,
     QScrollArea,
     QToolButton,
@@ -17,8 +17,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app import design
 from app.core import (
-    brand_logo,
     localized_widget,
     menu_caption,
     msg,
@@ -28,159 +28,59 @@ from app.core import (
 )
 from app.graphics import ui_icon_pixmap
 from app.market import MARKET_ENABLED
-from app.widgets.common import ElidedLabel
-from app.widgets.home_parts import RailFrame
-from app.widgets.panels import DashboardGrid, RecentSlidePreview
+from app.widgets.nav_bar import NavBar
 
 
 class HomeMixin:
-    # Icons only at RAIL_COLLAPSED; captions appear from RAIL_CAPTIONS and shorten with "…" until they fit.
-    RAIL_COLLAPSED, RAIL_CAPTIONS, RAIL_OPEN = 58, 100, 210
-    RAIL_GAP = 0  # the rail sits flush with the window's left edge
+    HOME_ROWS = 12       # the rest are behind "See all"
+    HOME_EDGE = 28       # the page's margin
 
-    def resize_library_rail(self, width):
-        width = max(self.RAIL_COLLAPSED, min(int(width), 300, max(self.RAIL_COLLAPSED, self.width() // 3)))
-        self.rail_stack.setFixedWidth(width + self.RAIL_GAP)
-        wide = width >= self.RAIL_CAPTIONS
-        for caption in self.rail_stack.findChildren(QLabel, "railCaption"):
-            caption.setVisible(wide)
+    def fit_home(self):
+        """The scroll bar lies in the right margin: were the cards to shrink for it, they would fit without it,
+        grow again, and so on for ever."""
+        edge = self.HOME_EDGE if self.home_scroll.width() >= 560 else 14
+        taken = self.home_scroll.width() - self.home_scroll.viewport().width()
+        dock = getattr(self, "open_dock", None)
+        self.home_rows.setContentsMargins(edge, 4, max(0, edge - taken),
+                                          self.nav_bar.HEIGHT + 16 + (dock.room() if dock is not None else 0))   # the page runs on under the bar: the last names stand clear above it
+        wide = self.home_scroll.width() >= 900        # room to keep the search near the middle
+        self.home_line.setStretch(0, 4 if wide else 0)
+        self.home_line.setStretch(2, 3 if wide else 0)
 
-    def drag_library_rail(self, width):
-        """The rail follows the pointer pixel by pixel while its edge is dragged."""
-        motion = getattr(self, "_rail_motion", None)
-        if motion is not None:
-            motion.stop()
-        self.resize_library_rail(width)
+    def build_nav_bar(self):
+        """The way to every page, along the window's foot."""
+        market = [("Market", "market", self.open_market)] if MARKET_ENABLED else []
+        bar = NavBar([("Home", "home", self.open_workspace_home), ("All presentations", "presentations", self.open_projects),
+                      ("Launch Slide", "launch", self.open_live_control), *market],
+                     [("Project", "project", self.project_menu), ("Recycle bin", "bin", self.open_bin),
+                      ("Settings", "settings", self.open_settings)],
+                     self.menu_button, self.settings.get("nav_order") or ())
+        bar.orderChanged.connect(self.keep_nav_order)
+        return bar
 
-    def animate_library_rail(self, target=None):
-        """Slide the rail open or closed; with no target it toggles between the two."""
-        start = self.rail_stack.width() - self.RAIL_GAP
-        if target is None:
-            target = self.RAIL_OPEN if start < self.RAIL_CAPTIONS + 20 else self.RAIL_COLLAPSED
-        motion = getattr(self, "_rail_motion", None)
-        if motion is None:
-            motion = self._rail_motion = QVariantAnimation(self)
-            motion.setDuration(200)
-            motion.setEasingCurve(QEasingCurve.Type.OutCubic)
-            motion.valueChanged.connect(lambda value: self.resize_library_rail(round(value)))
-        motion.stop()
-        if not self.settings.get("animations_enabled", True) or not self.isVisible():
-            self.resize_library_rail(target)
-            return
-        motion.setStartValue(float(start))
-        motion.setEndValue(float(target))
-        motion.start()
+    def keep_nav_order(self, order):
+        self.settings["nav_order"] = order
+        self.save_settings()
 
-    def library_rail(self,active):
-        rail = RailFrame()
-        rail.setObjectName("homeRail")
-        shell = QHBoxLayout(rail)
-        shell.setContentsMargins(0,0,0,0)
-        shell.setSpacing(0)
-        side = QVBoxLayout()
-        shell.addLayout(side, 1)
-        # A fixed rail: no grip on its edge to drag it wider (the title bar's button still shows the names).
-        side.setContentsMargins(5,12,5,12)
-        side.setSpacing(6)
-        links = [
-            ("Home","home",self.open_workspace_home),
-            ("All presentations","presentations",self.open_projects),
-            ("Launch Slide","launch",self.open_live_control),
-            *([("Market","market",self.open_market)] if MARKET_ENABLED else []),
-            ("Recycle bin","bin",self.open_bin),
-            ("Settings","settings",self.open_settings),
-        ]
-        for label, symbol, action in links:
-            if label == "Recycle bin":
-                side.addStretch()
-            button = QPushButton()
-            row = QHBoxLayout(button)
-            row.setContentsMargins(0,0,0,0)
-            row.setSpacing(3)
-            glyph = QLabel()
-            glyph.setObjectName("railGlyph")
-            glyph.setProperty("iconKind", symbol)
-            glyph.setAlignment(Qt.AlignCenter)
-            # As wide as a button in the narrow rail, so the icon is centred there and does not move
-            # when the rail opens and the caption appears beside it.
-            glyph.setFixedWidth(self.RAIL_COLLAPSED - 12)
-            row.addWidget(glyph)
-            caption = localized_widget(ElidedLabel, msg(label))
-            caption.setObjectName("railCaption")
-            caption.setStyleSheet('font:13px "Segoe UI";' + ("font-weight:600;" if active == label else ""))
-            row.addWidget(caption,1)
-            # Keeps the icon at the left edge while the caption is hidden.
-            row.addStretch(0)
-            caption.hide()
-            for child in (glyph, caption):
-                child.setAttribute(Qt.WA_TransparentForMouseEvents)
-            button.setObjectName("homeActive" if active==label else "homeNav")
-            set_caption(button, "setToolTip", msg(label))
-            set_caption(button, "setAccessibleName", msg(label))
-            button.setFixedHeight(40)
-            button.setCursor(Qt.PointingHandCursor)
-            side.addWidget(button)
-            button.clicked.connect(action)
-        # A highlighted button's border takes its own colour: Qt smooths a border's rounded corner,
-        # not a bare background's, so the corner stays soft.
-        for light, base, edge, text, hover in (
-            (False, "#191a1d", "#303236", "#e2e8ee", "#292b30"),
-            (True, "#f7f8f9", "#d9dce0", "#272b30", "#e6e8eb"),
-        ):
-            scope = 'QFrame#homeRail[sparkleLightTheme="%s"]' % str(light).lower()
-            rail.setStyleSheet(rail.styleSheet() + f"""
-                {scope} {{background:transparent;border:0;}}
-                {scope} QLabel {{background:transparent;color:{text};}}
-                {scope} QLabel#homeBrand {{font-size:21px;font-weight:650;}}
-                {scope} QPushButton {{text-align:center;font-family:"Segoe MDL2 Assets";font-size:19px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:{text};}}
-                {scope} QPushButton:hover {{background:{hover};border:1px solid {hover};}}
-                {scope} QPushButton#homeActive {{background:transparent;border:1px solid transparent;}}
-                {scope} QPushButton#homePrimary {{background:rgb(100,76,136);color:rgb(242,242,246);text-align:center;font-weight:650;}}
-                {scope} QPushButton#homePrimary:hover {{background:rgb(113,85,151);}}
-                {scope} QPushButton:focus {{border:1px solid transparent;}}
-                {scope} QPushButton#homeActive:hover {{background:{hover};border:1px solid {hover};}}
-                {scope} QPushButton:pressed, {scope} QPushButton#homeActive:pressed {{background:{edge};border:1px solid {edge};}}
-            """)
-        self.refresh_rail_icons(rail)
-        return rail
-
-    def refresh_rail_icons(self, rail=None):
-        """Repaint the rail icons in the current theme; the open page's icon takes the accent colour."""
+    def refresh_header_icons(self):
+        """The plain line icons in the current theme's ink. (The bar's symbols colour themselves.)"""
         light = getattr(self, "_theme_is_light", self.settings.get("theme_mode", "light") == "light")
-        # Quiet grey icons; the open page's icon is bright, beside the rail's accent bar.
-        ink, accent = ("#6b7079", "#1f2328") if light else ("#8d929a", "#f2f3f5")
         ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])
-        rails = [rail] if rail is not None else self.rail_stack.findChildren(QFrame, "homeRail")
-        for host in rails:
-            for glyph in host.findChildren(QLabel, "railGlyph"):
-                active = glyph.parentWidget().objectName() == "homeActive"
-                glyph.setPixmap(ui_icon_pixmap(glyph.property("iconKind"), accent if active else ink, 20, ratio, crisp=True))
-        if rail is None:
-            header_ink = "#363b42" if light else "#c6cbd2"
-            for button in self.findChildren(QToolButton) + self.findChildren(QPushButton):
-                if button.property("uiIcon"):
-                    button.setIcon(QIcon(ui_icon_pixmap(button.property("uiIcon"), header_ink, 18, ratio)))
+        header_ink = "#363b42" if light else "#c6cbd2"
+        for button in self.findChildren(QToolButton) + self.findChildren(QPushButton):
+            if button.property("uiIcon"):
+                button.setIcon(QIcon(ui_icon_pixmap(button.property("uiIcon"), header_ink, 18, ratio)))
 
     def build_home_page(self):
-        page = QWidget()
+        from app.widgets.home_list import Washed
+        page = Washed()
         page.setObjectName("presentationHome")
         outer = QHBoxLayout(page)
         outer.setContentsMargins(0,0,0,0)
         outer.setSpacing(0)
         page.setProperty("homeLanding", True)
-        rail = self.library_rail("Home")
-        page.navigation_rail = rail
-        self.rail_stack.addWidget(rail)
+        page.nav_name = "Home"
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        content = QWidget()
-        content.setObjectName("homeContent")
-        main = QVBoxLayout(content)
-        main.setContentsMargins(36,20,36,32)
-        main.setSpacing(14)
         body = QVBoxLayout()
         body.setContentsMargins(0,0,0,0)
         body.setSpacing(0)
@@ -188,27 +88,6 @@ class HomeMixin:
         commands = [("Create presentation", self.start_blank_slide), ("All presentations", self.open_projects),
                     ("Import PowerPoint, Google Slides or PDF", self.import_presentation),
                     ("Launch Slide", self.open_live_control), ("Settings", self.open_settings)]
-        self.chrome_options = []
-        chrome_layout = self.menu_button.parentWidget().layout()
-        # Settings is already in the side rail and in "⋯", so there is no separate profile button for it.
-        for key, glyph in (("Workspace options", "⋯"),):
-            button = QToolButton()
-            button.setObjectName("dashboardIcon")
-            button.setFixedSize(38,38)
-            button.setText(glyph)
-            if key == "Workspace options":
-                button.setText("")
-                button.setProperty("uiIcon", "more")
-                button.setIconSize(QSize(18, 18))
-            set_caption(button, "setToolTip", msg(key))
-            set_caption(button, "setAccessibleName", msg(key))
-            menu = presentation_menu(button)
-            for label, callback in commands:
-                menu_caption(menu, "addAction", msg(label)).triggered.connect(callback)
-            button.setMenu(menu)
-            button.setPopupMode(QToolButton.InstantPopup)
-            chrome_layout.insertWidget(chrome_layout.indexOf(self.project_save_button), button)
-            self.chrome_options.append(button)
         suggestions = QFrame()
         choices = QHBoxLayout(suggestions)
         choices.setContentsMargins(36,5,16,5)
@@ -243,106 +122,94 @@ class HomeMixin:
         shortcut = QShortcut(QKeySequence("Ctrl+K"), page)
         shortcut.setContext(Qt.WidgetWithChildrenShortcut)
         shortcut.activated.connect(self.home_search.setFocus)
-        # Two quiet columns: what you can start on the left, what you worked on last on the right.
-        from app.widgets.home_parts import ActionRow, RecentList
-        main.setContentsMargins(48, 44, 48, 32)
-        board = QWidget()
-        board.setObjectName("homeRecentGrid")
-        board.setMaximumWidth(960)
-        centered = QHBoxLayout()
-        centered.addStretch(1)
-        centered.addWidget(board, 24)
-        centered.addStretch(1)
-        main.addLayout(centered)
-        main.addStretch(1)
-        columns = QHBoxLayout(board)
-        columns.setContentsMargins(0, 0, 0, 0)
-        columns.setSpacing(56)
+        from app.widgets.home_list import ArrowButton, ContinueCard, Ground, RecentList, StartRow, StartTile, Words
+        from app.widgets.backdrop import EmptyState
+        from app.themes import TEMPLATES
+        # First line: the search, nothing telling you what to do. Its empty places also move the window, whose buttons lie at its end.
+        bar = self.home_bar = Ground(None)
+        bar.setFixedHeight(design.BAR)
+        line = self.home_line = QHBoxLayout(bar)
+        line.setContentsMargins(self.HOME_EDGE, 0, self.HOME_EDGE, 0)
+        line.setSpacing(design.GAP)
+        line.addStretch(4)
+        line.addWidget(self.header_search, 6)
+        line.addStretch(3)
 
-        def heading(text):
-            label = localized_widget(QLabel, msg(text))
-            label.setObjectName("homeColumnTitle")
-            label.setFixedHeight(24)  # both columns' titles sit on one line
-            return label
+        def heading(*buttons):
+            """A part's title, with what belongs to the whole part at its end."""
+            row, words = Ground(None), Words(17)
+            across = QHBoxLayout(row)
+            across.setContentsMargins(0, 0, 0, 0)
+            across.setSpacing(4)
+            across.addWidget(words, 1)
+            for button in buttons:
+                across.addWidget(button)
+            row.setFixedHeight(32)
+            return row, words
 
-        start_box = QWidget()
-        start_box.setObjectName("homeRecentGrid")
-        start_box.setFixedWidth(300)
-        start = QVBoxLayout(start_box)
-        start.setContentsMargins(0, 0, 0, 0)
-        start.setSpacing(2)
-        self.home_actions = []
-        for title, entries in (
-            ("Get started", (("new-file", "New presentation", ("Ctrl", "Shift", "N"), self.start_blank_slide),
-                       ("template", "Start from a template", ("Ctrl", "N"), self.open_create_hub),
-                       ("import", "Import PowerPoint or PDF", ("Ctrl", "Shift", "O"), self.import_presentation),
-                       ("files", "Open presentation", ("Ctrl", "O"), self.open_projects))),
-            ("Present", (("play", "Start presentation", ("F5",), self.open_live_control),
-                         ("search", "Search presentations", ("Ctrl", "K"), self.home_search.setFocus))),
-        ):
-            if self.home_actions:
-                start.addSpacing(20)
-            start.addWidget(heading(title))
-            start.addSpacing(6)
-            for icon, label, keys, callback in entries:
-                row = ActionRow(icon, str(msg(label)), keys)
-                set_caption(row, "setText", msg(label))
-                set_caption(row, "setAccessibleName", msg(label))
-                row.clicked.connect(lambda checked=False, fn=callback: fn())
-                start.addWidget(row)
-                self.home_actions.append(row)
-        start.addStretch(1)
-        columns.addWidget(start_box, 0, Qt.AlignmentFlag.AlignTop)
+        self.home_continue = ContinueCard()
+        self.home_continue.edit.connect(self.continue_at)
+        self.home_continue.present.connect(lambda: self.present_home_project(self.continue_folder))
+        self.home_continue.create.connect(self.start_blank_slide)
+        self.home_continue.menuAsked.connect(lambda spot: self.home_project_menu(self.continue_folder, spot))
 
-        recent_box = QWidget()
-        recent_box.setObjectName("homeRecentGrid")
-        recent = QVBoxLayout(recent_box)
-        recent.setContentsMargins(0, 0, 0, 0)
-        recent.setSpacing(0)
-        recent_header = QWidget()
-        recent_header.setObjectName("homeRecentGrid")
-        recent_header.setFixedHeight(24)
-        self.home_recent_header = recent_header
-        section = QHBoxLayout(recent_header)
-        section.setContentsMargins(0, 0, 0, 0)
-        recent_title = heading("Recent presentations")
-        self.home_list_title = recent_title
-        section.addWidget(recent_title)
-        section.addStretch()
-        see_all = localized_widget(QPushButton, msg("See all"))
-        see_all.setObjectName("homeLink")
-        see_all.setFixedHeight(24)
-        see_all.setStyleSheet("min-height:0;")
-        see_all.setCursor(Qt.CursorShape.PointingHandCursor)
-        see_all.clicked.connect(self.open_projects)
-        section.addWidget(see_all)
-        recent.addWidget(recent_header)
-        self.recent_empty_title = localized_widget(QLabel, msg("Saved presentations appear here."))
-        self.recent_empty_title.setObjectName("homeEmptyNote")
-        self.recent_empty_title.setContentsMargins(8, 6, 0, 0)
-        recent.addWidget(self.recent_empty_title)
-        # First run: nothing saved yet, so the right column says what will appear there.
-        self.home_empty_state = QFrame()
-        self.home_empty_state.setObjectName("homeEmptyState")
-        empty_column = QVBoxLayout(self.home_empty_state)
-        empty_column.setContentsMargins(0, 0, 0, 0)
-        empty_column.setSpacing(6)
-        empty_title = heading("Recent presentations")
-        empty_column.addWidget(empty_title)
-        empty_column.addSpacing(4)
-        empty_note = localized_widget(QLabel, msg("Presentations you save appear here, newest first."))
-        empty_note.setObjectName("homeEmptyNote")
-        empty_note.setWordWrap(True)
-        empty_column.addWidget(empty_note)
-        recent.addWidget(self.home_empty_state)
+        tiles = [StartTile("Blank presentation", "blank", "Ctrl+Shift+N"), StartTile("Import PowerPoint or PDF", "import", "Ctrl+Shift+O")]
+        tiles[0].opened.connect(self.start_blank_slide)
+        tiles[1].opened.connect(self.import_presentation)
+        for template_id, spec in TEMPLATES.items():
+            tile = StartTile(spec["name"], "template")
+            tile.template_id = template_id
+            tile.opened.connect(lambda choice=template_id: self.start_from_template(choice))
+            tiles.append(tile)
+        self.home_tiles, self.home_start_row = tiles, StartRow(tiles)
+        back, forward = ArrowButton(-1), ArrowButton(1)
+        set_caption(back, "setAccessibleName", msg("Previous"))
+        set_caption(forward, "setAccessibleName", msg("Next"))
+        back.clicked.connect(lambda: self.home_start_row.turn(-1))
+        forward.clicked.connect(lambda: self.home_start_row.turn(1))
+        def reach(left, right):
+            back.setEnabled(left)
+            forward.setEnabled(right)
+            for button in (back, forward):
+                button.setVisible(left or right)
+        self.home_start_row.reach.connect(reach)
+        self.home_templates = design.WorkButton("bare")
+        set_caption(self.home_templates, "setText", msg("All templates"))
+        set_caption(self.home_templates, "setToolTip", msg("{0} ({1})", msg("Start from a template"), "Ctrl+N"))
+        self.home_templates.clicked.connect(lambda: self.open_create_hub())
+        self.home_start_head, self.home_start_title = heading(self.home_templates, back, forward)
+        self.home_see_all = design.WorkButton("bare")
+        set_caption(self.home_see_all, "setText", msg("See all"))
+        self.home_see_all.clicked.connect(lambda: self.open_projects())
+        self.home_list_head, self.home_list_title = heading(self.home_see_all)
         self.recent_rows_container = RecentList()
         self.recent_rows_container.setObjectName("homeRecentGrid")
-        recent.addWidget(self.recent_rows_container)
-        recent.addStretch(1)
-        columns.addWidget(recent_box, 1)
+        self.home_empty = EmptyState()          # a search that finds nothing
+        self.home_empty.hide()
+
+        scroll = self.home_scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.verticalScrollBar().setStyleSheet(design.SCROLL)
+        content = QWidget()
+        content.setObjectName("homeContent")
+        rows = self.home_rows = QVBoxLayout(content)
+        rows.setSpacing(0)
+        for part, space in ((self.home_continue, 20), (self.home_start_head, 8), (self.home_start_row, 18),
+                            (self.home_list_head, 8), (self.recent_rows_container, 0)):
+            rows.addWidget(part)
+            rows.addSpacing(space)
+        rows.addWidget(self.home_empty, 1)
+        rows.addStretch(1)
         scroll.setWidget(content)
+        scroll.viewport().installEventFilter(self)
+        scroll.setStyleSheet("QScrollArea {background:transparent;}")
+        scroll.viewport().setAutoFillBackground(False)
+        content.setAutoFillBackground(False)
+        body.addWidget(bar)
         body.addWidget(suggestions)
-        body.addWidget(scroll,1)
+        body.addWidget(scroll, 1)
         outer.addLayout(body,1)
         page.setStyleSheet("""
             QFrame#shineAskBox {background:rgb(48,39,55);border:1px solid rgb(124,91,140);border-radius:20px;}
@@ -356,8 +223,7 @@ class HomeMixin:
             QWidget#presentationHome[sparkleLightTheme="true"] QLabel#shineAskMark {color:rgb(133,76,154);}
             QLineEdit#presentationSearchInput {background:transparent;border:0;padding:0;color:#f7edf9;font-size:15px;selection-background-color:#795191;}
             QWidget#presentationHome[sparkleLightTheme="true"] QLineEdit#presentationSearchInput {color:rgb(61,38,71);}
-            QWidget#homeContent { background:#121214; }
-            QFrame#homeRail { background:#1c1c27; border-right:1px solid #343440; }
+            QWidget#homeContent { background:#060607; }
             QWidget#homeRecentGrid, QWidget#presentationHome QLabel { background:transparent; }
             QLabel#homeBrand {font-size:22px;font-weight:700;}
             QLabel#homeHeading {font-size:30px;font-weight:750;}
@@ -386,22 +252,20 @@ class HomeMixin:
             QWidget#presentationHome[sparkleLightTheme="true"] QLabel#recentName {color:rgb(45,37,52);}
             QWidget#presentationHome[sparkleLightTheme="true"] QLabel#recentTime,
             QWidget#presentationHome[sparkleLightTheme="true"] QLabel#recentCount {color:rgb(92,82,99);}
-            QWidget#presentationHome[sparkleLightTheme="true"] QWidget#homeContent {background:rgb(246,247,248);}
-            QWidget#presentationHome[sparkleLightTheme="true"] QFrame#homeRail {background:white;}
+            QWidget#presentationHome[sparkleLightTheme="true"] QWidget#homeContent {background:transparent;}
 
             QToolButton#templateCard {background:#242530;color:#f4f1f5;border:1px solid #454451;border-radius:9px;padding:5px;font-size:13px;font-weight:600;}
             QToolButton#templateCard:hover {border:1px solid #bc88a6;background:#322c3b;}
         """)
         # Library screens reuse the base stylesheet. Scope the landing palette to this page.
         for light, palette in (
-            (False, ("#121214", "#1a1b1e", "#353539", "#e2e8f0", "#b3b7bf", "#2a2c30")),
-            (True, ("#f6f7f8", "#ffffff", "#dedbe5", "#282c32", "#585e66", "#e9ebee")),
+            (False, (design.DARK["page"], "#1a1b1e", "#353539", "#e2e8f0", "#b3b7bf", "#2a2c30")),
+            (True, (design.LIGHT["page"], "#ffffff", "#dedbe5", "#282c32", "#585e66", "#e9ebee")),
         ):
             background, surface, edge, ink, muted, active = palette
             scope = 'QWidget#presentationHome[homeLanding="true"][sparkleLightTheme="%s"] ' % str(light).lower()
             rules = {
-                "QWidget#homeContent": f"background:{background};",
-                "QFrame#homeRail": f"background:{surface};border-right:1px solid {edge};",
+                "QWidget#homeContent": "background:transparent;",
                 "QLabel#homeBrand": f"color:{ink};font-size:20px;font-weight:600;",
                 "QLabel#homeSection": f"color:{ink};font-size:22px;font-weight:650;",
                 "QPushButton#homeNav": f"background:transparent;border:1px solid transparent;color:{ink};",
@@ -425,9 +289,6 @@ class HomeMixin:
                 "QLabel#homeQuickKey": f"background:{background};color:{muted};border:1px solid {edge};border-radius:4px;padding:3px 7px;font-size:11px;",
                 "QToolButton#templateCard": f"background:{surface};color:{ink};border:1px solid {edge};border-radius:10px;",
                 "QToolButton#templateCard:hover": f"background:{active};border-color:rgb(112,117,126);",
-                "QLabel#homeColumnTitle": f"color:{ink};font-size:13px;font-weight:600;padding-left:8px;",
-                "QPushButton#homeLink": f"background:transparent;color:{muted};border:0;font-size:12px;padding:2px 8px;",
-                "QPushButton#homeLink:hover": f"color:{ink};",
             }
             glass = "rgba(255,255,255,230)" if light else "rgba(34,36,39,230)"
             rules.update({
@@ -507,8 +368,33 @@ class HomeMixin:
             pass
 
     def open_first_search_result(self):
-        if self.recent_cards:
+        if not self.home_search.text().strip() and self.continue_folder is not None:
+            self.open_home_project(self.continue_folder)
+        elif self.recent_cards:
             self.open_home_project(self.recent_cards[0].project_folder)
+
+    def present_home_project(self, folder):
+        if folder is not None and (folder/"project.json").is_file():
+            item = QListWidgetItem()         # the same question as on the Live page: which screens
+            item.setData(Qt.ItemDataRole.UserRole, str(folder))
+            self.open_live_project_item(item)
+
+    def home_project_menu(self, folder, spot):
+        """What can be done with one presentation, on a right click."""
+        if folder is None:
+            return
+        menu = presentation_menu(self)
+        pinned = folder.name in self.pinned_projects
+        for label, callback in (("Edit", lambda: self.open_home_project(folder)),
+                                ("Present", lambda: self.present_home_project(folder)),
+                                ("Unpin" if pinned else "Pin", lambda: self.toggle_pin(folder)),
+                                ("Delete", lambda: self.confirm_library_action(
+                                    msg("Move “{0}” to the Shine Up recycle bin?", self._project_manifest(folder).get("name",folder.name)),
+                                    lambda: self.trash_project(folder)))):
+            menu_caption(menu, "addAction", msg(label)).triggered.connect(
+                lambda checked=False, fn=callback: QTimer.singleShot(0, fn))
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(spot)
 
     def toggle_pin(self,folder):
         name = folder.name
@@ -534,6 +420,8 @@ class HomeMixin:
         rank = {name:i for i,name in enumerate(self.home_recent)}
         pinned = {name:i for i,name in enumerate(self.pinned_projects)}
         folders.sort(key=lambda p:(p.name not in pinned,pinned.get(p.name,rank.get(p.name,len(rank)))))
+        latest = self.refresh_continue_card(min(folders,key=lambda p:rank.get(p.name,len(rank)),default=None))
+        some = bool(folders)
         query = self.home_search.text().strip().casefold().replace("̇","")
         if query.startswith("/"):
             query = ""
@@ -547,15 +435,26 @@ class HomeMixin:
                     hits.append(folder)
             folders = hits
         else:
-            folders = folders[:max(6,len([f for f in folders if f.name in pinned]))]
-        set_caption(self.home_list_title,"setText",msg("Search results" if query else "Recent presentations"))
-        set_caption(self.recent_empty_title,"setText",msg("No matching presentations" if query else "Saved presentations appear here."))
-        is_first_run = not folders and not query
-        self.home_empty_state.setVisible(is_first_run)
-        self.recent_empty_title.setVisible(not folders and not is_first_run)
-        self.home_recent_header.setVisible(bool(folders) or bool(query))
+            folders = [f for f in folders if f != latest]      # the card above shows that one
+            more = len(folders) > self.HOME_ROWS
+            folders = folders[:max(self.HOME_ROWS,len([f for f in folders if f.name in pinned]))]
+        self.home_start_title.setText(msg("Templates"))
+        self.home_list_title.setText(msg("Search results" if query else "Presentations"))
+        for part in (self.home_continue,self.home_start_head,self.home_start_row):
+            part.setVisible(not query)
+        self.home_start_row.spread(not some)         # nothing to list yet: the templates take the page
+        self.home_list_head.setVisible(bool(query or folders))
+        self.home_see_all.setVisible(not query and some and more)
+        set_caption(self.home_empty.title,"setText",msg("No matching presentations"))
+        for part in (self.home_empty.mark,self.home_empty.note):
+            part.hide()
+        self.home_empty.setVisible(bool(query) and not folders)
         self.recent_rows_container.setVisible(bool(folders))
-        from app.widgets.home_parts import RecentRow, short_time
+        for tile in self.home_tiles:
+            tile.say()
+        QTimer.singleShot(250, self.show_template_covers)
+        from app.widgets.home_list import RecentCard, read_cover
+        from app.widgets.home_parts import short_time
         thumbs = getattr(self, "_home_thumbs", None)
         if thumbs is None:
             thumbs = self._home_thumbs = {}
@@ -565,22 +464,69 @@ class HomeMixin:
             page_count = max(1,len(manifest.get("design_pages",[])),len(names))
             last = min(self.last_pages.get(folder.name,0),page_count-1)+1
             modified = manifest.get("edited_at",(folder/"project.json").stat().st_mtime)
-            details = str(msg("{0} slides",page_count))
-            if last > 1:
-                details += "  ·  " + str(msg("Left off at slide {0}",last))
             # The first slide's picture, read again only when the presentation changed.
             stamp = (folder/"project.json").stat().st_mtime_ns
             if thumbs.get(folder,(None,))[0] != stamp:
-                thumbs[folder] = stamp, self.launch_thumbnail(folder,manifest)
-            row = RecentRow(str(manifest.get("name",folder.name)),details,short_time(modified),
-                            thumbs[folder][1],folder.name in pinned,self.recent_rows_container)
+                first = next((folder/"slides"/name for name in manifest.get("slides",[])[:1]),None)
+                picture = read_cover(first,QSize(640,360)) if first is not None else None
+                if picture is None or picture.isNull():
+                    picture = self.launch_thumbnail(folder,manifest)
+                thumbs[folder] = stamp, picture
+            details = [str(msg("{0} slides",page_count)), short_time(modified)]
+            hint = str(msg("Edited {0}",datetime.fromtimestamp(modified).strftime("%d.%m.%Y %H:%M")))
+            if last > 1:
+                hint += "\n" + str(msg("Left off at slide {0}",last))
+            row = RecentCard(str(manifest.get("name",folder.name)),"  ·  ".join(details),
+                             thumbs[folder][1],folder.name in pinned,self.recent_rows_container)
             row.project_folder = folder
             row.opened.connect(lambda f=folder:self.open_home_project(f))
             row.pinToggled.connect(lambda f=folder:self.toggle_pin(f))
-            set_caption(row,"setToolTip",msg("Edited {0}",datetime.fromtimestamp(modified).strftime("%d.%m.%Y %H:%M")))
+            row.menuAsked.connect(lambda spot,f=folder:self.home_project_menu(f,spot))
+            row.setToolTip(hint)
             self.recent_rows_container.add_row(row)
             self.recent_cards.append(row)
 
+
+    def show_template_covers(self):
+        """The templates' first slides, drawn once in each language; the create page shows the same pictures."""
+        if not self.home_page_ready():
+            return
+        self.refresh_template_previews()
+        covers = {card.template_id: card.preview for card in self.template_cards}
+        for tile in self.home_tiles[2:]:
+            tile.picture = covers.get(tile.template_id)
+            tile.update()
+
+    def home_page_ready(self):
+        return hasattr(self, "template_cards") and hasattr(self, "slide_canvas")
+
+    def refresh_continue_card(self, folder):
+        """The presentation worked on last, at the slide it was left at. Returns it when the card shows it."""
+        from app.widgets.home_parts import short_time
+        self.continue_folder = None
+        paths = []
+        if folder is not None:
+            manifest = self._project_manifest(folder)
+            names = manifest.get("design_files") or manifest.get("slides",[])
+            paths = [folder/"slides"/name for name in names]
+        if not paths:
+            self.home_continue.show_presentation("", "", [], 0)
+            return None
+        self.continue_folder = folder
+        modified = manifest.get("edited_at",(folder/"project.json").stat().st_mtime)
+        at = max(0,min(self.last_pages.get(folder.name,0),len(paths)-1))
+        self.home_continue.show_presentation(str(manifest.get("name",folder.name)),
+            f"{msg('{0} slides',len(paths))}  ·  {short_time(modified)}", paths, at)
+        return folder
+
+    def continue_at(self, number):
+        folder = self.continue_folder
+        if folder is None or not (folder/"project.json").is_file():
+            self.refresh_recent_activity()
+            return
+        self.open_home_project(folder)
+        if self.active_project_path == folder and number != self.design_index and number < len(self.design_pages):
+            self.show_design_page(number)
 
     def open_recent_slide(self, slide_path):
         if not self.live_window:
