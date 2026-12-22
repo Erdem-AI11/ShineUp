@@ -644,6 +644,7 @@ class SettingsMixin:
         line = row(group, "Version", None, button("Check for updates", lambda: self.updater.check()))
         set_caption(line.findChild(QLabel), "setText", msg("Version {0}", release_label(VERSION)))
         row(group, "What Shine Up stores", None, button("Open", self.open_privacy_page))
+        row(group, "What's new", None, button("Open", lambda: self.show_whats_new_tab()))
         row(group, "About Shine Up", None, button("Open", self.open_about))
 
         stack.addStretch(1)

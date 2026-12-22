@@ -48,7 +48,7 @@ class OpenKey(QAbstractButton):
             text = QFontMetrics(_font(13, True)).horizontalAdvance(f"+{self.more}")
             return QSize(text + 30, KEY_HEIGHT + SHADE)
         name = min(NAME_WIDTH, QFontMetrics(_font(13, True)).horizontalAdvance(self.title))
-        return QSize(6 + THUMB.width() + 9 + name + 34, KEY_HEIGHT + SHADE)
+        return QSize(6 + THUMB.width() + 9 + name + 2 + 34, KEY_HEIGHT + SHADE)     # 2: rounding room
 
     def close_rect(self):
         return QRectF(self.width() - 28, (KEY_HEIGHT - 20) / 2, 20, 20)

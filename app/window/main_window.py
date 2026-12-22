@@ -274,6 +274,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
                         for w in QApplication.topLevelWidgets()))
         if not secondary:
             QTimer.singleShot(0, self.open_startup_page)
+            QTimer.singleShot(700, self.show_whats_new_once)
             if getattr(sys, "frozen", False):
                 from app import startup_update
                 before = startup_update.outcome

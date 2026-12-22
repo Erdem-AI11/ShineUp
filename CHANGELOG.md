@@ -1,0 +1,303 @@
+# Version history
+
+## 3.0.0
+
+### New
+- A new look all over: one bar at the bottom in the theme's own colour, raised keys, duotone icons and the new two-drop logo. Pages, menus and windows share the same calm style in light and dark.
+- Open presentations sit on a shelf that rises from the bottom bar, each with its first slide. The search box no longer jumps when a presentation opens.
+- Export to video (MP4): slides, transitions, entrance effects and the show's music.
+- Export to PDF.
+- Spell check in text boxes: misspelled words are underlined, with suggestions from a right click.
+- Bulleted and numbered lists, with indent levels.
+- Crop pictures right on the slide; the frame follows the crop.
+- Animations carry PowerPoint's familiar names and groups: entrance, emphasis and exit.
+- A "What's new" tab opens once after each update.
+
+### Changed
+- The editor is redesigned: tools in tidy groups, a compact workshop layout and clearer panels.
+- The recycle bin shows each presentation as a card with its first slide; several can be restored or deleted at once.
+- The live control window and the phone remote match the new style.
+- The logo menu is shorter and has only what is needed.
+- The start screen is new.
+
+### Fixed
+- PowerPoint import: text stays where it was, keeps its size, colour and weight, headings keep their line and missing fonts are replaced by close ones. More pictures come through.
+
+## 0.2.5 Beta 1
+
+### New
+- Settings has its categories on the left (Appearance, Startup, Editing, Presenting, About) and shows one at a time.
+- 4K TVs and boards that recommend full HD to the computer are recognised by their own description and shown in 4K during the show. When the cable or port cannot carry it, Shine Up says so once.
+- The single-screen show's menu tells the resolution the screen gets.
+
+### Changed
+- Deleting a presentation, pinning, grouping, locking, saving and adding a slide no longer play an animation.
+- The pages of the app open faster.
+- A thin grey edge round the window and a grey strip on the right, in the colour of the notification strip.
+- A single-screen show checks only the display it opens on, also a built-in one. An unanswered "Does it look right?" card is asked once more the next time instead of being taken as a no.
+- The interface size setting is gone; Shine Up follows Windows' own scale.
+
+### Fixed
+- PDF pages came in as pictures of 2112 x 1188 pixels and looked soft on a 4K screen. They now come in at 3840 x 2160, and pages of flat writing are kept without loss. Presentations imported earlier keep their old pictures: import the PDF once more to get sharp ones.
+- With Windows' scale at 175, 225 or 350 %, the slide of a show was softened by a fraction of a pixel. It is now drawn pixel for pixel, for the projector too.
+- After a switch to 4K the show waits until the screen has taken up its new size.
+- The pen and highlighter in the single-screen show follow a fast hand: a quick circle stays round.
+- Notifications kept the old theme's text colours after a theme switch and were hard to read.
+
+## 0.2.4 Beta 1
+
+### New
+- Phone remote: a Music tab for the show's music. The playlist with a tap to play any track, play and pause, previous and next, 10 seconds back and forward, seeking, volume, mute and repeat; a slide's own music has its own play, seek and volume. On a single screen the playlist plays without its window opening over the slide.
+
+### Changed
+- The phone remote's page has Shine Up's own colours, light or dark like the app, and buttons of an ordinary size.
+- A new version found as Shine Up starts is always installed first; "Skip this time" is gone. Opened with a file, Shine Up updates first and then opens that file. It opens without the update when there is no internet or no answer within 15 seconds, the download fails, or Windows' permission prompt gets a No.
+
+### Fixed
+- The phone remote said "No internet" on computers that had it. It now checks the internet itself, tries again before giving up, uses the proxy set in Windows, and says so when the network blocks the remote, with the same Wi-Fi or the phone's hotspot as ways round it.
+
+## 0.2.3 Beta 1
+
+### Changed
+- New versions install before Shine Up opens: the start-up card downloads the new version, its setup runs and Shine Up opens again on it. "Skip this time" opens Shine Up at once with the usual notice; so do no internet (after 4 seconds at most), a failed download and No in Windows' permission prompt. A setup already downloaded is not downloaded again.
+- The start-up card speaks the chosen language from its first moment.
+
+### Fixed
+- 4K audience screens: the slide is drawn again for the screen's real pixels when its size or scaling changes. When Windows set a full-screen show's 4K size a moment after it opened, the first slide stayed soft until the next one.
+- A slide with only a colour or picture behind it is drawn at the screen's resolution instead of from its saved full-HD picture.
+
+## 0.2.2 Beta 1
+
+### New
+- Phone remote: scan a QR code and run the show from your phone, with Next and Previous, black and white screen, the slide number, a small picture of the slide, the speaker notes and the time. The first phone that opens the code is the remote. Single screen: Control with your phone in the right-click menu. Live Control: in the audience screen menu.
+- Without internet, Shine Up asks whether to use your phone's hotspot, shows how, and shows the code as soon as the computer joins the phone's network; the remote then works with no internet at all. "We're on the same Wi-Fi" shows the code at once.
+- Unsaved presentation card: Recover, Not now or Don't show again, for that one presentation. Several unsaved presentations each get their own card.
+
+### Changed
+- The single-screen right-click menu is smaller and shorter: Start from the beginning is under Go to slide, and the slide's music, the playlist and the sound output are under Sound.
+
+### Fixed
+- The pen in the slide editor is smooth on big screens and smart boards: a move used to repaint the whole slide and its shadow; now only the area round the tip is repainted.
+- A new-version notification shows when the version came out, not when Shine Up noticed it.
+
+## 0.2.1 Beta 1
+
+### Fixed
+- The arrow keys move the selected object in the slide editor again. Right, Left, Page Up, Page Down, B and H work only in Live Control, so they can no longer change the audience screen from the editor.
+- A poll exported to PowerPoint or PDF says phones vote in the Shine Up show.
+- Name, Font, Resize sidebar and one message showed in English in every language.
+
+## 0.2.0 Beta 1
+
+### Added
+- Tables on slides: pick rows and columns from the Table button, type in cells (Tab moves on), merge cells, drag column and row lines, rows grow to fit their text. Rows, columns, cell, header, border and text colours and the text size are in the Properties panel. Tables go to PowerPoint as real tables and come back from .pptx.
+- Live polls and quizzes: a Poll on a slide gets a QR code and a 6-digit code in the show; phones vote without an account and the bars grow on the slide as votes come in. Next closes the voting (a quiz then shows the right answer), Previous right after opens it again. Votes are anonymous and are deleted when the show ends.
+- Links and action buttons: any object can go to another slide or a web page when clicked in the show; ready Previous, Next, First and Last buttons. Links survive PowerPoint export and import.
+- Slide master: a background, logo, footer, slide number, date and buttons shared by every slide and edited in one place; a slide can leave it out.
+- Slides that move on by themselves, Repeat the presentation and kiosk mode: a show that runs alone and starts again until Esc.
+- Eyedropper in every colour window: take a colour from anywhere on the screen, with a magnifier and the colour's code.
+- A slide's own music in a show on one screen has a small play / pause button; its note opens a seek bar to wind the music.
+
+### Changed
+- Updates install themselves as Shine Up opens: a new version found at start-up is downloaded and installed, and Shine Up opens again on it. Open work is backed up first.
+- A show on one screen keeps the slide clear: no lines or Previous / Next labels over it.
+- Launch Slide is called Canlı sunum in Turkish, with flat cards and slim buttons; the update download shows in a plain card.
+
+## 0.1.7 Beta 1
+
+### Added
+- A show switches a TV or smart board to its full resolution by itself, checks it on screen and sets it back afterwards; a screen running below its own resolution is noticed before a show, with a one-click fix.
+- Sound output can be chosen with the presentation screen; a TV's own speakers are picked for it.
+- A status line along the window's foot: the open presentation, the screen and the sound output, with the notification bell at its right end.
+- New home screen: Get started and Present columns with shortcuts, and recent presentations with a pin.
+- All presentations shows compact cards: first slide, name, slides and date, with a menu on hover.
+- A new start-up card.
+
+### Changed
+- A thin title bar; the name set in clean type and a smaller logo over the side rail.
+- The side rail stays beside the slide editor too; document tabs sit beside it, plain and square, with an accent bar under the open one.
+- Flat, square look throughout: the pages' area, the editor's side panels, the insert bar, the Properties and Layers panel, object settings, the notification window and the logo menu.
+- The notification window opens beside the pages at once, without sliding; the bell is a plain icon in the status line.
+- The logo menu is a plain drop-down under the logo.
+- About, import and message windows: plain, square, without gradients.
+- Imported presentations get a free name, (2), (3)..., when one already has it.
+- A side handle moves only that side; the star keeps its true shape; Animation sits on the insert bar.
+
+### Removed
+- Files on the side rail (it repeated All presentations) and the grip that dragged the rail wider.
+
+## 0.1.6 Beta 1
+
+### Added
+- Notifications: a small bell at the bottom right with an unread count. A new notice slides in from the right and carries the bell; the notification window slides in from the right, makes room beside the pages and lists everything that arrived.
+- New versions arrive as a notification (checked at startup and every 6 hours) instead of a tab opening by itself; the first start of a new version says so once.
+- Music in a show on one screen: a slide's own music plays with its slide, and the right-click menu has Open playlist and Play / pause slide music.
+- New presentation music window: bigger, with the track list, 10 s back and forward, previous and next, mute and volume buttons, repeat once or twice more, and a mini player.
+
+### Changed
+- Live Control's slide music bar shows the track name, a seek line and the time; slide music starts with its slide.
+- The presentation playlist in Live Control comes from the saved presentation.
+- Message and question windows have smooth round corners; no dark edges round cards, popups and the show menu.
+- Shine Up's own logo on the taskbar button.
+
+## 0.1.5 Beta 1
+
+### Added
+- Presenter toolbox on the showing slide (Live Control and full-screen show): pen, highlighter, laser pointer, spotlight, magnifier, clear drawings, stopwatch; Live Control mirrors it on the audience screen.
+- Three eraser modes: area, rubbing (cuts lines where it touches) and whole line, with an eraser size.
+- Turn handle for text, pictures, charts and drawings; turned text and pictures stay turned in PowerPoint export.
+- Portrait 9:16 slides.
+- Taskbar Jump List with tasks and recent presentations.
+- Feedback button beside Help.
+
+### Changed
+- Slides render at the screen's resolution (up to 4K).
+- New text fits the zoom; text boxes can be made much smaller.
+- Redesigned design panel: icon rows, value sliders, no duplicate pen colour.
+- Card-style message windows; no empty bottom band; leaner logo menu.
+
+## 0.1.4 Beta 1
+
+### Fixed
+- Lock position locks the whole selection, not just the object right-clicked, so a locked layout cannot come apart.
+- Feedback from Windows 11 reports Windows 11.
+
+### Added
+- Lock all positions and Unlock all positions on the slide's right-click menu.
+- Microsoft Store package in the release build (not in the Store yet); a Store copy leaves updates and file types to the Store.
+
+## 0.1.3 Beta 1
+
+### Added
+- Feedback: rate Shine Up with an emoji and leave a comment from Help → Send feedback in the logo menu, or on the website. Both arrive in the same place.
+- About Shine Up under Help in the logo menu: version, system, maker and a Copy details button.
+- The website shows how many people are on it right now.
+- A Help center: topics, search and detailed guides with every shortcut and a troubleshooting section.
+
+### Changed
+- Importing: a clearer choice for PDF pages and a new loading window with progress and Cancel.
+- Size limits: up to 200 slides per presentation (longer files can come in with their first 200), 200 MB per imported PPTX or PDF, 50 MB and 50 megapixels per picture, each with a clear message.
+- The font list offers 21 distinct fonts instead of every font on the computer.
+- Sharper Shine Up logo in the title bar and menu; sharper text and logo in the setup window on scaled screens.
+- On a new installation Shine Up follows the Windows light or dark setting.
+- The setup window always suggests a folder named Shine Up.
+- The website is in English only.
+
+### Fixed
+- After switching from the light to the dark theme, a light strip stayed beside the left bar.
+- An empty strip could stay at the bottom of the window after a background message.
+
+### Fixed
+- Updating to 0.1.1 Beta 1 could fail, and browsers or antivirus programs could report the downloaded installer: the installer is a standard Inno Setup exe again, with Shine Up's setup window inside it.
+- Answering No in the Windows permission prompt during an update was reported as a failed update.
+
+### Changed
+- Installers are installed automatically on a clean Windows machine before each release, and carry version details.
+- Update downloads are retried up to three times; old downloads are removed; a blocked installer gets a clear message and a link to the download page.
+
+## 0.1.1 Beta 1
+
+### Added
+- Shine Up's own violet setup window, with the install folder, a desktop shortcut choice and a progress bar; updates use it too.
+- Presenter remote support: next, previous, black screen and white screen keys, with Settings → Presenter remote to test the remote and assign keys.
+- Four slide transitions: Push, Slide in, Slide right and Zoom, and a switch to use one transition on every slide; kept in PowerPoint.
+
+### Changed
+- PowerPoint and Google Slides import reads theme colours and fonts, placeholder styles, master and layout decorations, backgrounds, groups, connectors, tables, cropped pictures, bullets, text autofit, hidden slides and notes.
+- PDF import shows formulas as pictures and imports large documents several times faster.
+
+### Fixed
+- Wrong Turkish letters and quotation marks in PDFs saved from Word.
+- Symbol and Wingdings characters in PDFs came in as boxes or dots.
+
+## 0.1.0 Beta 2
+
+### Added
+- PDF import: pages become editable slides with text boxes (per-word colour, weight and size), shapes, pictures and picture layers; picture-only pages are split into movable layers.
+- Open with for pictures (JPEG, PNG, GIF), PDF and PowerPoint files, with Shine Up file icons; a PDF or PowerPoint file opened this way is imported.
+- A text highlighter among the drawing tools, with a colour choice; kept in PowerPoint export and import.
+- Soft edges for pictures, videos and shapes, kept in PowerPoint.
+- Seventeen new shapes, new pens (pencil, marker, calligraphy, signature) and saved signatures.
+- An Effects drawer with shadow direction, glow, halo, neon and other effects, quick styles, gradient fill, outline, corner radius, rotation and flips.
+- Single-screen presenting for laptops and touch boards.
+- Undo and redo buttons, a pen palette for touch, and two-finger resize, turn and zoom.
+
+### Changed
+- The new violet Shine Up logo everywhere.
+- The update notice opens as its own tab with the changelog in the middle of the page.
+- Live Control previews and the second screen are drawn at the screen's real pixels, so they stay sharp on scaled displays.
+- The size readout while resizing sits beside the dragged handle.
+- Smoother pen lines; large photos are shrunk smoothly.
+
+### Fixed
+- PowerPoint import crashed on animated slides and lost see-through and rounded shapes.
+- Sideways text in PDFs was dropped.
+
+## 0.1.0 Beta 1
+
+### Added
+- Naming presentations: a new presentation opens with its name editable in the tab, and any tab can be renamed by double-clicking it or choosing Rename from its right-click menu. Saved projects keep the new name.
+- New presentations are numbered (Presentation 1, Presentation 2, ...).
+- An update window showing the new version and its release notes, with Update now and Later.
+
+### Changed
+- Tabs are easier to see: outlined tabs and a highlighted current tab.
+- New shapes are grey instead of blue.
+- Saving an already named presentation no longer asks for its name.
+
+### Fixed
+- A thin grey bar at the left edge of the tab bar on the home screen.
+
+## 0.1.0 Alpha 5
+
+### Added
+- A redesigned logo menu with a header, quick actions (New presentation, Import, Start presentation), grouped commands with icons and shortcuts, a tab-close switch, an interface scale slider, and Esc / click-outside to close.
+- A Start presentation (F5) button in the title bar.
+
+### Changed
+- Title bar buttons have a consistent style; empty presentation menus are hidden.
+
+## 0.1.0 Alpha 4
+
+### Added
+- Export to PowerPoint (.pptx) and Google Slides, with editable text, pictures, shapes and charts.
+- Import of PowerPoint and Google Slides files from the home screen, the File menu or Ctrl + Shift + O.
+- Charts (column, bar, line, pie, donut) with a data editor, live preview, theme colours, and native PowerPoint export and import.
+- Presentation themes, a Create page with templates and slide layouts, and a chart layout.
+- Smart alignment.
+  - Guides for edges and centres.
+  - Position readout while dragging.
+  - Shift axis lock and Alt to turn snapping off.
+  - Arrow-key nudging.
+  - Aligning a single object to the slide.
+- Touchpad pinch zoom, two-finger pan and swipe paging.
+- Slide in and Typewriter text animations.
+- Live Control audience screen picker.
+  - Detects screens connected or removed during a talk.
+  - Shows real screen names.
+  - Helps with mirrored and wireless displays.
+- Single running copy: launching again brings the open window forward.
+- Unsaved-changes prompt when closing tabs and windows.
+
+### Changed
+- Editor layout: slide list on the left, Properties / Layers inspector on the right, labelled insert bar and status bar with zoom.
+- Live Control fits half or a quarter of the screen and can be moved from any empty part of its title bar or tab row.
+- Redesigned Settings page.
+- Source code split from one `main.py` into the `app` package; `python-pptx` added to the requirements.
+
+### Fixed
+- Unused generated slide images are removed on save.
+- Settings and project files are written atomically.
+- The Shortcuts setting covers arrow keys, B, H and Esc.
+
+## 0.1.0 Alpha 3
+
+In-app updates: **Check for updates** under Help, a background check at startup, and SHA-256-verified installer downloads. Also shape entrance effects, reorganised shape tools and faster tab switching. See the [release page](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-alpha.3).
+
+## 0.1.0 Alpha 2
+
+Live slide navigation and audio controls. See the [release page](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-alpha.2).
+
+## 0.1.0 Alpha 1
+
+First public alpha release. See the [release page](https://github.com/Erdem-AI11/ShineUp/releases/tag/v0.1.0-alpha.1) for included features and setup notes.
