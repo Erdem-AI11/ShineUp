@@ -1810,7 +1810,13 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
             if member.get("group"):
                 box = QRectF(member["x"], member["y"], member["w"], member["h"])
                 group_boxes[member["group"]] = group_boxes.get(member["group"], box).united(box)
-        for index, item in enumerate(self.items if upto is None else self.items[:upto]):
+        # A locked picture that fills the slide is its background: the slide's lights and pattern
+        # shine over it, as they would over a background picture.
+        backdrop = self.backdrop_count()
+        drawn = self.items if upto is None else self.items[:upto]
+        for index, item in enumerate(drawn):
+            if index == backdrop and backdrop:
+                self.paint_background_lights(painter, paper)
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
             fx_rect = group_boxes.get(item.get("group"), rect)
             if show_selection and item.get("hidden"):
@@ -1950,6 +1956,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
                 from app.animations import picture_overlay
                 picture_overlay(painter, item, rect, emphasis_states)
             painter.restore()
+        if backdrop and backdrop >= len(drawn) and (upto is None or upto >= backdrop):
+            self.paint_background_lights(painter, paper)
 
         if show_selection:
             self.paint_link_marks(painter)
@@ -2108,6 +2116,26 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
             painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
             if cropped:
                 painter.restore()
+
+    def backdrop_count(self):
+        """How many objects at the bottom are locked pictures covering the whole slide."""
+        if not (self.background_style or {}).get("glows") and not (self.background_style or {}).get("pattern"):
+            return 0
+        count = 0
+        for item in self.items:
+            if (item.get("type") != "image" or not item.get("locked") or item.get("hidden")
+                    or item_turn(item) is not None
+                    or not QRectF(item["x"], item["y"], item["w"], item["h"]).adjusted(-1, -1, 1, 1).contains(
+                        QRectF(0, 0, self.slide_w, self.slide_h))):
+                break
+            count += 1
+        return count
+
+    def paint_background_lights(self, painter, paper):
+        painter.save()
+        paint_glows(painter, paper, self.background_style)
+        paint_pattern(painter, paper, self.background_style, base_color(self.background_style, self.background))
+        painter.restore()
 
     def paint_plain_background(self, painter, paper, style=None):
         painter.fillRect(paper,self.background)

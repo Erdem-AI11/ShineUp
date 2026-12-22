@@ -25,21 +25,33 @@ def fit(size, width, height):
 
 
 def refit_items(items, old, new):
-    """Move a page's objects from one slide size to the other: scaled down to fit, centred."""
+    """Move a page's objects from one slide size to the other: scaled down to fit, centred.
+
+    A picture that covers the whole slide stays covering it. Each object remembers where it was, so
+    turning the slide back gives every object it did not touch since its old place and size again."""
     (ow, oh), (nw, nh) = old, new
     if (ow, oh) == (nw, nh):
         return
     scale = min(nw / ow, nh / oh)
     dx, dy = (nw - ow * scale) / 2, (nh - oh * scale) / 2
     for item in items:
-        full = item.get("x") == 0 and item.get("y") == 0 and item.get("w") == ow and item.get("h") == oh
-        if full:
-            # A full-slide picture or video stays full slide.
-            item["w"], item["h"] = nw, nh
+        box = [item.get("x", 0), item.get("y", 0), item.get("w", 0), item.get("h", 0), item.get("font")]
+        back = item.pop("refit_from", None)
+        if (isinstance(back, dict) and list(back.get("size", ())) == [nw, nh]
+                and all(abs(a - b) < .01 for a, b in zip(back.get("then", ()), box[:4]))):
+            item["x"], item["y"], item["w"], item["h"] = back["box"][:4]
+            if back["box"][4] is not None:
+                item["font"] = back["box"][4]
             continue
-        item["x"] = item.get("x", 0) * scale + dx
-        item["y"] = item.get("y", 0) * scale + dy
-        item["w"] = item.get("w", 0) * scale
-        item["h"] = item.get("h", 0) * scale
-        if isinstance(item.get("font"), (int, float)):
-            item["font"] = max(6, round(item["font"] * scale))
+        covers = box[:4] == [0, 0, ow, oh] or (item.get("type") in ("image", "video") and box[0] <= .5 and box[1] <= .5
+                  and box[0] + box[2] >= ow - .5 and box[1] + box[3] >= oh - .5)
+        if covers:
+            item["x"], item["y"], item["w"], item["h"] = 0, 0, nw, nh
+        else:
+            item["x"] = box[0] * scale + dx
+            item["y"] = box[1] * scale + dy
+            item["w"] = box[2] * scale
+            item["h"] = box[3] * scale
+            if isinstance(item.get("font"), (int, float)):
+                item["font"] = max(6, round(item["font"] * scale))
+        item["refit_from"] = {"size": [ow, oh], "box": box, "then": [item["x"], item["y"], item["w"], item["h"]]}
