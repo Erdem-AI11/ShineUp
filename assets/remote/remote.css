@@ -11,6 +11,7 @@
   --note: #b49bd6;
   --pick: #26282c;
   --track: #3a3d42;
+  --pattern: rgba(138, 92, 255, .17);
 }
 :root.light {
   color-scheme: light;
@@ -24,6 +25,7 @@
   --note: #6f4f88;
   --pick: #eceef1;
   --track: #d3d6db;
+  --pattern: rgba(44, 54, 84, .08);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -37,6 +39,17 @@ body {
   -webkit-user-select: none;
   user-select: none;
   overscroll-behavior: none;
+}
+/* The app's faint pattern, behind everything. The picture is only the lines; the colour comes from here. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--pattern);
+  -webkit-mask: url("pattern.webp") center top / 460px;
+  mask: url("pattern.webp") center top / 460px;
+  pointer-events: none;
 }
 .remote {
   max-width: 520px;
@@ -65,7 +78,10 @@ button {
   cursor: pointer;
   touch-action: manipulation;
 }
-button:active { background: var(--pick); }
+/* Words stand on the plain page, not on the pattern. */
+.mode, .back { background: var(--bg); }
+#message { background: radial-gradient(closest-side, var(--bg) 55%, transparent); }
+.mode:active, .back:active, button:active { background: var(--pick); }
 button:disabled { opacity: .4; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--note); outline-offset: 2px; }
 svg { width: 22px; height: 22px; fill: currentColor; display: block; }

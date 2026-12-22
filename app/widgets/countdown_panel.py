@@ -1,30 +1,19 @@
 """The countdown's own controls: the sheet it is added from, its settings in the panel on the right,
 and the strip that runs it in Live Control."""
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractButton, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from app.core import localized_widget, msg, set_caption
 from app.countdown import ENDS, GAPS, LOOKS, MESSAGE_LIMIT, apply_settings, clock_text, new_countdown, over, paint_countdown
+from app.design import face
 from app.import_dialogs import colors_for
 from app.widgets.common import ToggleSwitch
 from app.widgets.inspector_controls import SliderField
 
 MINUTES = (1, 3, 5, 10, 15, 30)
-
-
-def face(size, strong=False, display=False):
-    """Windows 11's faces drawn for their size; Windows 10 falls back to the older ones."""
-    cut = "Display" if display else "Text"
-    family = f"Segoe UI Variable {cut}" + (" Semibold" if strong else "")
-    if not QFontDatabase.hasFamily(family):
-        family = "Segoe UI Semibold" if strong else "Segoe UI"
-    font = QFont(family)
-    font.setPixelSize(size)
-    font.setFeature(QFont.Tag("tnum"), 1)
-    return font
 
 
 def draw_glyph(p, kind, box, color):

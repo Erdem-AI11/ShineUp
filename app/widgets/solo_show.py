@@ -188,6 +188,12 @@ class SoloShow(DesignPreview):
                 self.at_end = False
                 self.show_page()
             return
+        renderer = self.renderer
+        if (step > 0 and renderer.entry_click_steps()) or (step < 0 and renderer.entry_step):
+            # Objects that come in "on click" come first; going back takes the last group away.
+            DesignPreview.step(self, step)
+            self.schedule_advance()
+            return
         target = self.index + step
         if target >= len(self.pages):
             self.polls.leave()
@@ -200,7 +206,7 @@ class SoloShow(DesignPreview):
             return
         if 0 <= target != self.index:
             self.index = target
-            self.show_page()
+            self.show_page(built=step < 0)
 
     def go_to(self, index):
         self.screen_mode = ""
@@ -696,12 +702,12 @@ class SoloShow(DesignPreview):
         else:
             super().keyPressEvent(event)
 
-    def show_page(self):
+    def show_page(self, built=False):
         self.at_end = False
         tools = getattr(self, "tools", None)
         if tools is not None and tools.is_open():
             tools.new_slide()
-        super().show_page()
+        super().show_page(built)
         if any(item.get("type") == "poll" for item in self.renderer.items) or self.__dict__.get("_polls"):
             self.polls.enter(self.renderer.items)
         if any(item.get("countdown") for item in self.renderer.items) or self.__dict__.get("_countdowns"):

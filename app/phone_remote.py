@@ -134,7 +134,7 @@ class LocalServer(QObject):
     FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/index.html": ("index.html", "text/html; charset=utf-8"),
              "/remote.css": ("remote.css", "text/css; charset=utf-8"),
              "/remote.js": ("remote.js", "text/javascript; charset=utf-8"),
-             "/favicon.png": ("favicon.png", "image/png")}
+             "/favicon.png": ("favicon.png", "image/png"), "/pattern.webp": ("pattern.webp", "image/webp")}
 
     def __init__(self, remote):
         from PySide6.QtNetwork import QTcpServer
