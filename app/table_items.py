@@ -14,6 +14,7 @@ A table is one slide object:
 """
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPen, QTextLayout, QTextOption
+from app.font_fallback import qfont
 
 MAX_ROWS, MAX_COLS = 30, 12
 PADDING = 6
@@ -203,7 +204,7 @@ def _set_heights(item, heights):
 
 # ----- text ------------------------------------------------------------------------------------
 def cell_font(item, row, size=None):
-    font = QFont(item.get("font_family") or "Segoe UI")
+    font = qfont(item.get("font_family"))
     font.setPixelSize(max(1, round(size if size is not None else float(item.get("font", 14)))))
     font.setBold(bool(item.get("header") and row == 0))
     return font
@@ -310,7 +311,7 @@ def paint_table(painter, item, rect=None, hide_cell=None):
         layout, height = text_layout(item, row, text, box.width())
         painter.setPen(text_color(item, row, col))
         painter.save()
-        painter.setClipRect(box.adjusted(PADDING - 1, 1, -PADDING + 1, -1))
+        painter.setClipRect(box.adjusted(PADDING - 1, 1, -PADDING + 1, -1), Qt.ClipOperation.IntersectClip)
         # Centred top to bottom, as the cell editor and PowerPoint show it.
         layout.draw(painter, QPointF(box.x() + PADDING, box.y() + max(3.0, (box.height() - height) / 2)))
         painter.restore()

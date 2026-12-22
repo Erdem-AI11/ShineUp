@@ -24,7 +24,7 @@ class TextMarkMixin:
         """The topmost visible, unlocked text box under the point (or -1)."""
         for index in range(len(self.items) - 1, -1, -1):
             item = self.items[index]
-            if item.get("type", "text") != "text" or item.get("hidden") or self.layer_locked(index):
+            if item.get("type", "text") != "text" or item.get("countdown") or item.get("hidden") or self.layer_locked(index):
                 continue
             if item["x"] - 4 <= x <= item["x"] + item["w"] + 4 and item["y"] - 4 <= y <= item["y"] + item["h"] + 4:
                 return index

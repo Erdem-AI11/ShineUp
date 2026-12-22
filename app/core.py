@@ -3,8 +3,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QLibraryInfo, QLocale, QRect, QTranslator, Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator, Qt
 from PySide6.QtWidgets import QApplication, QMenu
 
 from updater import VERSION
@@ -85,6 +84,9 @@ class UiMessage(str):
     def format_message(key, values):
         row = LANGUAGE_TABLE.get(key)
         pattern = row[_language_column] if row else key
+        if "|" in key and pattern == key:
+            # "Animation|Split": a word that reads differently in another place; English shows "Split".
+            pattern = key.split("|", 1)[1]
         if not values:
             return pattern
         return pattern.format(*(v.render() if isinstance(v, UiMessage) else v for v in values))
@@ -132,16 +134,23 @@ def menu_caption(menu, method, value, *args):
 
 
 def presentation_menu(parent):
+    """A menu in the logo menu's look: a rounded card, a soft sky tint under the pointed item. Its corners are
+    see-through and it asks for no shadow of its own (Windows draws that as a square box round a round card)."""
     menu = QMenu(parent)
+    menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
     def match_surface():
         light = getattr(parent.window(), "_theme_is_light", False)
-        surface, ink, edge, hover, muted = (
-            ("#fafafa","#30343a","#d3d6da","#e9ebee","#777c83") if light else
-            ("#202124","#e2e8ee","#3b3e43","#303236","#959aa1")
+        surface, ink, edge, hover, muted, rule, face = (
+            ("#ffffff","#1f2329","#d4dae2","rgba(31,155,224,28)","#8a919b","rgba(28,48,80,24)","#1f2329") if light else
+            ("#1d2026","#eceef2","#3a3f48","rgba(92,194,242,34)","#858c96","rgba(255,255,255,20)","#eceef2")
         )
-        menu.setStyleSheet(f"QMenu {{background:{surface};color:{ink};border:1px solid {edge};padding:4px;}}"
-                           "QMenu::item {padding:6px 20px;border-radius:4px;}"
-                           f"QMenu::item:selected {{background:{hover};}} QMenu::item:disabled {{color:{muted};}}")
+        menu.setStyleSheet(f"QMenu {{background:{surface};color:{ink};border:1px solid {edge};border-radius:12px;padding:6px;"
+                           "font-family:'Segoe UI Variable Text','Segoe UI';font-size:13px;}"
+                           "QMenu::item {padding:7px 24px 7px 14px;border-radius:7px;background:transparent;}"
+                           f"QMenu::item:selected {{background:{hover};color:{face};}} QMenu::item:disabled {{color:{muted};}}"
+                           f"QMenu::separator {{height:1px;background:{rule};margin:5px 10px;}}"
+                           "QMenu::icon {padding-left:8px;} QMenu::right-arrow {width:10px;height:10px;margin-right:8px;}")
     menu.aboutToShow.connect(match_surface)
     return menu
 
@@ -152,57 +161,10 @@ def add_choice(combo, key, value):
 
 
 RELEASE = VERSION
-BRAND_DIR = APP_DIR / "assets" / "brand"
 
 
-def transparent_brand_region(region):
-    source = QImage(str(BRAND_DIR / "shineup-new.jpg")).copy(region)
-    source = source.convertToFormat(QImage.Format.Format_ARGB32)
-    # The supplied JPEG has a near-black matte with a faint violet glow around the mark (brightness up
-    # to about 55). The edge itself runs from about 70 to 245 over a few pixels: that ramp becomes the
-    # alpha, so edges stay smooth, and the glow is dropped so it does not thicken the mark at small sizes.
-    low, high = 58, 242
-    for y in range(source.height()):
-        for x in range(source.width()):
-            color = source.pixelColor(x, y)
-            brightness = max(color.red(), color.green(), color.blue())
-            if brightness > low:
-                # Un-mix the black matte so soft edges keep the logo's colour instead of going dark.
-                lift = 255 / max(brightness, 1)
-                color.setRgb(min(255, round(color.red() * lift)), min(255, round(color.green() * lift)),
-                             min(255, round(color.blue() * lift)))
-            color.setAlpha(max(0, min(255, round((brightness - low) * 255 / (high - low)))))
-            source.setPixelColor(x, y, color)
-    return QPixmap.fromImage(source)
-
-
-def brand_scaled(pixmap, width, height, ratio=1.0):
-    """The brand pixmap shrunk ahead of time with area averaging, for the screen's pixel ratio.
-    Drawing the large source straight into a small rectangle samples only a few pixels per dot and
-    leaves jagged, grainy edges."""
-    ratio = max(1.0, float(ratio or 1.0))
-    image = pixmap.toImage().scaled(max(1, round(width * ratio)), max(1, round(height * ratio)),
-                                    Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    scaled = QPixmap.fromImage(image)
-    scaled.setDevicePixelRatio(ratio)
-    return scaled
-
-
-
-def brand_logo():
-    app = QApplication.instance()
-    if not hasattr(app, "_brand_logo"):
-        app._brand_logo = transparent_brand_region(QRect(160, 285, 320, 300))
-    return app._brand_logo
-
-def brand_wordmark():
-    app = QApplication.instance()
-    if not hasattr(app, "_brand_wordmark"):
-        app._brand_wordmark = transparent_brand_region(QRect(690, 285, 1030, 300))
-    return app._brand_wordmark
-
-
-SHAPE_EFFECTS = {"fade": "Fade", "rise": "Rise", "grow": "Grow", "slide": "Slide in", "typewriter": "Typewriter"}
+# Every entrance and its English name (PowerPoint's, where PowerPoint has one): see app/animations.py.
+from app.animations import ENTRANCE_NAMES as SHAPE_EFFECTS  # noqa: E402
 
 
 SHAPES = {"rectangle":"▭", "square":"□", "ellipse":"⬭", "circle":"○",

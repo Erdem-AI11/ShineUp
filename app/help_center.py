@@ -100,6 +100,7 @@ class HelpCenter(QWidget):
         self.subtitle.setObjectName("helpSubtitle")
         heading.addWidget(self.title)
         heading.addWidget(self.subtitle)
+        self.subtitle.hide()            # it only said again what the title says
         top.addLayout(heading, 1)
         self.search = QLineEdit()
         self.search.setObjectName("helpSearch")

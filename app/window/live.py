@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core import LIVE_TAB, brand_wordmark, localized_widget, menu_caption, msg, presentation_menu, set_caption
+from app.core import LIVE_TAB, localized_widget, menu_caption, msg, presentation_menu, set_caption
 from app.displays import (displays_mirrored, extend_displays, open_cast_panel, open_display_settings, qt_screen_name,
                           screen_label, screen_name, soft_displays, windows_screen_info)
 from app.graphics import animated_shape, motion_item, transition_overlay, ui_icon_pixmap
@@ -73,7 +73,7 @@ class LiveMixin:
                 panel.setMaximumWidth(16777215)
                 preview = 112
             else:
-                panel_width = 282 if width >= 1000 else max(180, min(282, int(width * 0.31)))
+                panel_width = 300 if width >= 1000 else max(180, min(300, int(width * 0.31)))
                 panel.setFixedWidth(panel_width)
                 preview = min(112, round((panel_width - 2 * inner) * 9 / 16))
             self.next_view.setFixedHeight(preview if height >= 300 else min(preview, 64))
@@ -86,7 +86,9 @@ class LiveMixin:
             button = self.live_screen_button
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if width >= 820
                                       else Qt.ToolButtonStyle.ToolButtonIconOnly)
-            self.clock_summary.setFixedWidth(148 if width >= 420 else 104)
+            from app.widgets.live_keys import fit_width
+            fit_width(button)
+            self.clock_summary.setFixedWidth(132 if width >= 420 else 104)
         finally:
             self._fitting_live = False
 
@@ -99,10 +101,6 @@ class LiveMixin:
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(16)
         root.addWidget(body, 1)
-        intro = localized_widget(QLabel, msg("Choose a presentation to present. You will pick the screens in the next step."))
-        intro.setObjectName("launchIntro")
-        intro.setWordWrap(True)
-        column.addWidget(intro)
 
         grid = QListWidget()
         grid.setObjectName("launchGrid")
@@ -298,7 +296,7 @@ class LiveMixin:
         dialog.setMinimumWidth(660)
         light = self._theme_is_light
         bg,card,ink,edge,accent = (("#f7f8f9","#ffffff","#2a2d31","#dbdde0","#704b85") if light else
-                                    ("#191a1d","#24262a","#e2e8f0","#414449","#78558d"))
+                                    ("#131316","#24262a","#e2e8f0","#414449","#78558d"))
         dialog.setStyleSheet(f"QDialog {{background:{bg};}} QLabel {{color:{ink};background:transparent;}} QComboBox {{background:{card};color:{ink};border:1px solid {edge};border-radius:8px;padding:7px;}} QPushButton#primary {{background:{accent};color:white;border:0;border-radius:8px;padding:8px 16px;}}")
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(24,20,24,20)
@@ -588,8 +586,8 @@ class LiveMixin:
         card = QFrame()
         card.setObjectName("stopwatchCard")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(8, 6, 8, 6)
-        layout.setSpacing(4)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(6)
         heading = QHBoxLayout()
         name = localized_widget(QLabel, msg("Timer {0}", number))
         display = QLabel("00:00.0")
@@ -605,7 +603,9 @@ class LiveMixin:
         reset_button = localized_widget(QPushButton, msg("Reset"))
         for button in (toggle, lap_button, reset_button):
             button.setObjectName("clockControl")
-            button.setMinimumHeight(30)
+            button.setFixedHeight(33)
+            from app.widgets.live_keys import skin
+            skin(button)
             controls.addWidget(button, 1)
         layout.addLayout(controls)
         laps = QListWidget()
@@ -700,6 +700,11 @@ class LiveMixin:
         hub = self.__dict__.pop("_live_polls", None)
         if hub is not None:
             hub.shutdown()
+        hub = self.__dict__.pop("_live_countdowns", None)
+        if hub is not None:
+            hub.close()
+            self.countdown_strip.deleteLater()
+            self.live_motion_key = None
         self.stop_phone_remote()
         if self.session_started is not None and self.active_project_path:
             self.record_presentation_session()
@@ -762,7 +767,7 @@ class LiveMixin:
 
     def tick_session(self):
         first = self.stopwatches[0]
-        self.clock_summary.setText("◷   " + self.format_stopwatch(self.stopwatch_elapsed(first), False))
+        self.clock_summary.setText(self.format_stopwatch(self.stopwatch_elapsed(first), False))
         active = first["started"] is not None
         self.clock_switch.setText("Ⅱ" if active else "▶")
         self.clock_switch.setToolTip(str(msg("Pause" if active else "Resume")))
@@ -839,6 +844,8 @@ class LiveMixin:
         set_caption(button, "setText", text)
         # The tooltip names the screen too: in a narrow window the button shows only its icon.
         set_caption(button, "setToolTip", msg("{0} — {1}", text, msg("Choose where the audience sees the slides")))
+        from app.widgets.live_keys import fit_width
+        fit_width(button)
 
     def fill_live_screen_menu(self):
         menu = self.live_screen_button.menu()
@@ -1281,7 +1288,13 @@ class LiveMixin:
 
         if not self.held and not self.is_black:
             self.send_to_output(self.selected_index)
+        self.refresh_build_button()
         self.update_prepared_view()
+
+    def refresh_build_button(self):
+        # The last slide may still hold objects that come in "on click": "next" brings them in.
+        if self.live_renderer.entry_click_steps() and getattr(self, "live_designed", False):
+            self.next_button.setEnabled(True)
 
     def sync_live_music(self,path):
         if self.pages.currentWidget() is not self.live_page:
@@ -1313,6 +1326,8 @@ class LiveMixin:
         renderer.items = []
         if self.__dict__.get("_live_polls") is not None:
             self.live_polls.leave()
+        if self.__dict__.get("_live_countdowns") is not None:
+            self.live_countdowns.enter(None)
         if not path or not self.active_project_path:
             return
         manifest = self._project_manifest(self.active_project_path)
@@ -1332,14 +1347,23 @@ class LiveMixin:
             renderer.items = []
             return
         renderer.background_image = page.get("background_image","")
+        renderer.background_style = page.get("background_style")
         self.live_designed = True
         if any(i.get("type") == "poll" for i in renderer.items):
             renderer.live_polls = True
             self.live_polls.enter(renderer.items)
             QTimer.singleShot(0, self.draw_live_motion)
+        if any(i.get("countdown") for i in renderer.items):
+            self.live_countdowns.enter(str(path), renderer.items)
+        renderer.clear_entry_sequence()
+        if getattr(self, "_live_arrive_built", False):
+            from app.entrances import entry_plan
+            renderer.show_entry_step(len(entry_plan(renderer.items)[1]) - 1)
+        elif not animate:
+            renderer.show_entry_step(0)      # no motion, but "on click" objects still wait
         if any(motion_item(i) or (animate and animated_shape(i)) for i in renderer.items):
             renderer.motion.sync(renderer.items)
-            if animate:
+            if animate and not getattr(self, "_live_arrive_built", False):
                 renderer.play_shape_entrance()
 
     def draw_live_motion(self):
@@ -1379,6 +1403,7 @@ class LiveMixin:
             if previous in self.slides and previous!=self.slides[index]:
                 self.previous_output = previous
             self.session_output = self.slides[index]
+        shown = getattr(self, "output_index", index)
         self.output_index = index
         self.output_path = self.slides[index]
         tools = getattr(self, "live_tools", None)
@@ -1389,8 +1414,12 @@ class LiveMixin:
         self.sync_live_motion(self.output_path)
         if self.settings.get("animations_enabled",True):
             style = getattr(self,"live_page_meta",{}).get(self.output_path.name,{}).get("transition")
-            transition_overlay(self.current_view,style)
-            transition_overlay(self.projector.label,style)
+            from app.deck_map import file_picture
+            slides = list(self.slides)
+            atlas = (len(slides), shown if isinstance(shown, int) else index, index,
+                     lambda i: file_picture(slides[i]))
+            transition_overlay(self.current_view,style,atlas)
+            transition_overlay(self.projector.label,style,atlas)
         self.current_view.set_image(self.output_path)
         self.projector.set_image(self.output_path)
         self.draw_live_motion()
@@ -1436,10 +1465,35 @@ class LiveMixin:
             hub = self._live_polls = PollHub(self.draw_live_motion, self)
         return hub
 
+    @property
+    def live_countdowns(self):
+        """The countdowns of this show, with the strip under the slide that runs them."""
+        hub = self.__dict__.get("_live_countdowns")
+        if hub is None:
+            from app.countdown import CountdownHub
+            from app.widgets.countdown_panel import CountdownStrip
+            hub = self._live_countdowns = CountdownHub(self.live_renderer, self.redraw_countdown, self.countdown_over, self)
+            strip = self.countdown_strip = CountdownStrip(hub)
+            page = self.live_music_bar.parentWidget().layout()
+            page.insertWidget(page.indexOf(self.live_music_bar), strip)
+        return hub
+
+    def redraw_countdown(self):
+        self.draw_live_motion()
+        self.countdown_strip.refresh()
+
+    def countdown_over(self):
+        """A countdown that ends with the next slide; not while the audience sees a black or held screen."""
+        if (self.pages.currentWidget() is self.live_page and not self.is_black and not self.held
+                and self.selected_index < len(self.slides) - 1 and self.output_path == self.slides[self.selected_index]):
+            self.navigate_live(self.selected_index + 1)
+
     def next_slide(self):
         # On a poll that is still taking votes, "next" first closes the voting.
         hub = self.__dict__.get("_live_polls")
         if hub is not None and hub.advance():
+            return
+        if self.live_build_step(1):
             return
         self.navigate_live(self.selected_index+1)
 
@@ -1448,7 +1502,37 @@ class LiveMixin:
         hub = self.__dict__.get("_live_polls")
         if hub is not None and hub.back():
             return
-        self.navigate_live(self.selected_index-1)
+        if self.live_build_step(-1):
+            return
+        self._live_arrive_built = True     # the slide before comes back as it was left: complete
+        try:
+            self.navigate_live(self.selected_index-1)
+        finally:
+            self._live_arrive_built = False
+
+    def live_build_step(self, step):
+        """Objects set to come in "on click": a press brings in the next group (or takes the last
+        one away going back) before the show moves to another slide."""
+        renderer = self.live_renderer
+        if (self.pages.currentWidget() is not self.live_page or self.is_black or self.held
+                or not getattr(self, "live_designed", False) or renderer.entry_step is None
+                or self.output_path != (self.slides[self.selected_index] if self.slides else None)):
+            return False
+        if step > 0:
+            if not renderer.entry_click_steps():
+                return False
+            if self.settings.get("animations_enabled", True):
+                renderer.play_shape_entrance(step=renderer.entry_step + 1)
+            else:
+                renderer.show_entry_step(renderer.entry_step + 1)
+        else:
+            if renderer.entry_step <= 0:
+                return False
+            renderer.show_entry_step(renderer.entry_step - 1)
+        self.draw_live_motion()
+        self.next_button.setEnabled(self.selected_index < len(self.slides) - 1)
+        self.refresh_build_button()
+        return True
 
     def toggle_hold(self):
         if not self.slides:
@@ -1612,5 +1696,8 @@ class LiveMixin:
             self.toggle_hold()
         elif key == Qt.Key.Key_Escape:
             self.restore_output()
+        elif key in (Qt.Key.Key_T, Qt.Key.Key_R, Qt.Key.Key_Plus) and self.__dict__.get("_live_countdowns"):
+            hub = self.live_countdowns
+            {Qt.Key.Key_T: hub.toggle, Qt.Key.Key_R: hub.restart}.get(key, hub.add)()
         else:
             super().keyPressEvent(event)

@@ -53,7 +53,7 @@ SETTINGS = {
     "palette": ("Colors", 0, 0, ""),
 }
 FORMAT_KEYS = ("fill_style", "fill2", "gradient_angle", "outline_width", "outline_color", "radius",
-               "rotation", "flip_h", "flip_v")
+               "rotation", "flip_h", "flip_v", "glass_blur", "glass_tint", "glass_edge")
 
 
 def _swatch(color, size=QSize(22, 16)):
@@ -184,8 +184,10 @@ class _DrawerAnchor(QObject):
     def eventFilter(self, watched, event):
         if event.type() in (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show):
             self.window.place_effects_drawer()
+            self.window.place_look_drawers()
         elif event.type() == QEvent.Type.Hide and watched is self.window.slide_canvas:
             self.window.close_effects_drawer()
+            self.window.close_look_drawers()
         return False
 
 
@@ -322,10 +324,6 @@ class ShapeEffectsMixin:
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        hint = localized_widget(QLabel, msg("One click sets colours, outline and effect together."))
-        hint.setObjectName("effectCaption")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
         grid = QGridLayout()
         grid.setSpacing(6)
         self.style_tiles = {}
@@ -378,6 +376,18 @@ class ShapeEffectsMixin:
         self.effect_angle.setWrapping(True)
         set_caption(self.effect_angle, "setToolTip", msg("Angle"))
         row("blend", "Second color", self.effect_fill2, None, self.effect_angle)
+        # Glass: how much of the slide behind shows through, and how it catches the light.
+        self.glass_controls = {}
+        for key, caption, high, unit in (("glass_blur", "Blur", 60, ""), ("glass_tint", "Tint", 100, "%"),
+                                         ("glass_edge", "Edge", 100, "%")):
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setObjectName("effectSlider")
+            slider.setRange(0, high)
+            pill = self._pill()
+            slider.valueChanged.connect(lambda value, name=key, shown=pill, suffix=unit: (
+                shown.setText(f"{value}{suffix}"), self.set_shape_effect(name, value)))
+            row(key, caption, slider, pill)
+            self.glass_controls[key] = (slider, pill, unit)
         self.effect_outline_color = self._swatch_button(
             "Outline color", lambda: self.pick_effect_color("outline_color", "Outline color"))
         self.effect_outline_width = self._spin(0, 40, " px", lambda value: self.set_shape_effect("outline_width", value))
@@ -474,6 +484,7 @@ class ShapeEffectsMixin:
                                        min-height:32px;max-height:32px;padding:0 10px;font:600 12px "Segoe UI";}}
             QPushButton#effectRemove:hover {{color:{ink};background:{tile};}}
         """)
+        self.restyle_look_drawers()
         if hasattr(self, "_fx_dial"):
             self._fx_dial.light = light
             self._fx_dial.update()
@@ -517,6 +528,7 @@ class ShapeEffectsMixin:
         if self.effect_target() is None:
             self.effects_button.setChecked(False)
             return
+        self.close_look_drawers()
         anchor = self.effects_anchor()
         for watched in (anchor, self.slide_canvas):
             watched.removeEventFilter(self._drawer_anchor)
@@ -576,7 +588,8 @@ class ShapeEffectsMixin:
     def _preview_fields(self, item):
         return (item.get("shape"), QColor(item.get("color", "#9A9EA6")).name(), item.get("fill_style"), item.get("fill2"),
                 item.get("gradient_angle"), item.get("outline_width"), item.get("outline_color"), item.get("radius"),
-                round(float(item.get("w", 1)) / max(1.0, float(item.get("h", 1))), 2), repr(shape_effect(item)))
+                round(float(item.get("w", 1)) / max(1.0, float(item.get("h", 1))), 2), repr(shape_effect(item)),
+                item.get("glass_tint"), item.get("glass_edge"))
 
     def _refresh_previews(self, item):
         signature = self._preview_fields(item)
@@ -699,7 +712,16 @@ class ShapeEffectsMixin:
                     self.effect_rotation)
         blocked = [control.blockSignals(True) for control in controls]
         try:
-            style = item.get("fill_style", "solid") if item.get("fill2") else "solid"
+            style = item.get("fill_style", "solid")
+            if style not in ("glass",) and not item.get("fill2"):
+                style = "solid"
+            from app.backgrounds import glass_settings
+            for key, value in glass_settings(item).items():
+                slider, pill, unit = self.glass_controls[key]
+                slider.blockSignals(True)
+                slider.setValue(value)
+                slider.blockSignals(False)
+                pill.setText(f"{value}{unit}")
             self.effect_fill.setCurrentIndex(max(0, self.effect_fill.findData(style)))
             self.effect_angle.setValue(int(item.get("gradient_angle", 90)) % 360)
             self.effect_outline_width.setValue(int(round(float(item.get("outline_width", 0) or 0))))
@@ -710,9 +732,12 @@ class ShapeEffectsMixin:
         finally:
             for control, was in zip(controls, blocked):
                 control.blockSignals(was)
-        gradient = style != "solid"
+        gradient = style in ("linear", "radial")
         for widget in self.effect_rows["blend"]:
             widget.setVisible(gradient)
+        for key in self.glass_controls:
+            for widget in self.effect_rows[key]:
+                widget.setVisible(style == "glass")
         self.effect_angle.setVisible(style == "linear")
         for widget in self.effect_rows["corners"]:
             widget.setVisible(item.get("shape") in ROUNDABLE)
@@ -778,7 +803,8 @@ class ShapeEffectsMixin:
         self._effect_history = (None, None, 0.0)
         self.slide_canvas.push_history()
         fields = QUICK_STYLES[key][1]
-        for name in ("fill_style", "fill2", "gradient_angle", "outline_width", "outline_color", "shadow", "shadow_color"):
+        for name in ("fill_style", "fill2", "gradient_angle", "outline_width", "outline_color", "shadow", "shadow_color",
+                     "glass_blur", "glass_tint", "glass_edge"):
             item.pop(name, None)
         for name, value in fields.items():
             if name == "color":
@@ -799,7 +825,7 @@ class ShapeEffectsMixin:
             return
         # These are simply off at zero / empty, so they leave the item instead of storing 0.
         clears = key in ("outline_width", "radius", "rotation", "flip_h", "flip_v") and not value
-        if key == "fill_style" and value != "solid" and not item.get("fill2"):
+        if key == "fill_style" and value in ("linear", "radial") and not item.get("fill2"):
             self.remember_effect_change(item, key)
             item["fill2"] = self.default_second_color(item)
         elif (clears and key not in item) or (not clears and key in item and item[key] == value):

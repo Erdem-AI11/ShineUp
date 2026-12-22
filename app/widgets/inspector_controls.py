@@ -164,6 +164,11 @@ def inspector_icon(kind, color, size=18):
         p.drawLine(QPointF(11, 3), QPointF(14, 6))
         p.drawLine(QPointF(15, 12), QPointF(4, 12))
         p.drawLine(QPointF(7, 15), QPointF(4, 12))
+    elif kind == "crop":
+        p.drawLine(QPointF(5, 1.5), QPointF(5, 13))
+        p.drawLine(QPointF(5, 13), QPointF(16.5, 13))
+        p.drawLine(QPointF(1.5, 5), QPointF(13, 5))
+        p.drawLine(QPointF(13, 5), QPointF(13, 16.5))
     elif kind == "pen":
         body = QPainterPath(QPointF(3.5, 14.5))
         body.lineTo(4.3, 11.4)

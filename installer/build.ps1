@@ -58,6 +58,8 @@ Invoke-Step "app" {
     --name ShineUp --icon assets/ShineUp.ico `
     --version-file installer/payload/app_version.txt `
     --add-data "assets;assets" `
+    --add-data "CHANGELOG.md;." `
+    --add-data "CHANGELOG.tr.md;." `
     --hidden-import PySide6.QtMultimedia `
     --hidden-import PySide6.QtMultimediaWidgets `
     --hidden-import PySide6.QtPdf `

@@ -1,4 +1,4 @@
-"""Library, home and editor side-panel widgets, and the workspace tab bar."""
+"""Library, home and editor side-panel widgets."""
 
 from PySide6.QtCore import (
     QEasingCurve,
@@ -43,14 +43,11 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QStyle,
     QStyledItemDelegate,
-    QStyleOptionTab,
-    QStylePainter,
-    QTabBar,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from app import design
 from app.core import LIVE_TAB, UPDATE_TAB, localized_widget, msg, presentation_menu, set_caption
 from app.graphics import transition_overlay
 from app.widgets.common import hairline, real_size
@@ -167,22 +164,6 @@ class DashboardGrid(QWidget):
         self.tiles.clear()
 
 
-class SidebarToggle(QToolButton):
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        light = getattr(self.window(), "_theme_is_light", False)
-        if self.underMouse() or self.hasFocus():
-            painter.fillRect(self.rect(), QColor("#e5e7eb" if light else "#2e3035"))
-        painter.translate(self.rect().center())
-        ink = QColor("#50565d" if light else "#c5cbd1")
-        painter.setPen(QPen(ink, 1.4))
-        painter.drawRoundedRect(QRectF(-9,-6.5,18,13),2,2)
-        painter.drawLine(QPointF(-3,-6),QPointF(-3,6))
-        if self.isChecked():
-            painter.fillRect(QRectF(-7,-4.5,2.5,9),ink)
-
-
 class PresentationSearch(QWidget):
     def __init__(self):
         super().__init__()
@@ -216,12 +197,11 @@ class PresentationSearch(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         box = QRectF(self.rect()).adjusted(1,1,-1,-1)
         light = getattr(self.window(), "_theme_is_light", False)
-        painter.setBrush(QColor("#ffffff" if light else "#202023"))
-        outline = QColor("#c9c6ce" if light else "#414146")
-        if self.field.hasFocus():
-            outline = QColor("#80838b")
-        painter.setPen(QPen(outline, 1))
-        painter.drawRoundedRect(box, 6, 6)
+        # A plain field, a shade stronger while it is being typed in.
+        colors, writing = design.tokens(self), self.field.hasFocus()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(colors["press" if writing else "panel"] if light else colors["field_over" if writing else "press"]))
+        painter.drawRoundedRect(box, design.CORNER, design.CORNER)
         painter.setBrush(Qt.NoBrush)
         painter.setPen(QPen(QColor("#645d70" if light else "#bcb8c5"), 1.6))
         painter.drawEllipse(QPointF(14,13),4,4)
@@ -417,19 +397,59 @@ class DesignPreview(QDialog):
         self.pixmap = QPixmap()
         self.show_page()
 
-    def show_page(self):
+    def show_page(self, built=False):
         if self.editor.settings.get("animations_enabled",True):
-            transition_overlay(self,self.pages[self.index].get("transition"))
+            shown = getattr(self, "shown_index", self.index)
+            transition_overlay(self, self.pages[self.index].get("transition"),
+                               (len(self.pages), shown, self.index, self.map_picture))
+        self.shown_index = self.index
         page = self.pages[self.index]
         self.renderer.set_slide_size(page)
         self.renderer.motion.sync([])
         self.renderer.items = page["items"]
         self.renderer.background = page["background"]
         self.renderer.background_image = page.get("background_image","")
+        self.renderer.background_style = page.get("background_style")
         self.renderer.motion.sync(self.renderer.items)
-        if self.editor.settings.get("animations_enabled", True):
+        self.renderer.clear_entry_sequence()
+        from app.entrances import entry_plan
+        if built:
+            self.renderer.show_entry_step(len(entry_plan(self.renderer.items)[1]) - 1)
+        elif self.editor.settings.get("animations_enabled", True):
             self.renderer.play_shape_entrance()
+        else:
+            self.renderer.show_entry_step(0)
         self.render_frame()
+
+    def map_picture(self, index):
+        """A small picture of a slide for the map transition, drawn once per show."""
+        pictures = self.__dict__.setdefault("_map_pictures", {})
+        if index not in pictures:
+            page = self.pages[index]
+            from app.slide_size import slide_size
+            w, h = slide_size(page)
+            image = self.editor.render_design_page(page, 640, max(1, round(640 * h / max(1, w))))
+            pictures[index] = QPixmap.fromImage(image)
+        return pictures[index]
+
+    def step(self, direction):
+        """Next / previous: first the objects that come in on a click, then the slides."""
+        renderer = self.renderer
+        if direction > 0 and renderer.entry_click_steps():
+            if self.editor.settings.get("animations_enabled", True):
+                renderer.play_shape_entrance(step=renderer.entry_step + 1)
+            else:
+                renderer.show_entry_step(renderer.entry_step + 1)
+            self.render_frame()
+            return
+        if direction < 0 and renderer.entry_step:
+            renderer.show_entry_step(renderer.entry_step - 1)
+            self.render_frame()
+            return
+        target = max(0, min(len(self.pages) - 1, self.index + direction))
+        if target != self.index:
+            self.index = target
+            self.show_page(built=direction < 0)
 
     def render_frame(self):
         # Drawn at the screen's real resolution, so a 4K smart board shows a sharp slide. Only
@@ -477,11 +497,7 @@ class DesignPreview(QDialog):
         if action == "start":
             self.reject()
             return
-        step = 1 if action == "next" else -1
-        target = max(0, min(len(self.pages) - 1, self.index + step))
-        if target != self.index:
-            self.index = target
-            self.show_page()
+        self.step(1 if action == "next" else -1)
 
     def keyPressEvent(self,event):
         if event.key()==Qt.Key_V:
@@ -493,13 +509,11 @@ class DesignPreview(QDialog):
                         clip.player.play()
             return
         if event.key() in (Qt.Key.Key_Right,Qt.Key.Key_Space,Qt.Key.Key_PageDown):
-            self.index = min(len(self.pages)-1,self.index+1)
+            self.step(1)
         elif event.key() in (Qt.Key.Key_Left,Qt.Key.Key_PageUp):
-            self.index = max(0,self.index-1)
+            self.step(-1)
         else:
             super().keyPressEvent(event)
-            return
-        self.show_page()
 
 
 class SlideStrip(QListWidget):
@@ -566,7 +580,7 @@ class SlideThumbDelegate(QStyledItemDelegate):
         painter.drawText(number, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop, str(index.row() + 1))
         icon = index.data(Qt.ItemDataRole.DecorationRole)
         frame = QPainterPath()
-        frame.addRoundedRect(thumb, 4, 4)
+        frame.addRoundedRect(thumb, 7, 7)
         if icon is not None and not icon.isNull():
             painter.save()
             painter.setClipPath(frame)
@@ -575,8 +589,14 @@ class SlideThumbDelegate(QStyledItemDelegate):
             painter.drawPixmap(thumb.toRect(), icon.pixmap(QSize(144, 256) if self.portrait else QSize(256, 144)))
             painter.restore()
         if selected:
-            painter.setPen(QPen(self.colors["accent"], 2.2))
-            painter.drawRoundedRect(thumb.adjusted(-1.5, -1.5, 1.5, 1.5), 5, 5)
+            # A slim ring of light with a faint halo round it.
+            halo = QColor(self.colors["accent"])
+            for spread, alpha in ((5, 22), (3.5, 40)):
+                halo.setAlpha(alpha)
+                painter.setPen(QPen(halo, 2))
+                painter.drawRoundedRect(thumb.adjusted(-spread, -spread, spread, spread), 7 + spread, 7 + spread)
+            painter.setPen(QPen(self.colors["accent"], 1.6))
+            painter.drawRoundedRect(thumb.adjusted(-1.6, -1.6, 1.6, 1.6), 8.5, 8.5)
         else:
             painter.setPen(QPen(self.colors["muted"] if hovered else self.colors["edge"], 1))
             painter.drawPath(frame)
@@ -780,10 +800,6 @@ class LibraryOutline(QWidget):
         line = QColor("#d9dce0" if light else "#303236")
         painter.fillRect(QRectF(0, 0, area.width(), width), line)
         painter.fillRect(QRectF(0, 0, width, area.height()), line)
-        window = self.window()
-        edge = getattr(window, "right_edge", 0)
-        if edge and window.shell_layout.columnMinimumWidth(2) == edge:     # the notification window has its own line
-            painter.fillRect(QRectF(area.width() - width, 0, width, area.height()), line)
         painter.fillRect(QRectF(0, area.height() - width, area.width(), width), line)
 
 
@@ -802,134 +818,6 @@ class LibraryFrame(QFrame):
         super().resizeEvent(event)
         self.outline.setGeometry(self.rect())
         self.outline.raise_()
-
-
-class TabCloseButton(QToolButton):
-    """A tab's close button: a clean drawn cross, with a small square hover spot that keeps inside the tab."""
-    SPOT = 16
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        # A little wider than the spot: the spare room on the right keeps it off the tab's edge.
-        self.setFixedSize(self.SPOT + 8, self.SPOT + 4)
-        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
-
-    def spot(self):
-        return QRectF(1, (self.height() - self.SPOT) / 2, self.SPOT, self.SPOT)
-
-    def paintEvent(self, event):
-        light = getattr(self.window(), "_theme_is_light", False)
-        hovered = self.underMouse()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        spot = self.spot()
-        if hovered or self.isDown():
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 34 if self.isDown() else 20) if light
-                             else QColor(255, 255, 255, 40 if self.isDown() else 26))
-            painter.drawRoundedRect(spot, 2, 2)
-        if hovered:
-            ink = QColor("#202228" if light else "#ffffff")
-        else:
-            ink = QColor("#5b606a" if light else "#a3a7b0")
-        pen = QPen(ink, 1.3)
-        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
-        painter.setPen(pen)
-        c, r = spot.center(), 3.2
-        painter.drawLine(QPointF(c.x() - r, c.y() - r), QPointF(c.x() + r, c.y() + r))
-        painter.drawLine(QPointF(c.x() + r, c.y() - r), QPointF(c.x() - r, c.y() + r))
-
-
-class WorkspaceTabBar(QTabBar):
-    detachRequested = Signal(int)
-    renameRequested = Signal(int)
-
-    def paintEvent(self, event):
-        # The Home tab is hidden but stays current on the home page; Qt would still
-        # paint its selected background as a thin sliver at the left edge.
-        current = self.currentIndex()
-        if current < 0 or self.isTabVisible(current):
-            super().paintEvent(event)
-            self.paint_open_mark(current)
-            return
-        painter = QStylePainter(self)
-        for index in range(self.count()):
-            if not self.isTabVisible(index) or not self.tabRect(index).intersects(event.rect()):
-                continue
-            option = QStyleOptionTab()
-            self.initStyleOption(option, index)
-            painter.drawControl(QStyle.ControlElement.CE_TabBarTab, option)
-
-    def paint_open_mark(self, index):
-        """A 2 px bar in the accent colour along the open tab's foot (style sheet borders come out
-        washed out on the light theme)."""
-        if index < 0 or not self.isTabVisible(index) or self.objectName() != "workspaceTabs":
-            return
-        light = getattr(self.window(), "_theme_is_light", False)
-        rect = self.tabRect(index)
-        painter = QPainter(self)
-        painter.fillRect(QRectF(rect.left(), rect.bottom() + 1 - 2, rect.width() - 1, 2),
-                         QColor("#6f4f88" if light else "#a58bc9"))
-        painter.end()
-
-    def mouseDoubleClickEvent(self, event):
-        index = self.tabAt(event.position().toPoint())
-        if index > 0 and event.button() == Qt.LeftButton:
-            self.renameRequested.emit(index)
-            return
-        super().mouseDoubleClickEvent(event)
-
-    def mousePressEvent(self, event):
-        index = self.tabAt(event.position().toPoint())
-        self._drag_key = self.tabData(index) if index > 0 and event.button() == Qt.LeftButton else None
-        super().mousePressEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        key = getattr(self, "_drag_key", None)
-        self._drag_key = None
-        outside = not self.rect().adjusted(-20, -20, 20, 20).contains(event.position().toPoint())
-        super().mouseReleaseEvent(event)
-        if key and outside and event.button() == Qt.LeftButton:
-            index = next((i for i in range(1, self.count()) if self.tabData(i) == key), -1)
-            if index > 0:
-                self.detachRequested.emit(index)
-
-    def contextMenuEvent(self, event):
-        index = self.tabAt(event.pos())
-        if index > 0:
-            menu = presentation_menu(self)
-            rename = menu.addAction(str(msg("Rename")))
-            rename.setEnabled(self.tabData(index) not in (LIVE_TAB, UPDATE_TAB))
-            action = menu.addAction(str(msg("Move to new window")))
-            action.setEnabled(self.tabData(index) != UPDATE_TAB)
-            chosen = menu.exec(event.globalPos())
-            if chosen is action:
-                self.detachRequested.emit(index)
-            elif chosen is rename:
-                self.renameRequested.emit(index)
-            menu.deleteLater()
-
-    def addTab(self, title):
-        index = super().addTab(title)
-        if index:
-            button = TabCloseButton(self)
-            set_caption(button, "setAccessibleName", msg("Close tab"))
-            set_caption(button, "setToolTip", msg("Close tab"))
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setObjectName("workspaceTabClose")
-            side = QTabBar.ButtonPosition.RightSide
-            self.setTabButton(index, side, button)
-            def close():
-                current = next((i for i in range(self.count()) if self.tabButton(i, side) is button), -1)
-                if current > 0:
-                    self.tabCloseRequested.emit(current)
-            button.clicked.connect(close)
-        return index
-
-    def tabSizeHint(self, index):
-        size = super().tabSizeHint(index)
-        size.setWidth(66 if self.tabData(index) == "__home__" or index == 0 else max(112, min(216, size.width())))
-        return size
 
 
 class LaunchCardDelegate(QStyledItemDelegate):

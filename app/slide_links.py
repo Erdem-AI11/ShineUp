@@ -107,7 +107,7 @@ def page_label(number, page):
     """"3 · Title of the slide" for a slide picker."""
     text = ""
     for item in page.get("items", []):
-        if item.get("type", "text") == "text" and str(item.get("text", "")).strip():
+        if item.get("type", "text") == "text" and not item.get("countdown") and str(item.get("text", "")).strip():
             text = " ".join(str(item["text"]).split())
             break
     text = text if len(text) <= 46 else text[:45] + "…"

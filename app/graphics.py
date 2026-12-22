@@ -26,25 +26,6 @@ from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QLabel, QWidget
 from app.core import LINES, MOTION_SUFFIXES, PENS, SHAPE_EFFECTS, SQUARE_SHAPES, msg, set_caption
 
 
-def paint_flat_logo(painter, pixmap, rect):
-    if pixmap.isNull():
-        return
-    shadow_rect = QRectF(
-        rect.left() + rect.width() * 0.16,
-        rect.bottom() + rect.height() * 0.035,
-        rect.width() * 0.68,
-        rect.height() * 0.14,
-    )
-    shadow = QRadialGradient(shadow_rect.center(), shadow_rect.width() * 0.5)
-    shadow.setColorAt(0.0, QColor(0, 0, 0, 48))
-    shadow.setColorAt(0.65, QColor(0, 0, 0, 18))
-    shadow.setColorAt(1.0, QColor(0, 0, 0, 0))
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(shadow)
-    painter.drawEllipse(shadow_rect)
-    painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
-
-
 def animated_shape(item):
     return item.get("entry_effect") in SHAPE_EFFECTS
 
@@ -693,6 +674,9 @@ QUICK_STYLES = {
                             "effect": {"kind": "echo", "angle": 45, "distance": 8, "copies": 3, "color": "#7CC6F2"}}),
     "comic": ("Comic", {"color": "#FFFFFF", "fill_style": "solid", "outline_width": 5, "outline_color": "#111111",
                         "effect": {"kind": "shadow", "angle": 45, "distance": 8, "blur": 0, "opacity": 100, "color": "#111111"}}),
+    "glass": ("Glass", {"color": "#FFFFFF", "fill_style": "glass", "glass_blur": 24, "glass_tint": 16, "glass_edge": 50,
+                        "outline_width": 0, "radius": 0.12,
+                        "effect": {"kind": "shadow", "angle": 90, "distance": 14, "blur": 30, "opacity": 28, "color": "#000000"}}),
     "bubblegum": ("Bubblegum", {"color": "#FF7EB6", "fill_style": "solid", "outline_width": 0,
                                 "effect": {"kind": "splice", "thickness": 4, "angle": 45, "distance": 8, "color": "#7FE7FF"}}),
 }
@@ -703,7 +687,7 @@ _LEGACY_SHADOWS = {
     "deep": {"kind": "shadow", "blur": 34, "distance": 20, "angle": 90, "opacity": 46, "color": "#000000"},
     "glow": {"kind": "glow", "size": 22, "opacity": 75, "color": ""},
 }
-FILL_STYLES = {"solid": "Solid", "linear": "Linear gradient", "radial": "Radial gradient"}
+FILL_STYLES = {"solid": "Solid", "linear": "Linear gradient", "radial": "Radial gradient", "glass": "Glass"}
 _shadow_cache = {}
 
 
@@ -943,14 +927,20 @@ def _outline_pen(item, color, width):
     return pen
 
 
-def paint_shape(painter, item):
-    """Effect, fill and outline of a shape item, on a painter in slide units."""
+def paint_shape(painter, item, backdrop=None):
+    """Effect, fill and outline of a shape item, on a painter in slide units. A glass shape
+    takes `backdrop`, the blurred slide behind it (see app.backgrounds.paint_glass)."""
     path = vector_path(item)
     fx = shape_effect(item)
     kind = fx["kind"] if fx else ""
     base = QColor(item.get("color", "#9A9EA6"))
+    glass = item.get("fill_style") == "glass"
     fill = shape_brush(item)
     outline = float(item.get("outline_width", 0) or 0)
+    if glass and kind in ("shadow", "lift", "glow"):
+        painter.save()
+        from app.backgrounds import outside_clip
+        outside_clip(painter, path)     # light passes through glass: no shadow seen inside it
     if kind in ("shadow", "lift"):
         shadow = lift_shadow(fx["intensity"]) if kind == "lift" else fx
         color = effect_color(shadow, item, "#000000")
@@ -960,6 +950,16 @@ def paint_shape(painter, item):
         color = effect_color(fx, item)
         color.setAlphaF(color.alphaF() * float(fx["opacity"]) / 100)
         _blurred(painter, item, _with_outline(item, path), color, float(fx["size"]), tag="glow")
+    if glass and kind in ("shadow", "lift", "glow"):
+        painter.restore()
+    if glass and kind not in ("neon", "hollow", "splice"):
+        from app.backgrounds import paint_glass
+        paint_glass(painter, item, path, backdrop)
+        if outline > 0:
+            painter.strokePath(path, _outline_pen(item, QColor(item.get("outline_color") or "#FFFFFF"), outline))
+        return path
+    if kind in ("shadow", "lift", "glow"):
+        pass
     elif kind == "echo":
         copies = max(1, int(fx["copies"]))
         color = effect_color(fx, item) if fx.get("color") else None
@@ -1213,7 +1213,7 @@ def resolved_text_alignment(item):
 
 # Slide transitions. The keys are stored per slide; labels are UI message keys.
 TRANSITIONS = {"none": "None", "fade": "Fade", "slide": "Slide left", "push": "Push",
-               "cover": "Slide in", "uncover": "Slide right", "zoom": "Zoom"}
+               "cover": "Slide in", "uncover": "Slide right", "zoom": "Zoom", "map": "Map"}
 # Styles that also draw the incoming slide on the moving layer.
 _NEEDS_NEW = {"push", "cover", "uncover", "zoom"}
 
@@ -1225,6 +1225,7 @@ class _TransitionLayer(QWidget):
         super().__init__(widget)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.style, self.old, self.new, self.t = style, old, None, 0.0
+        self.flight = None
         self.setGeometry(widget.rect())
 
     def set_progress(self, value):
@@ -1234,40 +1235,72 @@ class _TransitionLayer(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        w, t, old, new = self.width(), self.t, self.old, self.new
-        style = self.style if (new is not None or self.style not in _NEEDS_NEW) else "hold"
-        if style == "fade":
-            painter.setOpacity(1.0 - t)
-            painter.drawPixmap(QPointF(0, 0), old)
-        elif style == "slide":
-            painter.drawPixmap(QPointF(-t * w, 0), old)
-        elif style == "push":
-            painter.drawPixmap(QPointF(-t * w, 0), old)
-            painter.drawPixmap(QPointF(w - t * w, 0), new)
-        elif style == "cover":
-            painter.drawPixmap(QPointF(0, 0), old)
-            painter.drawPixmap(QPointF(w - t * w, 0), new)
-        elif style == "uncover":
-            painter.drawPixmap(QPointF(0, 0), new)
-            painter.drawPixmap(QPointF(t * w, 0), old)
-        elif style == "zoom":
-            painter.drawPixmap(QPointF(0, 0), old)
-            scale = 0.82 + 0.18 * t
-            size = QSizeF(self.width() * scale, self.height() * scale)
-            target = QRectF(QPointF(0, 0), size)
-            target.moveCenter(QRectF(self.rect()).center())
-            painter.setOpacity(t)
-            painter.drawPixmap(target, new, QRectF(new.rect()))
+        if self.style == "map" and self.flight is not None:
+            self.flight.paint(painter, self.t)
         else:
-            painter.drawPixmap(QPointF(0, 0), old)
+            paint_transition(painter, self.style, self.t, self.old, self.new, QRectF(self.rect()))
         painter.end()
 
 
-def transition_overlay(widget, style):
+def transition_timing(style):
+    """(milliseconds, easing curve) of a slide transition, in the show and in a video alike."""
+    return (320 if style in ("fade", "slide") else 480,
+            QEasingCurve.Type.OutCubic if style in ("fade", "slide", "zoom") else QEasingCurve.Type.InOutCubic)
+
+
+def paint_transition(painter, style, t, old, new, rect):
+    """One frame of a transition at progress t (0..1), over the incoming slide already drawn.
+
+    old and new are QPixmap or QImage pictures of the outgoing and incoming slide, the size of
+    rect; new may be None while it is not ready yet. Fade and slide draw only the outgoing slide,
+    moving away from the incoming one underneath."""
+    def draw(target, picture):
+        if isinstance(picture, QImage):
+            painter.drawImage(target, picture, QRectF(picture.rect()))
+        else:
+            painter.drawPixmap(target, picture, QRectF(picture.rect()))
+
+    w = rect.width()
+    def at(x):
+        return QRectF(rect.x() + x, rect.y(), rect.width(), rect.height())
+    style = style if (new is not None or style not in _NEEDS_NEW) else "hold"
+    if style == "fade":
+        painter.save()
+        painter.setOpacity(1.0 - t)
+        draw(at(0), old)
+        painter.restore()
+    elif style == "slide":
+        draw(at(-t * w), old)
+    elif style == "push":
+        draw(at(-t * w), old)
+        draw(at(w - t * w), new)
+    elif style == "cover":
+        draw(at(0), old)
+        draw(at(w - t * w), new)
+    elif style == "uncover":
+        draw(at(0), new)
+        draw(at(t * w), old)
+    elif style == "zoom":
+        draw(at(0), old)
+        scale = 0.82 + 0.18 * t
+        target = QRectF(QPointF(0, 0), QSizeF(rect.width() * scale, rect.height() * scale))
+        target.moveCenter(rect.center())
+        painter.save()
+        painter.setOpacity(t)
+        draw(target, new)
+        painter.restore()
+    else:
+        draw(at(0), old)
+
+
+def transition_overlay(widget, style, atlas=None):
     """Animate from what the widget shows now to what it shows after this call returns.
 
     Call it right before the widget changes its picture: the old picture is taken now and the
-    new one on the next turn of the event loop, then a layer on top plays the change."""
+    new one on the next turn of the event loop, then a layer on top plays the change.
+
+    The map transition needs the whole deck: atlas is (count, from, to, picture) with picture(i) giving
+    slide i's picture. Without it, or between a slide and itself, the map transition zooms instead."""
     previous = getattr(widget, "_transition_layer", None)
     if previous:
         previous.hide()
@@ -1275,6 +1308,12 @@ def transition_overlay(widget, style):
         widget._transition_layer = None
     if style not in TRANSITIONS or style == "none" or not widget.isVisible() or widget.width() < 2:
         return
+    flying = None
+    if style == "map":
+        if atlas and atlas[0] > 1 and 0 <= atlas[1] < atlas[0] and 0 <= atlas[2] < atlas[0] and atlas[1] != atlas[2]:
+            style, flying = "hold", atlas       # until the flight is ready the old picture stays put
+        else:
+            style = "zoom"
     layer = _TransitionLayer(widget, style, widget.grab())
     widget._transition_layer = layer
     layer.show()
@@ -1286,14 +1325,23 @@ def transition_overlay(widget, style):
         layer.hide()
         layer.new = widget.grab()
         layer.setGeometry(widget.rect())
+        duration, curve = transition_timing(style)
+        if flying:
+            from app.deck_map import MapFlight, flight_time
+            count, src, dst, picture = flying
+            try:
+                layer.flight = MapFlight(widget.size(), count, src, dst, layer.old, layer.new, picture)
+                layer.style = "map"
+                duration = flight_time(count, src, dst)
+            except Exception:                   # a slide that cannot be drawn: zoom as before
+                layer.style = "zoom"
         layer.show()
         layer.raise_()
         animation = QVariantAnimation(layer)
         animation.setStartValue(0.0)
         animation.setEndValue(1.0)
-        animation.setDuration(320 if style in ("fade", "slide") else 480)
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic if style in ("fade", "slide", "zoom")
-                                 else QEasingCurve.Type.InOutCubic)
+        animation.setDuration(duration)
+        animation.setEasingCurve(QEasingCurve.Type.InOutSine if flying else curve)
         animation.valueChanged.connect(layer.set_progress)
 
         def finish():
@@ -1420,11 +1468,6 @@ def _ui_icon_path(kind):
         line((12, 3.5), (12, 14.5))
         line((7.5, 10), (12, 14.5), (16.5, 10))
         line((4, 14), (4, 19.5), (20, 19.5), (20, 14))
-    elif kind == "crown":
-        fills.moveTo(3, 7.5)
-        for x, y in ((7.8, 11.5), (12, 4.5), (16.2, 11.5), (21, 7.5), (19.2, 19), (4.8, 19)):
-            fills.lineTo(x, y)
-        fills.closeSubpath()
     elif kind == "forward":
         line((5, 12), (19, 12))
         line((13, 6), (19, 12), (13, 18))
@@ -1510,6 +1553,13 @@ def _ui_icon_path(kind):
     elif kind == "history":
         path.addEllipse(QPointF(12, 12), 8.5, 8.5)
         line((12, 7.5), (12, 12), (15.5, 14))
+    elif kind == "text-lines":
+        # A big letter, and lines of text beside and under it.
+        line((4, 5), (11, 5))
+        line((7.5, 5), (7.5, 12.5))
+        line((15, 7), (20, 7))
+        line((15, 12), (20, 12))
+        line((4, 17), (20, 17))
     elif kind == "chevron-left":
         line((14.5, 6), (8.5, 12), (14.5, 18))
     elif kind == "chevron-right":

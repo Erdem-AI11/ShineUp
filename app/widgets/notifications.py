@@ -1,17 +1,14 @@
-"""Shine Up's notifications: a small bell at the bottom right, a notice that slides in, and the
-notification window that slides in from the right with everything that has arrived.
+"""Shine Up's notifications: a yellow bell at the left end of the bar below, and the rounded window that rises
+out of it with everything that has arrived.
 
-A notice slides in from the right edge. When its left edge reaches the bell, it carries the bell
-along, so the bell ends up on the notice's bottom-left corner. When the notice leaves, the bell
-goes back to its place. Clicking the notice opens what it is about; clicking the bell opens the
-notification window.
-"""
+A new notification makes the bell swing, as a real one that was struck; nothing slides in over the pages."""
 import json
+import math
 import time
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer,
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton,
@@ -19,12 +16,9 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushB
 
 from app.core import msg
 
-BELL = 40           # the bell button, px
-BELL_INSET = 14     # the bell inside the notification window's (and a notice's) bottom-left corner
-TOAST_MIN_HEIGHT = 14 + 32 + 10 + BELL + BELL_INSET   # room for the mark above the bell
-MARGIN = 18         # from the window's right and bottom edges
-TOAST_WIDTH = 340
-PANEL_WIDTH = 380
+PANEL_WIDTH, PANEL_HEIGHT = 372, 500     # the window over the bell, at its largest
+TAIL, CORNER = 10, 18                    # its point towards the bell, and its corners
+YELLOW, YELLOW_OVER = "#ffc83d", "#ffd873"
 KEEP = 60           # notifications kept
 
 
@@ -47,7 +41,7 @@ def _colors(widget):
     if light:
         return dict(light=True, back="#f7f8f9", card="#ffffff", line="#d9dce0", ink="#1f2328", muted="#656b74",
                     accent="#6f4f88", accent_hi="#7d5c99", pick="#eceef1", track="#e6e8eb")
-    return dict(light=False, back="#191a1d", card="#1f2024", line="#303236", ink="#e6e8eb", muted="#9298a1",
+    return dict(light=False, back="#131316", card="#1f2024", line="#303236", ink="#e6e8eb", muted="#9298a1",
                 accent="#7c5fa8", accent_hi="#a58bc9", pick="#26282c", track="#2a2c30")
 
 
@@ -241,16 +235,15 @@ def bell_shape(p, color, width=1.7):
 
 
 class NotificationBell(QWidget):
-    """The round bell button; a purple badge shows how many notifications are unread."""
+    """The yellow bell in the bar; a red badge shows how many notifications are unread."""
     clicked = Signal()
+    SWING_MS, REACH, SPEED = 1900, 30, 3.4      # how long it swings, how far (degrees), swings a second
 
-    def __init__(self, parent, compact=False):
+    def __init__(self, parent):
         super().__init__(parent)
         self.setObjectName("notificationBell")
         see_through(self)
-        # compact: a plain bell in the status line, as in desktop editors; else the round button.
-        self.compact = compact
-        self.setFixedSize(*((28, 22) if compact else (BELL, BELL)))
+        self.setFixedSize(40, 40)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setToolTip(str(msg("Notifications")))
@@ -258,20 +251,23 @@ class NotificationBell(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.count = 0
         self.hover = False
-        self.ring = 0.0
+        self.turn = self.clapper = 0.0
         self.swing = QVariantAnimation(self)
-        self.swing.setDuration(900)
+        self.swing.setDuration(self.SWING_MS)
         self.swing.setStartValue(0.0)
         self.swing.setEndValue(1.0)
-        self.swing.valueChanged.connect(self._ring)
+        self.swing.valueChanged.connect(self._swing)
 
-    def _ring(self, value):
-        import math
+    def _swing(self, value):
+        # A struck bell: a fast swing that dies away; the clapper trails behind it.
         value = float(value)
-        self.ring = math.sin(value * math.pi * 5) * (1 - value) * 16
+        phase = value * self.SWING_MS / 1000 * self.SPEED * 2 * math.pi
+        fade = (1 - value) ** 1.6
+        self.turn = math.sin(phase) * fade * self.REACH
+        self.clapper = math.sin(phase - .9) * fade * 3.2
         self.update()
 
-    def ring_once(self):
+    def ring(self):
         self.swing.stop()
         self.swing.start()
 
@@ -284,13 +280,13 @@ class NotificationBell(QWidget):
         self.update()
 
     def event(self, event):
-        if event.type() == QEvent.Type.HoverEnter:
-            self.hover = True
-            self.update()
-        elif event.type() == QEvent.Type.HoverLeave:
-            self.hover = False
+        if event.type() in (QEvent.Type.HoverEnter, QEvent.Type.HoverLeave):
+            self.hover = event.type() == QEvent.Type.HoverEnter
             self.update()
         return super().event(event)
+
+    def mousePressEvent(self, event):
+        event.accept()
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -302,44 +298,28 @@ class NotificationBell(QWidget):
             return
         super().keyPressEvent(event)
 
-    def paint_compact(self, c):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self.hover or self.hasFocus():
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(c["pick"]))
-            p.drawRoundedRect(QRectF(self.rect()), 4, 4)
-        center = QRectF(self.rect()).center()
-        p.save()
-        p.translate(center)
-        p.rotate(self.ring)
-        p.scale(15 / 24, 15 / 24)
-        p.translate(-12, -12)
-        bell_shape(p, QColor(c["ink"] if self.hover else c["muted"]), 2.0)
-        p.restore()
-        if self.count:
-            # Unread: a small dot on the bell's shoulder; the tooltip says how many.
-            p.setPen(QPen(QColor(c["back"]), 1.5))
-            p.setBrush(QColor(c["accent_hi"]))
-            p.drawEllipse(QPointF(center.x() + 5, center.y() - 4.5), 3.2, 3.2)
-        p.end()
-
     def paintEvent(self, event):
-        c = _colors(self)
-        if self.compact:
-            self.paint_compact(c)
-            return
+        from app.widgets.bar_colour import bar_colours
+        bar = bar_colours(self)
+        light = bar["light"]
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        circle = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.setBrush(QColor(c["pick"] if self.hover else c["card"]))
-        p.setPen(QPen(QColor(c["accent"] if self.hasFocus() else c["line"]), 1))
-        p.drawEllipse(circle)
+        p.setPen(Qt.PenStyle.NoPen)
+        if self.hover or self.hasFocus():
+            # As the bar's places: no field behind it, a faint sky line under it.
+            line = QColor("#1f9be0" if light else "#5cc2f2")
+            line.setAlpha(110)
+            p.setBrush(line)
+            p.drawRoundedRect(QRectF(self.width() / 2 - 6, self.height() - 5, 12, 3), 1.5, 1.5)
         p.save()
-        p.translate(circle.center())
-        p.rotate(self.ring)
-        p.translate(-12, -12)
-        bell_shape(p, QColor(c["ink"]))
+        p.translate(7, 6)                       # a 26 pixel square
+        p.translate(13, 3)                      # it hangs from its top
+        p.rotate(self.turn)
+        p.translate(-13, -3)
+        from app.widgets.rail_icons import DARK as SYMBOL_DARK, LIGHT as SYMBOL_LIGHT, paint_symbol
+        colours = dict(SYMBOL_LIGHT if light else SYMBOL_DARK)
+        colours["amber"] = "#f2a900" if light else (YELLOW_OVER if self.hover else YELLOW)     # always its own yellow
+        paint_symbol(p, "bell", 0, 0, light, colours, clapper=self.clapper)
         p.restore()
         if self.count:
             text = "9+" if self.count > 9 else str(self.count)
@@ -347,97 +327,13 @@ class NotificationBell(QWidget):
             font.setPixelSize(10)
             font.setBold(True)
             p.setFont(font)
-            width = max(16, QFontMetrics(font).horizontalAdvance(text) + 8)
-            badge = QRectF(self.width() - width + 1, 0, width, 16)
-            p.setPen(QPen(QColor(c["back"]), 2))
-            p.setBrush(QColor(c["accent"]))
-            p.drawRoundedRect(badge, 8, 8)
+            width = max(15, QFontMetrics(font).horizontalAdvance(text) + 8)
+            badge = QRectF(self.width() - width - 1, 2, width, 15)
+            p.setBrush(QColor("#e5384a"))
+            p.drawRoundedRect(badge, 7.5, 7.5)
             p.setPen(QColor("#ffffff"))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
         p.end()
-
-
-class _Card(QFrame):
-    """A rounded card painted by hand: smooth corners, no shadow, theme colours."""
-
-    def __init__(self, parent, radius=4):
-        super().__init__(parent)
-        self.radius = radius
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-
-    def paintEvent(self, event):
-        c = _colors(self)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setBrush(QColor(c["back"]))
-        p.setPen(QPen(QColor(c["line"]), 1))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), self.radius, self.radius)
-        p.end()
-
-
-class NotificationToast(_Card):
-    """One notice sliding in at the bottom right."""
-    opened = Signal(dict)
-    closed = Signal()
-
-    def __init__(self, parent, item):
-        super().__init__(parent, 4)
-        self.item = item
-        self.setObjectName("notificationToast")
-        see_through(self)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedWidth(TOAST_WIDTH)
-        self.setAccessibleName(item["title"])
-        c = _colors(self)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 14, 10, 18)
-        layout.setSpacing(12)
-        self.mark = see_through(QWidget())
-        self.mark.setObjectName("notificationMark")
-        see_through(self.mark)
-        self.mark.setFixedSize(32, 32)
-        self.mark.paintEvent = self._paint_mark
-        layout.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
-        text = QVBoxLayout()
-        text.setSpacing(3)
-        head = QHBoxLayout()
-        head.setSpacing(6)
-        app_name = QLabel("Shine Up · " + str(msg("Just now")))
-        app_name.setStyleSheet(f"color:{c['muted']};font-size:8.5pt;background:transparent;")
-        head.addWidget(app_name)
-        head.addStretch(1)
-        text.addLayout(head)
-        title = QLabel(item["title"])
-        title.setWordWrap(True)
-        title.setStyleSheet(f"color:{c['ink']};font-size:10.5pt;font-weight:600;background:transparent;")
-        text.addWidget(title)
-        if item.get("body"):
-            body = QLabel(item["body"])
-            body.setWordWrap(True)
-            body.setMaximumHeight(QFontMetrics(body.font()).lineSpacing() * 2 + 6)
-            body.setStyleSheet(f"color:{c['muted']};font-size:9.5pt;background:transparent;")
-            text.addWidget(body)
-        layout.addLayout(text, 1)
-        close = QToolButton()
-        close.setText("✕")
-        close.setFixedSize(24, 24)
-        close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.setToolTip(str(msg("Close")))
-        close.setAccessibleName(str(msg("Close")))
-        close.setStyleSheet(f"QToolButton{{background:transparent;border:none;border-radius:12px;color:{c['muted']};"
-                            f"font-size:9pt;}} QToolButton:hover{{background:{c['pick']};color:{c['ink']};}}")
-        close.clicked.connect(self.closed.emit)
-        layout.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
-        self.adjustSize()
-
-    def _paint_mark(self, event):
-        p = QPainter(self.mark)
-        paint_kind(p, QRectF(0, 0, 32, 32), self.item.get("kind", ""), _colors(self))
-        p.end()
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.opened.emit(self.item)
 
 
 class NotificationRow(QFrame):
@@ -514,9 +410,9 @@ class NotificationRow(QFrame):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
-        p.setPen(QPen(QColor(self.c["line"]), 1))
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(self.c["pick"] if self.hover else self.c["card"]))
-        p.drawRoundedRect(rect, 4, 4)
+        p.drawRoundedRect(rect, 10, 10)
         if not self.item.get("read"):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(self.c["accent"]))
@@ -524,21 +420,76 @@ class NotificationRow(QFrame):
         p.end()
 
 
-class NotificationPanel(_Card):
-    """The notification window: a flat side panel along the window's right edge, beside the pages,
-    set off by one thin line, like the side bars of desktop editors. It opens and closes at once."""
-    opened = Signal(dict)
-    slid = Signal()          # opened or closed
+class RisingPicture(QWidget):
+    """The notification window while it opens or closes: a picture of it that shoots up out of the bell, a
+    little past its size and back, or is drawn into the bell again."""
+    ROOM = 40                # for going past its size
+    finished = Signal()
 
-    def __init__(self, parent, bell_inside=True):
-        super().__init__(parent, 0)
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setObjectName("notificationRising")
+        see_through(self)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hide()
+        self.grown = 0.0
+        self.motion = QVariantAnimation(self)
+        self.motion.valueChanged.connect(self._step)
+        self.motion.finished.connect(self._done)
+
+    def _step(self, value):
+        self.grown = float(value)
+        self.update()
+
+    def _done(self):
+        self.hide()
+        self.finished.emit()
+
+    def run(self, picture, box, tip, opening):
+        """`tip`: the point over the bell that it grows out of, in the picture."""
+        self.picture, self.tip = picture, QPointF(tip)
+        self.setGeometry(box.adjusted(-self.ROOM, -self.ROOM, self.ROOM, 0))
+        self.grown = 0.0 if opening else 1.0
+        self.motion.stop()
+        self.motion.setStartValue(self.grown)
+        self.motion.setEndValue(1.0 - self.grown)
+        self.motion.setDuration(460 if opening else 240)
+        curve = QEasingCurve(QEasingCurve.Type.OutBack if opening else QEasingCurve.Type.InCubic)
+        curve.setOvershoot(1.25)
+        self.motion.setEasingCurve(curve)
+        self.show()
+        self.raise_()
+        self.motion.start()
+
+    def paintEvent(self, _event):
+        grown = max(0.0, self.grown)
+        p = QPainter(self)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        p.setOpacity(min(1.0, grown * 2.2))
+        p.translate(self.tip + QPointF(self.ROOM, self.ROOM))
+        # It rises first as a narrow jet and then spreads out.
+        p.scale(.12 + .88 * grown ** 1.5, max(.02, grown))
+        p.translate(-self.tip)
+        p.drawPixmap(0, 0, self.picture)
+        p.end()
+
+
+class NotificationPanel(QFrame):
+    """The notification window: a rounded card right above the bell, inside the Shine Up window; it stays there."""
+    opened = Signal(dict)
+
+    def __init__(self, parent, bell):
+        super().__init__(parent)
+        self.bell = bell
+        self.tip = 30
         self.setObjectName("notificationPanel")
         see_through(self)
         self.setAccessibleName(str(msg("Notifications")))
-        self.setFixedWidth(PANEL_WIDTH)
         self.hide()
+        self.rising = RisingPicture(parent)
+        self.rising.finished.connect(self._risen)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 14, 14)
+        layout.setContentsMargins(18, 14, 14, 12 + TAIL)
         layout.setSpacing(10)
         head = QHBoxLayout()
         title = self.title = QLabel(str(msg("Notifications")))
@@ -578,9 +529,6 @@ class NotificationPanel(_Card):
         self.scroll.setWidget(self.list)
         self.scroll.viewport().setStyleSheet("background:transparent;")
         layout.addWidget(self.scroll, 1)
-        # The bottom row is the bell's: the window carries it there, fully inside.
-        if bell_inside:
-            layout.addSpacing(BELL_INSET + BELL - 14)
         self.closing = False
         self.colour()
         store().changed.connect(self.refill)
@@ -617,7 +565,7 @@ class NotificationPanel(_Card):
             empty = QWidget()
             empty.setStyleSheet("background:transparent;")
             box = QVBoxLayout(empty)
-            box.setContentsMargins(10, 60, 10, 10)
+            box.setContentsMargins(10, 22, 10, 10)
             box.setSpacing(8)
             mark = QWidget()
             mark.setObjectName("notificationMark")
@@ -640,11 +588,6 @@ class NotificationPanel(_Card):
             text.setAlignment(Qt.AlignmentFlag.AlignCenter)
             text.setStyleSheet(f"color:{self.c['ink']};font-size:10.5pt;font-weight:600;background:transparent;")
             box.addWidget(text)
-            hint = QLabel(str(msg("New versions of Shine Up and other news show up here.")))
-            hint.setWordWrap(True)
-            hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            hint.setStyleSheet(f"color:{self.c['muted']};font-size:9pt;background:transparent;")
-            box.addWidget(hint)
             self.rows.addWidget(empty)
         for item in items:
             row = NotificationRow(item, self.c)
@@ -654,42 +597,74 @@ class NotificationPanel(_Card):
         self.rows.addStretch(1)
         self.read_all.setEnabled(store().unread() > 0)
         self.clear_all.setEnabled(bool(items))
+        if self.isVisible():
+            QTimer.singleShot(0, self.place)      # as tall as what it holds
 
     # ----- opening and closing -------------------------------------------------------------------
     def paintEvent(self, event):
-        from app.widgets.common import hairline
         c = _colors(self)
         if c != self.c:
             QTimer.singleShot(0, self.refill)      # the theme changed while the window is open
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor(c["back"]))
-        p.fillRect(QRectF(0, 0, hairline(self), self.height()), QColor(c["line"]))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(self.rect()).adjusted(.5, .5, -.5, -TAIL - .5)
+        card, tail = QPainterPath(), QPainterPath(QPointF(self.tip - 11, box.bottom() - 1))
+        card.addRoundedRect(box, CORNER, CORNER)
+        tail.quadTo(self.tip - 3, box.bottom() + 1, self.tip, box.bottom() + TAIL - 1)
+        tail.quadTo(self.tip + 3, box.bottom() + 1, self.tip + 11, box.bottom() - 1)
+        p.setPen(QPen(QColor(c["line"]), 1))
+        p.setBrush(QColor(c["back"]))
+        p.drawPath(card.united(tail))
         p.end()
 
-    def target_rect(self):
-        area = self.parentWidget().rect()
-        top = getattr(self.parentWidget(), "notification_top", lambda: 0)()
-        floor = floor_of(self.parentWidget())
-        return QRect(area.width() - PANEL_WIDTH, top, PANEL_WIDTH, max(200, floor - top))
-
     def place(self):
-        self.setGeometry(self.target_rect())
+        """Right above the bell, its point over the bell's middle."""
+        window = self.parentWidget()
+        over = self.bell.mapTo(window, QPoint(self.bell.width() // 2, 0))
+        width = min(PANEL_WIDTH, window.width() - 16)
+        left = max(8, min(over.x() - 40, window.width() - width - 8))
+        self.tip = max(CORNER + 12, over.x() - left)
+        self.list.layout().activate()
+        wide = width - 36
+        rows = self.list.layout()
+        wanted = 112 + TAIL + (rows.heightForWidth(wide) if rows.hasHeightForWidth() else self.list.sizeHint().height())
+        bottom = over.y() - 6
+        height = max(140, min(PANEL_HEIGHT, wanted, bottom - 8))
+        self.setGeometry(left, bottom - height, width, height)
 
     def slide_in(self):
         self.closing = False
         self.place()
+        if not animations_on(self):
+            self._open()
+            return
+        self.layout().activate()
+        self.rising.run(self.grab(), self.geometry(), QPoint(self.tip, self.height()), True)
+
+    def _open(self):
         self.show()
         self.raise_()
         self.setFocus()
-        self.slid.emit()
+
+    def _risen(self):
+        if not self.closing:
+            self._open()
+
+    def is_open(self):
+        return self.isVisible() or (self.rising.isVisible() and not self.closing)
 
     def slide_out(self):
-        if not self.isVisible():
+        if not self.is_open():
             return
-        self.hide()
-        self.closing = False
-        self.slid.emit()
         QApplication.instance().removeEventFilter(self.parentWidget().notifications)
+        self.closing = True
+        self.rising.motion.stop()
+        picture = self.grab()
+        self.hide()
+        if animations_on(self):
+            self.rising.run(picture, self.geometry(), QPoint(self.tip, self.height()), False)
+        else:
+            self.rising.hide()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
@@ -704,118 +679,41 @@ def animations_on(widget):
     return bool(settings.get("animations_enabled", True)) if isinstance(settings, dict) else True
 
 
-def floor_of(window):
-    """Where the window's usable area ends: above its status line, so the bell sits inside the page card."""
-    floor = getattr(window, "notification_floor", None)
-    return floor() if floor is not None else window.rect().height()
-
-
 class NotificationLayer(QObject):
-    """Places the bell, the notices and the notification window on one Shine Up window."""
-    TOAST_MS = 7000
+    """The bell in one Shine Up window's bar, and the notification window above it."""
 
     def __init__(self, window, open_item):
         super().__init__(window)
         self.window = window
         self.open_item = open_item
-        strip = getattr(window, "library_footer", None)
-        # Where the window has a status line, the bell is a plain button at its right end.
-        self.docked = strip is not None and hasattr(strip, "add_trailing")
-        if self.docked:
-            self.bell = NotificationBell(strip, compact=True)
-            strip.add_trailing(self.bell)
-        else:
-            self.bell = NotificationBell(window)
-        self.bell.clicked.connect(self.toggle_panel)
-        self.panel = NotificationPanel(window, bell_inside=not self.docked)
-        self.panel.opened.connect(self.open_from_panel)
-        self.panel.slid.connect(self.follow_panel)
-        self.toast = None
-        self.toast_offset = 0.0   # 0 = in place, 1 = off to the right
-        self.toast_motion = QVariantAnimation(self)
-        self.toast_motion.valueChanged.connect(self._toast_step)
-        self.toast_motion.finished.connect(self._toast_done)
-        self.toast_leaving = False
-        self.toast_timer = QTimer(self)
-        self.toast_timer.setSingleShot(True)
-        self.toast_timer.timeout.connect(self.dismiss_toast)
-        self.queue = []
         self.enabled = True
+        self.bell = NotificationBell(window)
+        window.nav_bar.add_left(self.bell, 0)
+        self.bell.clicked.connect(self.toggle_panel)
+        self.panel = NotificationPanel(window, self.bell)
+        self.panel.opened.connect(self.open_from_panel)
         store().changed.connect(self.refresh_count)
         window.installEventFilter(self)
-        frame = getattr(window, "library_frame", None)
-        if frame is not None:
-            frame.installEventFilter(self)
+        window.nav_bar.installEventFilter(self)
         self.refresh_count()
-        self.place()
 
-    # ----- placing ------------------------------------------------------------------------------
-    def bell_home(self):
-        # The same distance from the page card's right and bottom edges, so it sits square in the corner.
-        right = getattr(self.window, "notification_right", lambda: self.window.rect().width())()
-        return QPoint(right - MARGIN - BELL, floor_of(self.window) - MARGIN - BELL)
-
-    def place(self):
-        visible = self.enabled
-        self.bell.setVisible(visible)
-        if not visible:
-            self.panel.hide()
-            self.drop_toast()
-            return
-        if self.toast is not None:
-            self._toast_step(self.toast_offset)
-        else:
-            self.move_bell(self.bell_home())
-        if self.panel.isVisible():
-            self.panel.place()
-            self.follow_panel()
-        self.raise_all()
-
-    def move_bell(self, point):
-        """The floating bell goes where it is told; one in the status line stays there."""
-        if not self.docked:
-            self.bell.move(point)
-
-    def raise_all(self):
-        if self.toast is not None:
-            self.toast.raise_()
-        if self.panel.isVisible():
-            self.panel.raise_()
-        self.bell.raise_()
-
-    def follow_panel(self):
-        """The notification window carries the bell like a notice does: on its bottom-left corner."""
-        reserve = getattr(self.window, "reserve_notification_room", None)
-        if reserve is not None:
-            # The pages make room, so the window sits beside them, not over them.
-            reserve(PANEL_WIDTH if self.panel.isVisible() else 0)
-        if self.panel.isVisible() or self.toast is None:
-            # The bell keeps its place in the corner; with the window open that is inside it.
-            self.move_bell(self.bell_home())
+    def ring(self):
+        if self.enabled and animations_on(self.window):
+            self.bell.ring()
 
     def set_enabled(self, enabled):
-        if enabled != self.enabled:
-            self.enabled = enabled
-            self.place()
+        self.enabled = enabled
 
     def refresh_count(self):
         self.bell.set_count(store().unread())
 
     def eventFilter(self, obj, event):
         kind = event.type()
-        if obj is self.window or obj is getattr(self.window, "library_frame", None):
-            # The window, or the pages' card above the status line, changed size.
-            if kind == QEvent.Type.Resize:
-                self.place()
-            elif kind == QEvent.Type.ChildAdded:
-                QTimer.singleShot(0, self.raise_all)
-        elif obj is self.toast:
-            # Reading the notice keeps it; it leaves a little after the pointer does.
-            if kind == QEvent.Type.Enter:
-                self.toast_timer.stop()
-            elif kind == QEvent.Type.Leave and not self.toast_leaving:
-                self.toast_timer.start(2500)
-        if kind == QEvent.Type.MouseButtonPress and self.panel.isVisible() and not self.panel.closing:
+        if obj is self.window and kind == QEvent.Type.Resize and self.panel.isVisible():
+            QTimer.singleShot(0, self.panel.place)
+        elif obj is self.window.nav_bar and kind == QEvent.Type.Hide:
+            self.panel.slide_out()
+        if kind == QEvent.Type.MouseButtonPress and self.panel.is_open():
             # A click anywhere else in this window closes the notification window.
             widget = obj if isinstance(obj, QWidget) else None
             if widget is not None and widget.window() is self.window:
@@ -825,106 +723,15 @@ class NotificationLayer(QObject):
                     self.panel.slide_out()
         return False
 
-    # ----- the notification window ----------------------------------------------------------------
     def toggle_panel(self):
-        if self.panel.isVisible() and not self.panel.closing:
+        if self.panel.is_open():
             self.panel.slide_out()
             return
-        self.drop_toast()
         self.panel.refill()
         self.panel.slide_in()
-        self.raise_all()
         QApplication.instance().installEventFilter(self)
 
     def open_from_panel(self, item):
         self.panel.slide_out()
-        self.open(item)
-
-    def open(self, item):
         store().mark_read(item["id"])
         self.open_item(item)
-
-    # ----- a notice sliding in ------------------------------------------------------------------
-    def show_toast(self, item):
-        if not self.enabled or self.panel.isVisible():
-            return
-        if self.toast is not None:
-            self.queue.append(item)
-            return
-        toast = self.toast = NotificationToast(self.window, item)
-        toast.opened.connect(self.open_from_toast)
-        toast.closed.connect(self.dismiss_toast)
-        toast.installEventFilter(self)
-        toast.show()
-        self.toast_leaving = False
-        self.toast_offset = 1.0
-        self._toast_step(1.0)
-        self.raise_all()
-        self.bell.ring_once()
-        self._animate_toast(1.0, 0.0, 620, QEasingCurve.Type.OutCubic)
-        self.toast_timer.start(self.TOAST_MS)
-
-    def toast_rect(self, offset):
-        """Where the notice is: offset 0 in place at the bottom right, 1 just past the right edge."""
-        area = self.window.rect()
-        height = max(TOAST_MIN_HEIGHT, self.toast.sizeHint().height() if self.toast else 90)
-        bottom = floor_of(self.window) - 12    # low enough for the bell to sit inside its corner
-        right = area.width() - MARGIN
-        x = right - TOAST_WIDTH
-        x += round(offset * (area.width() - x + 8))
-        return QRect(x, bottom - height, TOAST_WIDTH, height)
-
-    def _toast_step(self, value):
-        self.toast_offset = float(value)
-        if self.toast is None:
-            return
-        rect = self.toast_rect(self.toast_offset)
-        self.toast.setGeometry(rect)
-        home = self.bell_home()
-        # As with the notification window: the bell rises to its row while the notice comes in,
-        # then rides fully inside the notice's bottom-left corner.
-        final = self.toast_rect(0.0)
-        start = self.toast_rect(1.0).x()
-        pickup = home.x() - BELL_INSET
-        rise = max(0.0, min(1.0, (start - rect.x()) / max(1, start - pickup)))
-        rise = 1 - (1 - rise) ** 2
-        inside = final.bottom() + 1 - BELL_INSET - BELL
-        x = min(home.x(), rect.x() + BELL_INSET)
-        self.move_bell(QPoint(x, round(home.y() + (inside - home.y()) * rise)))
-
-    def _animate_toast(self, start, end, duration, curve):
-        self.toast_motion.stop()
-        self.toast_motion.setStartValue(float(start))
-        self.toast_motion.setEndValue(float(end))
-        self.toast_motion.setEasingCurve(curve)
-        self.toast_motion.setDuration(duration if animations_on(self.window) else 1)
-        self.toast_motion.start()
-
-    def _toast_done(self):
-        if self.toast_leaving:
-            self.drop_toast()
-            if self.queue:
-                QTimer.singleShot(250, lambda: self.show_toast(self.queue.pop(0)) if self.queue else None)
-
-    def dismiss_toast(self):
-        if self.toast is None or self.toast_leaving:
-            return
-        self.toast_timer.stop()
-        self.toast_leaving = True
-        self._animate_toast(self.toast_offset, 1.0, 420, QEasingCurve.Type.InCubic)
-
-    def drop_toast(self):
-        self.toast_timer.stop()
-        self.toast_motion.stop()
-        if self.toast is not None:
-            self.toast.hide()
-            self.toast.deleteLater()
-            self.toast = None
-        self.toast_leaving = False
-        self.toast_offset = 0.0
-        self.move_bell(self.bell_home())
-
-    def open_from_toast(self, item):
-        self.queue.clear()
-        self.drop_toast()
-        self.open(item)

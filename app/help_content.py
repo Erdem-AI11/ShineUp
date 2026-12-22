@@ -18,7 +18,7 @@ EN = [
              "<b>Home</b> (Ctrl+1): your recent presentations, and buttons to create, open or import one.",
              "<b>All slides</b> (Ctrl+2): every saved presentation, with search, pinning and the recycle bin.",
              "<b>Launch Slide</b> (Ctrl+3 or F5): Live Control, where you present.",
-             "<b>Logo menu</b>: click the Shine Up logo at the top left for every command, settings, help and updates.",
+             "<b>Logo menu</b>: click the Shine Up logo in the middle of the bar below for every command, settings, help and updates.",
          ]),
          ("h", "Make your first presentation"),
          ("steps", [
@@ -40,6 +40,16 @@ EN = [
              "Add a blank slide with <b>Ctrl+Shift+N</b> or the add button in the slide list.",
              "Click a slide in the list to edit it. Its menu lets you duplicate, delete or skip it in the show.",
              "A skipped slide stays in the file but is not shown while presenting: handy for drafts and spare slides.",
+         ]),
+         ("h", "All text in one place"),
+         ("p", "Press <b>Ctrl+F</b> (or the text button above the slide list) to see every text of the presentation on one page, "
+               "beside a small picture of each slide."),
+         ("list", [
+             "Type in any text: the slide and its picture change with it. <b>Tab</b> goes to the next text.",
+             "<b>Find</b> and <b>Replace</b> work on every slide at once, tables and polls included.",
+             "<b>Ctrl+Enter</b> moves the text after the cursor to a new slide that otherwise looks the same.",
+             "Turn on <b>Speaker notes</b> to write the notes of every slide there too.",
+             "Click a slide's picture to open it in the editor. <b>Esc</b> goes back to the slide you worked on.",
          ]),
          ("h", "Selecting and changing objects"),
          ("list", [
@@ -109,6 +119,25 @@ EN = [
          ("p", "Charts are exported to PowerPoint as real PowerPoint charts, so they stay editable there, and PowerPoint "
                "charts are turned back into Shine Up charts when you import."),
      ]},
+    {"id": "countdown", "title": "Countdown", "summary": "A clock on the slide for breaks, exercises and the start.",
+     "blocks": [
+         ("steps", [
+             "Choose <b>Countdown</b> in the insert bar and pick how long it runs, or a time of day to count to.",
+             "Set the exact time in the Properties panel: click the minutes or seconds and type, or use − and +.",
+             "Pick one of 9 designs, such as a ring, a dial, a flip clock or a digital clock. Then set its colour, size and number spacing.",
+         ]),
+         ("p", "Under <b>When the time is up</b>, it can stay at 0:00, show a text of yours or go to the next slide. It can also ring "
+               "at the end and turn red for the last 10 seconds."),
+         ("p", "It starts when its slide is shown and keeps running if you go to another slide. Turn off "
+               "<b>Start automatically</b> to start it yourself."),
+         ("keys", [
+             ("T", "Pause or go on"),
+             ("+", "One more minute"),
+             ("R", "Start again"),
+         ]),
+         ("tip", "The same three keys are on the screen: under the slide in Live Control, and at the bottom of a one-screen show when you "
+                 "move the mouse."),
+     ]},
     {"id": "design", "title": "Themes, templates and transitions", "summary": "The look of a presentation and how slides change.",
      "blocks": [
          ("list", [
@@ -170,6 +199,7 @@ EN = [
              "<b>Export to PowerPoint</b> saves a .pptx file, with charts and transitions.",
              "<b>Export to Google Slides</b> saves a .pptx file for Google: in Google Slides choose <i>File › Import slides</i>, "
              "or upload the file to Google Drive and open it with Google Slides.",
+             "<b>Export to PDF</b> saves every slide as a page, ready to send or print. Skipped slides are left out.",
              "<b>This slide as image</b> saves the current slide as a 1920 × 1080 PNG picture.",
          ]),
      ]},
@@ -184,7 +214,7 @@ EN = [
          ]),
          ("warn", "Emptying the recycle bin deletes its presentations permanently."),
      ]},
-    {"id": "settings", "title": "Settings", "summary": "Theme, language and how Shine Up behaves.",
+    {"id": "settings", "title": "Settings", "summary": "Theme, language, your account and how Shine Up behaves.",
      "blocks": [
          ("p", "Open Settings with <b>Ctrl+,</b> or from the logo menu, then pick a category on the left."),
          ("list", [
@@ -201,12 +231,12 @@ EN = [
          ("p", "Shine Up checks for a new version when it starts. When one is ready, an update tab shows the version and "
                "what changed; one click downloads and installs it. Your settings and presentations stay where they are."),
          ("list", [
-             "Check by hand: logo menu › <b>Help</b> › <b>Check for updates</b>.",
+             "Check by hand: <b>Help</b> in the bar below › <b>Check for updates</b>.",
              "If Windows asks for permission, choose <b>Yes</b> to let the update install.",
              "If Windows Security or your antivirus stops the download, Shine Up offers the download page on GitHub instead.",
          ]),
          ("h", "Send feedback"),
-         ("p", "Logo menu › <b>Help</b> › <b>Send feedback</b>: pick a face from 😞 to 😍 and write a few words. "
+         ("p", "<b>Help</b> in the bar below › <b>Send feedback</b>: pick a face from 😞 to 😍 and write a few words. "
                "We read every message."),
      ]},
     {"id": "keys", "title": "Keyboard shortcuts", "summary": "Every shortcut in one place.",
@@ -234,6 +264,7 @@ EN = [
              ("Ctrl+Z  ·  Ctrl+Y", "Undo / redo"),
              ("Ctrl+C  ·  Ctrl+V  ·  Ctrl+D", "Copy / paste / duplicate"),
              ("Delete", "Delete the selection"),
+             ("Ctrl+F", "All text: find, replace and edit on one page"),
              ("Ctrl+G  ·  Ctrl+Shift+G", "Group / ungroup"),
              ("Shift + drag", "Move along one axis"),
              ("Alt + drag", "Move without snapping"),
@@ -246,6 +277,7 @@ EN = [
              ("B  ·  W", "Black / white screen (again to return)"),
              ("H", "Freeze the audience screen"),
              ("Esc", "Show the current slide again"),
+             ("T  ·  +  ·  R", "Countdown: pause / one more minute / start again"),
          ]),
      ]},
     {"id": "trouble", "title": "Troubleshooting", "summary": "Answers to the most common problems.",
@@ -270,7 +302,7 @@ EN = [
          ("h", "The update did not install"),
          ("p", "Download the newest installer from the GitHub releases page and run it; it installs over your current version and keeps your work."),
          ("h", "Still stuck?"),
-         ("p", "Send us a message with logo menu › Help › <b>Send feedback</b>, or open an issue on GitHub. Tell us what you did "
+         ("p", "Send us a message with Help in the bar below › <b>Send feedback</b>, or open an issue on GitHub. Tell us what you did "
                "and what happened."),
      ]},
 ]
@@ -286,7 +318,7 @@ TR = [
              "<b>Ana ekran</b> (Ctrl+1): son sunumların ve sunum oluşturma, açma ya da içe aktarma düğmeleri.",
              "<b>Tüm slaytlar</b> (Ctrl+2): kayıtlı tüm sunumlar; arama, sabitleme ve geri dönüşüm kutusu.",
              "<b>Sunumu başlat</b> (Ctrl+3 ya da F5): sunum yaptığın Canlı Kontrol.",
-             "<b>Logo menüsü</b>: sol üstteki Shine Up logosuna tıkla; tüm komutlar, ayarlar, yardım ve güncellemeler buradadır.",
+             "<b>Logo menüsü</b>: alttaki barın ortasındaki Shine Up logosuna tıkla; tüm komutlar, ayarlar, yardım ve güncellemeler buradadır.",
          ]),
          ("h", "İlk sunumunu hazırla"),
          ("steps", [
@@ -308,6 +340,16 @@ TR = [
              "<b>Ctrl+Shift+N</b> ya da slayt listesindeki ekle düğmesiyle boş bir slayt ekle.",
              "Düzenlemek için listedeki slayta tıkla. Slaytın menüsünden kopyalayabilir, silebilir ya da sunumda atlayabilirsin.",
              "Atlanan slayt dosyada kalır ama sunumda gösterilmez: taslaklar ve yedek slaytlar için kullanışlıdır.",
+         ]),
+         ("h", "Tüm yazılar tek yerde"),
+         ("p", "Sunumdaki bütün yazıları, her slaytın küçük resmiyle birlikte tek sayfada görmek için <b>Ctrl+F</b>'ye "
+               "(ya da slayt listesinin üstündeki yazı düğmesine) bas."),
+         ("list", [
+             "İstediğin yazıyı değiştir: slayt ve küçük resmi de onunla değişir. <b>Tab</b> sonraki yazıya geçer.",
+             "<b>Bul</b> ve <b>Değiştir</b> tablolar ve anketler dahil bütün slaytlarda birden çalışır.",
+             "<b>Ctrl+Enter</b> imleçten sonraki yazıyı, gerisi aynı olan yeni bir slayta taşır.",
+             "<b>Konuşmacı notları</b>'nı açarsan bütün slaytların notlarını da oradan yazarsın.",
+             "Bir slaytı düzenleyicide açmak için resmine tıkla. <b>Esc</b> çalıştığın slayta döner.",
          ]),
          ("h", "Nesneleri seçme ve değiştirme"),
          ("list", [
@@ -377,6 +419,24 @@ TR = [
          ("p", "Grafikler PowerPoint'e gerçek PowerPoint grafikleri olarak aktarılır, orada da düzenlenebilir kalır. İçe "
                "aktarırken PowerPoint grafikleri yeniden Shine Up grafiğine dönüşür."),
      ]},
+    {"id": "countdown", "title": "Geri sayım", "summary": "Mola, alıştırma ve başlangıç için slaytta bir saat.",
+     "blocks": [
+         ("steps", [
+             "Ekleme çubuğunda <b>Geri sayım</b>'ı seç; ne kadar süreceğini ya da hangi saate kadar sayacağını belirle.",
+             "Tam süreyi Özellikler panelinde ayarla: dakikaya ya da saniyeye tıklayıp yaz veya − ve + düğmelerini kullan.",
+             "9 tasarımdan birini seç: halka, kadran, kartlı saat, dijital saat gibi. Sonra rengini, boyutunu ve sayı aralığını ayarla.",
+         ]),
+         ("p", "<b>Süre bitince</b> 0:00'da kalabilir, yazdığın bir yazıyı gösterebilir ya da sonraki slayta geçebilir. İstersen "
+               "bitince zil çalar ve son 10 saniyede kırmızıya döner."),
+         ("p", "Slaytı açılınca başlar; başka slayta geçsen de saymayı sürdürür. Kendin başlatmak için "
+               "<b>Slayta girince başlat</b>'ı kapat."),
+         ("keys", [
+             ("T", "Durdur ya da devam et"),
+             ("+", "Bir dakika ekle"),
+             ("R", "Baştan başlat"),
+         ]),
+         ("tip", "Aynı üç düğme ekranda da var: Canlı Kontrol'de slaytın altında, tek ekranlı sunumda ise fareyi oynatınca en altta."),
+     ]},
     {"id": "design", "title": "Temalar, şablonlar ve geçişler", "summary": "Sunumun görünümü ve slaytların nasıl değiştiği.",
      "blocks": [
          ("list", [
@@ -437,6 +497,7 @@ TR = [
              "<b>PowerPoint olarak dışa aktar</b> grafikler ve geçişlerle birlikte bir .pptx dosyası kaydeder.",
              "<b>Google Slides için dışa aktar</b> Google için bir .pptx dosyası kaydeder: Google Slaytlar'da <i>Dosya › Slayt içe aktar</i>'ı "
              "seç ya da dosyayı Google Drive'a yükleyip Google Slaytlar ile aç.",
+             "<b>PDF olarak dışa aktar</b> her slaytı bir sayfa olarak kaydeder; göndermeye ve yazdırmaya hazırdır. Atlanan slaytlar eklenmez.",
              "<b>Bu slaytı resim olarak (PNG)</b> geçerli slaytı 1920 × 1080 PNG resmi olarak kaydeder.",
          ]),
      ]},
@@ -451,7 +512,7 @@ TR = [
          ]),
          ("warn", "Geri dönüşüm kutusunu boşaltmak içindeki sunumları kalıcı olarak siler."),
      ]},
-    {"id": "settings", "title": "Ayarlar", "summary": "Tema, dil ve Shine Up'ın davranışı.",
+    {"id": "settings", "title": "Ayarlar", "summary": "Tema, dil, hesabın ve Shine Up'ın davranışı.",
      "blocks": [
          ("p", "Ayarlar'ı <b>Ctrl+,</b> ile ya da logo menüsünden aç, sonra soldan bir sınıf seç."),
          ("list", [
@@ -469,12 +530,12 @@ TR = [
          ("p", "Shine Up açılırken yeni sürüm olup olmadığını kontrol eder. Yeni sürüm hazır olduğunda bir güncelleme sekmesi "
                "sürümü ve yenilikleri gösterir; tek tıkla indirilip kurulur. Ayarların ve sunumların yerinde kalır."),
          ("list", [
-             "Elle kontrol: logo menüsü › <b>Yardım</b> › <b>Güncellemeleri kontrol et</b>.",
+             "Elle kontrol: alt bardaki <b>Yardım</b> › <b>Güncellemeleri kontrol et</b>.",
              "Windows izin isterse güncellemenin kurulması için <b>Evet</b>'i seç.",
              "Windows Güvenliği ya da antivirüs programın indirmeyi durdurursa Shine Up bunun yerine GitHub'daki indirme sayfasını önerir.",
          ]),
          ("h", "Geri bildirim gönder"),
-         ("p", "Logo menüsü › <b>Yardım</b> › <b>Geri bildirim gönder</b>: 😞'dan 😍'a bir yüz seç ve birkaç kelime yaz. "
+         ("p", "Alt bardaki <b>Yardım</b> › <b>Geri bildirim gönder</b>: 😞'dan 😍'a bir yüz seç ve birkaç kelime yaz. "
                "Her mesajı okuyoruz."),
      ]},
     {"id": "keys", "title": "Klavye kısayolları", "summary": "Tüm kısayollar tek yerde.",
@@ -502,6 +563,7 @@ TR = [
              ("Ctrl+Z  ·  Ctrl+Y", "Geri al / yinele"),
              ("Ctrl+C  ·  Ctrl+V  ·  Ctrl+D", "Kopyala / yapıştır / çoğalt"),
              ("Delete", "Seçimi sil"),
+             ("Ctrl+F", "Tüm yazılar: tek sayfada bul, değiştir ve düzenle"),
              ("Ctrl+G  ·  Ctrl+Shift+G", "Grupla / grubu çöz"),
              ("Shift + sürükle", "Tek eksende taşı"),
              ("Alt + sürükle", "Yapışmadan taşı"),
@@ -514,6 +576,7 @@ TR = [
              ("B  ·  W", "Siyah / beyaz ekran (geri dönmek için yine bas)"),
              ("H", "Seyirci ekranını dondur"),
              ("Esc", "Geçerli slaytı yeniden göster"),
+             ("T  ·  +  ·  R", "Geri sayım: durdur / bir dakika ekle / baştan başlat"),
          ]),
      ]},
     {"id": "trouble", "title": "Sorun giderme", "summary": "En sık karşılaşılan sorunların çözümleri.",
@@ -539,7 +602,7 @@ TR = [
          ("h", "Güncelleme kurulmadı"),
          ("p", "En yeni kurulum dosyasını GitHub sürümler sayfasından indirip çalıştır; mevcut sürümün üzerine kurulur ve çalışmaların korunur."),
          ("h", "Hâlâ çözemedin mi?"),
-         ("p", "Logo menüsü › Yardım › <b>Geri bildirim gönder</b> ile bize yaz ya da GitHub'da bir kayıt (issue) aç. "
+         ("p", "Alt bardaki Yardım › <b>Geri bildirim gönder</b> ile bize yaz ya da GitHub'da bir kayıt (issue) aç. "
                "Ne yaptığını ve ne olduğunu anlat."),
      ]},
 ]

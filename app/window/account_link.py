@@ -12,19 +12,18 @@ BACKUP_DELAY_MS = 20000      # a quiet moment after saving, so several saves mak
 
 
 class AccountMixin:
-    def build_account_button(self, row):
+    def build_account_button(self):
         from app.account import signals
         self.account_button = QToolButton()
         self.account_button.setObjectName("accountButton")
-        self.account_button.setFixedSize(32, 28)
-        self.account_button.setIconSize(QSize(24, 24))
+        self.account_button.setFixedSize(40, 40)
+        self.account_button.setIconSize(QSize(26, 26))
         self.account_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.account_button.setStyleSheet("QToolButton#accountButton {background:transparent;border:0;border-radius:3px;}"
-                                          " QToolButton#accountButton:hover {background:rgba(128,132,140,50);}")
+        self.account_button.setStyleSheet("QToolButton#accountButton {background:transparent;border:0;}")
         self.account_button.clicked.connect(self.open_account)
-        row.addWidget(self.account_button)
         from app.account import ACCOUNTS_ENABLED
-        self.account_button.setVisible(ACCOUNTS_ENABLED)
+        self.account_button.setProperty("absent", not ACCOUNTS_ENABLED)
+        self.nav_bar.add_left(self.account_button)
         self._account_profile = {}
         self._backup_queue = set()
         self.backup_timer = QTimer(self)
@@ -69,27 +68,20 @@ class AccountMixin:
                 run_async(self, me.profile, self._got_profile, lambda _text: None)
         else:
             self._account_profile = {}
-            button.setIcon(QIcon(self.signed_out_icon()))
+            button.setIcon(QIcon(self.signed_out_icon(getattr(self, "_theme_is_light", True))))
             set_caption(button, "setToolTip", msg("Sign in to Shine Up"))
         set_caption(button, "setAccessibleName", msg("Shine Up account"))
 
     @staticmethod
-    def signed_out_icon():
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
-        pix = QPixmap(48, 48)
-        pix.setDevicePixelRatio(2)
+    def signed_out_icon(light):
+        """The bar's person symbol, in the same soft duotone as the other symbols, drawn at 3x so it stays sharp."""
+        from PySide6.QtGui import QPainter, QPixmap
+        from app.widgets.rail_icons import paint_symbol
+        pix = QPixmap(78, 78)
+        pix.setDevicePixelRatio(3)
         pix.fill(Qt.GlobalColor.transparent)
         p = QPainter(pix)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor("#8f949c"), 1.5))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(QRectF(1, 1, 22, 22))
-        p.drawEllipse(QRectF(8.2, 5.5, 7.6, 7.6))
-        body = QPainterPath()
-        body.moveTo(5, 19.5)
-        body.cubicTo(6.5, 15, 17.5, 15, 19, 19.5)
-        p.drawPath(body)
+        paint_symbol(p, "person", 0, 0, bool(light))
         p.end()
         return pix
 
@@ -241,7 +233,7 @@ class AccountMixin:
                         combo.setCurrentIndex(index)
             checks = (("reopen_last_project", "reopen_last_project_check"), ("animations_enabled", "animations_check"),
                       ("shortcuts_enabled", "shortcuts_check"), ("confirm_before_delete", "confirm_delete_check"),
-                      ("confirm_close_tab", "confirm_tab_close_check"))
+                      ("confirm_close_tab", "confirm_tab_close_check"), ("spell_check", "spell_check"))
             for key, name in checks:
                 box = getattr(self, name, None)
                 if key in changes and box is not None:

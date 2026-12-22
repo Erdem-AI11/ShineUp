@@ -1,18 +1,24 @@
-# Shine Up 0.2.5-beta.1
+# Shine Up 3.0.0
 
-Download **ShineUp-Setup-0.2.5-beta.1-x64.exe** from the assets below. Shine Up 0.2.0 and later install this update by themselves the next time they open; older versions tell you about it with a notification, or open **Help → Check for updates**. Your settings and presentations stay where they are.
+Download **ShineUp-Setup-3.0.0-x64.exe** from the assets below. Shine Up 0.2.0 and later install this update by themselves the next time they open; older versions tell you about it with a notification, or open **Help → Check for updates**. Your settings and presentations stay where they are. After the update a **What's new** tab opens once with everything below.
 
-## Sharper on 4K
+## A new look
 
-- **PDF pages come in at full 4K.** They used to become smaller pictures and looked soft on a big screen. **Presentations you imported before keep their old pictures: import the PDF once more to get sharp ones.**
-- **Slides are drawn pixel for pixel** on the screen, whatever the scale in Windows.
-- **More 4K TVs and boards are recognised**, also those that introduce themselves as full HD. If the cable cannot carry 4K, Shine Up tells you. Right-click in a single-screen show to see the resolution.
+- **One bar at the bottom** in the theme's own colour, with raised keys, matching icons and the new logo. Pages, menus and windows share the same calm style in light and dark.
+- **Open presentations sit on a shelf** that rises from the bar, each with its first slide. The search box no longer jumps.
+- **The editor, the live control window, the recycle bin, the logo menu and the start screen** are redesigned.
 
-## Better
+## New
 
-- **Settings in categories**, one at a time, with the list on the left.
-- **A faster pen** in the single-screen show: a quick circle stays round.
-- **Calmer**: deleting, pinning, saving and adding slides no longer play an animation, and the pages of the app open faster.
-- Notifications stay readable after you switch between light and dark.
+- **Export to video (MP4)**: slides, transitions, entrance effects and the show's music.
+- **Export to PDF.**
+- **Spell check** in text boxes, with suggestions from a right click.
+- **Bulleted and numbered lists**, with indent levels, that go to and come from PowerPoint as real lists.
+- **Crop pictures** right on the slide, also to a shape or an aspect ratio.
+- **Animations with PowerPoint's names**: entrance, emphasis, exit and motion paths, including a path you draw yourself.
 
-See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md) for everything since 0.1.7.
+## Fixed
+
+- **PowerPoint import**: text stays where it was and keeps its size, colour and weight; missing fonts are replaced by close ones; more pictures come through.
+
+See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md) for everything since 0.2.5.

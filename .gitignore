@@ -1,37 +1,51 @@
-.vscode/
-.idea/
+# Python / tooling
 __pycache__/
-*.py[cod]
-*.log
-*.tmp
-*.bak
-*.old
-.env
+*.pyc
 .venv/
-venv/
 portable_venv/
-settings.json
-projects/
-exports/
-cache/
-logs/
+portable_build_tmp/
+
+# Build output
+SparklePortable/
+*.exe
+*.build/
+*.dist/
+
+# Old manual backups (history now lives in git)
 backups/
 before-*/
-editor-update/
-window-update/
-portable_build_tmp/
-SparklePortable/
+*.bak
+
+# User data and runtime state, not source
+projects/
+library/
+cache/
+logs/
+exports/
+settings.json
 assets/images/
 assets/media/
-library/
 assets/audio/
 assets/videos/
-*.spec
-build/
-dist/
+signatures.json
 
 # Built by the release workflow for the setup window
 installer/payload/
 account.bin
 account.tmp
 notifications.json
+
+# Screenshots made while checking UI changes
+docs/screens-*/
+.vscode/
+.idea/
+*.py[cod]
+*.log
+*.tmp
+*.old
+.env
+venv/
+editor-update/
+window-update/
+build/
+dist/

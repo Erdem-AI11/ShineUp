@@ -1,5 +1,28 @@
 # Version history
 
+## 3.0.0
+
+### New
+- A new look all over: one bar at the bottom in the theme's own colour, raised keys, duotone icons and the new two-drop logo. Pages, menus and windows share the same calm style in light and dark.
+- Open presentations sit on a shelf that rises from the bottom bar, each with its first slide. The search box no longer jumps when a presentation opens.
+- Export to video (MP4): slides, transitions, entrance effects and the show's music.
+- Export to PDF.
+- Spell check in text boxes: misspelled words are underlined, with suggestions from a right click.
+- Bulleted and numbered lists, with indent levels.
+- Crop pictures right on the slide; the frame follows the crop.
+- Animations carry PowerPoint's familiar names and groups: entrance, emphasis and exit.
+- A "What's new" tab opens once after each update.
+
+### Changed
+- The editor is redesigned: tools in tidy groups, a compact workshop layout and clearer panels.
+- The recycle bin shows each presentation as a card with its first slide; several can be restored or deleted at once.
+- The live control window and the phone remote match the new style.
+- The logo menu is shorter and has only what is needed.
+- The start screen is new.
+
+### Fixed
+- PowerPoint import: text stays where it was, keeps its size, colour and weight, headings keep their line and missing fonts are replaced by close ones. More pictures come through.
+
 ## 0.2.5 Beta 1
 
 ### New

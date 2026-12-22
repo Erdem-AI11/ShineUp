@@ -39,7 +39,11 @@ def avatar_pixmap(name, picture=None, size=64, ring=None):
         p.drawImage(QRectF(0, 0, size, size), crop)
         p.setClipping(False)
     else:
-        p.fillPath(circle, QColor("#6b5290"))
+        from PySide6.QtGui import QLinearGradient
+        disc = QLinearGradient(0, 0, size, size)          # the logo's sky running into its violet
+        disc.setColorAt(0, QColor("#3fc0f5"))
+        disc.setColorAt(1, QColor("#6f3cf0"))
+        p.fillPath(circle, disc)
         words = [w for w in (name or "?").split() if w] or ["?"]
         initials = (words[0][0] + (words[1][0] if len(words) > 1 else "")).upper()
         font = QFont("Segoe UI")

@@ -1,5 +1,5 @@
 """Text toolbar: typography, alignment, colours and outlines."""
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 from app.color_pick import get_color
@@ -16,7 +16,7 @@ class EditorTextMixin:
         if not (0 <= index < len(self.slide_canvas.items)):
             toolbar.hide()
             return
-        toolbar.show()
+        toolbar.setVisible(not self.slide_canvas.items[index].get("countdown"))
 
     def fit_dock_tools(self):
         """Insert bar: labelled buttons when there is room, icons only on narrow windows."""
@@ -26,13 +26,13 @@ class EditorTextMixin:
         first = next(iter(self.insert_buttons.values()))
         if first.toolButtonStyle() == labelled:
             self._insert_bar_width = self.bottom_dock.sizeHint().width()
-        needed = getattr(self, "_insert_bar_width", 600) + self.editor_status.sizeHint().width() + 32
+        needed = getattr(self, "_insert_bar_width", 600) + self.editor_nav.sizeHint().width() + self.editor_zoom.sizeHint().width() + 40
         style = labelled if self.preview_panel.width() >= needed else Qt.ToolButtonStyle.ToolButtonIconOnly
         for button in self.insert_buttons.values():
             if button.toolButtonStyle() != style:
                 button.setToolButtonStyle(style)
                 if style == labelled:
-                    button.setMinimumWidth(58)
+                    button.setMinimumWidth(54)
                     button.setMaximumWidth(16777215)
                 else:
                     button.setFixedWidth(46)
@@ -57,9 +57,12 @@ class EditorTextMixin:
         valid = not self.slide_canvas.selection_group and 0 <= index < len(self.slide_canvas.items)
         item = self.slide_canvas.items[index] if valid else None
         is_text = valid and item.get("type", "text") == "text"
-        self.toolbar_slot.setVisible(is_text)
+        # A countdown is set in its own panel: lines, letters and text styles mean nothing to it.
+        self.toolbar_slot.setVisible(is_text and not item.get("countdown"))
         self.refresh_tool_context(item)
         self.refresh_shape_effects()
+        self.refresh_entrance_drawer()
+        self.refresh_background_drawer()
         compact = not valid and not self.slide_canvas.selection_group and not self.slide_canvas.draw_tool
         # Nothing selected: the inspector shows the slide's settings instead of object controls.
         self.context_bar.setVisible(not compact)
@@ -139,10 +142,173 @@ class EditorTextMixin:
 
         for control in controls:
             control.blockSignals(False)
+        self.refresh_list_controls()
 
         color = item.get("color", QColor("#FFFFFF"))
         self.update_text_color_swatch(color)
         self.position_typography_toolbar(index)
+
+    # ----- lists --------------------------------------------------------------------------------
+    def make_list_icon(self, kind):
+        pixmap = QPixmap(44, 44)
+        pixmap.setDevicePixelRatio(2)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ink = QColor("#49355c" if getattr(self, "_theme_is_light", False) else "#e2e8f0")
+        pen = QPen(ink, 1.8)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        if kind in ("bullets", "numbering"):
+            for row in range(3):
+                y = 5.5 + row * 5.5
+                painter.drawLine(QPointF(9, y), QPointF(19, y))
+                if kind == "bullets":
+                    painter.save()
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(ink)
+                    painter.drawEllipse(QPointF(4.5, y), 1.6, 1.6)
+                    painter.restore()
+                else:
+                    font = painter.font()
+                    font.setPixelSize(5)
+                    font.setBold(True)
+                    painter.setFont(font)
+                    painter.drawText(QRectF(1, y - 3.5, 6, 7), Qt.AlignmentFlag.AlignCenter, str(row + 1))
+        else:
+            for row, (start, end) in enumerate(((3, 19), (10, 19), (10, 19), (3, 19))):
+                y = 4 + row * 4.6
+                painter.drawLine(QPointF(start, y), QPointF(end, y))
+            tip = 7.5 if kind == "indent" else 2.5
+            back = 2.5 if kind == "indent" else 7.5
+            painter.drawPolyline([QPointF(back, 9.8), QPointF(tip, 11.6), QPointF(back, 13.4)])
+        painter.end()
+        return QIcon(pixmap)
+
+    def refresh_list_icons(self):
+        for button, kind in ((getattr(self, "property_bullets", None), "bullets"),
+                             (getattr(self, "property_numbering", None), "numbering"),
+                             (getattr(self, "property_outdent", None), "outdent"),
+                             (getattr(self, "property_indent", None), "indent")):
+            if button is not None:
+                button.setIcon(self.make_list_icon(kind))
+        for button in (getattr(self, "property_bullets_more", None), getattr(self, "property_numbering_more", None)):
+            if button is not None:
+                button.setText("\u25be")
+
+    def refresh_list_controls(self):
+        if not hasattr(self, "property_bullets"):
+            return
+        state = self.slide_canvas.list_state()
+        for button, kind in ((self.property_bullets, "bullet"), (self.property_numbering, "number")):
+            blocked = button.blockSignals(True)
+            button.setChecked(bool(state) and state["kind"] == kind)
+            button.blockSignals(blocked)
+
+    def _apply_list(self, change):
+        self.slide_canvas.apply_list(change)
+        self.refresh_list_controls()
+
+    @staticmethod
+    def _kept(value, **changes):
+        """A list entry of a new kind or style, keeping the paragraph's level, colour and size."""
+        out = {key: value[key] for key in ("lvl", "color", "size") if value and key in value}
+        out.setdefault("lvl", 0)
+        out.update(changes)
+        return out
+
+    def toggle_bullets(self, _checked=False):
+        state = self.slide_canvas.list_state()
+        if state and state["kind"] == "bullet":
+            self._apply_list(lambda value: None)
+        else:
+            self._apply_list(lambda value: self._kept(value, kind="bullet"))
+
+    def toggle_numbering(self, _checked=False):
+        state = self.slide_canvas.list_state()
+        if state and state["kind"] == "number":
+            self._apply_list(lambda value: None)
+        else:
+            self._apply_list(lambda value: self._kept(value, kind="number", scheme="arabicPeriod"))
+
+    def change_list_level(self, step):
+        canvas = self.slide_canvas
+        if canvas.inline_editor is not None:
+            from app.lists import change_level
+            change_level(canvas.inline_editor, step)
+            canvas.inline_editor.setFocus()
+            return
+        self._apply_list(lambda value: {**value, "lvl": max(0, min(8, value["lvl"] + step))} if value else value)
+
+    def _list_menu(self):
+        from app.core import presentation_menu
+        return presentation_menu(self)
+
+    def show_bullet_menu(self):
+        from PySide6.QtWidgets import QInputDialog
+        from app.lists import BULLETS
+        menu = self._list_menu()
+        state = self.slide_canvas.list_state()
+        none = menu.addAction(msg("None"))
+        none.triggered.connect(lambda: self._apply_list(lambda value: None))
+        menu.addSeparator()
+        for char in BULLETS:
+            action = menu.addAction(f"{char}    {char}    {char}")
+            action.setCheckable(True)
+            action.setChecked(bool(state) and state["kind"] == "bullet" and state.get("char", "•") == char)
+            action.triggered.connect(lambda _=False, c=char: self._apply_list(
+                lambda value: self._kept(value, kind="bullet", **({} if c == "•" else {"char": c}))))
+
+        def custom():
+            text, ok = QInputDialog.getText(self, str(msg("Custom character…")), str(msg("Custom character…")))
+            if ok and text.strip():
+                self._apply_list(lambda value: self._kept(value, kind="bullet", char=text.strip()[:2]))
+        menu.addAction(msg("Custom character…")).triggered.connect(custom)
+        self._list_look_actions(menu)
+        menu.exec(self.property_bullets_more.mapToGlobal(self.property_bullets_more.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def show_numbering_menu(self):
+        from PySide6.QtWidgets import QInputDialog
+        from app.lists import SCHEMES, SCHEME_SAMPLES
+        menu = self._list_menu()
+        state = self.slide_canvas.list_state()
+        none = menu.addAction(msg("None"))
+        none.triggered.connect(lambda: self._apply_list(lambda value: None))
+        menu.addSeparator()
+        for scheme in SCHEMES:
+            action = menu.addAction(SCHEME_SAMPLES[scheme])
+            action.setCheckable(True)
+            action.setChecked(bool(state) and state["kind"] == "number" and state.get("scheme") == scheme)
+            action.triggered.connect(lambda _=False, s=scheme: self._apply_list(
+                lambda value: self._kept(value, kind="number", scheme=s,
+                                         **({"start": value["start"]} if value and value.get("start") else {}))))
+
+        def start_at():
+            first = state.get("start", 1) if state and state["kind"] == "number" else 1
+            number, ok = QInputDialog.getInt(self, str(msg("Start at")), str(msg("Start at")), first, 1, 9999)
+            if ok:
+                self._apply_list(lambda value: self._kept(
+                    value, kind="number", scheme=(value or {}).get("scheme", "arabicPeriod"), start=number))
+        menu.addAction(msg("Start at")).triggered.connect(start_at)
+        self._list_look_actions(menu)
+        menu.exec(self.property_numbering_more.mapToGlobal(self.property_numbering_more.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _list_look_actions(self, menu):
+        """Colour and size of the marks, shared by both menus."""
+        menu.addSeparator()
+
+        def recolour():
+            state = self.slide_canvas.list_state() or {}
+            color = get_color(QColor(state.get("color") or "#000000"), self, str(msg("Color")))
+            if color.isValid():
+                self._apply_list(lambda value: {**value, "color": color.name()} if value else value)
+        menu.addAction(msg("Color")).triggered.connect(recolour)
+        sizes = menu.addMenu(msg("Size"))
+        for percent in (50, 75, 100, 125, 150, 200):
+            sizes.addAction(f"{percent}%").triggered.connect(
+                lambda _=False, p=percent: self._apply_list(lambda value: {**value, "size": p} if value else value))
 
     def make_alignment_icon(self, alignment_name):
         pixmap = QPixmap(30, 30)
@@ -265,7 +431,10 @@ class EditorTextMixin:
             item["line_spacing"]
         )
 
-        if new_width_signature != old_width_signature:
+        if item.get("countdown"):
+            from app.countdown import fit_box
+            fit_box(canvas, item)      # its box follows the digits, about its centre
+        elif new_width_signature != old_width_signature:
             item.setdefault("_auto_base_w", item["w"])
             item.setdefault("_auto_base_x", item["x"])
 
@@ -279,7 +448,7 @@ class EditorTextMixin:
             if not item.get("locked"):
                 item["x"] = base_center - new_width / 2
 
-        if new_height_signature != old_height_signature:
+        if new_height_signature != old_height_signature and not item.get("countdown"):
             new_required_height = canvas.required_text_height(item)
             item["h"] = max(
                 50,

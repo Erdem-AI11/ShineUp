@@ -56,7 +56,8 @@ def spaced(code):
 
 # ----- drawing ---------------------------------------------------------------------------------
 def _font(family, size, bold=False):
-    font = QFont(family or "Segoe UI")
+    from app.font_fallback import qfont
+    font = qfont(family)
     font.setPixelSize(max(1, round(size)))
     font.setBold(bold)
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)

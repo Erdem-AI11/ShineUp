@@ -7,6 +7,7 @@ from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import QLineEdit, QMessageBox, QTabBar
 
+from app import design
 from app.core import LIVE_TAB, UPDATE_TAB, menu_caption, msg, presentation_menu, write_text_atomic
 
 
@@ -119,11 +120,11 @@ class TabsMixin:
         editor.selectAll()
         light = getattr(self, "_theme_is_light", self.settings.get("theme_mode") == "light")
         editor.setStyleSheet(
-            "QLineEdit#tabRenameEditor {background:%s;color:%s;border:1px solid #8f78ad;border-radius:6px;"
-            "padding:0 6px;selection-background-color:#644c88;selection-color:white;font-weight:600;}"
+            "QLineEdit#tabRenameEditor {background:%s;color:%s;border:1px solid #8f78ad;border-radius:12px;"
+            "padding:0 9px;selection-background-color:#644c88;selection-color:white;font-weight:600;}"
             % (("#ffffff", "#1d2026") if light else ("#15161a", "#f2f3f6")))
         height = min(26, rect.height() - 6)
-        editor.setGeometry(rect.left() + 5, rect.center().y() - height // 2 + 1, max(80, right - rect.left() - 5), height)
+        editor.setGeometry(rect.left() + 5, (tabs.height() - height) // 2, max(80, right - rect.left() - 5), height)
         self._tab_rename = (editor, key)
         done = [False]
         def finish(keep):
@@ -191,16 +192,19 @@ class TabsMixin:
             "canvas_selected": self.slide_canvas.saved_selection(),
             "canvas_background": QColor(self.slide_canvas.background),
             "canvas_background_image": self.slide_canvas.background_image,
+            "canvas_background_style": deepcopy(self.slide_canvas.background_style),
             "canvas_undo": [
                 {"items": [dict(item) for item in snap["items"]],
                  "selected": snap["selected"], "background": QColor(snap["background"]),
-                 "background_image":snap.get("background_image","")}
+                 "background_image":snap.get("background_image",""),
+                 "background_style":deepcopy(snap.get("background_style"))}
                 for snap in self.slide_canvas.undo_stack
             ],
             "canvas_redo": [
                 {"items": [dict(item) for item in snap["items"]],
                  "selected": snap["selected"], "background": QColor(snap["background"]),
-                 "background_image":snap.get("background_image","")}
+                 "background_image":snap.get("background_image",""),
+                 "background_style":deepcopy(snap.get("background_style"))}
                 for snap in self.slide_canvas.redo_stack
             ],
             "output_index": self.output_index,
@@ -219,6 +223,7 @@ class TabsMixin:
         self.slide_canvas.selected = int(state.get("canvas_selected", -1))
         self.slide_canvas.background = QColor(state.get("canvas_background", self.settings_default_color))
         self.slide_canvas.background_image = state.get("canvas_background_image","")
+        self.slide_canvas.background_style = deepcopy(state.get("canvas_background_style"))
         self.slide_canvas.undo_stack = state.get("canvas_undo", [])
         self.slide_canvas.redo_stack = state.get("canvas_redo", [])
         self.restore_design_strip(state)
@@ -266,16 +271,19 @@ class TabsMixin:
             "canvas_selected": self.slide_canvas.saved_selection(),
             "canvas_background": QColor(self.slide_canvas.background),
             "canvas_background_image": self.slide_canvas.background_image,
+            "canvas_background_style": deepcopy(self.slide_canvas.background_style),
             "canvas_undo": [
                 {"items": [dict(item) for item in snap["items"]],
                  "selected": snap["selected"], "background": QColor(snap["background"]),
-                 "background_image":snap.get("background_image","")}
+                 "background_image":snap.get("background_image",""),
+                 "background_style":deepcopy(snap.get("background_style"))}
                 for snap in self.slide_canvas.undo_stack
             ],
             "canvas_redo": [
                 {"items": [dict(item) for item in snap["items"]],
                  "selected": snap["selected"], "background": QColor(snap["background"]),
-                 "background_image":snap.get("background_image","")}
+                 "background_image":snap.get("background_image",""),
+                 "background_style":deepcopy(snap.get("background_style"))}
                 for snap in self.slide_canvas.redo_stack
             ],
             "output_index": self.output_index,
@@ -352,6 +360,7 @@ class TabsMixin:
         self.slide_canvas.selected = int(state.get("canvas_selected", -1))
         self.slide_canvas.background = QColor(state.get("canvas_background", self.settings_default_color))
         self.slide_canvas.background_image = state.get("canvas_background_image","")
+        self.slide_canvas.background_style = deepcopy(state.get("canvas_background_style"))
         self.slide_canvas.undo_stack = state.get("canvas_undo", [])
         self.slide_canvas.redo_stack = state.get("canvas_redo", [])
         self.restore_design_strip(state)
@@ -429,75 +438,78 @@ class TabsMixin:
         finally:
             self._tab_switching = False
 
-    def create_from_command_strip(self):
-        menu = presentation_menu(self.chrome_create)
-        if self.pages.currentWidget() is self.create_page:
-            menu_caption(menu, "addAction", msg("New slide")).triggered.connect(self.insert_design_page)
-        menu_caption(menu, "addAction", msg("New presentation")).triggered.connect(self.start_blank_slide)
-        menu.exec(self.chrome_create.mapToGlobal(self.chrome_create.rect().bottomLeft()))
-        menu.deleteLater()
-
-    def sync_navigation_rail(self, _checked=None):
-        rail = getattr(self.pages.currentWidget(), "navigation_rail", None)
-        if rail is not None:
-            self.rail_stack.setCurrentWidget(rail)
-        self.rail_toggle.setVisible(rail is not None)
+    def sync_nav_bar(self, _checked=None):
+        if not hasattr(self, "home_page"):
+            return                                  # still being built
         current = self.pages.currentWidget()
-        self.header_search.setVisible(current is self.home_page and not self.live_window)
+        name = getattr(current, "nav_name", None)   # None: a page that stands alone
+        self.nav_bar.set_active(name)
         # Editing commands only appear while a slide is open; elsewhere they would all be greyed out.
+        editing = current is getattr(self, "create_page", None)
         for action in self.editor_menu_actions:
-            action.setEnabled(current is self.create_page)
-            action.setVisible(current is self.create_page)
-        narrow = self.width() < 940
-        self.compact_menu.setVisible(narrow)
-        self.window_name.setVisible(not narrow)
-        # Creating, importing and feedback live on the home screen and in the menus, not as title-bar buttons.
-        for button in (self.chrome_create, self.chrome_feedback):
-            button.hide()
-        for button in self.presentation_menus:
-            useful = any(action.isVisible() for action in button.menu().actions() if not action.isSeparator())
-            button.menu().menuAction().setVisible(useful)
-            button.setVisible(useful and not narrow)
-        self.chrome_present.setVisible(current is not self.live_page and self.width() >= 640)
-        for button in self.chrome_options:
-            button.hide()
-        for button in (self.export_button, self.project_save_button):
-            button.setVisible(current is self.create_page and not narrow)
-        self.rail_stack.setVisible(rail is not None and self.rail_toggle.isChecked())
-        # Every page, the slide editor's included, sits in the dark rounded card beside the rail.
-        rounded = bool(rail is not None and not self.live_window)
-        # The bell keeps inside the page card; the card's resize moves it (see NotificationLayer).
-        self.library_footer.setVisible(rounded)
-        if rounded:
-            self.refresh_status_strip()
+            action.setEnabled(editing)
+            action.setVisible(editing)
+        if hasattr(self, "editor_chrome"):
+            # The editor's commands stand in the top line beside the tabs while it is in front.
+            from app.window.editor_chrome import show_editor_chrome
+            show_editor_chrome(self, editing)
+        else:
+            # A narrow editor has no room for these over the slide; the project's menu has them too.
+            for button in (self.project_save_button, self.export_button):
+                button.setVisible(self.width() >= 1100)
+        # View hides the bar for the editor alone, so there is always a way back to it.
+        self.nav_bar.setVisible(not self.live_window and (self.bar_shown_action.isChecked() or not editing))
+        self.corner_menu.setVisible(self.nav_bar.isHidden())
+        rounded = bool(name is not None and not self.live_window)
         if self.library_viewport.property("libraryCorners") != rounded:
             self.library_frame.setProperty("libraryCorners", rounded)
             self.library_frame.style().unpolish(self.library_frame)
             self.library_frame.style().polish(self.library_frame)
-            # Room for the outline's thin lines.
-            inset = int(rounded)
-            self.library_inset.setContentsMargins(inset, inset, inset, inset)
-            self.library_frame.parentWidget().layout().setHorizontalSpacing(0)
             self.library_viewport.setProperty("libraryCorners", rounded)
             self.library_viewport.refresh_corners()
             self.library_frame.outline.update()
-        # A quiet edge on the right, in the status line's grey; a small window keeps the room for its page.
-        self.set_right_edge(self.RIGHT_EDGE if rounded and self.width() >= 640 else 0)
-        self.tab_strip.setVisible(True)
-        if self.live_window:
-            for button in [self.chrome_create, self.chrome_present, self.compact_menu, self.rail_toggle,
-                           *self.presentation_menus, *self.chrome_options]:
-                button.hide()
-            self.rail_stack.hide()
-            self.window_name.show()
-            # A short live window keeps its height for the slides: the single tab adds nothing.
-            self.tab_strip.setVisible(self.height() >= 600 or self.workspace_tabs.count() > 2)
-        # Beside the rail the tabs line up with the pages' card; without it they keep off the window edge.
-        self.tab_strip.layout().setContentsMargins(0 if self.rail_stack.isVisible() else 8, 0, 8, 0)
+        # Only the editor and Live Control, whose panels share the frame's grey, need lines around the page.
+        # The editor's panels float on their own ground now, without lines round the page.
+        lined = current is getattr(self, "live_page", None)
+        self.library_frame.outline.setVisible(lined)
+        inset = int(rounded and lined)          # room for those lines
+        # The window's buttons lie in the tab row. Without open tabs there is none: the home page's first line
+        # makes room for them, the other pages start below them.
+        # Outside the editor the open presentations stand over the bar (the open dock), so the top line, and
+        # the search in it, stays the same however many are open. "tabs_in_dock": False brings back the tabs
+        # in the top line on every page.
+        open_tabs = self.workspace_tabs.count() > 1
+        docked = bool(self.settings.get("tabs_in_dock", True)) and not self.live_window and not editing
+        tabs = open_tabs and not docked
+        dock = getattr(self, "open_dock", None)
+        if dock is not None:
+            dock.refresh(open_tabs and docked and not self.nav_bar.isHidden())
+        corner = self.window_corner.sizeHint().width() if self.window_controls or self.nav_bar.isHidden() else 0
+        beside = not tabs and current is self.home_page and self.width() >= 900
+        self.tab_strip.setVisible(tabs)
+        self.tab_row.setContentsMargins(8, 0, corner + 36, 0)     # however many tabs, a place to drag by stays
+        self.home_line.setContentsMargins(self.HOME_EDGE, 0, corner if beside else self.HOME_EDGE, 0)
+        above = self.TITLE_HEIGHT if corner and not tabs and not beside else 0
+        foot = dock.room() if dock is not None and current is not self.home_page else 0
+        self.library_inset.setContentsMargins(inset, inset + above, inset, inset + foot)
+        # The home page runs on under the bar, so round its swelling there is nothing but the page itself.
+        under = current is self.home_page and not self.nav_bar.isHidden()     # before the window is shown too
+        grid = self.library_frame.parentWidget().layout()
+        if grid.getItemPosition(grid.indexOf(self.library_frame))[2] != (2 if under else 1):
+            grid.removeWidget(self.library_frame)
+            grid.addWidget(self.library_frame, 1, 0, 2 if under else 1, 1)
+        self.nav_bar.raise_()
+        if hasattr(self, "fit_home"):
+            self.fit_home()
+        line = self.tab_strip.height() if tabs else self.TITLE_HEIGHT
+        for button in (self.corner_menu, *self.window_controls):
+            button.setFixedHeight(line)             # as tall as the tabs they stand beside
+        self.window_corner.setGeometry(self.centralWidget().width() - corner, 0, corner, line)
+        self.window_corner.raise_()
         self.fit_live_layout()
 
     def handle_page_changed(self, _index=None):
-        self.sync_navigation_rail()
+        self.sync_nav_bar()
         self.refresh_notification_visibility()
         page = self.pages.currentWidget()
         if page is not self.create_page:

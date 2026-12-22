@@ -34,13 +34,14 @@ from app.widgets.panels import DesignPreview
 class EditorDeckMixin:
     @staticmethod
     def page_metadata(page):
-        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size","deck_master","no_master","deck_show","advance_after") if k in page}
+        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size","deck_master","no_master","deck_show","advance_after","background_style") if k in page}
 
     @staticmethod
     def snapshot_page(page):
         return {"slide_audio":deepcopy(page.get("slide_audio")),"playlist":deepcopy(page.get("playlist",[])),"music":deepcopy(page.get("music")),"items":[{**deepcopy(o),"color":QColor(o["color"]).name(QColor.NameFormat.HexArgb)} for o in page["items"]],
                 "background":page["background"].name(QColor.NameFormat.HexArgb),
-                "background_image":page.get("background_image",""),"skipped":page.get("skipped",False)}
+                "background_image":page.get("background_image",""),"skipped":page.get("skipped",False),
+                **({"background_style":deepcopy(page["background_style"])} if page.get("background_style") else {})}
 
     @staticmethod
     def unpack_page(data):
@@ -132,7 +133,7 @@ class EditorDeckMixin:
         dialog.setMinimumWidth(475)
         light = self._theme_is_light
         bg,card,ink,edge,hover = (("#f6f7f8","#ffffff","#2b3036","#d7dade","#ebecee") if light else
-                                  ("#191a1d","#24262a","#e2e8f0","#414449","#303236"))
+                                  ("#131316","#24262a","#e2e8f0","#414449","#303236"))
         dialog.setStyleSheet(self.borderless_buttons(f"""
             QDialog {{background:{bg};color:{ink};}}
             QLabel,QCheckBox {{background:transparent;color:{ink};}}
@@ -163,7 +164,8 @@ class EditorDeckMixin:
     def record_page_edit(page):
         history = list(page.get("undo",[]))
         history.append({"items":deepcopy(page["items"]),"background":QColor(page["background"]),
-                        "background_image":page.get("background_image",""),"selected":-1})
+                        "background_image":page.get("background_image",""),"selected":-1,
+                        "background_style":deepcopy(page.get("background_style"))})
         page.update(undo=history[-100:],redo=[])
 
     def swap_images(self):
@@ -175,6 +177,12 @@ class EditorDeckMixin:
             canvas.push_history()
             a["path"],b["path"] = b["path"],a["path"]
             a["image_colors"],b["image_colors"] = b.get("image_colors",{}),a.get("image_colors",{})
+            # A crop is part of the picture: it goes with it.
+            crops = a.pop("crop",None), b.pop("crop",None)
+            if crops[1] is not None:
+                a["crop"] = crops[1]
+            if crops[0] is not None:
+                b["crop"] = crops[0]
             canvas.update()
 
     def sync_master_layout(self,source,previous=None):
@@ -355,7 +363,7 @@ class EditorDeckMixin:
                 return
             for i,page in enumerate(self.design_pages):
                 for j,item in enumerate(page["items"]):
-                    if item.get("type","text") not in ("text","shape"):
+                    if item.get("type","text") not in ("text","shape") or item.get("countdown") and not mode.currentIndex():
                         continue
                     value = item.get("font_family","Segoe UI") if mode.currentIndex() else item.get("text","")
                     if (value.casefold()==term.casefold() if mode.currentIndex() else term in value):
@@ -380,8 +388,12 @@ class EditorDeckMixin:
             item = page["items"][j]
             if mode.currentIndex():
                 item["font_family"] = replacement.text().strip()
+                if item.get("countdown"):
+                    from app.countdown import fit_box
+                    fit_box(self.slide_canvas,item)
             else:
-                item["text"] = item["text"].replace(find.text(),replacement.text())
+                from app.all_text import write
+                write(page["items"],(j,"text"),item["text"].replace(find.text(),replacement.text()))
         self.page_tool_done()
 
     def inspect_deck(self):
@@ -471,16 +483,22 @@ class EditorDeckMixin:
     def capture_design_page(self):
         if getattr(self, "master_editing", False):
             return self.capture_slide_master()
+        view = self.all_text_open()
+        if view:
+            view.flush()               # what was typed there comes first
         c = self.slide_canvas
         previous = {o["layout_slot"]:o for o in self.design_pages[self.design_index]["items"] if "layout_slot" in o}
         self.design_pages[self.design_index] = {
             **self.design_pages[self.design_index],
             "items":[dict(item) for item in c.saved_items()], "background":QColor(c.background),
             "background_image":c.background_image,
+            "background_style":deepcopy(c.background_style),
             "skipped":self.design_pages[self.design_index].get("skipped",False),
             "undo":list(c.undo_stack),"redo":list(c.redo_stack),"selection":c.saved_selection()
         }
         self.sync_master_layout(self.design_pages[self.design_index],previous)
+        if view:
+            view.adopt()
         return list(self.design_pages)
 
     # ----- slide master ---------------------------------------------------------------------
@@ -561,6 +579,7 @@ class EditorDeckMixin:
         own = bool(master.get("background"))
         c.background = QColor(master["background"] if own else page["background"])
         c.background_image = master.get("background_image", "") if own else page.get("background_image", "")
+        c.background_style = None if own else deepcopy(page.get("background_style"))
         self._master_start = (QColor(c.background).name(), c.background_image)
         c.undo_stack, c.redo_stack, c.selected = [], [], -1
         self.master_editing = True
@@ -689,6 +708,9 @@ class EditorDeckMixin:
             self.show_design_page(row)
 
     def show_design_page(self,index):
+        view = self.all_text_open()
+        if view and not view.writing:
+            view.forget()              # another tab, or a tool changed the slides under it
         if getattr(self, "master_editing", False):
             # Somewhere else took the canvas while the master was open: leave the master as it was.
             self.master_editing = False
@@ -713,6 +735,8 @@ class EditorDeckMixin:
         c.items = [dict(item) for item in state["items"]]
         c.background = QColor(state["background"])
         c.background_image = state.get("background_image","")
+        c.background_style = deepcopy(state.get("background_style"))
+        c.clear_entry_sequence()
         c.undo_stack = list(state.get("undo",[]))
         c.redo_stack = list(state.get("redo",[]))
         c.selected = -1
@@ -841,10 +865,6 @@ class EditorDeckMixin:
         loop = QCheckBox(msg("Repeat the presentation"))
         loop.setChecked(bool(options["loop"]))
         layout.addWidget(loop)
-        loop_note = localized_widget(QLabel, msg("After the last slide the show starts again from the first, until you press Esc."))
-        loop_note.setWordWrap(True)
-        loop_note.setObjectName("hint")
-        layout.addWidget(loop_note)
         kiosk = QCheckBox(msg("Kiosk mode"))
         kiosk.setChecked(bool(options["kiosk"]))
         layout.addWidget(kiosk)
@@ -915,6 +935,13 @@ class EditorDeckMixin:
         button = getattr(self, "add_page_button", None)
         if button is None:
             return
+        if hasattr(self, "all_text_button"):
+            from app.graphics import ui_icon_pixmap
+            self.all_text_button.setIcon(QIcon(ui_icon_pixmap("text-lines", "#2b3036" if light else "#e2e8f0", 18,
+                                                              self.devicePixelRatioF())))
+            self.all_text_button.setStyleSheet(
+                "QToolButton {background:transparent;border:0;border-radius:8px;padding:0;min-height:32px;max-height:32px;}"
+                f" QToolButton:hover {{background:{'#ebecee' if light else '#303236'};}}")
         surface, hover, ink, line = (("#ffffff", "#ebecee", "#2b3036", "#d7dade") if light else
                                      ("#24262a", "#303236", "#e2e8f0", "#3a3c41"))
         chevron = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if light else 'dark'}.svg").as_posix()
@@ -1110,6 +1137,7 @@ class EditorDeckMixin:
         self.page_renderer.items = page["items"]
         self.page_renderer.background = page["background"]
         self.page_renderer.background_image = page.get("background_image","")
+        self.page_renderer.background_style = page.get("background_style")
         return self.create_slide_image(width,height,self.page_renderer)
 
     def capture_strip_icons(self):
