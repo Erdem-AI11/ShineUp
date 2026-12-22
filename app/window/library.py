@@ -187,11 +187,6 @@ class LibraryMixin:
         title.setObjectName("createTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         content.addWidget(title)
-        content.addSpacing(8)
-        description = localized_widget(QLabel, msg('Choose a starting point.'))
-        description.setObjectName("createSubtitle")
-        description.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        content.addWidget(description)
         content.addSpacing(30)
 
         choices = ChoiceGrid()
@@ -235,9 +230,6 @@ class LibraryMixin:
         existing = QHBoxLayout()
         existing.setSpacing(6)
         existing.addStretch()
-        hint = localized_widget(QLabel, msg('Looking for an existing presentation?'))
-        hint.setObjectName("createSubtitle")
-        existing.addWidget(hint)
         open_link = localized_widget(QPushButton, msg('Open presentation'))
         open_link.setObjectName("createLink")
         open_link.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -285,7 +277,7 @@ class LibraryMixin:
         if light:
             background, ink, muted, hover = "#f6f7f8", "#26282c", "#6b6f76", "#e9ebee"
         else:
-            background, ink, muted, hover = "#121214", "#e7e8ea", "#9a9da3", "#232529"
+            background, ink, muted, hover = "#060607", "#e7e8ea", "#9a9da3", "#232529"
         accent = "#6f4f88" if light else "#b59ccb"
         sheet = f"""
             QWidget#createHubPage {{background:{background};}}
@@ -326,8 +318,7 @@ class LibraryMixin:
         outer.setContentsMargins(0,0,0,0)
         outer.setSpacing(0)
         if with_rail:
-            page.navigation_rail = self.library_rail(title)
-            self.rail_stack.addWidget(page.navigation_rail)
+            page.nav_name = title
         content = QWidget()
         content.setObjectName("homeContent")
         outer.addWidget(content,1)
@@ -340,19 +331,31 @@ class LibraryMixin:
         return page,layout
 
     def build_bin_page(self):
-        page,layout = self.library_page("Recycle bin")
-        self.bin_list = ProjectRows()
-        self.bin_list.setObjectName("libraryRows")
-        self.bin_list.setSpacing(4)
-        layout.addWidget(self.bin_list,1)
+        from app.widgets.trash_page import build_trash_page
+        page = build_trash_page(self)
+        page.nav_name = "Recycle bin"
+        parts = page.trash
+        self.bin_list = parts["grid"]
+        self.bin_empty = parts["empty"]
+        self.bin_actions = parts["keys"]["empty"]
         self.bin_list.menuRequested.connect(self.bin_context_menu)
         self.bin_list.removeRequested.connect(self.delete_bin_selection)
-        actions = QHBoxLayout()
-        for title,fn in (("Restore project",self.restore_bin_selection),("Delete permanently",self.delete_bin_selection),
-                         ("Empty recycle bin",self.empty_bin)):
-            actions.addWidget(self.make_button(msg(title),"secondary",fn))
-        layout.addLayout(actions)
+        self.bin_list.restoreRequested.connect(self.restore_bin_items)
+        self.bin_list.deleteRequested.connect(self.delete_bin_items)
+        self.bin_list.itemSelectionChanged.connect(self.reflect_bin_selection)
+        parts["keys"]["restore"].clicked.connect(self.restore_bin_selection)
+        parts["keys"]["delete"].clicked.connect(self.delete_bin_selection)
+        parts["keys"]["empty"].clicked.connect(self.empty_bin)
         return page
+
+    def reflect_bin_selection(self):
+        """The keys for the chosen cards show while some are chosen; the count says how many."""
+        parts = self.bin_page.trash
+        chosen = len(self.bin_list.selectedItems())
+        parts["keys"]["restore"].setVisible(chosen > 0)
+        parts["keys"]["delete"].setVisible(chosen > 0)
+        set_caption(parts["chosen"], "setText", msg("{0} selected", chosen) if chosen > 1 else "")
+        parts["chosen"].setVisible(chosen > 1)
 
     def trash_root(self):
         root = self.projects_dir.resolve()/".shineup-trash"
@@ -376,17 +379,40 @@ class LibraryMixin:
         return children[0]
 
     def refresh_bin(self):
+        from app.widgets.home_list import read_cover
+        from app.widgets.home_parts import short_time
+        from app.widgets.trash_page import COVER, ROLE_META, ROLE_PICTURE, ROLE_TITLE
         self.bin_list.clear()
         for entry in self.bin_entries():
             try:
                 folder = self.bin_project(entry)
             except OSError:
                 continue
-            title = self._project_manifest(folder).get("name",folder.name)
+            manifest = self._project_manifest(folder)
+            title = str(manifest.get("name",folder.name))
             stamp = datetime.strptime(entry.name[:20],"%Y%m%d%H%M%S%f")
-            row = QListWidgetItem(f"{title}     ·     {stamp:%d.%m.%Y %H:%M}",self.bin_list)
-            row.setSizeHint(QSize(0,52))
+            names = manifest.get("design_files") or manifest.get("slides",[])
+            slides = max(1,len(manifest.get("design_pages",[])),len(names))
+            first = next((folder/"slides"/name for name in manifest.get("slides",[])[:1]),None)
+            picture = read_cover(first,QSize(COVER.width()*2,COVER.height()*2)) if first is not None else None
+            if picture is None or picture.isNull():
+                try:
+                    picture = self.launch_thumbnail(folder,manifest)
+                except Exception:
+                    picture = None
+            row = QListWidgetItem(self.bin_list)
             row.setData(Qt.UserRole,str(entry))
+            row.setData(Qt.UserRole+1,title)
+            row.setData(Qt.UserRole+2,"  ·  ".join((str(msg("Deleted {0}",short_time(stamp.timestamp()))),
+                                                    str(msg("{0} slides",slides)))))
+            row.setData(Qt.UserRole+3,picture)
+            row.setToolTip(f"{title}\n{stamp:%d.%m.%Y %H:%M}")
+        filled = self.bin_list.count()>0
+        parts = self.bin_page.trash
+        parts["stack"].setCurrentWidget(self.bin_list if filled else self.bin_empty)
+        parts["keys"]["empty"].setVisible(filled)
+        parts["count"].setText(str(self.bin_list.count()) if filled else "")
+        self.reflect_bin_selection()
 
     def open_bin(self):
         self.refresh_bin()
@@ -396,7 +422,8 @@ class LibraryMixin:
         item = self.bin_list.itemAt(point)
         if not item:
             return
-        self.bin_list.setCurrentItem(item)
+        if not item.isSelected():
+            self.bin_list.setCurrentItem(item)
         menu = presentation_menu(self.bin_list)
         menu.addAction(msg("Restore project"),lambda:QTimer.singleShot(0,self.restore_bin_selection))
         menu.addAction(msg("Delete permanently"),lambda:QTimer.singleShot(0,self.delete_bin_selection))
@@ -417,18 +444,25 @@ class LibraryMixin:
         dialog.open()
 
     def restore_bin_selection(self):
-        row = self.bin_list.currentItem()
-        if not row: return
-        entry = Path(row.data(Qt.UserRole))
-        try:
-            folder = self.bin_project(entry)
-            target = self.projects_dir.resolve()/folder.name
-            if target.exists():
-                raise OSError(msg("A project with this name already exists."))
-            folder.rename(target)
-            entry.rmdir()
-        except OSError as error:
-            QMessageBox.warning(self,msg("Restore project"),str(error))
+        self.restore_bin_items(self.bin_list.selectedItems())
+
+    def restore_bin_items(self,items):
+        entries = [Path(item.data(Qt.UserRole)) for item in items]
+        if not entries:
+            return
+        problems = []
+        for entry in entries:
+            try:
+                folder = self.bin_project(entry)
+                target = self.projects_dir.resolve()/folder.name
+                if target.exists():
+                    raise OSError(msg("A project with this name already exists."))
+                folder.rename(target)
+                entry.rmdir()
+            except OSError as error:
+                problems.append(str(error))
+        if problems:
+            QMessageBox.warning(self,msg("Restore project"),"\n".join(dict.fromkeys(problems)))
         self.refresh_bin()
         self.refresh_project_list()
         self.refresh_recent_activity()
@@ -443,11 +477,17 @@ class LibraryMixin:
             self.refresh_bin()
 
     def delete_bin_selection(self):
-        row = self.bin_list.currentItem()
-        if row:
-            entry = Path(row.data(Qt.UserRole))
-            self.confirm_library_action(msg("Permanently delete “{0}”?",self.bin_project(entry).name),
-                                        lambda:self.purge_entries([entry]))
+        self.delete_bin_items(self.bin_list.selectedItems())
+
+    def delete_bin_items(self,items):
+        entries = [Path(item.data(Qt.UserRole)) for item in items]
+        if not entries:
+            return
+        if len(entries) == 1:
+            question = msg("Permanently delete “{0}”?",items[0].data(Qt.UserRole+1) or self.bin_project(entries[0]).name)
+        else:
+            question = msg("Permanently delete {0} projects?",len(entries))
+        self.confirm_library_action(question,lambda:self.purge_entries(entries))
 
     def empty_bin(self):
         entries = [Path(self.bin_list.item(i).data(Qt.UserRole)) for i in range(self.bin_list.count())]
@@ -515,6 +555,17 @@ class LibraryMixin:
         self.project_list.menuRequested.connect(self.project_context_menu)
         self.project_list.removeRequested.connect(self.confirm_project_removal)
         root.addWidget(self.project_list, 1)
+        from app import design
+        from app.widgets.backdrop import Backdrop, EmptyState
+        start = design.WorkButton("main")
+        set_caption(start,"setText",msg("New presentation"))
+        start.clicked.connect(lambda checked=False: self.start_blank_slide())
+        self.projects_empty = EmptyState(start)
+        set_caption(self.projects_empty.title,"setText",msg("No presentations yet"))
+        set_caption(self.projects_empty.note,"setText",msg("Presentations you save appear here, newest first."))
+        self.projects_empty.hide()
+        root.addWidget(self.projects_empty,1)
+        Backdrop(page.findChild(QWidget,"homeContent"),self.projects_empty,fade_top=90)
 
         menu = presentation_menu(more)
         more.setMenu(menu)
@@ -582,6 +633,8 @@ class LibraryMixin:
             self.project_list.addItem(item)
             if folder.name == active_name:
                 self.project_list.setCurrentItem(item)
+        self.project_list.setVisible(bool(folders))
+        self.projects_empty.setVisible(not folders)
         set_caption(self.project_active_label, 'setText', 
             msg("Active project: {0}", active_name) if active_name else msg('No project open')
         )
