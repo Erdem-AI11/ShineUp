@@ -426,12 +426,16 @@ class SlideLookMixin:
         moves.setTitle(str(msg("Transition")))
         set_caption(moves.menuAction(), "setText", msg("Transition"))
         current = page.get("transition", "none")
+        from app import pro
         for value, label in TRANSITIONS.items():
-            choice = moves.addAction(str(msg(label)))
+            choice = moves.addAction(str(msg(label)) + ("\tPro" if value in pro.TRANSITIONS else ""))
             choice.setCheckable(True)
             choice.setChecked(value == current)
 
             def use(_=False, style=value):
+                if style in pro.TRANSITIONS and not pro.allowed():
+                    pro.offer()
+                    return
                 self.design_pages[self.design_index]["transition"] = style
                 self.save_recovery_copy()
             choice.triggered.connect(use)

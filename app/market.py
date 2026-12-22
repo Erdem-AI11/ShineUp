@@ -32,6 +32,10 @@ FEATURES = (
      "about": "The answers of every live poll, saved as a table and charts when the show ends."},
     {"id": "themes", "name": "Special themes",
      "about": "New colours, fonts and backgrounds made to go together, for your whole presentation."},
+    {"id": "transitions", "name": "Epic transitions",
+     "about": "Cube, page turn, shatter, light burst, gallery, zoom and map between your slides."},
+    {"id": "remote", "name": "Phone remote",
+     "about": "Move through your show from your phone: next, back, notes and music."},
 )
 CATEGORY_NAMES = {"education": "Education", "business": "Business", "games": "Games", "personal": "Personal"}
 

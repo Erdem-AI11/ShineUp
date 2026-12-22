@@ -558,7 +558,7 @@ class SoloShow(DesignPreview):
         if remote is not None and remote.status == "paired":
             menu.addAction(str(msg("Turn off the phone remote")), self.stop_phone_remote)
         else:
-            menu.addAction(str(msg("Control with your phone")), self.open_phone_remote)
+            menu.addAction(str(msg("Control with your phone")) + "\tPro", self.open_phone_remote)
         # Sound: the slide's music, the playlist and where the sound goes, in one place.
         sound = submenu("Sound")
         if self.current_slide_track() is not None:

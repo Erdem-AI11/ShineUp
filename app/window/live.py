@@ -873,7 +873,7 @@ class LiveMixin:
         if remote is not None and remote.status == "paired":
             menu.addAction(msg("Turn off the phone remote"), self.stop_phone_remote)
         else:
-            menu.addAction(msg("Control with your phone"), self.open_phone_remote)
+            menu.addAction(str(msg("Control with your phone")) + "\tPro", self.open_phone_remote)
         menu.addSeparator()
         if displays_mirrored():
             menu.addAction(msg("Extend screens"), lambda: extend_displays() or open_display_settings())

@@ -247,13 +247,19 @@ def read_transition(element):
                 continue
             name = child.tag.rsplit("}", 1)[-1]
             direction = child.get("dir", "l")
+            pro = {"prism": "cube", "cube": "cube", "flip": "page", "pageCurlDouble": "page", "pageCurlSingle": "page",
+                   "shred": "shatter", "fracture": "shatter", "crush": "shatter", "flash": "flash", "gallery": "gallery"}
+            if name in pro:
+                return pro[name]
+            if name == "prstTrans":
+                return pro.get(child.get("prst", ""), "fade")
             if name == "push":
                 return "push"
             if name in ("cover", "pan"):
                 return "cover"
             if name == "pull":
                 return "uncover" if direction in ("r", "rd", "ru") else "slide"
-            if name in ("zoom", "newsflash", "vortex", "ripple", "flythrough", "warp", "gallery"):
+            if name in ("zoom", "newsflash", "vortex", "ripple", "flythrough", "warp"):
                 return "zoom"
             if name:
                 return "fade"

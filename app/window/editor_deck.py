@@ -821,8 +821,12 @@ class EditorDeckMixin:
         layout.addWidget(notes)
         layout.addWidget(localized_widget(QLabel,msg("Transition")))
         transition = QComboBox()
+        from app import pro
         for value,label in TRANSITIONS.items():
             add_choice(transition,label,value)
+            if value in pro.TRANSITIONS:
+                index = transition.count() - 1
+                transition.setItemText(index, f"{transition.itemText(index)}  ·  Pro")
         transition.setCurrentIndex(max(0,transition.findData(page.get("transition","none"))))
         layout.addWidget(transition)
         every_slide = QCheckBox(msg("Use this transition on every slide"))
@@ -844,6 +848,9 @@ class EditorDeckMixin:
         layout.addWidget(save,0,Qt.AlignRight)
         if dialog.exec():
             style = transition.currentData()
+            if style in pro.TRANSITIONS and style != page.get("transition") and not pro.allowed():
+                style = page.get("transition", "none")     # a slide keeps a Pro transition it has, but gets no new one
+                pro.offer()
             self.design_pages[self.design_index].update(speaker_notes=notes.toPlainText(),transition=style)
             if every_slide.isChecked():
                 for other in self.design_pages:

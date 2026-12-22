@@ -589,7 +589,11 @@ def phone_remote(host):
 
 
 def open_phone_remote(host, parent=None):
-    """Shows the QR code; makes the pairing the first time."""
+    """Shows the QR code; makes the pairing the first time. The phone remote is part of Shine Up Pro."""
+    from app import pro
+    if not pro.allowed():
+        pro.offer()
+        return None
     remote = phone_remote(host)
     if remote is None:
         remote = host._phone_remote = PhoneRemote(host, parent or host)
