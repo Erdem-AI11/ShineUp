@@ -11,6 +11,10 @@ from PySide6.QtGui import QFont, QFontDatabase
 FALLBACKS = ["Segoe UI", "Helvetica Neue", "Arial", "DejaVu Sans"]
 _checked = set()
 
+# Joined letters ("ti", "tt" in Calibri) are one glyph, which a PDF records as a wrong character:
+# "Aktif" is then copied and searched as "Ak2f". While a PDF is written they are drawn apart.
+separate_letters = False
+
 
 def qfont(family):
     """QFont for family, drawn with a close system font when family is not installed."""
@@ -19,4 +23,8 @@ def qfont(family):
         _checked.add(family)
         if not QFontDatabase.hasFamily(family):
             QFont.insertSubstitutions(family, FALLBACKS)
-    return QFont(family)
+    font = QFont(family)
+    if separate_letters:
+        for feature in ("liga", "clig", "dlig"):
+            font.setFeature(QFont.Tag(feature), 0)
+    return font

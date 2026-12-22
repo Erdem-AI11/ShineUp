@@ -6,15 +6,16 @@ slide's own music underneath. Frames and sound go to Qt Multimedia's recorder (Q
 and QAudioBufferInput), which encodes them with the FFmpeg that ships with Qt: nothing else has
 to be installed.
 """
+import math
 from array import array
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QEventLoop, QObject, QRectF, QSize, QTimer, QUrl, Signal
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QImage, QPainter, QPixmap
 
 FPS = 30
-ENTRY_MS = 500          # the show's entrance effect (SlideCanvas.shape_animation)
 RATE, CHANNELS = 48000, 2
 CHUNK = RATE // 10      # sound goes to the recorder a tenth of a second at a time
+AHEAD = 8               # frames handed over before the recorder has written them: it holds about ten
 SIZES = {"720": (1280, 720), "1080": (1920, 1080)}
 
 
@@ -27,6 +28,21 @@ def video_size(page, quality):
     return width // 2 * 2, height // 2 * 2       # encoders want even sizes
 
 
+def entry_length(page):
+    """Milliseconds the slide's entrances take; those that wait for a click follow by themselves."""
+    from app.entrances import entry_plan
+    return entry_plan(page.get("items", []), True)[1][0]
+
+
+def transition_length(style, number, count):
+    """Milliseconds of the transition into slide `number` of `count`."""
+    from app.graphics import transition_timing
+    if style == "map":
+        from app.deck_map import flight_time
+        return flight_time(count, number - 1, number)
+    return transition_timing(style)[0]
+
+
 def plan(pages, seconds, motion=True):
     """[(page, seconds on screen, transition)] for the slides the show would play."""
     from app.graphics import TRANSITIONS
@@ -37,49 +53,55 @@ def plan(pages, seconds, motion=True):
             continue
         own = advance_seconds(page, {"kiosk": False})
         style = page.get("transition") if motion and slides else None
-        slides.append((page, own or float(seconds), style if style in TRANSITIONS and style != "none" else None))
+        stay = own or float(seconds)
+        if motion:                       # never leave before everything has come in
+            stay = max(stay, entry_length(page) / 1000)
+        slides.append((page, stay, style if style in TRANSITIONS and style != "none" else None))
     return slides
 
 
 def timeline(slides, fps=FPS):
     """Frame counts of each slide: (transition frames, frames on screen), and the total."""
-    from app.graphics import transition_timing
     counts = []
-    for page, seconds, style in slides:
-        moving = round(transition_timing(style)[0] * fps / 1000) if style else 0
+    for number, (page, seconds, style) in enumerate(slides):
+        moving = round(transition_length(style, number, len(slides)) * fps / 1000) if style else 0
         counts.append((moving, max(1, round(seconds * fps))))
     return counts, sum(a + b for a, b in counts)
 
 
 def frames(slides, render, motion=True, fps=FPS):
-    """Every frame of the video as a QImage. render(page, entry) draws a slide with its entrance
-    effects at entry (0..1), or finished when entry is None. A frame that repeats is the same
-    QImage object, so the writer can send it again without copying it."""
-    from app.graphics import animated_shape, paint_transition, transition_timing
+    """Every frame of the video as a QImage. render(page, ms) draws a slide with its entrances ms
+    into their sequence, or finished when ms is None. A frame that repeats is the same QImage
+    object, so the writer can send it again without copying it."""
+    from app.graphics import paint_transition, transition_timing
     previous = None
     counts, _ = timeline(slides, fps)
-    for (page, seconds, style), (moving, still) in zip(slides, counts):
-        animated = motion and any(animated_shape(item) for item in page.get("items", []))
+    for number, ((page, seconds, style), (moving, still)) in enumerate(zip(slides, counts)):
+        length = entry_length(page) if motion else 0
         full = render(page, None)
-        first = render(page, 0.0) if animated else full
+        first = render(page, 0.0) if length else full
         if moving and previous is not None:
-            curve = QEasingCurve(transition_timing(style)[1])
+            flight = None
+            if style == "map":
+                from app.deck_map import MapFlight
+                flight = MapFlight(first.size(), len(slides), number - 1, number, QPixmap.fromImage(previous),
+                                   QPixmap.fromImage(first), lambda i: QPixmap.fromImage(render(slides[i][0], None)))
+            curve = QEasingCurve(QEasingCurve.Type.InOutSine if flight else transition_timing(style)[1])
             for step in range(1, moving + 1):
                 image = first.copy()
                 painter = QPainter(image)
                 painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-                paint_transition(painter, style, curve.valueForProgress(step / moving), previous, first,
-                                 QRectF(image.rect()))
+                t = curve.valueForProgress(step / moving)
+                if flight:
+                    flight.paint(painter, t)
+                else:
+                    paint_transition(painter, style, t, previous, first, QRectF(image.rect()))
                 painter.end()
                 yield image
-        shown = 0
-        if animated:
-            curve = QEasingCurve(QEasingCurve.Type.OutCubic)
-            entering = min(still, round(ENTRY_MS * fps / 1000))
-            for step in range(1, entering + 1):
-                yield render(page, curve.valueForProgress(step / entering))
-            shown = entering
-        for _ in range(still - shown):
+        entering = min(still, math.ceil(length * fps / 1000))
+        for step in range(1, entering + 1):
+            yield render(page, step * 1000 / fps)
+        for _ in range(still - entering):
             yield full
         previous = full
 
@@ -227,6 +249,13 @@ class VideoWriter(QObject):
         self.last_image, self.last_picture = None, None
         self.held = None        # a frame the recorder had no room for yet
         self.sound_done = sound is None
+        # The recorder does not always say that it is full: it then takes every frame and silently
+        # drops most. So frames follow the length it has really written (durationChanged).
+        self.allow_one = False
+        self.stall = QTimer(self)       # an encoder that wants more pictures before it writes any
+        self.stall.setSingleShot(True)
+        self.stall.setInterval(250)
+        self.stall.timeout.connect(self.nudge)
         video = QVideoFrameFormat(QSize(*size), QVideoFrameFormat.PixelFormat.Format_BGRX8888)
         video.setStreamFrameRate(fps)
         self.video = QVideoFrameInput(video, self)
@@ -255,12 +284,30 @@ class VideoWriter(QObject):
         self.video.readyToSendVideoFrame.connect(self.send_frames)
         self.recorder.errorOccurred.connect(self.failed)
         self.recorder.recorderStateChanged.connect(self.state_changed)
+        self.recorder.durationChanged.connect(self.written)
 
     def start(self):
         self.recorder.record()
         QTimer.singleShot(0, self.send_frames)
         if self.sound is not None:
             QTimer.singleShot(0, self.send_sound)
+
+    def written(self, _ms):
+        self.stall.stop()
+        self.send_frames()
+
+    def nudge(self):
+        self.allow_one = True
+        self.send_frames()
+
+    def room(self):
+        """Whether the recorder has written enough to be handed another frame."""
+        if self.allow_one or self.sent - self.recorder.duration() * self.fps / 1000 < AHEAD:
+            self.allow_one = False
+            return True
+        if not self.stall.isActive():
+            self.stall.start()
+        return False
 
     def cancel(self):
         self.error = self.error or "cancelled"
@@ -274,7 +321,9 @@ class VideoWriter(QObject):
         from PySide6.QtMultimedia import QMediaRecorder
         if state == QMediaRecorder.RecorderState.StoppedState and not self.ended:
             self.ended = True
-            if not self.error and self.sent < self.total:
+            self.stall.stop()
+            short = self.recorder.duration() < self.total * 1000 / self.fps - 500
+            if not self.error and (self.sent < self.total or short):
                 self.error = "stopped early"
             self.finished.emit(self.error)
 
@@ -284,6 +333,8 @@ class VideoWriter(QObject):
             if self.sent == self.total:
                 if self.video.sendVideoFrame(QVideoFrame()):      # an empty frame ends the video
                     self.sent += 1
+                return
+            if not self.room():
                 return
             image, self.held = self.held, None
             if image is None:
@@ -305,6 +356,8 @@ class VideoWriter(QObject):
                 self.held = image                                 # sent next time there is room
                 return
             self.sent += 1
+            if self.sound is not None:
+                self.send_sound()
             if self.sent % 5 == 0 or self.sent == self.total:
                 self.progress.emit(self.sent, self.total)
 
@@ -314,6 +367,9 @@ class VideoWriter(QObject):
             if self.sound_at >= len(self.sound):
                 if self.audio.sendAudioBuffer(QAudioBuffer()):    # an empty buffer ends the sound
                     self.sound_done = True
+                return
+            # The sound stays just behind the pictures, so the written length is that of the pictures.
+            if self.sent < self.total and self.sound_at // CHANNELS > max(0, self.sent - AHEAD) / self.fps * RATE:
                 return
             part = self.sound[self.sound_at:self.sound_at + CHUNK * CHANNELS]
             start = self.sound_at // CHANNELS * 1_000_000 // RATE

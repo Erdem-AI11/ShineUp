@@ -59,6 +59,319 @@ def _image_stream(item):
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 
+def _alpha(color_parent, opacity):
+    """Give the colour inside `color_parent` (a fill or line) a see-through amount, 0..1."""
+    from lxml import etree
+    for colour in color_parent.iter(f"{{{A_NS}}}srgbClr"):
+        for old in colour.findall(f"{{{A_NS}}}alpha"):
+            colour.remove(old)
+        etree.SubElement(colour, f"{{{A_NS}}}alpha", val=str(int(round(max(0.0, min(1.0, opacity)) * 100000))))
+
+
+def _glass_fill(shape, item):
+    """PowerPoint has no blur behind a shape: a glass card becomes a see-through tinted box with
+    a light hairline edge (and its shadow, written by _shape_shadow)."""
+    from app.backgrounds import glass_settings
+    settings = glass_settings(item)
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = _rgb(item.get("color", "#FFFFFF"))
+    _alpha(shape._element.spPr.find(f"{{{A_NS}}}solidFill"), 0.14 + settings["glass_tint"] / 100 * 0.8)
+    if not float(item.get("outline_width", 0) or 0) and settings["glass_edge"]:
+        shape.line.color.rgb = _rgb("#FFFFFF")
+        shape.line.width = _emu(1)
+        _alpha(shape._element.spPr.find(f"{{{A_NS}}}ln"), 0.25 + settings["glass_edge"] / 200)
+        return True
+    return False
+
+
+def _gradient_stops(grad, colors):
+    """Replace a gradient's stops with evenly spread `colors`."""
+    from lxml import etree
+    stops = grad.find(f"{{{A_NS}}}gsLst")
+    for old in list(stops):
+        stops.remove(old)
+    for number, color in enumerate(colors):
+        stop = etree.SubElement(stops, f"{{{A_NS}}}gs", pos=str(round(number / max(1, len(colors) - 1) * 100000)))
+        etree.SubElement(stop, f"{{{A_NS}}}srgbClr", val=QColor(color).name()[1:].upper())
+
+
+def _slide_background(slide, page, slide_w, slide_h, add_picture):
+    """The slide's colour or blend as PowerPoint's own background fill; its pattern and lights,
+    which PowerPoint cannot draw, as one see-through picture laid over it."""
+    from lxml import etree
+    from app.backgrounds import base_color, clean_style, paint_glows, paint_pattern
+    style = clean_style(page.get("background_style"))
+    fill = slide.background.fill
+    if style and style.get("colors"):
+        fill.gradient()
+        grad = slide._element.cSld.bg.find(f".//{{{A_NS}}}gradFill")
+        _gradient_stops(grad, style["colors"])
+        for old in grad.findall(f"{{{A_NS}}}lin") + grad.findall(f"{{{A_NS}}}path"):
+            grad.remove(old)
+        if style["kind"] == "radial":
+            path = etree.SubElement(grad, f"{{{A_NS}}}path", path="circle")
+            etree.SubElement(path, f"{{{A_NS}}}fillToRect", l="50000", t="50000", r="50000", b="50000")
+        else:
+            etree.SubElement(grad, f"{{{A_NS}}}lin", ang=str(int(round(style.get("angle", 90) % 360 * 60000))),
+                             scaled="0")
+    else:
+        fill.solid()
+        fill.fore_color.rgb = _rgb(page.get("background", "#ffffff"))
+    if page.get("background_image"):
+        add_picture(slide, base64.b64decode(page["background_image"]), 0, 0, slide_w, slide_h)
+    if style and (style.get("glows") or style.get("pattern")):
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QPainter
+        scale = 2
+        image = QImage(slide_w * scale, slide_h * scale, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.scale(scale, scale)
+        paper = QRectF(0, 0, slide_w, slide_h)
+        paint_glows(painter, paper, style)
+        paint_pattern(painter, paper, style, base_color(style, page.get("background", "#ffffff")))
+        painter.end()
+        add_picture(slide, _png_bytes(image), 0, 0, slide_w, slide_h)
+
+
+# Shine Up entrances as PowerPoint presets: see app/animations.py (preset_of).
+# What each one moves, besides showing the object: (attribute, from, to) for PowerPoint's p:anim.
+_SIDE_FROM = {"bottom": ("ppt_y", "1+#ppt_h/2"), "top": ("ppt_y", "0-#ppt_h/2"),
+              "left": ("ppt_x", "0-#ppt_w/2"), "right": ("ppt_x", "1+#ppt_w/2")}
+_FADES = {"fade", "rise", "grow", "grow_turn", "swivel", "expand", "rise_up", "bounce", "pop", "elastic",
+          "drop", "glitch", "neon", "typewriter", "slide"}
+
+
+def _entrance_moves(item):
+    from app.animations import direction
+    effect, side = item.get("entry_effect"), direction(item) or ""
+    if effect == "rise":
+        return [("ppt_y", "#ppt_y+0.05" if side != "down" else "#ppt_y-0.05", "#ppt_y")]
+    if effect == "slide":
+        return [("ppt_x", "#ppt_x-0.067", "#ppt_x")]
+    if effect == "fly":
+        return [(_SIDE_FROM[part][0], _SIDE_FROM[part][1], "#" + _SIDE_FROM[part][0]) for part in side.split("-")]
+    if effect == "peek":
+        attribute = "ppt_y" if side in ("bottom", "top") else "ppt_x"
+        size = "#ppt_h" if attribute == "ppt_y" else "#ppt_w"
+        sign = "+" if side in ("bottom", "right") else "-"
+        return [(attribute, f"#{attribute}{sign}{size}", f"#{attribute}")]
+    if effect in ("grow", "pop", "elastic"):
+        start = "0.76" if effect == "grow" else "0.5"
+        return [("ppt_w", f"#ppt_w*{start}", "#ppt_w"), ("ppt_h", f"#ppt_h*{start}", "#ppt_h")]
+    if effect in ("basic_zoom", "grow_turn"):
+        return [("ppt_w", "0", "#ppt_w"), ("ppt_h", "0", "#ppt_h")]
+    if effect in ("swivel", "expand") or effect == "stretch" and side == "across":
+        return [("ppt_w", "0" if effect != "expand" else "#ppt_w*0.7", "#ppt_w")]
+    if effect == "stretch":
+        return [("ppt_h" if side in ("bottom", "top") else "ppt_w", "0",
+                 "#ppt_h" if side in ("bottom", "top") else "#ppt_w")]
+    if effect in ("bounce", "drop"):
+        return [("ppt_y", "#ppt_y-0.25" if effect == "bounce" else "#ppt_y-0.1", "#ppt_y")]
+    if effect == "rise_up":
+        return [("ppt_y", "1+#ppt_h/2", "#ppt_y")]
+    return []
+
+
+def _other_animation(parts, anim, item, spid, duration, wipe, behaviour, motion, slide_w, slide_h):
+    """An emphasis, exit or motion path's behaviours in PowerPoint's own terms."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+    from app.animations import (_EXIT_MIRROR, colour_of, emphasis_state, option, path_points, _mix, _grey)
+    kind, effect, value = anim["class"], anim.get("effect"), option(anim)
+
+    def named(element, *attributes):
+        names = etree.SubElement(element, qn("p:attrNameLst"))
+        for attribute in attributes:
+            etree.SubElement(names, qn("p:attrName")).text = attribute
+
+    def set_value(attribute, val, delay=0, length=1):
+        element = etree.SubElement(parts, qn("p:set"))
+        named(behaviour(element, spid, length, delay), attribute)
+        etree.SubElement(etree.SubElement(element, qn("p:to")), qn("p:strVal"), val=val)
+        return element
+
+    def back_again(element):            # plays forwards then back, as a pulse does
+        node = element.find(qn("p:cBhvr")).find(qn("p:cTn"))
+        node.set("dur", str(max(1, duration // 2)))
+        node.set("autoRev", "1")
+
+    if kind == "exit":
+        if effect != "disappear":
+            probe = {"entry_effect": _EXIT_MIRROR.get(effect, effect)}
+            if value:
+                probe["entry_direction"] = value
+            if wipe or probe["entry_effect"] in _FADES or effect in ("glitch", "neon", "drop"):
+                hide = etree.SubElement(parts, qn("p:animEffect"), transition="out", filter=wipe or "fade")
+                behaviour(hide, spid, duration)
+            for attribute, start_value, end_value in _entrance_moves(probe):
+                motion(parts, spid, duration, attribute, end_value, start_value)
+        set_value("style.visibility", "hidden", max(0, duration - 1) if effect != "disappear" else 0)
+        return
+    if kind == "path":
+        points = path_points(anim, _Paper(slide_w, slide_h))
+        path = "M 0 0 " + " ".join(f"L {x / slide_w:.4f} {y / slide_h:.4f}" for x, y in points[1:]) + " E"
+        element = etree.SubElement(parts, qn("p:animMotion"), origin="layout", path=path,
+                                   pathEditMode="relative", ptsTypes="")
+        named(behaviour(element, spid, duration), "ppt_x", "ppt_y")
+        return
+    # Emphasis.
+    if effect in ("spin", "teeter", "wave", "shake"):
+        degrees = {"spin": emphasis_state(anim, 1.0).get("turn", 360)}.get(effect, 4)
+        element = etree.SubElement(parts, qn("p:animRot"), by=str(round(degrees * 60000)))
+        named(behaviour(element, spid, duration), "r")
+        if effect != "spin":
+            back_again(element)
+    elif effect in ("grow_shrink", "pulse", "heartbeat", "jello"):
+        percent = int(value) if effect in ("grow_shrink", "pulse") else 115
+        element = etree.SubElement(parts, qn("p:animScale"))
+        behaviour(element, spid, duration)
+        etree.SubElement(element, qn("p:by"), x=str(percent * 1000), y=str(percent * 1000))
+        if effect != "grow_shrink":
+            back_again(element)
+    elif effect == "transparency":
+        element = etree.SubElement(parts, qn("p:animEffect"), transition="none", filter="image",
+                                   prLst=f"opacity: {1 - int(value) / 100:.2f}")
+        behaviour(element, spid, duration)
+    elif effect in ("underline",):
+        set_value("style.textDecorationUnderline", "true")
+    elif effect in ("bold_flash", "bold_reveal"):
+        element = set_value("style.fontWeight", "bold", 0, duration)
+        if effect == "bold_flash":
+            back_again(element)
+    else:
+        base = item.get("color") if isinstance(item.get("color"), str) and item["color"].startswith("#") else "#808080"
+        target = {"darken": _mix(base, "#000000", .45), "lighten": _mix(base, "#ffffff", .5),
+                  "desaturate": _grey(base, 1)}.get(effect) or colour_of(anim) or "#ffd23f"
+        attribute = {"line_color": "stroke.color", "font_color": "style.color", "brush_color": "stroke.color"}.get(
+            effect, "style.color" if item.get("type", "text") == "text" else "fillcolor")
+        element = etree.SubElement(parts, qn("p:animClr"), clrSpc="rgb", dir="cw")
+        named(behaviour(element, spid, duration), attribute)
+        to = etree.SubElement(element, qn("p:to"))
+        etree.SubElement(to, qn("a:srgbClr"), val=target.lstrip("#")[-6:].upper())
+        if effect in ("color_pulse", "glow"):
+            back_again(element)
+
+
+class _Paper:
+    """The slide's size where app.animations wants a QRectF (the export needs no Qt widgets)."""
+    def __init__(self, w, h):
+        self._w, self._h = float(w), float(h)
+
+    def width(self):
+        return self._w
+
+    def height(self):
+        return self._h
+
+
+def _set_entrances(slide, pages_items, shape_ids, slide_w=960, slide_h=540):
+    """The slide's animations (entrances, emphasis, exits, motion paths) as PowerPoint's timeline: one
+    group per click (the first plays as the slide starts), each at its own start time within its group."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+    from app.entrances import entry_key, entry_plan, timeline
+    sequence = [(item, anim) for item, anim in timeline(pages_items) if id(item) in shape_ids]
+    if not sequence:
+        return
+    plan, _ = entry_plan(pages_items)
+    counter = iter(range(1, 100000))
+
+    def ctn(parent, **attributes):
+        return etree.SubElement(parent, qn("p:cTn"), id=str(next(counter)), **attributes)
+
+    def cond(parent, delay):
+        conditions = etree.SubElement(parent, qn("p:stCondLst"))
+        return etree.SubElement(conditions, qn("p:cond"), delay=str(delay))
+
+    def behaviour(parent, spid, duration, delay=None):
+        cbhvr = etree.SubElement(parent, qn("p:cBhvr"))
+        node = ctn(cbhvr, dur=str(duration), fill="hold")
+        if delay is not None:
+            cond(node, delay)
+        target = etree.SubElement(cbhvr, qn("p:tgtEl"))
+        etree.SubElement(target, qn("p:spTgt"), spid=str(spid))
+        return cbhvr
+
+    def motion(parent, spid, duration, attribute, start, end):
+        anim = etree.SubElement(parent, qn("p:anim"), calcmode="lin", valueType="num")
+        cbhvr = behaviour(anim, spid, duration)
+        cbhvr.find(qn("p:cTn")).set("fill", "hold")
+        names = etree.SubElement(cbhvr, qn("p:attrNameLst"))
+        etree.SubElement(names, qn("p:attrName")).text = attribute
+        values = etree.SubElement(anim, qn("p:tavLst"))
+        for time, value in (("0", start), ("100000", end)):
+            tav = etree.SubElement(values, qn("p:tav"), tm=time)
+            etree.SubElement(etree.SubElement(tav, qn("p:val")), qn("p:strVal"), val=value)
+
+    timing = etree.Element(qn("p:timing"))
+    root = ctn(etree.SubElement(etree.SubElement(timing, qn("p:tnLst")), qn("p:par")),
+               dur="indefinite", restart="never", nodeType="tmRoot")
+    seq = etree.SubElement(etree.SubElement(root, qn("p:childTnLst")), qn("p:seq"), concurrent="1", nextAc="seek")
+    main = ctn(seq, dur="indefinite", nodeType="mainSeq")
+    groups = etree.SubElement(main, qn("p:childTnLst"))
+    steps = {}
+    for item, anim in sequence:
+        steps.setdefault(plan[entry_key(item, anim)][0], []).append((item, anim))
+    for step, items in sorted(steps.items()):
+        outer = ctn(etree.SubElement(groups, qn("p:par")), fill="hold")
+        conditions = etree.SubElement(outer, qn("p:stCondLst"))
+        etree.SubElement(conditions, qn("p:cond"), delay="indefinite")
+        if step == 0:
+            begin = etree.SubElement(conditions, qn("p:cond"), evt="onBegin", delay="0")
+            etree.SubElement(begin, qn("p:tn"), val=main.get("id"))
+        inner = ctn(etree.SubElement(etree.SubElement(outer, qn("p:childTnLst")), qn("p:par")), fill="hold")
+        cond(inner, 0)
+        effects = etree.SubElement(inner, qn("p:childTnLst"))
+        for number, (item, anim) in enumerate(items):
+            _, start, duration = plan[entry_key(item, anim)]
+            spid = shape_ids[id(item)]
+            kind = "clickEffect" if number == 0 and step > 0 else "withEffect"
+            if anim is None:
+                from app.animations import preset_of
+                preset, subtype, wipe = preset_of(item)
+                group_class = "entr"
+            else:
+                from app.animations import anim_preset
+                preset, subtype, wipe = anim_preset(anim)
+                group_class = anim["class"]
+            node = ctn(etree.SubElement(effects, qn("p:par")), presetID=preset, presetClass=group_class,
+                       presetSubtype=subtype, fill="hold", nodeType=kind)
+            cond(node, start)
+            parts = etree.SubElement(node, qn("p:childTnLst"))
+            if anim is None:
+                show = etree.SubElement(parts, qn("p:set"))
+                cbhvr = behaviour(show, spid, 1, 0)
+                names = etree.SubElement(cbhvr, qn("p:attrNameLst"))
+                etree.SubElement(names, qn("p:attrName")).text = "style.visibility"
+                etree.SubElement(etree.SubElement(show, qn("p:to")), qn("p:strVal"), val="visible")
+                effect = item.get("entry_effect")
+                if wipe or effect in _FADES:
+                    reveal = etree.SubElement(parts, qn("p:animEffect"), transition="in", filter=wipe or "fade")
+                    behaviour(reveal, spid, duration)
+                for attribute, start_value, end_value in _entrance_moves(item):
+                    motion(parts, spid, duration, attribute, start_value, end_value)
+            else:
+                _other_animation(parts, anim, item, spid, duration, wipe, behaviour, motion, slide_w, slide_h)
+    previous = etree.SubElement(seq, qn("p:prevCondLst"))
+    back = etree.SubElement(previous, qn("p:cond"), evt="onPrev", delay="0")
+    etree.SubElement(etree.SubElement(back, qn("p:tgtEl")), qn("p:sldTgt"))
+    following = etree.SubElement(seq, qn("p:nextCondLst"))
+    forward = etree.SubElement(following, qn("p:cond"), evt="onNext", delay="0")
+    etree.SubElement(etree.SubElement(forward, qn("p:tgtEl")), qn("p:sldTgt"))
+    element = slide._element
+    for old in element.findall(qn("p:timing")):
+        element.remove(old)
+    # PowerPoint expects the timeline after the transition (or the colour map) and before extLst.
+    anchor = element.find(qn("p:transition"))
+    if anchor is None:
+        anchor = element.find(qn("p:clrMapOvr"))
+    if anchor is None:
+        anchor = element.find(qn("p:cSld"))
+    anchor.addnext(timing)
+
+
 def _shape_fill(shape, item):
     """Solid fill, or a two-colour linear / radial gradient."""
     from lxml import etree
@@ -125,6 +438,18 @@ def _soft_edge(element, item):
     etree.SubElement(effects, f"{{{A_NS}}}softEdge", rad=str(_emu(reach)))
 
 
+def _picture_crop(picture, item):
+    """The crop as PowerPoint's a:srcRect, and Crop to Shape as the picture's outline."""
+    from app.crop import PRESETS, crop_of
+    left, top, right, bottom = crop_of(item)
+    if any((left, top, right, bottom)):
+        picture.crop_left, picture.crop_top, picture.crop_right, picture.crop_bottom = left, top, right, bottom
+    preset = PRESETS.get(item.get("crop_shape") or "")
+    geometry = picture._element.spPr.find(f"{{{A_NS}}}prstGeom")
+    if preset and geometry is not None:
+        geometry.set("prst", preset)
+
+
 def _picture_effect(item):
     """Effects PowerPoint has no match for travel as a picture of the shape."""
     from app.graphics import shape_effect
@@ -178,9 +503,13 @@ def _fill_text(frame, item, size, alignment):
     from app.rich_text import line_pieces
     text = str(item.get("text", ""))
     base = item.get("font", 36) or 36
+    from app.lists import paragraphs
+    entries = paragraphs(item)
     for number, pieces in enumerate(line_pieces(text, item.get("runs"))):
         paragraph = frame.paragraphs[0] if number == 0 else frame.add_paragraph()
         paragraph.alignment = align
+        if number < len(entries) and entries[number]:
+            _list_paragraph(paragraph, item, entries[number], size / base)
         for piece, style in pieces or [("", {})]:
             run = paragraph.add_run()
             run.text = piece
@@ -193,9 +522,49 @@ def _fill_text(frame, item, size, alignment):
                 _highlight_run(run, style["highlight"])
 
 
+def _list_paragraph(paragraph, item, value, scale=1.0):
+    """A real PowerPoint list paragraph: its level, indent and a:buChar or a:buAutoNum."""
+    from pptx.oxml.ns import qn
+    from app.lists import bullet_char, indents
+    left, hang = indents(item, value)
+    props = paragraph._p.get_or_add_pPr()
+    props.set("lvl", str(value["lvl"]))
+    props.set("marL", str(_emu(left * scale)))
+    props.set("indent", str(-_emu(hang * scale)) if not value.get("cont") else "0")
+    for old in list(props):
+        if old.tag.rsplit("}", 1)[-1].startswith("bu"):
+            props.remove(old)
+    added = []
+    if value.get("cont"):
+        added.append(props.makeelement(qn("a:buNone"), {}))
+    else:
+        if value.get("color"):
+            colour = props.makeelement(qn("a:buClr"), {})
+            colour.append(colour.makeelement(qn("a:srgbClr"), {"val": value["color"][1:].upper()}))
+            added.append(colour)
+        if value.get("size", 100) != 100:
+            added.append(props.makeelement(qn("a:buSzPct"), {"val": str(int(value["size"]) * 1000)}))
+        if value["kind"] == "bullet":
+            added.append(props.makeelement(qn("a:buFont"), {"typeface": "Arial"}))
+            added.append(props.makeelement(qn("a:buChar"), {"char": bullet_char(value)}))
+        else:
+            number = {"type": value.get("scheme", "arabicPeriod")}
+            if value.get("start", 1) != 1:
+                number["startAt"] = str(value["start"])
+            added.append(props.makeelement(qn("a:buAutoNum"), number))
+    # In the schema's order: after the spacing elements, before tabs and the default run look.
+    later = next((child for child in props if child.tag.rsplit("}", 1)[-1] in ("tabLst", "defRPr", "extLst")), None)
+    for element in added:
+        if later is not None:
+            later.addprevious(element)
+        else:
+            props.append(element)
+
+
 # Shine Up transition -> PowerPoint transition element and its attributes.
 _TRANSITIONS = {"fade": ("fade", {}), "slide": ("pull", {"dir": "l"}), "push": ("push", {"dir": "l"}),
-                "cover": ("cover", {"dir": "l"}), "uncover": ("pull", {"dir": "r"}), "zoom": ("zoom", {})}
+                "cover": ("cover", {"dir": "l"}), "uncover": ("pull", {"dir": "r"}), "zoom": ("zoom", {}),
+                "map": ("zoom", {})}
 
 
 def _set_transition(slide, style):
@@ -440,11 +809,8 @@ def write_presentation(path, pages, render_item, shape_caption):
     linked = []      # (slide, shape number, link) for objects that link somewhere
     for page in pages:
         slide = deck.slides.add_slide(blank)
-        fill = slide.background.fill
-        fill.solid()
-        fill.fore_color.rgb = _rgb(page.get("background", "#ffffff"))
-        if page.get("background_image"):
-            add_picture(slide, base64.b64decode(page["background_image"]), 0, 0, slide_w, slide_h)
+        _slide_background(slide, page, slide_w, slide_h, add_picture)
+        shape_ids = {}
         if page.get("skipped"):
             slide._element.set("show", "0")
         if page.get("speaker_notes"):
@@ -471,6 +837,7 @@ def write_presentation(path, pages, render_item, shape_caption):
                 data = _image_stream(item)
                 if data:
                     picture = add_picture(slide, data, x, y, w, h)
+                    _picture_crop(picture, item)
                     if turned:
                         picture.rotation = turned
                     _soft_edge(picture._element, item)
@@ -494,10 +861,13 @@ def write_presentation(path, pages, render_item, shape_caption):
                 shape = slide.shapes.add_shape(getattr(MSO_SHAPE, native), _emu(x), _emu(y), _emu(w), _emu(h))
                 if radius > 0:
                     shape.adjustments[0] = max(0.0, min(0.5, radius))
-                _shape_fill(shape, item)
+                glass = item.get("fill_style") == "glass"
+                edged = _glass_fill(shape, item) if glass else _shape_fill(shape, item)
                 width = float(item.get("outline_width", 0) or 0)
                 hollow = isinstance(item.get("effect"), dict) and item["effect"].get("kind") == "hollow"
-                if hollow:
+                if edged:
+                    pass
+                elif hollow:
                     shape.fill.background()
                     shape.line.color.rgb = _rgb(item.get("color", "#9A9EA6"))
                     shape.line.width = _emu(float(item["effect"].get("thickness", 4)))
@@ -516,6 +886,12 @@ def write_presentation(path, pages, render_item, shape_caption):
                     shape.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
             else:
                 add_raster(slide, item)
+            if len(slide.shapes) > before:
+                shape_ids[id(item)] = slide.shapes[before].shape_id
+        try:
+            _set_entrances(slide, page.get("items", []), shape_ids, slide_w, slide_h)
+        except Exception:
+            pass       # the slides themselves matter more than their motion
     _set_links(deck, pages, linked)
     deck.save(str(path))
     return pictures

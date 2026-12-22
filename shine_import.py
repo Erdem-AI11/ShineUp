@@ -147,21 +147,96 @@ def read_shape_effects(shape, item, scale):
             item["flip_v"] = True
 
 
+def entrance_fields(timeline):
+    """The Shine Up entrance (and its direction) for a PowerPoint entrance animation."""
+    from app.animations import from_preset
+    return from_preset(timeline.get("presetID"), timeline.get("presetSubtype"),
+                       timeline.xpath(".//p:animEffect/@filter", namespaces=NS),
+                       bool(timeline.xpath(".//p:iterate[@type='lt']", namespaces=NS)))
+
+
 def entrance_effect(timeline):
-    """The closest Shine Up entrance for a PowerPoint entrance animation."""
-    preset = timeline.get("presetID")
-    subtype = timeline.get("presetSubtype")
-    if preset == "2":  # Fly In: from the bottom rises, from the sides slides in
-        return "rise" if subtype in (None, "4", "12", "6") else "slide"
-    if preset in ("37", "42", "30", "47"):  # Rise Up, Ascend, Float In, Descend
-        return "rise"
-    if preset in ("22", "12", "7", "29", "38", "41"):  # Wipe, Peek In, Crawl In, Ease In, Swish, Whip
-        return "slide"
-    if preset in ("23", "26", "31", "53", "52", "50", "17", "45"):  # Zoom, Bounce, Grow & Turn, Fade Zoom...
-        return "grow"
-    if preset == "27" or timeline.xpath(".//p:iterate[@type='lt']", namespaces=NS):  # Color Typewriter, by letter
-        return "typewriter"
-    return "fade"  # Appear, Fade, Dissolve and every other entrance
+    """The closest Shine Up entrance for a PowerPoint entrance animation (its key alone)."""
+    return entrance_fields(timeline)["entry_effect"]
+
+
+def _xpath(node, path):
+    """XPath on any element, also python-pptx's own (whose xpath takes no namespaces)."""
+    from lxml import etree
+    return etree._Element.xpath(node, path, namespaces=NS)
+
+
+def read_entrances(element):
+    """{shape id: fields} for every entrance on a slide: the effect, its place in the order, and
+    when it starts ("click" for each new click, else with the one before plus a delay) and lasts."""
+    found = {}
+    order = 0
+    for click in _xpath(element, ".//p:seq/p:cTn[@nodeType='mainSeq']/p:childTnLst/p:par"):
+        previous = None
+        for timeline in _xpath(click, ".//p:cTn[@presetClass='entr' or @presetClass='emph' or "
+                                      "@presetClass='exit' or @presetClass='path']"):
+            targets = list(dict.fromkeys(_xpath(timeline, ".//p:spTgt/@spid")))   # one per behaviour
+            if not targets:
+                continue
+            # PowerPoint keeps each group's start (and each effect's own delay) from the click.
+            start = 0
+            for node in [timeline] + _xpath(timeline, "ancestor::p:par[1]/ancestor::p:par[1]/p:cTn"):
+                delay = _xpath(node, "./p:stCondLst/p:cond/@delay")
+                if delay and delay[0].lstrip("-").isdigit():
+                    start += int(delay[0])
+            lengths = [int(d) * (2 if a == "1" else 1) for d, a in
+                       ((n.get("dur", ""), n.get("autoRev")) for n in _xpath(timeline, ".//p:cBhvr/p:cTn"))
+                       if d.isdigit()]
+            kind = timeline.get("presetClass")
+            if kind == "entr":
+                fields = dict(entrance_fields(timeline), entry_order=order)
+                prefix, plain = "entry_", 500
+            else:
+                fields = other_animation(timeline, kind)
+                fields["order"] = order
+                prefix, plain = "", 0
+            duration = max([d for d in lengths if d > 1] or [500])
+            if duration != plain:
+                fields[prefix + "duration"] = max(100, min(20000, duration))
+            if timeline.get("nodeType") == "clickEffect":
+                fields[prefix + "start"] = "click"
+                delay = start
+            else:
+                delay = start - (previous if previous is not None else 0)
+                if timeline.get("nodeType") == "afterEffect":
+                    fields[prefix + "start"] = "after"
+            if delay > 0:
+                fields[prefix + "delay"] = min(20000, delay)
+            previous = start
+            order += 1
+            for target in targets:
+                held = found.setdefault(target, {})
+                if kind == "entr":
+                    for key, value in fields.items():
+                        held.setdefault(key, value)
+                else:
+                    held.setdefault("anims", []).append(dict(fields))
+    return found
+
+
+def other_animation(timeline, kind):
+    """One of our emphasis, exit or motion path animations for PowerPoint's."""
+    from app.animations import anim_from_preset, is_coloured
+    path = None
+    if kind == "path":
+        for text in timeline.xpath(".//p:animMotion/@path", namespaces=NS):
+            numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?(?:[eE]-?\d+)?", text)]
+            pairs = [[numbers[n], numbers[n + 1]] for n in range(0, len(numbers) - 1, 2)]
+            if len(pairs) >= 2:
+                path = pairs[:200]
+            break
+    anim = anim_from_preset(kind, timeline.get("presetID"), timeline.get("presetSubtype"),
+                            timeline.xpath(".//p:animEffect/@filter", namespaces=NS), path)
+    if is_coloured(anim):
+        colours = timeline.xpath(".//p:animClr/p:to/*[local-name()='srgbClr']/@val", namespaces=NS)
+        if colours:
+            anim["color"] = "#" + colours[0].lower()
+    return anim
 
 
 def read_transition(element):
@@ -483,39 +558,20 @@ class TextLook:
 
 def read_text(look, frame, item, scale, numbering=None):
     """Text of a frame with bullets, per-paragraph looks and styled words as runs."""
-    text, runs, looks = [], [], []
+    text, runs, looks, listed = [], [], [], []
     position = 0
     first = None
-    counters = {}
     for number, para in enumerate(frame.paragraphs):
         ppr = para._p.find(A + "pPr")
         level = para.level or 0
         look.paragraph_defaults = ppr.find(A + "defRPr") if ppr is not None else None
         prefix = ""
         bullet = look.paragraph_child(ppr, level, ("buNone", "buChar", "buAutoNum", "buBlip"))
-        if bullet is not None and para.text.strip():
-            kind = bullet.tag.rsplit("}", 1)[-1]
-            if kind == "buChar":
-                char = bullet.get("char", "•")
-                prefix = ("•" if char in ("Ø", "§", "ü", "q", "v", "l", "n", "") or ord(char[0]) >= 0xF000 else char) + " "
-            elif kind == "buAutoNum":
-                counters[level] = counters.get(level, int(bullet.get("startAt", "1")) - 1) + 1
-                style = bullet.get("type", "arabicPeriod")
-                value = counters[level]
-                mark = chr(96 + value) if style.startswith("alphaLc") else chr(64 + value) if style.startswith("alphaUc") else str(value)
-                prefix = mark + (")" if "ParenR" in style else ".") + " "
-            elif kind == "buBlip":
-                prefix = "• "
-        else:
-            counters.pop(level, None)
         if number:
             text.append("\n")
             position += 1
-        if prefix:
-            prefix = "    " * level + prefix
-            text.append(prefix)
-            prefix_start = position
-            position += len(prefix)
+        listed.append((_list_entry(look, ppr, level, bullet) if bullet is not None and para.text.strip() else None,
+                       position))
         pieces = []
         for child in para._p:
             tag = child.tag.rsplit("}", 1)[-1]
@@ -542,9 +598,10 @@ def read_text(look, frame, item, scale, numbering=None):
             looks.append((position, position + len(piece), style))
             text.append(piece)
             position += len(piece)
-        if prefix and pieces:
-            looks.append((prefix_start, prefix_start + len(prefix), look.run_look(pieces[0][1], level, scale)))
     item["text"] = "".join(text)
+    # Bullets and numbers as a real list (see app/lists.py), not as marks typed into the text.
+    from app.lists import store
+    store(item, _spread_lists(listed, item["text"]))
     if first is None:
         return None
     for start, end, style in looks:
@@ -570,6 +627,60 @@ def read_text(look, frame, item, scale, numbering=None):
     if runs:
         item["runs"] = _merge_runs(runs)
     return first
+
+
+def _list_entry(look, ppr, level, bullet):
+    """A PowerPoint paragraph's bullet or number as a Shine Up list entry."""
+    from app.lists import SCHEMES, WINGDINGS
+    kind = bullet.tag.rsplit("}", 1)[-1]
+    if kind == "buNone":
+        return None
+    value = {"kind": "bullet", "lvl": level}
+    if kind == "buChar":
+        char = bullet.get("char", "•") or "•"
+        font = look.paragraph_child(ppr, level, ("buFont",))
+        face = (font.get("typeface", "") if font is not None else "").lower()
+        if "wingdings" in face or "symbol" in face or char in WINGDINGS or ord(char[0]) >= 0xF000:
+            char = WINGDINGS.get(char, "•")
+        if char != "•":
+            value["char"] = char
+    elif kind == "buAutoNum":
+        style = bullet.get("type", "arabicPeriod")
+        family = "alphaLc" if style.startswith("alphaLc") else "alphaUc" if style.startswith("alphaUc") else \
+            "romanLc" if style.startswith("romanLc") else "romanUc" if style.startswith("romanUc") else "arabic"
+        scheme = family + ("ParenR" if "Paren" in style and family == "arabic" else "Period")
+        value = {"kind": "number", "lvl": level, "scheme": scheme if scheme in SCHEMES else "arabicPeriod"}
+        try:
+            start = int(bullet.get("startAt", "1"))
+        except ValueError:
+            start = 1
+        if start != 1:
+            value["start"] = start
+    colour = look.paragraph_child(ppr, level, ("buClr",))
+    rgb = colour.find(A + "srgbClr") if colour is not None else None
+    if rgb is not None and rgb.get("val"):
+        value["color"] = "#" + rgb.get("val").lower()
+    size = look.paragraph_child(ppr, level, ("buSzPct",))
+    if size is not None:
+        try:
+            percent = round(int(size.get("val", "100000")) / 1000)
+        except ValueError:
+            percent = 100
+        if percent != 100:
+            value["size"] = percent
+    return value
+
+
+def _spread_lists(listed, text):
+    """One entry per line of the text: a paragraph holding line breaks spans several lines; its mark
+    stands on the first, the others keep its indent with no mark of their own."""
+    out = []
+    for number, (value, start) in enumerate(listed):
+        end = listed[number + 1][1] - 1 if number + 1 < len(listed) else len(text)
+        lines = text[start:end].count("\n") + 1
+        out.append(value)
+        out.extend([{**value, "cont": True} if value else None] * (lines - 1))
+    return out
 
 
 RAW_BREAK = "\0"
@@ -664,34 +775,27 @@ def _walk(shapes, place):
 
 # ------------------------------------------------------------------------------------- pieces
 def _picture_bytes(shape):
-    """The picture's bytes, cropped the way the slide shows it."""
-    data = shape.image.blob
-    crop = shape._element.find(f".//{A}srcRect")
+    """The picture's own bytes, whole: its crop is kept apart (see _picture_crop)."""
+    return shape.image.blob
+
+
+def _picture_crop(element, item):
+    """PowerPoint's crop (a:srcRect, negative sides included) and Crop to Shape (its outline)."""
+    from app.crop import FROM_PRESET
+    crop = element.find(f".//{A}blipFill/{A}srcRect")
     if crop is None:
-        return data
-    try:
-        cut = {k: int(crop.get(k, "0")) / 100000 for k in ("l", "t", "r", "b")}
-    except ValueError:
-        return data
-    if not any(cut.values()):
-        return data
-    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRect
-    image = QImage.fromData(data)
-    if image.isNull():
-        return data
-    w, h = image.width(), image.height()
-    x0, y0 = round(w * max(0.0, cut["l"])), round(h * max(0.0, cut["t"]))
-    x1, y1 = round(w * (1 - max(0.0, cut["r"]))), round(h * (1 - max(0.0, cut["b"])))
-    if x1 - x0 < 2 or y1 - y0 < 2:
-        return data
-    piece = image.copy(QRect(x0, y0, x1 - x0, y1 - y0))
-    buffer = QByteArray()
-    stream = QBuffer(buffer)
-    stream.open(QIODevice.OpenModeFlag.WriteOnly)
-    opaque = not piece.hasAlphaChannel()
-    piece.save(stream, "JPEG" if opaque and data[:3] == b"\xff\xd8\xff" else "PNG", 92)
-    stream.close()
-    return bytes(buffer.data())
+        crop = element.find(f".//{A}srcRect")
+    if crop is not None:
+        try:
+            cut = [int(crop.get(k, "0")) / 100000 for k in ("l", "t", "r", "b")]
+        except ValueError:
+            cut = [0, 0, 0, 0]
+        if any(cut) and 1 - cut[0] - cut[2] > .02 and 1 - cut[1] - cut[3] > .02:
+            item["crop"] = [round(v, 5) for v in cut]
+    geometry = element.find(f"{P}spPr/{A}prstGeom")
+    shape = FROM_PRESET.get(geometry.get("prst", "")) if geometry is not None else None
+    if shape:
+        item["crop_shape"] = shape
 
 
 def _line_item(shape, element, x, y, w, h, scale, style):
@@ -988,6 +1092,7 @@ def read_presentation(path, limit=None):
                 return None
             base.update(type="image", path="embedded-" + hashlib.sha256(image).hexdigest(),
                         poster=base64.b64encode(image).decode("ascii"))
+            _picture_crop(element, base)
             read_soft_edge(element, base, scale)
             return [base]
         if getattr(shape, "has_chart", False):
@@ -1101,7 +1206,9 @@ def read_presentation(path, limit=None):
                     if shape.rotation:
                         item["rotation"] = round((float(shape.rotation) + 180) % 360 - 180, 1)
         effect = effects.get(str(shape.shape_id)) if effects else None
-        if effect:
+        if isinstance(effect, dict):
+            item.update(effect)
+        elif effect:
             item["entry_effect"] = effect
         items.append(item)
         return items
@@ -1134,6 +1241,13 @@ def read_presentation(path, limit=None):
         for timeline in slide._element.xpath(".//p:cTn[@presetClass='entr']"):
             targets = timeline.xpath(".//p:spTgt/@spid", namespaces=NS)
             effects.update(dict.fromkeys(targets, entrance_effect(timeline)))
+        try:
+            timed = read_entrances(slide._element)
+        except Exception:
+            timed = {}
+        effects = {spid: timed.get(spid, effect) for spid, effect in effects.items()}
+        # Objects with only an emphasis, exit or motion path (no entrance) keep those too.
+        effects.update({spid: fields for spid, fields in timed.items() if spid not in effects})
         partial = bool(slide._element.xpath(".//p:timing"))
         place = Place(scale, dx, dy)
         # What the layout and master draw on every slide (logos, bars, frames) comes first.
