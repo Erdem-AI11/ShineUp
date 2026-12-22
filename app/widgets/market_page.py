@@ -22,7 +22,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core import gold_logo, localized_widget, msg, set_caption
+from app.brand import gold_logo
+from app.widgets.backdrop import Backdrop
+from app.core import localized_widget, msg, set_caption
 from app.graphics import ui_icon_pixmap
 from app.market import CATEGORY_NAMES, FEATURES, catalogue, matches, price_text
 from app.widgets.market_art import feature_picture
@@ -364,8 +366,6 @@ class MarketPage(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(0)
         box.addWidget(self._label(msg("Market"), "marketTitle"))
-        box.addSpacing(4)
-        box.addWidget(self._label(msg("More for Shine Up, and ready presentations."), "marketMuted", True))
         box.addSpacing(24)
         box.addWidget(self._label(msg("Features"), "marketSection"))
         box.addSpacing(12)
@@ -417,11 +417,11 @@ class MarketPage(QWidget):
         self.bag.setAlignment(Qt.AlignmentFlag.AlignCenter)
         box.addWidget(self.bag)
         box.addSpacing(8)
-        for text, name in ((msg("No presentations yet"), "marketSection"),
-                           (msg("New presentations will appear here as they are added."), "marketMuted")):
+        for text, name in ((msg("No presentations yet"), "marketSection"),):
             label = self._label(text, name, True)
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             box.addWidget(label)
+        Backdrop(panel, self.bag, corner=13)
         return panel
 
     def _build_detail(self):
@@ -632,7 +632,7 @@ class MarketPage(QWidget):
         if light:
             background, ink, muted, edge, field, hover = "#f6f7f8", "#26282c", "#6b6f76", "#dfe0e3", "#ffffff", "#e9ebee"
         else:
-            background, ink, muted, edge, field, hover = "#121214", "#e7e8ea", "#9a9da3", "#303338", "#1d1f22", "#232529"
+            background, ink, muted, edge, field, hover = "#060607", "#e7e8ea", "#9a9da3", "#303338", "#1d1f22", "#232529"
         ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])
         self.back.setIcon(QIcon(ui_icon_pixmap("back", muted, 16, ratio)))
         self.bag.setPixmap(ui_icon_pixmap("market", "#7a5a93" if light else "#b59ccb", 52, ratio, 1.3))

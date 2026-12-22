@@ -4,17 +4,17 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QMainWindow
 
 from updater import UpdateController
+from app.brand import brand_icon
 from app.core import (
     IMAGE_DIR,
     IMAGE_EXTENSIONS,
     MEDIA_DIR,
     PROJECTS_DIR,
     SETTINGS_FILE,
-    brand_logo,
     msg,
     set_caption,
     set_ui_language,
@@ -35,6 +35,7 @@ from app.window.editor_poll import EditorPollMixin
 from app.window.editor_countdown import EditorCountdownMixin
 from app.window.editor_tools import EditorToolsMixin
 from app.window.shape_effects import ShapeEffectsMixin
+from app.window.slide_look import SlideLookMixin
 from app.window.signatures import SignaturesMixin
 from app.window.pen_palette import PenPaletteMixin
 from app.window.export import ExportMixin
@@ -48,7 +49,7 @@ from app.window.account_link import AccountMixin
 from app.window.notify_link import NotificationsMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, EditorCountdownMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, EditorCountdownMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
@@ -62,7 +63,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         if sys.platform == "win32":
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
         set_caption(self, 'setWindowTitle', "SHINE UP")
-        self.setWindowIcon(QIcon(brand_logo()))
+        self.setWindowIcon(brand_icon())
         self.resize(1450, 850)
         self.setMinimumSize(330, 270)
 
@@ -83,6 +84,8 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         self.home_names = {}
         self.settings_file = SETTINGS_FILE
         self.settings = self.load_settings()
+        from app import spelling
+        spelling.enabled = bool(self.settings.get("spell_check", True))
         set_ui_language(self.settings.get("language", "tr"))
         self.settings_default_color = QColor(str(self.settings.get("default_slide_color", "#FFFFFF")))
         if not self.settings_default_color.isValid():

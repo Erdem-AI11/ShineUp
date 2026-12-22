@@ -115,7 +115,7 @@ def draw_chart(painter, item, rect):
     colors = chart_colors(item)
     painter.save()
     painter.setRenderHint(painter.RenderHint.Antialiasing)
-    painter.setClipRect(rect.adjusted(-2, -2, 2, 2))
+    painter.setClipRect(rect.adjusted(-2, -2, 2, 2), Qt.ClipOperation.IntersectClip)
     if not labels or not series:
         painter.setPen(QPen(ink, 1.2, Qt.PenStyle.DashLine))
         painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 8, 8)

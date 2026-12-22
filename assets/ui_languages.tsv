@@ -370,6 +370,7 @@ Search presentations or type / for commands	Sunum ara veya komutlar için / yaz	
 Workspace options	Çalışma alanı seçenekleri	Arbeitsbereichsoptionen	Options de l’espace de travail	Opciones del espacio de trabajo	Opzioni area di lavoro	Opções do espaço de trabalho	Werkruimteopties
 Local profile	Yerel profil	Lokales Profil	Profil local	Perfil local	Profilo locale	Perfil local	Lokaal profiel
 Toggle sidebar	Yan çubuğu aç/kapat	Seitenleiste umschalten	Afficher ou masquer la barre latérale	Alternar barra lateral	Mostra o nascondi barra laterale	Alternar barra lateral	Zijbalk tonen of verbergen
+Show or hide the menu below	Alttaki menüyü göster veya gizle	Menü unten ein- oder ausblenden	Afficher ou masquer le menu du bas	Mostrar u ocultar el menú de abajo	Mostra o nascondi il menu in basso	Mostrar ou ocultar o menu inferior	Menu onderaan tonen of verbergen
 Create slide	Slayt oluştur	Folie erstellen	Créer une diapositive	Crear diapositiva	Crea diapositiva	Criar slide	Dia maken
 Minimize	Simge durumuna küçült	Minimieren	Réduire	Minimizar	Riduci a icona	Minimizar	Minimaliseren
 Maximize	Ekranı kapla	Maximieren	Agrandir	Maximizar	Ingrandisci	Maximizar	Maximaliseren
@@ -430,6 +431,7 @@ Unsaved changes	Kaydedilmemiş değişiklikler	Nicht gespeicherte Änderungen	Mo
 Save changes to “{0}” before closing?	Kapatmadan önce “{0}” içindeki değişiklikler kaydedilsin mi?	Änderungen an „{0}“ vor dem Schließen speichern?	Enregistrer les modifications de « {0} » avant de fermer ?	¿Guardar los cambios de “{0}” antes de cerrar?	Salvare le modifiche a “{0}” prima di chiudere?	Salvar as alterações em “{0}” antes de fechar?	Wijzigingen in ‘{0}’ opslaan voor het sluiten?
 {0} presentations have unsaved changes. Save them before closing?	{0} sunumda kaydedilmemiş değişiklik var. Kapatmadan önce kaydedilsin mi?	{0} Präsentationen haben nicht gespeicherte Änderungen. Vor dem Schließen speichern?	{0} présentations ont des modifications non enregistrées. Les enregistrer avant de fermer ?	{0} presentaciones tienen cambios sin guardar. ¿Guardarlas antes de cerrar?	{0} presentazioni hanno modifiche non salvate. Salvarle prima di chiudere?	{0} apresentações têm alterações não salvas. Salvá-las antes de fechar?	{0} presentaties hebben niet-opgeslagen wijzigingen. Opslaan voor het sluiten?
 Export to PowerPoint	PowerPoint olarak dışa aktar	Als PowerPoint exportieren	Exporter vers PowerPoint	Exportar a PowerPoint	Esporta in PowerPoint	Exportar para PowerPoint	Exporteren naar PowerPoint
+Export to PDF	PDF olarak dışa aktar	Als PDF exportieren	Exporter en PDF	Exportar a PDF	Esporta in PDF	Exportar para PDF	Exporteren naar PDF
 Export to Google Slides	Google Slides için dışa aktar	Für Google Präsentationen exportieren	Exporter pour Google Slides	Exportar para Presentaciones de Google	Esporta per Presentazioni Google	Exportar para o Apresentações Google	Exporteren voor Google Presentaties
 This slide as image (PNG)	Bu slaytı resim olarak (PNG)	Diese Folie als Bild (PNG)	Cette diapositive en image (PNG)	Esta diapositiva como imagen (PNG)	Questa diapositiva come immagine (PNG)	Este slide como imagem (PNG)	Deze dia als afbeelding (PNG)
 Import PowerPoint or Google Slides	PowerPoint veya Google Slides içe aktar	PowerPoint oder Google Präsentationen importieren	Importer PowerPoint ou Google Slides	Importar PowerPoint o Presentaciones de Google	Importa PowerPoint o Presentazioni Google	Importar PowerPoint ou Apresentações Google	PowerPoint of Google Presentaties importeren
@@ -732,7 +734,6 @@ How should the pages come in?	Sayfalar nasıl aktarılsın?	Wie sollen die Seite
 Text, boxes and pictures become separate layers you can move and change.	Metinler, kutular ve resimler taşıyıp değiştirebileceğin ayrı katmanlara dönüşür.	Texte, Felder und Bilder werden zu eigenen Ebenen, die du verschieben und ändern kannst.	Le texte, les cadres et les images deviennent des calques séparés que vous pouvez déplacer et modifier.	Los textos, cuadros e imágenes se convierten en capas separadas que puedes mover y cambiar.	Testi, riquadri e immagini diventano livelli separati da spostare e modificare.	Textos, caixas e imagens viram camadas separadas que você pode mover e alterar.	Tekst, vakken en afbeeldingen worden losse lagen die je kunt verplaatsen en wijzigen.
 Every page stays exactly as printed, as one picture.	Her sayfa tek bir resim olarak, basıldığı gibi kalır.	Jede Seite bleibt genau wie gedruckt, als ein Bild.	Chaque page reste exactement comme imprimée, en une seule image.	Cada página queda exactamente como impresa, en una sola imagen.	Ogni pagina resta esattamente come stampata, come un'unica immagine.	Cada página fica exatamente como impressa, em uma única imagem.	Elke pagina blijft precies zoals gedrukt, als één afbeelding.
 About Shine Up	Shine Up hakkında	Über Shine Up	À propos de Shine Up	Acerca de Shine Up	Informazioni su Shine Up	Sobre o Shine Up	Over Shine Up
-Presentation software for Windows	Windows için sunum yazılımı	Präsentationssoftware für Windows	Logiciel de présentation pour Windows	Software de presentaciones para Windows	Software di presentazione per Windows	Software de apresentações para Windows	Presentatiesoftware voor Windows
 Developed by	Geliştiren	Entwickelt von	Développé par	Desarrollado por	Sviluppato da	Desenvolvido por	Ontwikkeld door
 Founder and lead developer: {0}	Kurucu ve baş geliştirici: {0}	Gründer und leitender Entwickler: {0}	Fondateur et développeur principal : {0}	Fundador y desarrollador principal: {0}	Fondatore e sviluppatore principale: {0}	Fundador e desenvolvedor principal: {0}	Oprichter en hoofdontwikkelaar: {0}
 Shine Up brings slide design, templates, charts and live presenting together in one app. Open PowerPoint, Google Slides and PDF files, edit them, and present on a second screen.	Shine Up; slayt tasarımını, şablonları, grafikleri ve canlı sunumu tek bir uygulamada bir araya getirir. PowerPoint, Google Slaytlar ve PDF dosyalarını aç, düzenle ve ikinci bir ekranda sun.	Shine Up vereint Foliengestaltung, Vorlagen, Diagramme und Live-Präsentation in einer App. Öffne PowerPoint-, Google-Präsentationen- und PDF-Dateien, bearbeite sie und präsentiere auf einem zweiten Bildschirm.	Shine Up réunit la conception de diapositives, les modèles, les graphiques et la présentation en direct dans une seule application. Ouvrez des fichiers PowerPoint, Google Slides et PDF, modifiez-les et présentez sur un second écran.	Shine Up reúne el diseño de diapositivas, las plantillas, los gráficos y la presentación en directo en una sola aplicación. Abre archivos de PowerPoint, Presentaciones de Google y PDF, edítalos y presenta en una segunda pantalla.	Shine Up riunisce progettazione delle diapositive, modelli, grafici e presentazione dal vivo in un'unica app. Apri file PowerPoint, Presentazioni Google e PDF, modificali e presenta su un secondo schermo.	O Shine Up reúne design de slides, modelos, gráficos e apresentação ao vivo em um único aplicativo. Abra arquivos do PowerPoint, Apresentações Google e PDF, edite-os e apresente em uma segunda tela.	Shine Up brengt diaontwerp, sjablonen, grafieken en live presenteren samen in één app. Open PowerPoint-, Google Presentaties- en pdf-bestanden, bewerk ze en presenteer op een tweede scherm.
@@ -1169,3 +1170,230 @@ Video exported.	Video kaydedildi.	Video exportiert.	Vidéo exportée.	Vídeo exp
 Play	Oynat	Abspielen	Lire	Reproducir	Riproduci	Reproduzir	Afspelen
 Full HD (1080p)	Full HD (1080p)	Full HD (1080p)	Full HD (1080p)	Full HD (1080p)	Full HD (1080p)	Full HD (1080p)	Full HD (1080p)
 HD (720p)	HD (720p)	HD (720p)	HD (720p)	HD (720p)	HD (720p)	HD (720p)	HD (720p)
+Templates	Şablonlar	Vorlagen	Modèles	Plantillas	Modelli	Modelos	Sjablonen
+Continue	Devam et	Fortfahren	Continuer	Continuar	Continua	Continuar	Doorgaan
+The recycle bin is empty	Çöp kutusu boş	Der Papierkorb ist leer	La corbeille est vide	La papelera está vacía	Il cestino è vuoto	A lixeira está vazia	De prullenbak is leeg
+Presentations you delete wait here, so you can bring them back.	Sildiğin sunumlar burada bekler, istersen geri alırsın.	Gelöschte Präsentationen bleiben hier, damit du sie zurückholen kannst.	Les présentations supprimées restent ici, pour que vous puissiez les récupérer.	Las presentaciones que elimines se quedan aquí para que puedas recuperarlas.	Le presentazioni eliminate restano qui, così puoi recuperarle.	As apresentações excluídas ficam aqui para você poder recuperá-las.	Verwijderde presentaties blijven hier staan, zodat je ze kunt terughalen.
+Project	Proje	Projekt	Projet	Proyecto	Progetto	Projeto	Project
+Blank presentation	Boş sunum	Leere Präsentation	Présentation vide	Presentación en blanco	Presentazione vuota	Apresentação em branco	Lege presentatie
+All templates	Tüm şablonlar	Alle Vorlagen	Tous les modèles	Todas las plantillas	Tutti i modelli	Todos os modelos	Alle sjablonen
+Bottom bar color	Alt bar rengi	Farbe der unteren Leiste	Couleur de la barre du bas	Color de la barra inferior	Colore della barra in basso	Cor da barra inferior	Kleur van de onderste balk
+The bar with the logo and the open tab take this color.	Logolu bar ve açık sekme bu rengi alır.	Die Leiste mit dem Logo und der offene Tab erhalten diese Farbe.	La barre avec le logo et l’onglet ouvert prennent cette couleur.	La barra con el logotipo y la pestaña abierta toman este color.	La barra con il logo e la scheda aperta prendono questo colore.	A barra com o logótipo e o separador aberto ficam com esta cor.	De balk met het logo en het open tabblad krijgen deze kleur.
+Original color	Orijinal renk	Originalfarbe	Couleur d’origine	Color original	Colore originale	Cor original	Oorspronkelijke kleur
+Back to the original color	Orijinal renge dön	Zurück zur Originalfarbe	Revenir à la couleur d’origine	Volver al color original	Torna al colore originale	Voltar à cor original	Terug naar de oorspronkelijke kleur
+Custom color	Özel renk	Eigene Farbe	Couleur personnalisée	Color personalizado	Colore personalizzato	Cor personalizada	Eigen kleur
+Purple	Mor	Lila	Violet	Morado	Viola	Roxo	Paars
+Burgundy	Bordo	Burgunderrot	Bordeaux	Burdeos	Bordeaux	Bordô	Bordeauxrood
+Forest green	Koyu yeşil	Waldgrün	Vert forêt	Verde bosque	Verde bosco	Verde-floresta	Bosgroen
+Orange	Turuncu	Orange	Orange	Naranja	Arancione	Laranja	Oranje
+Pink	Pembe	Rosa	Rose	Rosa	Rosa	Rosa	Roze
+White	Beyaz	Weiß	Blanc	Blanco	Bianco	Branco	Wit
+Background	Arka plan	Hintergrund	Arrière-plan	Fondo	Sfondo	Fundo	Achtergrond
+Plain	Sade	Schlicht	Uni	Liso	Semplice	Simples	Effen
+Aurora	Kutup ışığı	Polarlicht	Aurore	Aurora	Aurora	Aurora	Poollicht
+Dusk	Alacakaranlık	Abenddämmerung	Crépuscule	Atardecer	Crepuscolo	Crepúsculo	Schemering
+Studio	Stüdyo	Studio	Studio	Estudio	Studio	Estúdio	Studio
+Mint	Nane	Minze	Menthe	Menta	Menta	Menta	Munt
+Glass	Cam	Glas	Verre	Vidrio	Vetro	Vidro	Glas
+Third color	Üçüncü renk	Dritte Farbe	Troisième couleur	Tercer color	Terzo colore	Terceira cor	Derde kleur
+Two colors	İki renk	Zwei Farben	Deux couleurs	Dos colores	Due colori	Duas cores	Twee kleuren
+Pattern	Desen	Muster	Motif	Patrón	Motivo	Padrão	Patroon
+Grid	Izgara	Raster	Grille	Cuadrícula	Griglia	Grade	Raster
+Dots	Noktalar	Punkte	Points	Puntos	Punti	Pontos	Stippen
+Lights	Işıklar	Lichter	Lumières	Luces	Luci	Luzes	Lichten
+Add light	Işık ekle	Licht hinzufügen	Ajouter une lumière	Añadir luz	Aggiungi luce	Adicionar luz	Licht toevoegen
+Remove light	Işığı kaldır	Licht entfernen	Supprimer la lumière	Quitar luz	Rimuovi luce	Remover luz	Licht verwijderen
+Tint	Renk tonu	Tönung	Teinte	Tinte	Tinta	Tom	Tint
+Edge	Kenar	Kante	Bord	Borde	Bordo	Borda	Rand
+Begins	Başlangıç	Beginnt	Début	Inicio	Inizio	Início	Begint
+With previous	Öncekiyle birlikte	Mit vorherigem	Avec le précédent	Con el anterior	Con il precedente	Com o anterior	Met vorige
+After previous	Öncekinden sonra	Nach vorherigem	Après le précédent	Después del anterior	Dopo il precedente	Após o anterior	Na vorige
+On click	Tıklayınca	Bei Klick	Au clic	Al hacer clic	Al clic	Ao clicar	Bij klikken
+Delay	Bekleme	Verzögerung	Délai	Retraso	Ritardo	Atraso	Vertraging
+Duration	Süre	Dauer	Durée	Duración	Durata	Duração	Duur
+One after another	Sırayla gelsin	Nacheinander	L’un après l’autre	Uno tras otro	Uno dopo l’altro	Um após o outro	Na elkaar
+Order	Sıra	Reihenfolge	Ordre	Orden	Ordine	Ordem	Volgorde
+Map	Harita	Karte	Carte	Mapa	Mappa	Mapa	Kaart
+Shape	Şekil	Form	Forme	Forma	Forma	Forma	Vorm
+Select all	Tümünü seç	Alles auswählen	Tout sélectionner	Seleccionar todo	Seleziona tutto	Selecionar tudo	Alles selecteren
+Turquoise	Turkuaz	Türkis	Turquoise	Turquesa	Turchese	Turquesa	Turkoois
+Red orange	Turuncu kırmızı	Rotorange	Rouge orangé	Rojo anaranjado	Rosso arancio	Vermelho-alaranjado	Oranjerood
+Orchid	Morumsu pembe	Orchidee	Orchidée	Orquídea	Orchidea	Orquídea	Orchidee
+Royal blue	Kraliyet mavisi	Königsblau	Bleu roi	Azul real	Blu reale	Azul royal	Koningsblauw
+Emerald	Zümrüt yeşili	Smaragdgrün	Émeraude	Esmeralda	Smeraldo	Esmeralda	Smaragdgroen
+Crimson	Kızıl	Karmesinrot	Cramoisi	Carmesí	Cremisi	Carmesim	Karmozijn
+Appear	Görünüş	Erscheinen	Apparition	Aparecer	Comparsa	Aparecer	Verschijnen
+Fade In	Belirme	Einblenden	Fondu	Desvanecer	Dissolvenza	Fade In	Vervagen
+Fly In	Uçarak Giriş	Einfliegen	Entrée brusque	Desplazar hacia dentro	Entrata veloce	Surgir	Binnenvliegen
+Float In	Süzülerek Giriş	Hineinschweben	Flottant entrant	Flotar hacia dentro	Entrata fluttuante	Flutuar para Dentro	Binnen zweven
+Wipe	Süpürme	Wischen	Balayage	Barrido	Cascata	Apagar	Wissen
+Wheel	Tekerlek	Rad	Roue	Rueda	Ruota	Roda	Wiel
+Random Bars	Rastgele Çizgiler	Zufällige Balken	Barres aléatoires	Barras aleatorias	Fasce	Barras aleatórias	Willekeurige balken
+Grow & Turn	Büyüme ve Dönme	Wachsen und Bewegen	Croissance et pivotement	Aumentar y girar	Ingrandimento a rotazione	Aumentar e Virar	Vergroten en omdraaien
+Swivel	Fırıldak	Schwenken	Pivoter	Remolino	Girevole	Girar	Zwenken
+Bounce	Sekme	Springen	Rebondir	Rebote	Rimbalzo	Saltar	Stuiteren
+Basic Zoom	Temel Yakınlaştırma	Zoom einfach	Zoom simple	Zoom básico	Zoom standard	Zoom Básico	Basisfunctie voor in- en uitzoomen
+Blinds	Perdeler	Blenden	Effet de stores	Persianas	Veneziana	Persianas	Lamellen
+Box	Kutu	Feld	Boîte	Cuadro	Riquadro	Caixa	Doos
+Checkerboard	Dama Tahtası	Schachbrett	Damier	Cuadros bicolores	Scacchiera	Quadriculado	Dambord
+Dissolve In	Çözülme	Auflösen	Dissolution	Disolver hacia dentro	Dissolvenza in entrata	Dissolver para Dentro	Oplossen
+Expand	Genişletme	Ausdehnen	Développement	Expandir	Espansione	Expandir	Uitbreiden
+Peek In	İçeriden Belirme	Hineinblitzen	Insertion furtive	Desplegar hacia arriba	Comparsa improvvisa	Relance	Kort weergeven
+Rise Up	Yükselme	Erheben	Élever	Elevar	Entrata in dissolvenza (dal basso)	Elevar	Rijzen
+Stretch	Uzatma	Strecken	Étirer	Estirar	Estensione	Alongar	Uitrekken
+Strips	Şeritler	Streifen	Bandes	Rayas	Bande	Tiras	Oprollen
+Pop	Patlama	Aufploppen	Pop	Pop	Pop	Pop	Pop
+Elastic	Yaylanma	Elastisch	Élastique	Elástico	Elastico	Elástico	Elastisch
+Glitch	Parazit	Glitch	Glitch	Glitch	Glitch	Glitch	Glitch
+Neon flicker	Neon Titreme	Neonflackern	Néon vacillant	Neón parpadeante	Neon tremolante	Neon piscante	Neonflikkering
+Drop	Düşme	Fallen	Chute	Caída	Caduta	Queda	Vallen
+More effects	Diğer efektler	Weitere Effekte	Autres effets	Más efectos	Altri effetti	Mais efeitos	Meer effecten
+Shine Up only	Yalnızca Shine Up'ta	Nur in Shine Up	Exclusif à Shine Up	Solo en Shine Up	Solo in Shine Up	Só no Shine Up	Alleen in Shine Up
+Effect Options	Efekt Seçenekleri	Effektoptionen	Options d'effet	Opciones de efectos	Opzioni effetto	Opções de Efeito	Effectopties
+From Bottom	Alttan	Von unten	Du bas	Desde abajo	Dal basso	De Baixo	Van onder
+From Left	Soldan	Von links	De la gauche	Desde la izquierda	Da sinistra	Da Esquerda	Van links
+From Right	Sağdan	Von rechts	De la droite	Desde la derecha	Da destra	Da Direita	Van rechts
+From Top	Üstten	Von oben	Du haut	Desde arriba	Dall'alto	De Cima	Van boven
+From Bottom-Left	Sol alttan	Von unten links	En bas à gauche	Desde abajo a la izquierda	Dal basso a sinistra	Da Parte Inferior Esquerda	Van linksonder
+From Bottom-Right	Sağ alttan	Von unten rechts	En bas à droite	Desde abajo a la derecha	Dal basso a destra	Da Parte Inferior Direita	Van rechtsonder
+From Top-Left	Sol üstten	Von oben links	En haut à gauche	Desde arriba a la izquierda	Dall'alto a sinistra	Da Parte Superior Esquerda	Van linksboven
+From Top-Right	Sağ üstten	Von oben rechts	En haut à droite	Desde arriba a la derecha	Dall'alto a destra	Da Parte Superior Direita	Van rechtsboven
+Float Up	Yukarı Süzülme	Nach oben schweben	Flottant vers le haut	Flotar hacia arriba	Fluttua verso l'alto	Flutuar para Cima	Omhoog zweven
+Float Down	Aşağı Süzülme	Nach unten schweben	Flottant vers le bas	Flotar hacia abajo	Fluttua verso il basso	Flutuar para Baixo	Omlaag zweven
+Vertical Out	Dikey Dışa	Vertikal nach außen	Vertical sortant	Vertical hacia fuera	Verticale verso l'esterno	Vertical para Fora	Verticaal naar buiten
+Vertical In	Dikey İçe	Vertikal nach innen	Vertical entrant	Vertical hacia dentro	Verticale verso l'interno	Vertical para Dentro	Verticaal naar binnen
+Horizontal Out	Yatay Dışa	Horizontal nach außen	Horizontal sortant	Horizontal hacia fuera	Orizzontale verso l'esterno	Horizontal para Fora	Horizontaal naar buiten
+Horizontal In	Yatay İçe	Horizontal nach innen	Horizontal entrant	Horizontal hacia dentro	Orizzontale verso l'interno	Horizontal para Dentro	Horizontaal naar binnen
+Circle Out	Daire - Dışa	Kreis nach außen	Cercle sortant	Círculo hacia fuera	Cerchio verso l'esterno	Círculo para Fora	Cirkel naar buiten
+Circle In	Daire - İçe	Kreis nach innen	Cercle entrant	Círculo hacia dentro	Cerchio verso l'interno	Círculo para Dentro	Cirkel naar binnen
+Box Out	Kutu - Dışa	Rechteck nach außen	Boîte sortant	Cuadro hacia fuera	Riquadro verso l'esterno	Caixa para Fora	Vak naar buiten
+Box In	Kutu - İçe	Rechteck nach innen	Boîte entrant	Cuadro hacia dentro	Riquadro verso l'interno	Caixa para Dentro	Vak naar binnen
+Diamond Out	Karo - Dışa	Raute nach außen	Losange sortant	Rombo hacia fuera	Rombo verso l'esterno	Losango para Fora	Ruit naar buiten
+Diamond In	Karo - İçe	Raute nach innen	Losange entrant	Rombo hacia dentro	Rombo verso l'interno	Losango para Dentro	Ruit naar binnen
+Plus Out	Artı - Dışa	Plus nach außen	Plus sortant	Más hacia fuera	Più verso l'esterno	Mais para Fora	Plus naar buiten
+Plus In	Artı - İçe	Plus nach innen	Plus entrant	Más hacia dentro	Più verso l'interno	Mais para Dentro	Plus naar binnen
+1 Spoke	1 Kol	1 Speiche	1 rayon	1 radio	1 raggio	1 Raio	1 spaak
+2 Spokes	2 Kol	2 Speichen	2 rayons	2 radios	2 raggi	2 Raios	2 spaken
+3 Spokes	3 Kol	3 Speichen	3 rayons	3 radios	3 raggi	3 Raios	3 spaken
+4 Spokes	4 Kol	4 Speichen	4 rayons	4 radios	4 raggi	4 Raios	4 spaken
+8 Spokes	8 Kol	8 Speichen	8 rayons	8 radios	8 raggi	8 Raios	8 spaken
+Horizontal	Yatay	Horizontal	Horizontal	Horizontal	Orizzontale	Horizontal	Horizontaal
+Vertical	Dikey	Vertikal	Vertical	Vertical	Verticale	Vertical	Verticaal
+Out	Dışa	Nach außen	Sortant	Hacia fuera	Verso l'esterno	Para Fora	Naar buiten
+In	İçe	Nach innen	Entrant	Hacia dentro	Verso l'interno	Para Dentro	Naar binnen
+Across	Yatay Geçiş	Quer	En travers	A lo ancho	Trasversale	Transversal	Kruislings
+Right Down	Sağ Aşağı	Rechts unten	Droite bas	Derecha abajo	Destra in basso	Direita para Baixo	Rechts omlaag
+Left Down	Sol Aşağı	Links unten	Gauche bas	Izquierda abajo	Sinistra in basso	Esquerda para Baixo	Links omlaag
+Right Up	Sağ Yukarı	Rechts oben	Droite haut	Derecha arriba	Destra in alto	Direita para Cima	Rechts omhoog
+Left Up	Sol Yukarı	Links oben	Gauche haut	Izquierda arriba	Sinistra in alto	Esquerda para Cima	Links omhoog
+Animation|Split	Bölme	Teilen	Fractionnement	Dividir	Morsa	Dividir	Splitsen
+Animation|Shape	Şekil	Form	Forme	Forma	Forma	Forma	Vorm
+Animation|Zoom	Yakınlaştırma	Zoom	Zoom	Zoom	Zoom	Zoom	In en uitzoomen
+Pulse	Darbe	Impuls	Pulsation	Pulso	Pulsazione	Pulso	Pulseren
+Color Pulse	Renk Darbesi	Farbimpuls	Pulsation de couleur	Pulso de color	Pulsazione colore	Pulso de Cor	Kleurpuls
+Teeter	Tahterevalli	Wippen	Bascule	Balancín	Altalena	Gangorra	Wiebelen
+Spin	Döndürme	Rotieren	Rotation	Girar	Rotazione	Girar	Draaien
+Grow/Shrink	Büyütme/Küçültme	Vergrößern/Verkleinern	Agrandir/rétrécir	Aumentar y hundir	Ingrandimento/Riduzione	Aumentar/Diminuir	Vergroten/verkleinen
+Desaturate	Doygunluğu Azaltma	Entsättigen	Désaturer	Desaturar	Desatura	Dessaturar	Kleurverzadiging verminderen
+Darken	Koyulaştırma	Abdunkeln	Assombrir	Oscurecer	Scurisci	Escurecer	Donkerder maken
+Lighten	Açıklaştırma	Aufhellen	Éclaircir	Aclarar	Schiarisci	Clarear	Lichter maken
+Transparency	Saydamlık	Transparenz	Transparence	Transparencia	Trasparenza	Transparência	Doorzichtigheid
+Object Color	Nesne Rengi	Objektfarbe	Couleur de l'objet	Color del objeto	Colore oggetto	Cor do Objeto	Objectkleur
+Line Color	Çizgi Rengi	Linienfarbe	Couleur du trait	Color de línea	Colore linea	Cor da Linha	Lijnkleur
+Fill Color	Dolgu Rengi	Füllfarbe	Couleur de remplissage	Color de relleno	Colore riempimento	Cor de Preenchimento	Opvulkleur
+Brush Color	Fırça Rengi	Pinselfarbe	Couleur du pinceau	Color de pincel	Colore pennello	Cor do Pincel	Penseelkleur
+Font Color	Yazı Tipi Rengi	Schriftfarbe	Couleur de police	Color de fuente	Colore carattere	Cor da Fonte	Tekstkleur
+Animation|Underline	Altını Çizme	Unterstreichen	Souligner	Subrayado	Sottolineatura	Sublinhado	Onderstrepen
+Bold Flash	Kalın Yanıp Sönme	Fett blinkend	Clignotement gras	Destello en negrita	Lampeggio in grassetto	Piscar em Negrito	Vet knipperen
+Bold Reveal	Kalın Gösterme	Fett anzeigen	Gras révélé	Revelar en negrita	Rivelazione in grassetto	Revelar em Negrito	Vet weergeven
+Wave	Dalga	Welle	Vague	Onda	Onda	Onda	Golf
+Shake	Sarsılma	Schütteln	Secousse	Sacudida	Scossa	Tremer	Schudden
+Heartbeat	Kalp Atışı	Herzschlag	Battement de cœur	Latido	Battito	Batimento	Hartslag
+Jelly	Jöle	Wackelpudding	Gelée	Gelatina	Gelatina	Gelatina	Pudding
+Glow flash	Parıltı	Leuchtblitz	Éclat lumineux	Destello	Bagliore	Brilho	Gloeiflits
+Disappear	Kaybetme	Verschwinden	Disparition	Desaparecer	Scomparsa	Desaparecer	Verdwijnen
+Exit|Fade	Solma	Verblassen	Fondu	Desvanecer	Dissolvenza	Esmaecer	Vervagen
+Fly Out	Uçarak Çıkış	Hinausfliegen	Sortie brusque	Desplazar hacia fuera	Uscita veloce	Sair	Naar buiten vliegen
+Float Out	Süzülerek Çıkış	Hinausschweben	Flottant sortant	Flotar hacia fuera	Uscita fluttuante	Flutuar para Fora	Naar buiten zweven
+Shrink & Turn	Küçülme ve Dönme	Verkleinern und Drehen	Réduction et pivotement	Reducir y girar	Riduzione a rotazione	Encolher e Virar	Verkleinen en omdraaien
+Dissolve Out	Çözülerek Çıkış	Auflösen (Ausgang)	Dissolution sortante	Disolver hacia fuera	Dissolvenza in uscita	Dissolver para Fora	Uitlossen
+Collapse	Daraltma	Zusammenziehen	Réduction	Contraer	Compressione	Recolher	Samenvouwen
+Peek Out	Dışarıdan Belirme	Hervorblitzen	Sortie furtive	Desplegar hacia abajo	Scomparsa improvvisa	Sair da exibição	Kort weergeven uit
+Sink Down	Batma	Absinken	Couler	Hundir	Affondamento	Afundar	Wegzakken
+Stretchy	Esnek	Dehnen	Étiré	Elástico	Stiramento	Saída ampliada	Rekbaar
+Arcs	Yaylar	Bögen	Arcs	Arcos	Archi	Arcos	Bogen
+Turns	Dönüşler	Kurven	Virages	Giros	Curve	Curvas	Bochten
+Animation|Shapes	Şekiller	Formen	Formes	Formas	Forme	Formas	Vormen
+Loops	Döngüler	Schleifen	Boucles	Bucles	Cicli	Loops	Lussen
+Custom Path	Özel Yol	Benutzerdefinierter Pfad	Trajectoire personnalisée	Ruta personalizada	Percorso personalizzato	Caminho Personalizado	Aangepast pad
+Entrance	Giriş	Eingang	Entrée	Entrada	Entrata	Entrada	Ingang
+Emphasis	Vurgu	Hervorgehoben	Accentuation	Énfasis	Enfasi	Ênfase	Nadruk
+Exit	Çıkış	Beenden	Sortie	Salir	Uscita	Saída	Afsluiten
+Motion Paths	Hareket Yolları	Animationspfade	Trajectoires	Trayectorias de la animación	Percorsi animazione	Trajetórias de Animação	Bewegingspaden
+Down and Right	Aşağı ve Sağa	Nach unten und rechts	Vers le bas et la droite	Hacia abajo y a la derecha	In basso a destra	Para Baixo e Direita	Omlaag en rechts
+Up and Right	Yukarı ve Sağa	Nach oben und rechts	Vers le haut et la droite	Hacia arriba y a la derecha	In alto a destra	Para Cima e Direita	Omhoog en rechts
+Clockwise	Saat Yönünde	Im Uhrzeigersinn	Sens horaire	En el sentido de las agujas del reloj	In senso orario	Sentido Horário	Rechtsom
+Counterclockwise	Saatin Tersine	Gegen den Uhrzeigersinn	Sens antihoraire	En sentido contrario a las agujas del reloj	In senso antiorario	Sentido Anti-horário	Linksom
+Half Spin	Yarım Dönüş	Halbe Drehung	Demi-tour	Medio giro	Mezzo giro	Meio Giro	Halve draai
+Quarter Spin	Çeyrek Dönüş	Vierteldrehung	Quart de tour	Cuarto de giro	Quarto di giro	Quarto de Giro	Kwartdraai
+Two Spins	İki Dönüş	Zwei Drehungen	Deux tours	Dos giros	Due giri	Dois Giros	Twee draaien
+Larger	Daha Büyük	Größer	Plus grand	Más grande	Più grande	Maior	Groter
+Smaller	Daha Küçük	Kleiner	Plus petit	Más pequeño	Più piccolo	Menor	Kleiner
+Tiny	Çok Küçük	Winzig	Minuscule	Diminuto	Minuscolo	Minúsculo	Piepklein
+Huge	Çok Büyük	Riesig	Énorme	Enorme	Enorme	Enorme	Enorm
+Strong	Güçlü	Stark	Fort	Fuerte	Forte	Forte	Sterk
+Path|Circle	Daire	Kreis	Cercle	Círculo	Cerchio	Círculo	Cirkel
+Path|Square	Kare	Quadrat	Carré	Cuadrado	Quadrato	Quadrado	Vierkant
+Path|Triangle	Üçgen	Dreieck	Triangle	Triángulo	Triangolo	Triângulo	Driehoek
+Path|Diamond	Karo	Raute	Losange	Rombo	Rombo	Losango	Ruit
+Path|Hexagon	Altıgen	Sechseck	Hexagone	Hexágono	Esagono	Hexágono	Zeshoek
+Path|Heart	Kalp	Herz	Cœur	Corazón	Cuore	Coração	Hart
+Path|Star	Yıldız	Stern	Étoile	Estrella	Stella	Estrela	Ster
+Loop de Loop	Taklalı Döngü	Looping	Looping	Rizo	Giro della morte	Looping	Looping
+Figure 8	Sekiz	Acht	Huit	Ocho	Otto	Oito	Acht
+Sine Wave	Sinüs Dalgası	Sinuswelle	Sinusoïde	Onda sinusoidal	Onda sinusoidale	Onda Senoidal	Sinusgolf
+To Bottom	Alta	Nach unten	Vers le bas	Hacia abajo	Verso il basso	Para Baixo	Naar onder
+To Left	Sola	Nach links	Vers la gauche	Hacia la izquierda	Verso sinistra	Para a Esquerda	Naar links
+To Right	Sağa	Nach rechts	Vers la droite	Hacia la derecha	Verso destra	Para a Direita	Naar rechts
+To Top	Üste	Nach oben	Vers le haut	Hacia arriba	Verso l'alto	Para Cima	Naar boven
+To Bottom-Left	Sol alta	Nach unten links	Vers le bas à gauche	Hacia abajo a la izquierda	Verso il basso a sinistra	Para Inferior Esquerdo	Naar linksonder
+To Bottom-Right	Sağ alta	Nach unten rechts	Vers le bas à droite	Hacia abajo a la derecha	Verso il basso a destra	Para Inferior Direito	Naar rechtsonder
+To Top-Left	Sol üste	Nach oben links	Vers le haut à gauche	Hacia arriba a la izquierda	Verso l'alto a sinistra	Para Superior Esquerdo	Naar linksboven
+To Top-Right	Sağ üste	Nach oben rechts	Vers le haut à droite	Hacia arriba a la derecha	Verso l'alto a destra	Para Superior Direito	Naar rechtsboven
+Path|Down	Aşağı	Nach unten	Vers le bas	Hacia abajo	Giù	Para Baixo	Omlaag
+Path|Up	Yukarı	Nach oben	Vers le haut	Hacia arriba	Su	Para Cima	Omhoog
+Path|Left	Sola	Nach links	Vers la gauche	Hacia la izquierda	Sinistra	Para a Esquerda	Naar links
+Path|Right	Sağa	Nach rechts	Vers la droite	Hacia la derecha	Destra	Para a Direita	Naar rechts
+Add Animation	Animasyon Ekle	Animation hinzufügen	Ajouter une animation	Agregar animación	Aggiungi animazione	Adicionar Animação	Animatie toevoegen
+The next effect you pick is added, not swapped	Seçeceğin sonraki efekt değiştirilmez, eklenir	Der nächste gewählte Effekt wird hinzugefügt statt ersetzt	Le prochain effet choisi s'ajoute au lieu de remplacer	El siguiente efecto que elijas se agrega en lugar de reemplazar	Il prossimo effetto scelto viene aggiunto, non sostituito	O próximo efeito escolhido é adicionado, não substituído	Het volgende gekozen effect wordt toegevoegd, niet vervangen
+Animation Pane	Animasyon Bölmesi	Animationsbereich	Volet Animation	Panel de animación	Riquadro animazione	Painel de Animação	Deelvenster Animatie
+Play all	Tümünü oynat	Alle abspielen	Tout lire	Reproducir todo	Riproduci tutto	Reproduzir tudo	Alles afspelen
+Draw on slide	Slayta çiz	Auf Folie zeichnen	Dessiner sur la diapositive	Dibujar en la diapositiva	Disegna sulla diapositiva	Desenhar no slide	Op dia tekenen
+Draw the path again; its points can also be dragged on the slide	Yolu yeniden çiz; noktaları slaytta sürüklenerek de düzenlenebilir	Pfad neu zeichnen; seine Punkte lassen sich auch auf der Folie ziehen	Redessiner la trajectoire ; ses points se déplacent aussi sur la diapositive	Vuelve a dibujar la ruta; sus puntos también se pueden arrastrar en la diapositiva	Ridisegna il percorso; i suoi punti si possono anche trascinare sulla diapositiva	Redesenhe o caminho; os pontos também podem ser arrastados no slide	Teken het pad opnieuw; de punten kun je ook op de dia slepen
+No animations on this slide yet. Choose an object, then an effect.	Bu slaytta henüz animasyon yok. Bir nesne, sonra bir efekt seç.	Noch keine Animationen auf dieser Folie. Wähle ein Objekt und dann einen Effekt.	Aucune animation sur cette diapositive. Choisissez un objet, puis un effet.	Aún no hay animaciones en esta diapositiva. Elige un objeto y luego un efecto.	Nessuna animazione su questa diapositiva. Scegli un oggetto, poi un effetto.	Ainda não há animações neste slide. Escolha um objeto e depois um efeito.	Nog geen animaties op deze dia. Kies een object en dan een effect.
+Drag to reorder · double-click to play	Sırayı değiştirmek için sürükle · oynatmak için çift tıkla	Zum Umordnen ziehen · zum Abspielen doppelklicken	Glisser pour réordonner · double-cliquer pour lire	Arrastra para reordenar · doble clic para reproducir	Trascina per riordinare · doppio clic per riprodurre	Arraste para reordenar · clique duas vezes para reproduzir	Sleep om te ordenen · dubbelklik om af te spelen
+Draw the path: drag, or click points · double-click or Enter to finish · Esc to cancel	Yolu çiz: sürükle ya da nokta nokta tıkla · bitirmek için çift tıkla ya da Enter · iptal için Esc	Pfad zeichnen: ziehen oder Punkte klicken · Doppelklick oder Eingabe zum Beenden · Esc zum Abbrechen	Dessinez la trajectoire : glissez ou cliquez des points · double-clic ou Entrée pour finir · Échap pour annuler	Dibuja la ruta: arrastra o haz clic en puntos · doble clic o Intro para terminar · Esc para cancelar	Disegna il percorso: trascina o fai clic sui punti · doppio clic o Invio per finire · Esc per annullare	Desenhe o caminho: arraste ou clique em pontos · clique duas vezes ou Enter para terminar · Esc para cancelar	Teken het pad: sleep of klik punten · dubbelklik of Enter om te stoppen · Esc om te annuleren
+Spell check	Yazım denetimi	Rechtschreibprüfung	Vérification orthographique	Revisión ortográfica	Controllo ortografico	Verificação ortográfica	Spellingcontrole
+No suggestions	Öneri yok	Keine Vorschläge	Aucune suggestion	Sin sugerencias	Nessun suggerimento	Nenhuma sugestão	Geen suggesties
+Add to dictionary	Sözlüğe ekle	Zum Wörterbuch hinzufügen	Ajouter au dictionnaire	Añadir al diccionario	Aggiungi al dizionario	Adicionar ao dicionário	Toevoegen aan woordenlijst
+Ignore	Yok say	Ignorieren	Ignorer	Omitir	Ignora	Ignorar	Negeren
+Ignore all	Tümünü yok say	Alle ignorieren	Tout ignorer	Omitir todo	Ignora tutto	Ignorar tudo	Alles negeren
+Paragraph	Paragraf	Absatz	Paragraphe	Párrafo	Paragrafo	Parágrafo	Alinea
+Bullets	Madde İşaretleri	Aufzählungszeichen	Puces	Viñetas	Elenchi puntati	Marcadores	Opsommingstekens
+Bullet styles	Madde işareti stilleri	Aufzählungsformate	Styles de puces	Estilos de viñeta	Stili elenco puntato	Estilos de marcador	Opsommingsstijlen
+Numbering	Numaralandırma	Nummerierung	Numérotation	Numeración	Numerazione	Numeração	Nummering
+Numbering styles	Numaralandırma stilleri	Nummerierungsformate	Styles de numérotation	Estilos de numeración	Stili di numerazione	Estilos de numeração	Nummeringsstijlen
+Decrease List Level	Liste Düzeyini Azalt	Listenebene verringern	Diminuer le niveau de liste	Disminuir nivel de lista	Riduci livello elenco	Diminuir Nível da Lista	Lijstniveau verlagen
+Increase List Level	Liste Düzeyini Artır	Listenebene erhöhen	Augmenter le niveau de liste	Aumentar nivel de lista	Aumenta livello elenco	Aumentar Nível da Lista	Lijstniveau verhogen
+Custom character…	Özel karakter…	Benutzerdefiniertes Zeichen…	Caractère personnalisé…	Carácter personalizado…	Carattere personalizzato…	Caractere personalizado…	Aangepast teken…
+Start at	Başlangıç	Beginnen bei	Commencer à	Empezar en	Inizia da	Iniciar em	Beginnen bij
+Crop	Kırp	Zuschneiden	Rogner	Recortar	Ritaglia	Cortar	Bijsnijden
+Crop to Shape	Şekle Kırp	Auf Form zuschneiden	Rogner à la forme	Recortar a la forma	Ritaglia a forma	Cortar para Forma	Bijsnijden naar vorm
+Aspect Ratio	En Boy Oranı	Seitenverhältnis	Rapport hauteur/largeur	Relación de aspecto	Proporzioni	Proporção	Hoogte-breedteverhouding
+Crop|Fill	Doldur	Füllen	Remplir	Relleno	Riempi	Preencher	Opvullen
+Crop|Fit	Sığdır	Einpassen	Ajuster	Ajustar	Adatta	Ajustar	Passend maken
+Reset Crop	Kırpmayı Sıfırla	Zuschnitt zurücksetzen	Réinitialiser le rognage	Restablecer recorte	Reimposta ritaglio	Redefinir corte	Bijsnijden opnieuw instellen
+Rounded Rectangle	Yuvarlatılmış Dikdörtgen	Abgerundetes Rechteck	Rectangle à coins arrondis	Rectángulo redondeado	Rettangolo arrotondato	Retângulo Arredondado	Afgeronde rechthoek
+Deleted {0}	{0} silindi	Gelöscht {0}	Supprimé {0}	Eliminado {0}	Eliminato {0}	Excluído {0}	Verwijderd {0}
+{0} selected	{0} seçili	{0} ausgewählt	{0} sélectionnés	{0} seleccionados	{0} selezionati	{0} selecionados	{0} geselecteerd
+Permanently delete {0} projects?	{0} proje kalıcı olarak silinsin mi?	{0} Projekte endgültig löschen?	Supprimer définitivement {0} projets ?	¿Eliminar permanentemente {0} proyectos?	Eliminare definitivamente {0} progetti?	Excluir permanentemente {0} projetos?	{0} projecten definitief verwijderen?

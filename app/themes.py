@@ -232,6 +232,7 @@ def restyle_page(page_data, theme_id):
     page_data["theme"] = theme_id
     if not page_data.get("background_image"):
         page_data["background"] = QColor(t["background"])
+        page_data.pop("background_style", None)     # the theme's colour, not a blend over it
     for item in page_data["items"]:
         if item.get("type") == "chart":
             # Charts take the theme's series colours, text colour and body font.

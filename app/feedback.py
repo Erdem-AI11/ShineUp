@@ -76,12 +76,7 @@ class FeedbackDialog(QDialog):
         title = QLabel(msg("Feedback"))
         title.setObjectName("feedbackTitle")
         layout.addWidget(title)
-        layout.addSpacing(6)
-        lead = QLabel(msg("Rate us and help us improve with a comment."))
-        lead.setObjectName("feedbackLead")
-        lead.setWordWrap(True)
-        layout.addWidget(lead)
-        layout.addSpacing(20)
+        layout.addSpacing(18)
 
         row = QHBoxLayout()
         row.setSpacing(8)

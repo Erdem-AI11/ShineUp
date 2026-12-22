@@ -3,7 +3,10 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+
+# Layer row preview, 16:9 like the slide. The picture is drawn at exactly this size so it is never resampled.
+LAYER_THUMB_W, LAYER_THUMB_H = 56, 32
 from PySide6.QtWidgets import (
     QColorDialog,
     QDialog,
@@ -31,7 +34,7 @@ from app.core import (
     presentation_menu,
     set_caption,
 )
-from app.graphics import artwork_palette, motion_item, vector_path
+from app.graphics import artwork_palette, motion_item, text_weight, vector_path
 
 
 class EditorToolsMixin:
@@ -313,36 +316,6 @@ class EditorToolsMixin:
         canvas.previewChanged.emit()
         self.refresh_layer_list()
 
-    def choose_shape_animation(self):
-        canvas = self.slide_canvas
-        item = self.tool_target()
-        if not item or canvas.draw_tool or item.get("locked"):
-            return
-        menu = presentation_menu(self.shape_effect_button)
-        for key, label in {"": "None", **SHAPE_EFFECTS}.items():
-            if key == "typewriter" and item.get("type", "text") != "text":
-                continue
-            action = menu.addAction(msg(label))
-            action.setCheckable(True)
-            action.setChecked(key == item.get("entry_effect", ""))
-            action.setData(key)
-        # The button sits on the bar at the bottom: the list opens above it.
-        button = self.shape_effect_button
-        action = menu.exec(button.mapToGlobal(button.rect().topLeft()) - QPoint(0, menu.sizeHint().height() + 4))
-        if action is not None and item is self.tool_target():
-            key = action.data()
-            if key != item.get("entry_effect", ""):
-                canvas.push_history()
-                if key:
-                    item["entry_effect"] = key
-                else:
-                    item.pop("entry_effect", None)
-            self.shape_effect_button.setToolTip(str(msg("{0}: {1}", msg("Animation"), msg(SHAPE_EFFECTS.get(key, "None")))))
-            if self.settings.get("animations_enabled", True):
-                canvas.play_shape_entrance(item)
-            canvas.update()
-        menu.deleteLater()
-
     def pick_tool_color(self):
         target = self.tool_target()
         if target is not None:
@@ -368,6 +341,15 @@ class EditorToolsMixin:
             action.setEnabled(len(units)>=(3 if key.startswith("space") else 1))
             action.triggered.connect(lambda _,command=key:c.arrange(command))
         menu.exec(self.arrange_button.mapToGlobal(QPoint(0,self.arrange_button.height())))
+        menu.deleteLater()
+
+    def show_crop_menu(self):
+        canvas = self.slide_canvas
+        if not canvas.croppable(canvas.selected):
+            return
+        menu = presentation_menu(self)
+        canvas.fill_crop_menu(menu, canvas.selected)
+        menu.exec(self.crop_more.mapToGlobal(QPoint(0,self.crop_more.height())))
         menu.deleteLater()
 
     def update_artwork_swatches(self,item):
@@ -472,6 +454,8 @@ class EditorToolsMixin:
         self.arrange_button.setVisible(bool(chosen) and canvas.items[chosen[0]].get("type") != "stroke" or bool(groups))
         self.arrange_button.setEnabled(not any(canvas.items[i].get("locked") for i in chosen))
         pen = canvas.draw_tool
+        self.crop_row.setVisible(not canvas.selection_group and item is not None and item.get("type")=="image"
+                                 and not motion_item(item) and canvas.croppable(canvas.selected))
         self.swap_button.setVisible(len(canvas.selection_group)==2 and all(canvas.items[i].get("type")=="image" for i in canvas.selection_group))
         for name,button in self.pen_buttons.items():
             button.setChecked(name==pen)
@@ -486,7 +470,7 @@ class EditorToolsMixin:
             set_caption(self.context_title,"setText",msg(name.title()))
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
-        self.shape_effect_button.setEnabled(bool(item and not item.get("locked")) and not pen)
+        self.shape_effect_button.setEnabled(not pen)
         if hasattr(self, "link_button"):
             from app.slide_links import LINKABLE, link_summary
             linkable = canvas.selected >= 0 and canvas.selected < len(canvas.items) and not pen and \
@@ -498,7 +482,7 @@ class EditorToolsMixin:
             self.shape_effect_button.setToolTip(str(msg("{0}: {1}", msg("Animation"),
                                                          msg(SHAPE_EFFECTS.get(item.get("entry_effect"), "None")))))
         else:
-            self.shape_effect_button.setToolTip(str(msg("Select an object to give it an animation.")))
+            self.shape_effect_button.setToolTip(str(msg("Animation")))
         # A pen in hand keeps its colour, size and opacity on the pen (tap it again): no copies here.
         self.context_color.setVisible(bool(ink) and not pen)
         self.pen_hint.setVisible(bool(pen))
@@ -586,7 +570,7 @@ class EditorToolsMixin:
         layers = self.layer_list
         layers.blockSignals(True)
         layers.clear()
-        layers.setIconSize(QSize(74, 30))
+        layers.setIconSize(QSize(28 + LAYER_THUMB_W + 4, LAYER_THUMB_H + 4))
         for index,kind,label in self.layer_rows():
             row = QListWidgetItem(self.layer_row_text(index, label))
             set_caption(row, 'setToolTip', label)
@@ -597,7 +581,7 @@ class EditorToolsMixin:
             row.setData(Qt.ItemDataRole.UserRole+2,key)
             row.setData(Qt.ItemDataRole.UserRole, index)
             row.setFlags(row.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
-            row.setSizeHint(QSize(0, 38))   # one calm row height, whatever the preview
+            row.setSizeHint(QSize(0, LAYER_THUMB_H + 10))   # one calm row height, whatever the preview
             layers.addItem(row)
             if index == self.slide_canvas.selected:
                 layers.setCurrentItem(row)
@@ -631,7 +615,8 @@ class EditorToolsMixin:
                 fields["poster"] = len(obj["poster"])
             parts.append(repr(sorted(fields.items(), key=lambda pair: pair[0])))
         background = canvas.background.name() if isinstance(canvas.background, QColor) else str(canvas.background)
-        return background + str(len(canvas.background_image or "")) + "|".join(parts)
+        from app.backgrounds import style_signature
+        return background + style_signature(canvas.background_style) + str(len(canvas.background_image or "")) + "|".join(parts)
 
     def layer_thumbnail(self, index, key):
         """A small preview of a layer's object on the slide's own background."""
@@ -640,12 +625,17 @@ class EditorToolsMixin:
             return cache[key]
         canvas = self.slide_canvas
         members = [canvas.items[i] for i in canvas.layer_members(index) if 0 <= i < len(canvas.items)]
-        width, height = 44, 28
+        width, height = LAYER_THUMB_W, LAYER_THUMB_H
         ratio = max(1.0, self.devicePixelRatioF())
         image = QImage(round(width * ratio), round(height * ratio), QImage.Format.Format_ARGB32_Premultiplied)
         image.setDevicePixelRatio(ratio)
         image.fill(Qt.GlobalColor.transparent)
-        if members:
+        only = members[0] if len(members) == 1 else None
+        if only and only.get("type", "text") == "text" and only.get("text", "").strip():
+            # Text is drawn at the preview's own size in its font and colour: shrinking the slide
+            # picture made the letters soft and cut off.
+            self._draw_text_thumbnail(image, only, width, height)
+        elif members:
             box = QRectF()
             for obj in members:
                 rect = (vector_path(obj).boundingRect() if obj.get("type") == "shape"
@@ -656,25 +646,14 @@ class EditorToolsMixin:
                 box = rect if box.isNull() else box.united(rect)
             side = max(box.width(), box.height(), 1.0)
             box.adjust(-side * 0.08, -side * 0.08, side * 0.08, side * 0.08)
-            only = members[0] if len(members) == 1 else None
-            if only and only.get("type", "text") == "text" and only.get("text", "").strip():
-                # Text reads better large: show the start of its first line, not the whole box shrunk down.
-                try:
-                    line = canvas.text_layout(only).lineAt(0)
-                    natural = line.naturalTextRect()
-                    tall = max(8.0, line.height() * 1.45)
-                    left = only["x"] + natural.left() - tall * 0.12
-                    top = only["y"] + line.y() + line.height() / 2 - tall / 2
-                    box = QRectF(left, top, tall * width / height, tall)
-                except Exception:
-                    pass
             visible = box.intersected(QRectF(0, 0, self.slide_canvas.slide_w, self.slide_canvas.slide_h))
             if visible.width() > 1 and visible.height() > 1:
                 box = visible
             renderer = self.page_renderer
-            saved = renderer.items, renderer.background, renderer.background_image
+            saved = renderer.items, renderer.background, renderer.background_image, renderer.background_style
             renderer.items = [{k: v for k, v in obj.items() if k != "hidden"} for obj in members]
             renderer.background, renderer.background_image = canvas.background, canvas.background_image
+            renderer.background_style = canvas.background_style
             painter = QPainter(image)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
@@ -688,7 +667,7 @@ class EditorToolsMixin:
                 renderer.draw_scene(painter, False)
             finally:
                 painter.end()
-                renderer.items, renderer.background, renderer.background_image = saved
+                renderer.items, renderer.background, renderer.background_image, renderer.background_style = saved
         # Rounded tile with a hairline edge.
         shape = QPainterPath()
         shape.addRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 5, 5)
@@ -705,21 +684,48 @@ class EditorToolsMixin:
         cache[key] = image
         return image
 
+    def _draw_text_thumbnail(self, image, item, width, height):
+        """"Aa" in the text's own font, weight and colour on the slide background, sharp at preview size.
+        The row beside it already spells out the words, so the preview shows the style instead."""
+        canvas = self.slide_canvas
+        font = QFont(item.get("font_family", "Segoe UI"))
+        font.setWeight(text_weight(item))
+        font.setItalic(item.get("italic", False))
+        font.setPixelSize(18)
+        color = item.get("color", "#000000")
+        color = QColor(color) if not isinstance(color, QColor) else QColor(color)
+        if not color.isValid():
+            color = QColor("#000000")
+        color.setAlpha(255)
+        background = QColor(canvas.background) if not isinstance(canvas.background, QColor) else canvas.background
+        # Keep the letters readable when the text colour almost matches the slide.
+        if abs(color.lightnessF() - background.lightnessF()) < 0.18:
+            background = QColor("#1c1d21" if color.lightnessF() > 0.5 else "#f4f5f7")
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        painter.fillRect(QRectF(0, 0, width, height), background)
+        painter.setFont(font)
+        painter.setPen(color)
+        painter.drawText(QRectF(0, 0, width, height), Qt.AlignmentFlag.AlignCenter, "Aa")
+        painter.end()
+
     def layer_icon(self, index, hidden, key=None):
         """Eye toggle on the left, then the object's preview."""
         key = self.layer_thumbnail_key(index) if key is None else key
         ratio = max(1.0, self.devicePixelRatioF())
-        pixmap = QPixmap(round(74 * ratio), round(30 * ratio))
+        icon_w, icon_h = 28 + LAYER_THUMB_W + 4, LAYER_THUMB_H + 4
+        pixmap = QPixmap(round(icon_w * ratio), round(icon_h * ratio))
         pixmap.setDevicePixelRatio(ratio)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.drawPixmap(QRectF(3, 9, 16, 12), self.eye_icon(hidden).pixmap(QSize(16, 12), ratio),
+        painter.drawPixmap(QRectF(3, (icon_h - 12) / 2, 16, 12), self.eye_icon(hidden).pixmap(QSize(16, 12), ratio),
                            QRectF(0, 0, 16 * ratio, 12 * ratio))
         if hidden:
             painter.setOpacity(0.35)
-        # The preview sits in a thin frame, square like the rest of the panel.
-        thumb = QRectF(28, 3, 42, 24)
+        # The preview sits in a thin frame, square like the rest of the panel, at its own pixel size.
+        thumb = QRectF(28, 2, LAYER_THUMB_W, LAYER_THUMB_H)
         painter.drawImage(thumb, self.layer_thumbnail(index, key))
         painter.setOpacity(1)
         light = getattr(self, "_theme_is_light", False)
@@ -897,7 +903,12 @@ class EditorToolsMixin:
             self.slide_canvas.push_history()
             self.slide_canvas.background_image = ""
             self.slide_canvas.background = color
+            style = dict(self.slide_canvas.background_style or {})
+            for key in ("kind", "colors", "angle"):     # one colour now; pattern and lights stay
+                style.pop(key, None)
+            self.slide_canvas.background_style = style or None
             self.slide_canvas.update()
+            self.refresh_background_drawer()
 
     def create_slide_image(self, width, height, canvas=None):
         canvas = self.slide_canvas if canvas is None else canvas
@@ -914,7 +925,8 @@ class EditorToolsMixin:
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         painter.scale(width / canvas.slide_w, height / canvas.slide_h)
 
-        canvas.draw_scene(painter, False)
+        # The canvas itself is drawn complete, even while its entrances are being previewed.
+        canvas.draw_scene(painter, False, still=canvas is self.slide_canvas)
 
         painter.end()
         return image

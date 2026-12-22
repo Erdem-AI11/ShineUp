@@ -2,7 +2,7 @@
 import json
 import re
 
-from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QObject, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.color_pick import get_color
+from app.color_pick import color_dialog, get_color
 from app.core import (
     APP_DIR,
     LANGUAGE_NAMES,
@@ -52,7 +52,7 @@ class SettingsMixin:
             "reopen_last_project": True, "theme_mode": "system", "language": "tr",
             "startup_page": "home", "animations_enabled": True,
             "shortcuts_enabled": True, "confirm_before_delete": True, "confirm_close_tab": True,
-            "default_slide_color": "#FFFFFF", "auto_full_resolution": True,
+            "default_slide_color": "#FFFFFF", "auto_full_resolution": True, "spell_check": True,
         }
         try:
             stored = json.loads(self.settings_file.read_text(encoding="utf-8"))
@@ -201,7 +201,6 @@ class SettingsMixin:
         studio=getattr(self,"create_page",None)
         if studio is not None and any(studio.isAncestorOf(widget) for widget in unsettled):
             return self.apply_theme()      # the editor styles its parts together
-        QTimer.singleShot(0, self.refresh_status_strip)
         for widget in unsettled:
             fresh=widget.property("sparkleLightTheme")!=light
             self._theme_widget(widget,light)
@@ -214,8 +213,8 @@ class SettingsMixin:
                 widget.style().polish(widget)
                 widget.update()
         self._settle(unsettled)
-        if unsettled and hasattr(self,"rail_stack"):
-            self.refresh_rail_icons()
+        if unsettled and hasattr(self,"nav_bar"):
+            self.refresh_header_icons()
 
     @staticmethod
     def _settle(widgets):
@@ -239,10 +238,10 @@ class SettingsMixin:
             return
         widget._applied_theme_key = use_light
         themed=self._light_theme_stylesheet(base) if use_light else base
-        if widget.objectName() in ("workspaceChrome", "homeRail"):
+        if widget.objectName() in ("workspaceChrome",):
             themed = base
         themed=self.borderless_buttons(themed)
-        if current != themed or widget.objectName() in ("workspaceChrome", "homeRail"):
+        if current != themed or widget.objectName() in ("workspaceChrome",):
             widget.setStyleSheet(themed)
         elif "sparkleLightTheme" in themed:
             # Same style sheet, but its [sparkleLightTheme] rules must be matched again.
@@ -255,8 +254,6 @@ class SettingsMixin:
         light=self.theme_wants_light()
         self._theme_is_light=light
         studio = getattr(self, "create_page", None)
-        # The status line's icons and text are painted in the theme's colours.
-        QTimer.singleShot(0, lambda: self.refresh_status_strip() if hasattr(self, "refresh_status_strip") else None)
         for widget in [self,*self.findChildren(QWidget)]:
             self._theme_widget(widget,light)
         if studio is not None:
@@ -280,6 +277,7 @@ class SettingsMixin:
             control = "#ffffff" if light else "#2a2c30"
             accent = "#696f77" if light else "#8f959d"
             self.property_alignment_button.setIcon(self.make_alignment_icon(self.property_alignment))
+            self.refresh_list_icons()
             self.property_font.view().setStyleSheet(f"QListView {{background:{surface};color:{ink};selection-background-color:#704e83;selection-color:white;border:1px solid {edge};outline:0;}}")
             self.typography_toolbar.setStyleSheet(f"""
                 QFrame#floatingTypographyBar {{background:{surface};border:0;border-radius:18px;}}
@@ -297,41 +295,46 @@ class SettingsMixin:
             self.style_editor_workspace(light)
             studio.update()
         if hasattr(self,"live_page"):
-            background = "#f5f6f7" if light else "#121214"
-            muted = "#60666e" if light else "#b3b7bf"
+            # The live desk: the editor's ground, frosted panes, keys (painted by live_keys), the sky blue.
+            ink = "#22262c" if light else "#e9ebef"
+            muted = "#646a73" if light else "#a9aeb7"
+            field = "#eef1f5" if light else "#1b1f26"
+            field_over = "#e6eaf0" if light else "#232831"
+            sky = "#1f86c2" if light else "#5cc2f2"
             live_style = f"""
-                QWidget#liveDesk {{background:{background};color:{ink};}}
-                QFrame#header,QFrame#controlDeck,QFrame#panel {{background:transparent;border:0;}}
-                QFrame#header,QFrame#slideShelf {{border:0;}}
-                QFrame#slideShelf {{border-bottom:0;border-top:1px solid {edge};}}
+                QWidget {{background:transparent;color:{ink};font-family:"Segoe UI";}}
+                QFrame#header,QFrame#controlDeck,QFrame#panel,QFrame#slideShelf {{background:transparent;border:0;}}
                 QLabel {{color:{ink};background:transparent;}}
-                QLabel#brandTitle,QLabel#sectionTitle,QLabel#counterLabel {{color:{ink};font-weight:700;}}
-                QLabel#mutedText,QLabel#brandSubtitle,QLabel#infoText,QLabel#nextSlideName {{color:{muted};}}
-                QLabel#screenStatus,QLabel#systemStatus,QLabel#smallTag {{background:{hover};color:{ink};border:0;border-radius:6px;padding:4px 8px;}}
-                QListWidget#liveQueue {{background:{background};border:0;border-radius:8px;padding:3px;outline:0;}}
-                QListWidget#liveQueue::item {{color:{ink};background:{surface};border:1px solid {edge};border-radius:7px;padding:5px;}}
-                QListWidget#liveQueue::item:hover {{background:{hover};}}
-                QListWidget#liveQueue::item:selected {{background:{hover};color:{ink};border-color:{edge};}}
-                QFrame#stopwatchCard {{background:{surface};border:0;border-radius:8px;}}
-                QFrame#stopwatchCard QLabel {{color:{ink};background:transparent;}}
-                QTabWidget::pane {{border:0;background:transparent;}}
-                QTabBar::tab {{background:transparent;color:{muted};padding:7px 10px;border:0;border-radius:6px;}}
-                QTabBar::tab:selected {{background:{hover};color:{ink};}}
-                QLabel#clockDigits {{font:600 20px "Consolas";color:{ink};}}
-                QPushButton#clockSummary {{font:500 18px "Consolas";background:transparent;color:{ink};border:0;padding:0;min-height:0;}}
-                QPushButton#clockControl {{background:{hover};color:{ink};border:0;border-radius:6px;padding:3px;font-size:12px;font-weight:500;}}
-                QPushButton#clockControl:hover {{background:{edge};}}
-                QPushButton#clockControl:disabled {{color:{muted};background:{background};}}
-                QFrame#stopwatchCard QListWidget {{background:{surface};color:{ink};border:0;border-radius:5px;}}
-                QPushButton,QToolButton#playlistLauncher {{background:{surface};color:{ink};border:0;border-radius:7px;padding:5px 12px;font-size:12px;}}
-                QToolButton {{background:{surface};color:{ink};border:0;border-radius:7px;padding:5px;font-size:12px;}}
-                QToolButton:hover {{background:{hover};}}
-                QPushButton:hover {{background:{hover};}}
-                QToolButton#playlistLauncher:hover {{background:{hover};}}
-                QToolButton#playlistLauncher {{padding:0;font-size:18px;}}
-                QPushButton#primary,QPushButton:checked {{background:#685276;color:white;border:0;}}
-                QPushButton#danger:checked {{background:#8d3751;color:white;}}
-                QPushButton:disabled {{background:{background};color:{muted};border:0;}}
+                QLabel#brandTitle,QLabel#sectionTitle {{color:{ink};font-size:13px;font-weight:700;}}
+                QLabel#counterLabel {{color:{ink};font-size:13px;font-weight:600;padding:0 6px;}}
+                QLabel#mutedText,QLabel#brandSubtitle,QLabel#infoText {{color:{muted};font-size:12px;}}
+                QLabel#nextSlideName {{color:{muted};font-size:12px;font-weight:600;}}
+                QLabel#screenStatus,QLabel#systemStatus,QLabel#smallTag {{color:{muted};background:transparent;border:0;padding:0;}}
+                QListWidget#liveQueue {{background:transparent;border:0;padding:0;outline:0;}}
+                QListWidget#liveQueue::item {{background:transparent;border:0;}}
+                QFrame#stopwatchCard {{background:{field};border:0;border-radius:10px;}}
+                QFrame#stopwatchCard QLabel {{color:{ink};background:transparent;font-size:12px;font-weight:600;}}
+                QFrame#stopwatchCard QListWidget {{background:transparent;color:{muted};border:0;font-size:11px;}}
+                QLabel#clockDigits {{font:600 21px "Segoe UI";color:{ink};}}
+                QTabWidget::pane {{border:0;background:transparent;top:0;}}
+                QTabBar {{background:transparent;}}
+                QTabBar::tab {{background:transparent;color:{muted};padding:6px 6px;margin:0 1px;border:0;border-radius:7px;
+                               font-size:12px;font-weight:600;}}
+                QTabBar::tab:hover {{color:{ink};}}
+                QTabBar::tab:selected {{background:{field};color:{ink};}}
+                QTextEdit {{background:{field};color:{ink};border:0;border-radius:8px;padding:6px;
+                            selection-background-color:{sky};selection-color:white;}}
+                QScrollBar:vertical {{background:transparent;width:8px;margin:0;}}
+                QScrollBar::handle:vertical {{background:{field_over};border-radius:4px;min-height:30px;}}
+                QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{height:0;background:transparent;}}
+                QPushButton,QToolButton {{background:transparent;color:{ink};border:0;padding:0;}}
+                QSlider {{background:transparent;min-height:18px;}}
+                QSlider::groove:horizontal {{height:4px;background:{field_over};border:0;border-radius:2px;}}
+                QSlider::sub-page:horizontal {{background:{sky};border-radius:2px;}}
+                QSlider::add-page:horizontal {{background:{field_over};border-radius:2px;}}
+                QSlider::handle:horizontal {{width:14px;height:14px;margin:-5px 0;background:#ffffff;border:1px solid {field_over};border-radius:7px;}}
+                QSlider::handle:horizontal:disabled {{background:{field};}}
+                QSlider::sub-page:horizontal:disabled {{background:{field_over};}}
             """
             self.live_page.setStyleSheet(self.borderless_buttons(live_style))
         for widget in [self,*self.findChildren(QWidget)]:
@@ -350,12 +353,17 @@ class SettingsMixin:
             self.style_header_actions(light)
         self.style_settings_page(light)
         self.style_launch_page(light)
+        if hasattr(self, "account_button"):
+            self.refresh_account_button(fetch=False)
+        if hasattr(self, "bin_page") and hasattr(self.bin_page, "trash"):
+            from app.widgets.trash_page import style_trash_page
+            style_trash_page(self.bin_page, light)
         self.style_create_hub(light)
         self.style_market_page(light)
         if hasattr(self, "style_add_page_button"):
             self.style_add_page_button(light)
-        if hasattr(self, "rail_stack"):
-            self.refresh_rail_icons()
+        if hasattr(self, "nav_bar"):
+            self.refresh_header_icons()
         self._settled_light=light
         self._settle([self,*self.findChildren(QWidget)])
 
@@ -418,6 +426,7 @@ class SettingsMixin:
                 "reopen_last_project":self.reopen_last_project_check.isChecked(),
                 "animations_enabled":self.animations_check.isChecked(),
                 "shortcuts_enabled":self.shortcuts_check.isChecked(),
+                "spell_check":bool(self.spell_check.isChecked()),
                 "confirm_before_delete":self.confirm_delete_check.isChecked(),
                 "confirm_close_tab":bool(self.confirm_tab_close_check.isChecked()),
                 "auto_full_resolution":bool(self.full_resolution_check.isChecked()),
@@ -442,6 +451,13 @@ class SettingsMixin:
     def on_shortcuts_changed(self,enabled):
         self.settings["shortcuts_enabled"]=bool(enabled)
         self.apply_shortcut_preference(); self.save_settings()
+
+    def on_spell_check_changed(self, enabled):
+        from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
+        from app import spelling
+        self.settings["spell_check"] = bool(enabled)
+        spelling.set_enabled(enabled, self.findChildren(QTextEdit) + self.findChildren(QPlainTextEdit))
+        self.save_settings()
 
     def on_animation_changed(self,_enabled):
         if not self.animations_check.isChecked():
@@ -495,11 +511,8 @@ class SettingsMixin:
             heading = localized_widget(QLabel, msg(title))
             heading.setObjectName("settingsTitle")
             column.addWidget(heading)
-            note = localized_widget(QLabel, msg(lead))
-            note.setObjectName("settingsLead")
-            note.setWordWrap(True)
-            column.addWidget(note)
-            column.addSpacing(8)
+            # No line under the title: it only said again what the title says.
+            column.addSpacing(4)
             stack.addWidget(part)
             self.settings_parts[key] = (tab, part)
 
@@ -532,6 +545,8 @@ class SettingsMixin:
                 note.setObjectName("settingsHint")
                 note.setWordWrap(True)
                 text.addWidget(note)
+            text.insertStretch(0, 1)       # together in the middle beside a tall control
+            text.addStretch(1)
             if isinstance(control, ToggleSwitch):
                 control.stays_beside = True
                 set_caption(control, "setAccessibleName", msg(title))
@@ -569,7 +584,7 @@ class SettingsMixin:
         group = section()
         self.theme_selector = choice(QComboBox(), [("Dark", "dark"), ("Light", "light"), ("Use device setting", "system")],
                                      "theme_mode", "system")
-        row(group, "App theme", "Choose how Shine Up looks.", self.theme_selector)
+        row(group, "App theme", None, self.theme_selector)
         self.language_selector = QComboBox()
         for code, name in LANGUAGE_NAMES.items():
             self.language_selector.addItem(name, code)
@@ -577,19 +592,18 @@ class SettingsMixin:
         self.language_selector.setFixedWidth(220)
         self.language_selector.setMinimumHeight(34)
         self.language_selector.setCursor(Qt.CursorShape.PointingHandCursor)
-        row(group, "Language", "Used in menus, dialogs and messages.", self.language_selector)
+        row(group, "Language", None, self.language_selector)
 
         self.animations_check = switch("animations_enabled")
-        row(group, "Use animations", "Smooth transitions in menus and pages.", self.animations_check)
+        row(group, "Use animations", None, self.animations_check)
 
         category("startup", "power", "Startup", "What you see when Shine Up opens.")
         group = section()
         self.startup_selector = choice(QComboBox(), [("Home", "home"), ("All slides", "all_slides"), ("Launch Slide", "live_control")],
                                        "startup_page", "home")
-        row(group, "Startup page", "The page shown when Shine Up opens.", self.startup_selector)
+        row(group, "Startup page", None, self.startup_selector)
         self.reopen_last_project_check = switch("reopen_last_project")
-        row(group, "Open last presentation at startup",
-            "Reopen the most recently used presentation when Shine Up starts.", self.reopen_last_project_check)
+        row(group, "Open last presentation at startup", None, self.reopen_last_project_check)
 
         category("editing", "pencil", "Editing", "How you work while preparing a presentation.")
         group = section()
@@ -601,16 +615,18 @@ class SettingsMixin:
         self.default_color_button.setCursor(Qt.CursorShape.PointingHandCursor)
         set_caption(self.default_color_button, "setAccessibleName", msg("Default slide color"))
         self.default_color_button.clicked.connect(self.choose_default_slide_color)
-        row(group, "Default slide color", "Background color for new slides.", self.default_color_button)
+        row(group, "Default slide color", None, self.default_color_button)
         self.refresh_default_color_button()
 
         self.shortcuts_check = switch("shortcuts_enabled")
-        row(group, "Enable keyboard shortcuts", "Use shortcuts such as Ctrl+S and the arrow keys.", self.shortcuts_check)
+        row(group, "Enable keyboard shortcuts", None, self.shortcuts_check)
+        self.spell_check = switch("spell_check")
+        row(group, "Spell check", None, self.spell_check)
         group = section("Ask me first")
         self.confirm_delete_check = switch("confirm_before_delete")
-        row(group, "Confirm before deleting", "Ask for confirmation before something is deleted.", self.confirm_delete_check)
+        row(group, "Confirm before deleting", None, self.confirm_delete_check)
         self.confirm_tab_close_check = switch("confirm_close_tab")
-        row(group, "Confirm before closing a tab", "Ask before a workspace tab is closed.", self.confirm_tab_close_check)
+        row(group, "Confirm before closing a tab", None, self.confirm_tab_close_check)
 
         category("show", "launch", "Presenting", "The audience screen and the remote in your hand.")
         group = section()
@@ -627,8 +643,8 @@ class SettingsMixin:
         from updater import VERSION
         line = row(group, "Version", None, button("Check for updates", lambda: self.updater.check()))
         set_caption(line.findChild(QLabel), "setText", msg("Version {0}", release_label(VERSION)))
-        row(group, "What Shine Up stores", "Opens the privacy page in your browser.", button("Open", self.open_privacy_page))
-        row(group, "About Shine Up", "Who makes Shine Up, and its licenses.", button("Open", self.open_about))
+        row(group, "What Shine Up stores", None, button("Open", self.open_privacy_page))
+        row(group, "About Shine Up", None, button("Open", self.open_about))
 
         stack.addStretch(1)
         tabs.addStretch(1)
@@ -644,6 +660,7 @@ class SettingsMixin:
         self.reopen_last_project_check.toggled.connect(self.save_settings)
         self.animations_check.toggled.connect(self.on_animation_changed)
         self.shortcuts_check.toggled.connect(self.on_shortcuts_changed)
+        self.spell_check.toggled.connect(self.on_spell_check_changed)
         self.confirm_delete_check.toggled.connect(self.save_settings)
         self.confirm_tab_close_check.toggled.connect(self.set_confirm_tab_close)
         self.full_resolution_check.toggled.connect(self.save_settings)

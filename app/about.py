@@ -1,11 +1,12 @@
 """About Shine Up: the maker, the version and the legal lines, in one plain card."""
 import platform
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
-from app.core import brand_scaled, brand_wordmark, msg
+from app.brand import paint_mark
+from app.core import msg
 from app.import_dialogs import _Card
 
 COMPANY = "Erdem Corporation"
@@ -49,19 +50,10 @@ class AboutMark(QWidget):
 
     def __init__(self, size, parent=None):
         super().__init__(parent)
-        self.mark = brand_wordmark().copy(8, 26, 296, 242)
-        self.marks = {}
         self.setFixedSize(size, size)
 
     def paintEvent(self, event):
-        ratio = self.devicePixelRatioF()
-        if ratio not in self.marks:
-            self.marks[ratio] = brand_scaled(self.mark, self.width(), self.height(), ratio)
-        mark = self.marks[ratio]
-        w, h = mark.width() / mark.devicePixelRatio(), mark.height() / mark.devicePixelRatio()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.drawPixmap(QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h), mark, QRectF(mark.rect()))
+        paint_mark(QPainter(self), self.rect())
 
 
 class AboutDialog(_Card):
@@ -86,9 +78,6 @@ class AboutDialog(_Card):
         name = QLabel("Shine Up")
         name.setStyleSheet("font-size: 15pt; font-weight: 600;")
         names.addWidget(name)
-        kind = QLabel(str(msg("Presentation software for Windows")))
-        kind.setStyleSheet(f"color: {c['muted']}; font-size: 9.5pt;")
-        names.addWidget(kind)
         head.addLayout(names, 1)
         version = QLabel(str(msg("Version {0}", release_label(VERSION) or "—")))
         version.setStyleSheet(f"color: {c['muted']}; font-size: 9.5pt;")

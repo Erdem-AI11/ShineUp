@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpacerItem,
     QSlider,
     QSpinBox,
     QStackedWidget,
@@ -128,6 +129,7 @@ class EditorPageMixin:
         self.context_title.setObjectName("inspectorTitle")
         context_layout.addLayout(header)
         self.artwork_swatches = QWidget()
+        self.artwork_swatches.setObjectName("contextField")     # no box behind the swatches
         self.artwork_row = QHBoxLayout(self.artwork_swatches)
         self.artwork_row.setContentsMargins(0,0,0,0)
         self.artwork_row.setSpacing(4)
@@ -148,6 +150,24 @@ class EditorPageMixin:
         action_row(self.swap_button, "swap")
         header.addWidget(self.swap_button)
         self.swap_button.hide()
+        # Pictures: Crop, and beside it PowerPoint's crop choices.
+        self.crop_row = QWidget()
+        self.crop_row.setObjectName("contextField")
+        crop_line = QHBoxLayout(self.crop_row)
+        crop_line.setContentsMargins(0,0,0,0)
+        crop_line.setSpacing(4)
+        self.crop_button = self.make_button(msg("Crop"),"secondary",lambda: self.slide_canvas.start_crop())
+        action_row(self.crop_button, "crop")
+        self.crop_more = QPushButton("▾")
+        self.crop_more.setObjectName("inspectorAction")
+        self.crop_more.setFixedSize(32,32)
+        self.crop_more.setCursor(Qt.CursorShape.PointingHandCursor)
+        set_caption(self.crop_more,"setToolTip",msg("Crop"))
+        self.crop_more.clicked.connect(self.show_crop_menu)
+        crop_line.addWidget(self.crop_button,1)
+        crop_line.addWidget(self.crop_more)
+        header.addWidget(self.crop_row)
+        self.crop_row.hide()
         self.context_color = self.make_button(msg("Color"),"secondary",self.pick_tool_color)
         action_row(self.context_color, None)
         header.addWidget(self.context_color)
@@ -242,22 +262,55 @@ class EditorPageMixin:
         self.history_watch.setInterval(250)
         self.history_watch.timeout.connect(self.refresh_history_buttons)
         self.history_watch.start()
-        actions = QHBoxLayout()
-        actions.setContentsMargins(0,0,0,0)
-        actions.setSpacing(6)
-        actions.addStretch()
-        actions.addWidget(self.undo_button)
-        actions.addWidget(self.redo_button)
-        actions.addSpacing(4)
-        actions.addWidget(self.preview_button)
-        actions.addWidget(self.deck_tools_button)
-        right_header_layout.addLayout(actions)
+        # The window's top line carries these beside the tabs (see editor_chrome); a window without that
+        # line keeps them in a row of their own over the slide.
+        in_top_line = hasattr(self, "tab_strip") and hasattr(self, "tab_row")
+        if not in_top_line:
+            actions = QHBoxLayout()
+            actions.setContentsMargins(0,0,0,0)
+            actions.setSpacing(6)
+            actions.addStretch()
+            actions.addWidget(self.undo_button)
+            actions.addWidget(self.redo_button)
+            actions.addSpacing(4)
+            actions.addWidget(self.preview_button)
+            actions.addWidget(self.deck_tools_button)
+            actions.addWidget(self.project_save_button)
+            actions.addWidget(self.export_button)
+            right_header_layout.addLayout(actions)
+        # The slide's own commands and the view's, over the slide's left edge.
+        menus = QWidget(header_host)
+        menus.setObjectName("studioHeaderTools")
+        menu_row = QHBoxLayout(menus)
+        menu_row.setContentsMargins(0,0,0,0)
+        menu_row.setSpacing(6)
+        self.editor_menu_buttons = []
+        for title,menu in (("Slide",self.slide_menu),("View",self.view_menu)):
+            button = QToolButton()
+            button.setObjectName("editorMenu")
+            button.setFixedHeight(32)
+            set_caption(button,"setText",msg(title))
+            button.setMenu(menu)
+            button.setPopupMode(QToolButton.InstantPopup)
+            button.setCursor(Qt.PointingHandCursor)
+            if not in_top_line:
+                menu_row.addWidget(button)
+            self.editor_menu_buttons.append(button)
+        header_grid.addWidget(menus,0,0,Qt.AlignLeft|Qt.AlignTop)
         header_grid.addWidget(self.right_header_panel,0,3,Qt.AlignRight|Qt.AlignTop)
+        if in_top_line:
+            from app.window.editor_chrome import install_editor_chrome
+            self.preview_button.setFixedSize(QSize(16777215, 32))
+            self.preview_button.setMinimumWidth(0)
+            install_editor_chrome(self, self.editor_menu_buttons, (self.undo_button, self.redo_button),
+                                  (self.preview_button, self.deck_tools_button, self.project_save_button,
+                                   self.export_button),
+                                  (self.preview_button, self.project_save_button, self.export_button))
 
         workspace = QHBoxLayout()
         workspace.setSpacing(0)
-        # The side panels sit flush with the editing area's edges, each set off by one thin line.
-        workspace.setContentsMargins(0, 0, 0, 0)
+        # The side panels float: set in from the window's edges, the slide between them with room to breathe.
+        workspace.setContentsMargins(12, 6, 12, 12)
 
         tools_panel = FrostedSidebar(page)
         tools_panel.side = "right"
@@ -297,7 +350,7 @@ class EditorPageMixin:
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             button.setIconSize(QSize(22,22))
             button.setFixedHeight(52)
-            button.setMinimumWidth(58)
+            button.setMinimumWidth(54)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             if callback:
                 button.clicked.connect(callback)
@@ -366,12 +419,16 @@ class EditorPageMixin:
             button.setMenu(menu)
             button.setPopupMode(QToolButton.InstantPopup)
 
+        # Left of the logo: what goes on the slide, then data. Right of it: what the audience takes part
+        # in and hears, then what the chosen object does.
         insert_button("text","Text",self.arm_text_box)
         tool_menu(insert_button("shape","Shapes"),SHAPES)
         self.draw_menu_button = insert_button("draw","Drawing")
         self.draw_menu_button.setCheckable(True)
         tool_menu(self.draw_menu_button,PENS,pens=True)
         tool_menu(insert_button("line","Lines"),LINES)
+        self.import_image_button = insert_button("media","Media",self.add_canvas_image)
+        set_caption(self.import_image_button,"setToolTip",msg("Import media"))
         divider()
         chart_button = insert_button("chart","Chart")
         chart_button.setMenu(self.chart_menu(chart_button))
@@ -379,12 +436,13 @@ class EditorPageMixin:
         table_button = insert_button("table","Table")
         table_button.setMenu(self.table_menu(table_button))
         table_button.setPopupMode(QToolButton.InstantPopup)
+        # Room for the big bar's logo, which stands up into the middle of the bar while it rests on it.
+        self.bottom_dock.hub = QSpacerItem(0, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+        dock_layout.addItem(self.bottom_dock.hub)
         insert_button("poll","Poll",self.add_canvas_poll)
         countdown_button = insert_button("countdown","Countdown")
         countdown_button.setMenu(self.countdown_menu(countdown_button))
         countdown_button.setPopupMode(QToolButton.InstantPopup)
-        self.import_image_button = insert_button("media","Media",self.add_canvas_image)
-        set_caption(self.import_image_button,"setToolTip",msg("Import media"))
         self.slide_music_button = insert_button("music","Music")
         music_menu = presentation_menu(self.slide_music_button)
         for caption,callback in (("Slide music",self.edit_slide_music),("Presentation music",self.edit_playlist)):
@@ -532,6 +590,7 @@ class EditorPageMixin:
         self.slide_canvas.setAcceptDrops(True)
         self.slide_canvas.mediaDropped.connect(self.import_dropped_media)
         self.slide_canvas.backgroundRequested.connect(self.choose_slide_background)
+        self.slide_canvas.slide_menu_handler = self.open_slide_area_menu
         self.slide_canvas.backgroundImageRequested.connect(self.choose_background_image)
         self.slide_canvas.deleteRequested.connect(self.delete_canvas_object)
         self.slide_canvas.background = QColor(self.settings_default_color)
@@ -541,7 +600,13 @@ class EditorPageMixin:
         center_column = QVBoxLayout()
         center_column.setContentsMargins(12, 10, 12, 8)
         center_column.setSpacing(8)
-        center_column.addWidget(header_host)
+        if in_top_line:
+            # The row over the slide is empty now: the slide has its room.
+            header_host.setParent(page)
+            header_host.hide()
+            center_column.setContentsMargins(12, 12, 12, 8)
+        else:
+            center_column.addWidget(header_host)
         center_column.addWidget(preview_panel, 1)
         self.music_clearance = QWidget()
         self.music_clearance.setFixedHeight(bar.height()+5)
@@ -558,34 +623,56 @@ class EditorPageMixin:
         footer.setContentsMargins(0,0,0,0)
         footer.setColumnStretch(0,1)
         footer.setColumnStretch(2,1)
-        footer.addWidget(self.bottom_dock,0,1,Qt.AlignCenter)
-        self.editor_status = QWidget()
-        self.editor_status.setObjectName("editorStatus")
-        status_row = QHBoxLayout(self.editor_status)
-        status_row.setContentsMargins(0,0,4,0)
-        status_row.setSpacing(2)
-        self.slide_position_label = QLabel()
-        self.slide_position_label.setObjectName("slidePosition")
-        status_row.addWidget(self.slide_position_label)
-        status_row.addSpacing(10)
-        self.zoom_buttons = []
-        for text,caption,callback in (("−","Zoom out",lambda:preview_panel.zoom_at(preview_panel.zoom/1.2)),
-                                      ("100%","Fit to window",preview_panel.reset_zoom),
-                                      ("+","Zoom in",lambda:preview_panel.zoom_at(preview_panel.zoom*1.2))):
+        # The insert bar and the slide's place with the zoom stand on the big bar (see DockLift); the
+        # page only keeps room for them here.
+        self.dock_room = QWidget()
+        self.dock_room.setFixedHeight(40)
+        footer.addWidget(self.dock_room,0,1)
+        from app.widgets.tool_dock import SINK
+        # The slide's place at the left of the insert bar, the zoom at its right: the row stands balanced.
+        def small_dock(name):
+            dock = ToolDock(page)
+            dock.setObjectName(name)
+            dock.setFixedHeight(48)
+            row = QHBoxLayout(dock)
+            left, _top, right, _bottom = ToolDock.margins()
+            # The buttons stay on the dock's flat top, clear of its round corners and the curve at its feet.
+            row.setContentsMargins(left - 2, 10, right - 2, 10 + SINK)
+            row.setSpacing(2)
+            return dock, row
+        self.editor_nav, nav_row = small_dock("editorNav")
+        self.editor_zoom, zoom_row = small_dock("editorZoom")
+        self.editor_status = self.editor_zoom          # older code asks for the one small dock by this name
+
+        def status_button(name, caption, callback, width=26, row=None):
             button = QToolButton()
-            button.setObjectName("zoomButton")
-            button.setText(text)
+            button.setObjectName(name)
             set_caption(button,"setToolTip",msg(caption))
             set_caption(button,"setAccessibleName",msg(caption))
-            button.setFixedSize(46 if text=="100%" else 26,26)
+            button.setFixedSize(width, 28)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(callback)
-            status_row.addWidget(button)
-            self.zoom_buttons.append(button)
+            (row or nav_row).addWidget(button)
+            return button
+
+        def step_slide(direction):
+            count = self.slide_strip.count()
+            if count:
+                self.slide_strip.setCurrentRow(max(0, min(count - 1, self.design_index + direction)))
+        self.slide_step_buttons = [status_button("slideStep", "Previous slide", lambda: step_slide(-1))]
+        self.slide_position_label = QLabel()
+        self.slide_position_label.setObjectName("slidePosition")
+        self.slide_position_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.slide_position_label.setMinimumWidth(44)
+        nav_row.addWidget(self.slide_position_label)
+        self.slide_step_buttons.append(status_button("slideStep", "Next slide", lambda: step_slide(1)))
+        self.zoom_buttons = [
+            status_button("zoomButton", "Zoom out", lambda: preview_panel.zoom_at(preview_panel.zoom / 1.2), row=zoom_row),
+            status_button("zoomButton", "Fit to window", preview_panel.reset_zoom, 50, row=zoom_row),
+            status_button("zoomButton", "Zoom in", lambda: preview_panel.zoom_at(preview_panel.zoom * 1.2), row=zoom_row)]
         self.zoom_label = self.zoom_buttons[1]
         preview_panel.zoomChanged.connect(self.refresh_zoom_label)
         self.refresh_zoom_label()
-        footer.addWidget(self.editor_status,0,2,Qt.AlignRight|Qt.AlignVCenter)
         self.slide_strip = SlideStrip()
         self.slide_strip.setFlow(QListWidget.Flow.TopToBottom)
         self.slide_strip.setWrapping(False)
@@ -619,6 +706,18 @@ class EditorPageMixin:
         self.style_add_page_button(getattr(self, "_theme_is_light", False))
 
         center_column.addLayout(footer)
+        from app.widgets.tool_dock import DockLift
+        if hasattr(self, "nav_bar") and hasattr(self, "pages"):
+            self.dock_lift = DockLift(self, page, preview_panel, self.dock_room,
+                                      [(self.bottom_dock, "centre"), (self.editor_nav, "left"),
+                                       (self.editor_zoom, "right")])
+            self.dock_lift.restyle = self.restyle_docks
+            for dock in (self.bottom_dock, self.editor_nav, self.editor_zoom):
+                dock.recolour = self.dock_lift.place
+        else:
+            footer.addWidget(self.editor_nav,0,0,Qt.AlignLeft|Qt.AlignVCenter)
+            footer.addWidget(self.bottom_dock,0,1,Qt.AlignCenter)
+            footer.addWidget(self.editor_zoom,0,2,Qt.AlignRight|Qt.AlignVCenter)
         self.thumb_timer = QTimer(self)
         self.thumb_timer.setSingleShot(True)
         self.thumb_timer.setInterval(120)
@@ -764,6 +863,33 @@ class EditorPageMixin:
         field('Style', self.property_bold, self.property_italic, self.property_underline,
               self.property_strikeout, None, self.property_alignment_button)
 
+        # Lists, as PowerPoint's Paragraph group has them: a toggle and its styles for each kind,
+        # and the list level.
+        def list_button(name, object_name="textEmphasisToggle", width=34, checkable=True):
+            button = localized_widget(QPushButton, msg(name))
+            button.setObjectName(object_name)
+            set_caption(button, "setToolTip", msg(name))
+            set_caption(button, "setText", "")
+            button.setCheckable(checkable)
+            button.setFixedSize(width, 34)
+            button.setIconSize(QSize(22, 22))
+            return button
+        self.property_bullets = list_button("Bullets")
+        self.property_bullets_more = list_button("Bullet styles", "alignmentButton", 16, False)
+        self.property_numbering = list_button("Numbering")
+        self.property_numbering_more = list_button("Numbering styles", "alignmentButton", 16, False)
+        self.property_outdent = list_button("Decrease List Level", "alignmentButton", 34, False)
+        self.property_indent = list_button("Increase List Level", "alignmentButton", 34, False)
+        self.property_bullets.clicked.connect(self.toggle_bullets)
+        self.property_numbering.clicked.connect(self.toggle_numbering)
+        self.property_bullets_more.clicked.connect(self.show_bullet_menu)
+        self.property_numbering_more.clicked.connect(self.show_numbering_menu)
+        self.property_outdent.clicked.connect(lambda: self.change_list_level(-1))
+        self.property_indent.clicked.connect(lambda: self.change_list_level(1))
+        self.refresh_list_icons()
+        field('Paragraph', self.property_bullets, self.property_bullets_more, 4, self.property_numbering,
+              self.property_numbering_more, None, self.property_outdent, self.property_indent)
+
         def slider_field(caption, minimum, maximum, value, text, object_name=None):
             slider = QSlider(Qt.Orientation.Horizontal)
             slider.setRange(minimum, maximum)
@@ -881,7 +1007,7 @@ class EditorPageMixin:
         slide_layout = QVBoxLayout(self.slide_section)
         slide_layout.setContentsMargins(0, 0, 0, 0)
         slide_layout.setSpacing(0)
-        for caption, callback, icon_kind in (("Background color", self.choose_slide_background, "background"),
+        for caption, callback, icon_kind in (("Background", self.open_background_drawer, "background"),
                                              ("Background image", self.choose_background_image, "image"),
                                              ("Slide settings", self.slide_options, "settings"),
                                              ("Slide music", self.edit_slide_music, "music"),
@@ -1251,6 +1377,9 @@ class EditorPageMixin:
         self.deck_tools_button.setStyleSheet(
             f"QToolButton {{background:{fill};color:{ink};border:1px solid {edge};border-radius:6px;padding:0;font-size:16px;font-weight:700;}}"
             f" QToolButton:hover {{background:{hover};}} QToolButton::menu-indicator {{image:none;width:0;}}")
+        for button in self.editor_menu_buttons:
+            button.setStyleSheet(f"QToolButton {{background:{fill};color:{ink};border:0;border-radius:6px;padding:0 12px;font:600 12px 'Segoe UI';}}"
+                                 f" QToolButton:hover {{background:{hover};}} QToolButton::menu-indicator {{image:none;width:0;}}")
         dots = QPixmap(40,40)
         dots.fill(Qt.transparent)
         painter = QPainter(dots)
@@ -1301,6 +1430,8 @@ class EditorPageMixin:
                 motion.setKeyValueAt(0.35,QSize(15,15))
                 motion.setEndValue(QSize(19,19))
                 button.pressed.connect(lambda m=motion:self.pulse_studio_action(m))
+        from app.window.editor_chrome import style_editor_chrome
+        style_editor_chrome(self)
 
     def history_icon(self,color,forward):
         pix = QPixmap(48,48)
@@ -1395,7 +1526,9 @@ class EditorPageMixin:
                                          f" QPushButton:hover {{background:{hover};color:{ink};}}"
                                          f" QPushButton:pressed {{background:{edge};}}")
             for label in sidebar.findChildren(QLabel, "panelHeading"):
-                label.setStyleSheet(f"color:{ink};background:transparent;font-weight:600;font-size:12px;")
+                # Quiet, spaced headings, as engraved on glass.
+                label.setStyleSheet(f"color:{muted};background:transparent;font-weight:700;font-size:11px;"
+                                    f"letter-spacing:1.2px;")
             sidebar.update()
         accent = "#6f4f88" if light else "#a58bc9"
         self.layer_list.setStyleSheet(f"""
@@ -1406,13 +1539,15 @@ class EditorPageMixin:
         """)
         self.slide_strip.setStyleSheet(f"""
             QListWidget {{background:transparent;color:{muted};border:0;outline:0;}}
-            QScrollBar:vertical {{background:transparent;width:8px;margin:2px 0 2px 0;}}
-            QScrollBar::handle:vertical {{background:{edge};border-radius:4px;min-height:36px;}}
+            QScrollBar:vertical {{background:transparent;width:6px;margin:4px 0 4px 0;}}
+            QScrollBar::handle:vertical {{background:{edge};border-radius:3px;min-height:36px;}}
             QScrollBar::handle:vertical:hover,QScrollBar::handle:vertical:pressed {{background:{muted};}}
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {{height:0;width:0;background:transparent;border:0;}}
             QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;}}
         """)
-        self.slide_strip.itemDelegate().set_colors(ink=ink, muted=muted, hover=hover, edge=edge, accent="#9785aa")
+        from app.widgets.bar_colour import glow
+        lit = glow(self).name()
+        self.slide_strip.itemDelegate().set_colors(ink=ink, muted=muted, hover=hover, edge=edge, accent=lit)
         self.slide_strip.viewport().update()
         self._dock_ink = ink
         for button, kind in zip(self.dock_tools, [*SHAPES, *PENS, *LINES]):
@@ -1421,35 +1556,17 @@ class EditorPageMixin:
             button.setIcon(workshop_icon(kind, ink))
             button.setStyleSheet(f"QToolButton {{background:transparent;border:1px solid transparent;border-radius:6px;}}"
                                  f" QToolButton:hover {{background:{hover};}}"
-                                 f" QToolButton:checked {{background:{hover};border-color:#9785aa;}}")
+                                 f" QToolButton:checked {{background:{hover};border-color:{lit};}}")
         if hasattr(self, "signatures_button"):
             self.signatures_button.setIcon(workshop_icon("signature", ink))
             self.signatures_button.setStyleSheet(
                 f"QPushButton {{background:transparent;color:{ink};border:1px solid {edge};border-radius:7px;"
                 f"min-height:34px;max-height:34px;padding:0 10px;font:600 12px 'Segoe UI';}}"
-                f" QPushButton:hover {{background:{hover};border-color:#9785aa;}}")
-        # Floating dock: lifted surface, labels under the icons, the open tool tinted in the accent.
-        self.bottom_dock.set_colors(field if light else surface, edge, light)
-        tint, tint_ink = (("rgba(112,75,133,0.13)", "#5b3a72") if light else ("rgba(160,128,224,0.20)", "#e3d8ff"))
-        self.bottom_dock.setStyleSheet(f"""
-            QFrame#designerToolDock {{background:transparent;border:0;}}
-            QFrame#dockDivider {{background:{edge};border:0;}}
-            QToolButton#insertButton {{color:{muted};background:transparent;border:0;border-radius:11px;
-                                       padding:5px 6px 4px 6px;font-size:11px;font-weight:600;}}
-            QToolButton#insertButton:hover {{background:{hover};color:{ink};}}
-            QToolButton#insertButton:pressed {{background:{edge};}}
-            QToolButton#insertButton:checked,QToolButton#insertButton:open {{background:{tint};color:{tint_ink};}}
-            QToolButton#insertButton:disabled {{color:{edge};}}
-            QToolButton#insertButton::menu-indicator {{image:none;width:0;}}
-        """)
-        for key, icon in self.insert_icons(ink).items():
-            self.insert_buttons[key].setIcon(icon)
-        self.editor_status.setStyleSheet(f"""
-            QWidget#editorStatus {{background:transparent;}}
-            QLabel#slidePosition {{color:{muted};font-size:12px;}}
-            QToolButton#zoomButton {{color:{ink};background:transparent;border:1px solid transparent;border-radius:6px;font-size:12px;}}
-            QToolButton#zoomButton:hover {{background:{hover};border-color:{edge};}}
-        """)
+                f" QPushButton:hover {{background:{hover};border-color:{lit};}}")
+        self._dock_theme = (light, surface, field, ink, muted, edge, hover)
+        if hasattr(self, "dock_lift"):
+            self.dock_lift.place()          # the big bar has new colours too
+        self.restyle_docks()
         self.style_inspector(light, surface, field, ink, muted, edge, hover)
         if self.all_text_open():
             self.all_text_view.restyle()
@@ -1462,6 +1579,73 @@ class EditorPageMixin:
             QSlider::sub-page:horizontal {{background:{muted};}}
             QSlider::handle:horizontal {{width:10px;background:{ink};margin:-3px 0;border-radius:5px;}}
         """)
+
+    def restyle_docks(self):
+        """The insert bar and the slide's place: in the big bar's colours while they stand on it, in the
+        editor's own where they float."""
+        theme = getattr(self, "_dock_theme", None)
+        if theme is None:
+            return
+        from app.widgets.tool_dock import glyph_icon
+        light, surface, field = theme[:3]
+
+        def palette(bar):
+            ink, muted, edge, hover = theme[3:]
+            tint, tint_ink = (("rgba(112,75,133,0.13)", "#5b3a72") if light else ("rgba(160,128,224,0.20)", "#e3d8ff"))
+            faint = edge
+            if bar:
+                from app.widgets.bar_colour import blend
+                css = lambda c: f"rgba({c.red()},{c.green()},{c.blue()},{c.alphaF():.3f})"
+                ink = QColor(bar["ink"]).name()
+                muted = blend(bar["ink"], bar["top"], .2).name()
+                edge = blend(bar["top"], bar["ink"], .22).name()
+                faint = blend(bar["top"], bar["ink"], .38).name()
+                over = QColor(bar["over"])
+                hover = css(over)
+                stronger = QColor(over)
+                stronger.setAlphaF(min(1.0, over.alphaF() * 2.2))
+                tint, tint_ink = css(stronger), ink
+            return ink, muted, edge, faint, hover, tint, tint_ink
+        for dock in (self.bottom_dock, self.editor_nav, self.editor_zoom):
+            dock.set_colors(field if light else surface, theme[5], light)
+        ink, muted, edge, faint, hover, tint, tint_ink = palette(self.bottom_dock.attached)
+        self.bottom_dock.setStyleSheet(f"""
+            QFrame#designerToolDock {{background:transparent;border:0;}}
+            QFrame#dockDivider {{background:{edge};border:0;}}
+            QToolButton#insertButton {{color:{muted};background:transparent;border:0;border-radius:11px;
+                                       padding:5px 6px 4px 6px;font-size:11px;font-weight:600;}}
+            QToolButton#insertButton:hover {{background:{hover};color:{ink};}}
+            QToolButton#insertButton:pressed {{background:{tint};}}
+            QToolButton#insertButton:checked,QToolButton#insertButton:open {{background:{tint};color:{tint_ink};}}
+            QToolButton#insertButton:disabled {{color:{faint};}}
+            QToolButton#insertButton::menu-indicator {{image:none;width:0;}}
+        """)
+        for key, icon in self.insert_icons(ink).items():
+            self.insert_buttons[key].setIcon(icon)
+        for dock in (self.editor_nav, self.editor_zoom):
+            ink, muted, edge, faint, hover, tint, tint_ink = palette(dock.attached)
+            dock.setStyleSheet(f"""
+                QFrame#editorNav, QFrame#editorZoom {{background:transparent;border:0;}}
+                QLabel#slidePosition {{color:{ink};background:transparent;font-size:12px;font-weight:600;}}
+                QToolButton#zoomButton, QToolButton#slideStep {{color:{ink};background:transparent;border:0;
+                                           border-radius:12px;font-size:12px;font-weight:600;}}
+                QToolButton#zoomButton:hover, QToolButton#slideStep:hover {{background:{hover};}}
+                QToolButton#zoomButton:pressed, QToolButton#slideStep:pressed {{background:{tint};}}
+                QToolButton#zoomButton:disabled, QToolButton#slideStep:disabled {{color:{faint};}}
+            """)
+            kinds = ((zip(self.slide_step_buttons, ("back", "forward"))) if dock is self.editor_nav else
+                     zip((self.zoom_buttons[0], self.zoom_buttons[2]), ("minus", "plus")))
+            for button, kind in kinds:
+                self.dock_glyph(button, kind, ink, faint)
+
+    def dock_glyph(self, button, kind, ink, faint):
+        """A small dock's back, forward, minus or plus, dimmed when it cannot be used."""
+        from app.widgets.tool_dock import glyph_icon
+        icon = QIcon()
+        icon.addPixmap(glyph_icon(kind, ink).pixmap(16, 16), QIcon.Mode.Normal)
+        icon.addPixmap(glyph_icon(kind, faint).pixmap(16, 16), QIcon.Mode.Disabled)
+        button.setIcon(icon)
+        button.setIconSize(QSize(16, 16))
 
     def insert_icons(self, ink):
         """Icons for the insert bar, drawn in one line style at 24px."""
@@ -1567,14 +1751,18 @@ class EditorPageMixin:
     def refresh_slide_position(self, *_):
         if hasattr(self, "slide_position_label"):
             total = len(self.design_pages)
-            set_caption(self.slide_position_label, "setText",
-                        msg("Slide {0} of {1}", min(self.design_index, total - 1) + 1, total))
+            here = min(self.design_index, total - 1)
+            self.slide_position_label.setText(f"{here + 1} / {total}")
+            set_caption(self.slide_position_label, "setToolTip", msg("Slide {0} of {1}", here + 1, total))
+            for button, enabled in zip(getattr(self, "slide_step_buttons", ()), (here > 0, here < total - 1)):
+                button.setEnabled(enabled)
 
     def style_inspector(self, light, surface, field, ink, muted, edge, hover):
         """Right panel: tabs, section titles and controls in one calm, flat style: square fields with a
         thin edge, toggles without boxes, slim sliders."""
-        accent = "#6f4f88" if light else "#7c5fa8"
-        accent_ink = "#5b3f72" if light else "#c9b6e6"
+        from app.widgets.bar_colour import blend, glow
+        accent = glow(self).name()
+        accent_ink = blend(accent, "#16191d" if light else "#ffffff", .25).name()
         for tab in self.inspector_tabs.buttons():
             tab.setStyleSheet(f"""
                 QPushButton {{background:transparent;color:{muted};border:0;border-radius:0;

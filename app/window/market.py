@@ -13,8 +13,7 @@ class MarketMixin:
         page = MarketPage()
         page.use.connect(self.use_market_item)
         page.mine.connect(self.open_projects)
-        page.navigation_rail = self.library_rail("Market")
-        self.rail_stack.addWidget(page.navigation_rail)
+        page.nav_name = "Market"
         return page
 
     def open_market(self):

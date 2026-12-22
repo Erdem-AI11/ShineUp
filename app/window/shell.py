@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Qt,
 )
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -28,7 +28,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QStackedWidget,
     QTabBar,
     QTabWidget,
     QTextEdit,
@@ -39,8 +38,6 @@ from PySide6.QtWidgets import (
 
 from app.core import (
     LIVE_TAB,
-    RELEASE,
-    brand_wordmark,
     localized_widget,
     menu_caption,
     msg,
@@ -48,7 +45,9 @@ from app.core import (
     set_caption,
 )
 from app.widgets.common import (
+    FrostedSidebar,
     ImageView,
+    StudioBackdrop,
     LiveIconButton,
     LiveSlideDelegate,
     LoadingScene,
@@ -56,7 +55,6 @@ from app.widgets.common import (
     SlideListWidget,
     ToggleSwitch,
 )
-from app.graphics import ui_icon_pixmap
 from app.market import MARKET_ENABLED
 from app.widgets.media import OperatorNote, SlideMotion, SlideMusic, StageAudio, VideoTransport
 from app.widgets.canvas import SlideCanvas
@@ -64,24 +62,23 @@ from app.widgets.panels import (
     LibraryFrame,
     LibraryViewport,
     PresentationSearch,
-    SidebarToggle,
     WorkspacePages,
-    WorkspaceTabBar,
 )
+from app.widgets.tab_bar import WorkspaceTabBar
 
 
 class ShellMixin:
-    TITLE_HEIGHT = 36  # the title bar's one thin line
+    TITLE_HEIGHT = 32  # the window buttons and the tabs beside them; there is no other title bar
 
     def build_command_panel(self):
-        """The logo menu: a plain drop-down under the logo, as application menus are; it opens at once."""
-        from app.widgets.command_menu import (CommandMenuPanel, MenuDivider, MenuHeading, MenuRow,
-                                              MenuSwitchRow)
+        """The logo menu: a short list on a card of glass that rises out of the logo's swelling."""
+        from app.widgets.command_menu import CommandMenuPanel, MenuDivider, MenuRow
+        from app.widgets.command_menu import SHADE
         panel = CommandMenuPanel()
         panel.setObjectName("commandPanel")
         panel.hide()
         outer = QVBoxLayout(panel)
-        outer.setContentsMargins(6, 4, 6, 6)
+        outer.setContentsMargins(SHADE + 2, int(SHADE * .4) + 8, SHADE + 2, SHADE + 8)
         outer.setSpacing(0)
 
         def run(callback):
@@ -96,45 +93,13 @@ class ShellMixin:
             outer.addWidget(row)
         outer.addWidget(MenuDivider(0))
 
-        scroll = self.command_scroll = QScrollArea(panel)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        body = self.command_body = QWidget()
-        scroll.setWidget(body)
-        scroll.viewport().setAutoFillBackground(False)
-        body.setAutoFillBackground(False)
-        outer.addWidget(scroll, 1)
-        column = QVBoxLayout(body)
-        column.setContentsMargins(0, 0, 0, 4)
-        column.setSpacing(0)
-
-        def group(title, commands):
-            column.addWidget(MenuHeading(title))
-            for icon, caption, shortcut, callback in commands:
-                row = MenuRow(icon, caption, shortcut)
-                row.clicked.connect(run(callback))
-                column.addWidget(row)
-
-        # Only what the top bar and the side rail do not already offer: Home, All slides, File, View
-        # and Help live up there (Help also holds About and Check for updates).
-        group("Tab", [("chevron-left", "Previous tab", "Ctrl+Shift+Tab", self.previous_workspace_tab),
-                      ("chevron-right", "Next tab", "Ctrl+Tab", self.next_workspace_tab),
-                      ("close", "Close tab", "Ctrl+W", lambda: self.close_workspace_tab(self.workspace_tabs.currentIndex())),
-                      ("close-others", "Close other tabs", "Ctrl+Shift+W", self.close_other_workspace_tabs),
-                      ("reopen", "Reopen closed tab", "Ctrl+Shift+T", self.reopen_last_workspace_tab)])
-        group("Window", [("center", "Center window", "", self.center_window),
-                         ("window", "Default size", "", self.restore_window_size)])
-
-        column.addWidget(MenuHeading("Interface"))
-        self.confirm_tab_close_action = ToggleSwitch(msg("Confirm before closing a tab"))
-        self.confirm_tab_close_action.setChecked(self.settings.get("confirm_close_tab", True))
-        self.confirm_tab_close_action.toggled.connect(self.set_confirm_tab_close)
-        column.addWidget(MenuSwitchRow("confirm", "Confirm before closing a tab", self.confirm_tab_close_action))
-        settings_row = MenuRow("settings", "Settings", "Ctrl+,")
-        settings_row.clicked.connect(run(self.open_settings))
-        column.addWidget(settings_row)
-
+        self.command_scroll = self.command_body = None
+        # Only what is used often and found nowhere else: the pages, the project's menu, Help and Settings
+        # stand in the bar; the other tab and window commands keep their keyboard shortcuts, and asking
+        # before a tab closes is in Settings.
+        reopen = MenuRow("reopen", "Reopen closed tab", "Ctrl+Shift+T")
+        reopen.clicked.connect(run(self.reopen_last_workspace_tab))
+        outer.addWidget(reopen)
 
         outer.addWidget(MenuDivider(0))
         quit_row = MenuRow("power", "Quit Shine Up", "", danger=True)
@@ -160,10 +125,7 @@ class ShellMixin:
         height = margins.top() + margins.bottom()
         for index in range(layout.count()):
             item = layout.itemAt(index)
-            if item.widget() is self.command_scroll:
-                height += self.command_body.sizeHint().height()
-            else:
-                height += item.sizeHint().height()
+            height += item.sizeHint().height()
         return height
 
     def run_panel_command(self, command):
@@ -177,13 +139,51 @@ class ShellMixin:
             QApplication.instance().installEventFilter(self)
         else:
             QApplication.instance().removeEventFilter(self)
-        # Opens and closes at once, without sliding or spinning the logo.
         self.menu_button.progress = 0.0
         self.menu_button.update()
         if opened:
             self.place_command_panel()
             self.command_panel.raise_()
+            self.rise_command_panel()
         self.command_panel.setVisible(opened)
+
+    def rise_command_panel(self):
+        """It comes up out of the logo's swelling: a short rise and fade (none when animations are off)."""
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+        panel = self.command_panel
+        if not self.settings.get("animations_enabled", True):
+            panel.setGraphicsEffect(None)
+            return
+        effect = QGraphicsOpacityEffect(panel)
+        effect.setOpacity(0.0)
+        panel.setGraphicsEffect(effect)
+        home = panel.geometry()
+        motion = getattr(self, "_command_rise", None)
+        if motion is None:
+            motion = self._command_rise = QVariantAnimation(self)
+            motion.setDuration(170)
+            motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        motion.stop()
+        try:
+            motion.valueChanged.disconnect()
+            motion.finished.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        motion.setStartValue(0.0)
+        motion.setEndValue(1.0)
+
+        def step(value, panel=panel, home=home):
+            value = float(value)
+            if panel.graphicsEffect() is not None:
+                panel.graphicsEffect().setOpacity(value)
+            panel.move(home.x(), round(home.y() + 10 * (1 - value)))
+
+        def done(panel=panel):
+            panel.setGraphicsEffect(None)       # crisp text once it stands still
+            self.place_command_panel()
+        motion.valueChanged.connect(step)
+        motion.finished.connect(done)
+        motion.start()
 
     def set_command_progress(self, value):
         self.menu_button.progress = float(value)
@@ -212,7 +212,8 @@ class ShellMixin:
         lines = toast.fontMetrics().boundingRect(QRect(0, 0, toast.width() - 34, 10000),
                                                  int(Qt.TextFlag.TextWordWrap), str(message))
         toast.setFixedHeight(lines.height() + 22)   # the style sheet's padding and border
-        toast.move((host.width() - toast.width()) // 2, host.height() - toast.height() - 24)
+        floor = self.nav_bar.height() if self.nav_bar.isVisible() else 24 - 6
+        toast.move((host.width() - toast.width()) // 2, host.height() - floor - toast.height() - 6)
         toast.raise_()
         toast.show()
         self.status_toast_timer.start(max(1500, int(timeout)))
@@ -221,16 +222,23 @@ class ShellMixin:
         host = self.centralWidget()
         if host is None:
             return
-        # Hangs from the title bar right under the logo, as tall as its commands (scrolls if the window is short).
-        y = self.title_strip.mapTo(host, self.title_strip.rect().bottomLeft()).y() + 1
-        width = min(300, host.width())
-        height = max(1, min(self.command_panel_height(), host.height() - y - 8))
-        self.command_panel.setGeometry(0, y, width, height)
+        # Right above the logo, as tall as its commands (scrolls if the window is short). Where the bar is
+        # hidden it hangs from the menu button beside the window's own buttons instead.
+        from app.widgets.command_menu import SHADE
+        width, wanted = min(300 + 2 * SHADE, host.width()), self.command_panel_height()
+        if self.nav_bar.isVisible():
+            floor = self.nav_bar.mapTo(host, QPoint(0, 0)).y() + 6       # its shade may lie over the swelling
+            height = max(1, min(wanted, floor - 8))
+            self.command_panel.setGeometry((host.width() - width) // 2, floor - height, width, height)
+        else:
+            right = self.corner_menu.mapTo(host, self.corner_menu.rect().bottomRight())
+            height = max(1, min(wanted, host.height() - right.y() - 8))
+            self.command_panel.setGeometry(max(0, right.x() - width), right.y() + 1, width, height)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if hasattr(self, "chrome_options") and hasattr(self, "rail_stack"):
-            self.sync_navigation_rail()
+        if hasattr(self, "nav_bar") and hasattr(self, "home_page"):
+            self.sync_nav_bar()
         if getattr(self, "command_panel", None) and self.command_panel.isVisible():
             QTimer.singleShot(0, lambda: self.place_command_panel())
 
@@ -285,39 +293,6 @@ class ShellMixin:
                 recent.append((folder.name, str(folder)))
         icons = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)) / "jumplist"
         update_jump_list(recent, lambda text: str(msg(text)), icons)
-
-    def refresh_status_strip(self):
-        """Fill the status line: the open presentation, the screen shown on, the sound output."""
-        strip = getattr(self, "library_footer", None)
-        if strip is None or not hasattr(strip, "set_item"):
-            return
-        index = self.workspace_tabs.currentIndex()
-        name = self.workspace_tabs.tabText(index).strip() if index > 0 else ""
-        if not name and self.active_project_path:
-            name = str(self._project_manifest(self.active_project_path).get("name", self.active_project_path.name))
-        strip.set_item("presentation", "presentations", name or str(msg("No presentation open")))
-        from app.displays import qt_screen_name, windows_screen_info
-        screens = QApplication.screens()
-        primary = QApplication.primaryScreen()
-        screen = next((s for s in screens if s is not primary), primary)
-        if screen is not None:
-            info = windows_screen_info(screen) or []
-            outside = [friendly for friendly, internal, _ in info if friendly and not internal]
-            if outside:
-                label = outside[0]
-            elif any(internal for _, internal, _ in info):
-                label = str(msg("Built-in display"))
-            else:
-                label = qt_screen_name(screen) or str(msg("Display"))
-            size = screen.size() * screen.devicePixelRatio()
-            text = f"{label}  ·  {round(size.width())}×{round(size.height())}"
-            if len(screens) > 1:
-                text = str(msg("{0} screens", len(screens))) + "  ·  " + text
-            strip.set_item("screen", "monitor", text)
-        from app.audio_route import route
-        sound = route()
-        speakers = sound.current_name() if sound.device_id is not None else (sound.default_name() or sound.current_name())
-        strip.set_item("sound", "sound", speakers, str(msg("Sound output")) + ": " + speakers)
 
     def open_feedback(self):
         """Rate Shine Up and leave a comment; it lands with the website's feedback."""
@@ -388,20 +363,22 @@ class ShellMixin:
             set_caption(button, "setAccessibleName", label)
 
     def is_title_background(self, point):
-        """Empty parts of the title bar and the tab row, where a drag moves the window."""
-        strips = [self.title_strip, getattr(self, "tab_strip", None)]
-        if not any(strip is not None and strip.isVisible() and strip.rect().contains(strip.mapFrom(self, point))
-                   for strip in strips):
-            return False
+        """Empty places along the window's top (the tab row, the home page's first line), where a drag
+        moves the window."""
         target = self.childAt(point)
-        if target in strips or target is self.search_slot:
+        if target is None:
+            return point.y() < self.TITLE_HEIGHT
+        if target is self.home_bar:
             return True
         if target is self.workspace_tabs:
             return self.workspace_tabs.tabAt(self.workspace_tabs.mapFrom(self, point)) < 0
-        return False
+        top = self.tab_strip.height() if self.tab_strip.isVisible() else self.TITLE_HEIGHT
+        chrome = getattr(self, "editor_chrome", None)
+        line = (chrome["host"], chrome["centre"], chrome["right"]) if chrome else ()
+        return point.y() <= top and target in (self.tab_strip, self.centralWidget(), self.library_frame, *line)
 
     def nativeEvent(self, event_type, message):
-        if sys.platform == "win32" and hasattr(self, "title_strip"):
+        if sys.platform == "win32" and hasattr(self, "home_bar"):
             import ctypes
             from ctypes import wintypes
             packet = wintypes.MSG.from_address(int(message))
@@ -479,7 +456,6 @@ class ShellMixin:
         self.workspace_tabs = WorkspaceTabBar()
         self.workspace_tabs.setObjectName("workspaceTabs")
         self.workspace_tabs.setDocumentMode(True)
-        self.workspace_tabs.setMovable(True)
         self.workspace_tabs.setDrawBase(False)
         self.workspace_tabs.setTabsClosable(True)
         self.workspace_tabs.setAutoHide(True)
@@ -492,6 +468,7 @@ class ShellMixin:
             self.home_tab_index, QTabBar.ButtonPosition.RightSide, None
         )
         self.workspace_tabs.setTabVisible(0,False)
+        self.workspace_tabs.tabBarClicked.connect(lambda _index: self.finish_tab_rename())
         self.workspace_tabs.tabCloseRequested.connect(self.close_workspace_tab)
         self.workspace_tabs.detachRequested.connect(self.detach_workspace_tab)
         self.workspace_tabs.renameRequested.connect(self.rename_workspace_tab)
@@ -509,79 +486,18 @@ class ShellMixin:
             lambda: self.command_panel.setVisible(self.menu_button.isChecked()))
         self.menu_button.toggled.connect(self.toggle_command_panel)
 
-        chrome = self.title_strip = QWidget()
-        chrome.setObjectName("workspaceChrome")
-        chrome.setStyleSheet("""
-            QToolButton#presentationMenu {background:transparent;color:#dce0e6;border:0;padding:2px 8px;border-radius:5px;font-size:13px;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#presentationMenu {color:#353940;}
-            QToolButton#presentationMenu::menu-indicator {image:none;width:0;}
-            QToolButton#presentationMenu:hover,QToolButton#presentationMenu:focus {background:rgba(128,128,128,40);}
-            QPushButton#captionName {background:transparent;color:#e6e8eb;font:600 14px "Segoe UI";padding:0;min-height:0;border:0;text-align:left;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QPushButton#captionName {color:#1f2328;}
-            QToolButton#windowControl,QToolButton#windowClose {border:0;border-radius:0;background:transparent;color:#d9dce1;font-family:"Segoe MDL2 Assets";font-size:11px;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowControl,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose {color:#353940;}
-            QToolButton#windowControl:hover {background:rgba(128,128,128,55);}
-            QToolButton#windowClose:hover,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose:hover {background:#c42b1c;color:white;}
-            QToolButton#windowClose:pressed,QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#windowClose:pressed {background:#b0261a;color:white;}
-            QToolButton#dashboardIcon {background:transparent;color:#c6cbd2;border:0;border-radius:6px;font-size:15px;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#dashboardIcon {color:#363b42;}
-            QToolButton#dashboardIcon:hover {border:1px solid #777b82;}
-            QToolButton#dashboardIcon::menu-indicator {width:0px;image:none;}
-            QToolButton#railToggle {background:transparent;color:#dce0e6;border:1px solid transparent;border-radius:5px;padding:3px 8px;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QToolButton#railToggle {color:#353940;}
-            QToolButton#railToggle:hover {border-color:#83868d;}
-            QWidget#workspaceChrome {background:#191a1d;border:0;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] {background:#f7f8f9;}
-            QTabBar#workspaceTabs {background:transparent;border:0;}
-            QTabBar#workspaceTabs::tab {color:#aeb5bf;background:transparent;border:1px solid transparent;border-radius:7px;margin:4px 3px;padding:6px 13px;}
-            QTabBar#workspaceTabs::tab:hover:!selected {color:#e2e8f0;background:#202328;border-color:#30353d;}
-            QTabBar#workspaceTabs::tab:selected {color:#f1f3f6;background:#24282e;border:1px solid #39404a;border-bottom:2px solid #9b87b5;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QTabBar#workspaceTabs::tab {color:#5c626c;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QTabBar#workspaceTabs::tab:hover:!selected {color:#272b32;background:#f0f1f3;border-color:#e2e4e8;}
-            QWidget#workspaceChrome[sparkleLightTheme="true"] QTabBar#workspaceTabs::tab:selected {color:#22262d;background:#ffffff;border-color:#d9dce2;border-bottom:2px solid #857397;}
-        """)
-        # A thin title bar, as in desktop editors: one 36 px line, window buttons flush with the corner.
-        chrome.setFixedHeight(self.TITLE_HEIGHT)
-        chrome_row = QHBoxLayout(chrome)
-        chrome_row.setContentsMargins(0, 0, 0, 0)
-        chrome_row.setSpacing(4)
-        # The name in clean type (a shrunk picture of the wordmark came out soft and uneven).
-        self.window_name = QPushButton("Shine Up")
-        self.window_name.setFixedHeight(28)
-        self.window_name.setFlat(True)
-        self.window_name.setCursor(Qt.PointingHandCursor)
-        set_caption(self.window_name, "setToolTip", msg("Home"))
-        self.window_name.clicked.connect(self.open_workspace_home)
-        self.window_name.setObjectName("captionName")
-        # The mark sits over the rail's icon column, centred in it, like the logo in desktop editors.
-        self.menu_button.setFixedSize(self.RAIL_COLLAPSED, self.TITLE_HEIGHT)
-        chrome_row.addWidget(self.menu_button)
-        chrome_row.addWidget(self.window_name)
-        self.chrome_create = self.make_button(msg("Create slide"), "chromeCreate", self.create_from_command_strip)
-        self.chrome_create.setFocusPolicy(Qt.StrongFocus)
-        self.chrome_create.setFixedHeight(30)
-        self.chrome_create.setProperty("uiIcon", "plus")
-        self.chrome_create.setIconSize(QSize(15, 15))
-        chrome_row.addWidget(self.chrome_create)
-        self.presentation_menus = []
         self.editor_menu_actions = []
-        def add_menu(title, entries):
-            button = QToolButton()
-            button.setObjectName("presentationMenu")
-            set_caption(button, "setText", msg(title))
-            menu = presentation_menu(button)
+        def build_menu(entries):
+            menu = presentation_menu(self)
             for label, callback, editor_only in entries:
                 action = menu_caption(menu, "addAction", msg(label))
                 action.triggered.connect(lambda checked=False, fn=callback: fn())
                 if editor_only:
                     self.editor_menu_actions.append(action)
-            button.setMenu(menu)
-            button.setPopupMode(QToolButton.InstantPopup)
-            button.setFocusPolicy(Qt.StrongFocus)
-            chrome_row.addWidget(button)
-            self.presentation_menus.append(button)
+            return menu
 
-        add_menu("File", [
+        # The bar below opens these two; the other two stand over the slide in the editor.
+        self.project_menu = build_menu([
             ("Import presentation", self.import_presentation, False),
             ("Recover draft", self.recover_drafts, False),
             ("Presentation history", self.show_presentation_history, False),
@@ -591,10 +507,11 @@ class ShellMixin:
             ("Save project", self.save_design_project, True),
             ("Export to PowerPoint", lambda: self.export_presentation(False), True),
             ("Export to Google Slides", lambda: self.export_presentation(True), True),
+            ("Export to PDF", self.export_pdf, True),
             ("Export video (MP4)", self.export_video, True),
             ("This slide as image (PNG)", self.export_slide, True),
         ])
-        add_menu("Slide", [
+        self.slide_menu = build_menu([
             ("Add answer choices", self.add_answer_choices, True),
             ("Add question", self.add_question, True),
             ("Slide music", self.edit_slide_music, True),
@@ -607,87 +524,55 @@ class ShellMixin:
             *((title, action, True) for title, action in self.deck_tool_entries()
               if title and title != "Import presentation"),
         ])
-        add_menu("View", [
+        self.view_menu = build_menu([
             ("Home", self.open_workspace_home, False),
             ("All presentations", self.open_projects, False),
             ("Toggle full screen", self.toggle_window_fullscreen, False),
         ])
-        add_menu("Help", [("Help", self.open_help, False),
-                          ("Send feedback", self.open_feedback, False),
-                          ("Check for updates", lambda: self.updater.check(), False),
-                          ("About Shine Up", self.open_about, False)])
-        # Feedback one click away, right beside Help, instead of deep in the logo menu.
-        self.chrome_feedback = QToolButton()
-        self.chrome_feedback.setObjectName("presentationMenu")
-        set_caption(self.chrome_feedback, "setText", msg("Feedback"))
-        set_caption(self.chrome_feedback, "setToolTip", msg("Send feedback"))
-        self.chrome_feedback.setFocusPolicy(Qt.StrongFocus)
-        self.chrome_feedback.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chrome_feedback.clicked.connect(self.open_feedback)
-        chrome_row.addWidget(self.chrome_feedback)
-        self.compact_menu = QToolButton(chrome)
-        self.compact_menu.setText("☰")
-        self.compact_menu.setAccessibleName(str(msg("Shine Up menu")))
-        compact = presentation_menu(self.compact_menu)
-        compact.addAction(str(msg("Create slide")), self.create_from_command_strip)
-        for button in self.presentation_menus:
-            button.menu().setTitle(button.text())
-            compact.addMenu(button.menu())
-        compact.addAction(str(msg("Save project")), self.save_project_from_page)
-        compact.addAction(str(msg("Export to PowerPoint")), lambda: self.export_presentation(False))
-        compact.addAction(str(msg("Export to Google Slides")), lambda: self.export_presentation(True))
-        compact.addAction(str(msg("Export video (MP4)")), self.export_video)
-        compact.addAction(str(msg("Send feedback")), self.open_feedback)
-        self.compact_menu.setMenu(compact)
-        self.compact_menu.setPopupMode(QToolButton.InstantPopup)
-        chrome_row.addWidget(self.compact_menu)
-        self.search_slot = QWidget()
-        self.search_slot.setStyleSheet("background:transparent;")
-        search_row = QHBoxLayout(self.search_slot)
-        search_row.setContentsMargins(4,0,4,0)
-        search_row.addStretch(1)
-        self.header_search = PresentationSearch()
+        self.bar_shown_action = menu_caption(self.view_menu, "addAction", msg("Show or hide the menu below"))
+        self.bar_shown_action.setCheckable(True)
+        self.bar_shown_action.setChecked(True)
+        self.bar_shown_action.toggled.connect(self.sync_nav_bar)
+        self.help_menu = build_menu([("Help", self.open_help, False),
+                                     ("Send feedback", self.open_feedback, False),
+                                     ("Check for updates", lambda: self.updater.check(), False),
+                                     ("About Shine Up", self.open_about, False)])
+        self.header_search = PresentationSearch()      # the home page puts it in its first line
         self.header_search.setMaximumWidth(480)
-        self.header_search.setFixedHeight(26)
-        self.header_search.field.setStyleSheet('QLineEdit {background:transparent;border:0;padding:0;font-size:13px;color:#dce0e5;} QLineEdit[sparkleLightTheme="true"] {color:#30343a;}')
-        search_row.addWidget(self.header_search,5)
-        search_row.addStretch(1)
-        chrome_row.addWidget(self.search_slot,1)
-        # The app's main job, one click away from anywhere: start presenting (F5).
-        self.chrome_present = self.make_button(msg("Start presentation"), "chromePresent", self.open_live_control)
-        self.chrome_present.setFocusPolicy(Qt.StrongFocus)
-        self.chrome_present.setFixedHeight(26)
-        self.chrome_present.setMinimumHeight(26)
-        self.chrome_present.setIcon(QIcon(ui_icon_pixmap("play", "#ffffff", 14, 2.0)))
-        self.chrome_present.setIconSize(QSize(14, 14))
-        set_caption(self.chrome_present, "setToolTip", msg("{0} (F5)", msg("Start presentation")))
-        chrome_row.addWidget(self.chrome_present)
-        self.rail_toggle = SidebarToggle()
-        self.rail_toggle.setObjectName("railToggle")
-        set_caption(self.rail_toggle, "setToolTip", msg("Toggle sidebar"))
-        set_caption(self.rail_toggle, "setAccessibleName", msg("Toggle sidebar"))
-        self.rail_toggle.setCheckable(True)
-        self.rail_toggle.setChecked(True)
-        self.rail_toggle.setFixedSize(32,28)
-        self.rail_toggle.toggled.connect(self.sync_navigation_rail)
-        chrome_row.addWidget(self.rail_toggle)
+        self.header_search.field.setStyleSheet('QLineEdit {background:transparent;border:0;padding:0;font-family:"Segoe UI Variable","Segoe UI";font-size:13px;color:#e6e8eb;} QLineEdit[sparkleLightTheme="true"] {color:#30343a;}')
         self.export_button = self.make_button(msg("Export"), "studioExport", lambda: self.show_export_menu())
         self.project_save_button = self.make_button(msg("Save project"), "studioSave", self.save_design_project)
         for button in (self.project_save_button, self.export_button):
-            button.setFixedHeight(26)
-            button.setMinimumHeight(26)
+            button.setFixedHeight(32)
+            button.setMinimumHeight(32)
             button.setIconSize(QSize(16, 16))
         self.save_feedback_timer = QTimer(self)
         self.save_feedback_timer.setSingleShot(True)
         self.save_feedback_timer.timeout.connect(lambda: self.style_header_actions())
         self.style_header_actions(False)
-        self.project_save_button.hide()
-        chrome_row.addWidget(self.project_save_button)
-        self.export_button.hide()
-        chrome_row.addWidget(self.export_button)
-        # Signed in: your picture; otherwise a plain person sign. Opens the account window.
-        self.build_account_button(chrome_row)
-
+        # No title bar: the window's own buttons stand by themselves in its top right corner.
+        corner = self.window_corner = QWidget()
+        corner.setObjectName("windowCorner")
+        corner.setStyleSheet("""
+            QWidget#windowCorner {background:transparent;border:0;}
+            QToolButton {border:0;border-radius:0;background:transparent;color:#d9dce1;font-family:"Segoe MDL2 Assets";font-size:11px;}
+            QWidget#windowCorner[sparkleLightTheme="true"] QToolButton {color:#353940;}
+            QToolButton:hover {background:rgba(128,128,128,55);}
+            QToolButton#windowClose:hover,QWidget#windowCorner[sparkleLightTheme="true"] QToolButton#windowClose:hover {background:#c42b1c;color:white;}
+            QToolButton#windowClose:pressed,QWidget#windowCorner[sparkleLightTheme="true"] QToolButton#windowClose:pressed {background:#b0261a;color:white;}
+        """)
+        corner_row = QHBoxLayout(corner)
+        corner_row.setContentsMargins(0, 0, 0, 0)
+        corner_row.setSpacing(0)
+        # The logo menu, where the bar that carries the logo is not shown (a live window, or hidden in View).
+        self.corner_menu = QToolButton(corner)
+        self.corner_menu.setObjectName("windowControl")
+        self.corner_menu.setFixedSize(46, self.TITLE_HEIGHT)
+        self.corner_menu.setText(chr(0xe700))
+        set_caption(self.corner_menu, "setToolTip", msg("Shine Up menu"))
+        set_caption(self.corner_menu, "setAccessibleName", msg("Shine Up menu"))
+        self.corner_menu.clicked.connect(self.menu_button.toggle)
+        corner_row.addWidget(self.corner_menu)
         self.window_controls = []
         if sys.platform == "win32":
             for caption, glyph, callback in (
@@ -695,7 +580,7 @@ class ShellMixin:
                 ("Maximize", 0xe922, self.toggle_maximized),
                 ("Close", 0xe8bb, self.close),
             ):
-                button = QToolButton(chrome)
+                button = QToolButton(corner)
                 button.setObjectName("windowClose" if caption == "Close" else "windowControl")
                 button.setFixedSize(46, self.TITLE_HEIGHT)
                 button.setText(chr(glyph))
@@ -703,51 +588,34 @@ class ShellMixin:
                 set_caption(button, "setAccessibleName", msg(caption))
                 button.clicked.connect(callback)
                 self.window_controls.append(button)
-                chrome_row.addWidget(button)
+                corner_row.addWidget(button)
 
-        for drag_surface in (chrome, self.workspace_tabs):
-            drag_surface.installEventFilter(self)
-        shell = QWidget()
+        self.workspace_tabs.installEventFilter(self)
+        from app.widgets.common import ShellGround
+        shell = ShellGround()
         shell.setObjectName("workspaceShell")
-        shell.setStyleSheet('QWidget#workspaceShell {background:rgb(25,26,29);} QWidget#workspaceShell[sparkleLightTheme="true"] {background:rgb(246,247,248);}')
+        shell.setStyleSheet('QWidget#workspaceShell {background:#060607;} QWidget#workspaceShell[sparkleLightTheme="true"] {background:#eef0f2;}')
         shell_layout = self.shell_layout = QGridLayout(shell)
-        self.rail_stack = QStackedWidget()
-        self.rail_stack.setStyleSheet("QStackedWidget {background:transparent;border:none;}")
-        # The rail card stands a little off the window's left edge.
-        self.rail_stack.setContentsMargins(self.RAIL_GAP, 0, 0, 0)
-        self.rail_stack.setFixedWidth(self.RAIL_COLLAPSED + self.RAIL_GAP)
-        # The rail runs up to the title bar; the document tabs sit beside it, over the pages.
-        shell_layout.addWidget(self.rail_stack, 1, 0, 2, 1)
-        shell_layout.setColumnStretch(1, 1)
-        shell_layout.setRowStretch(2, 1)
+        shell_layout.setRowStretch(1, 1)
         shell_layout.setContentsMargins(0, 0, 0, 0)
         shell_layout.setSpacing(0)
-        # Column 2 stays empty: it opens up to make room beside the pages for the notification window.
-        shell_layout.addWidget(chrome, 0, 0, 1, 3)
         self.tab_strip = QWidget(shell)
         self.tab_strip.setObjectName("documentTabStrip")
         self.tab_strip.setStyleSheet("""
-            QWidget#documentTabStrip {background:#191a1d;border:0;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] {background:#f7f8f9;}
+            QWidget#documentTabStrip {background:#060607;border:0;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] {background:#eef0f2;}
             QTabBar#workspaceTabs {background:transparent;border:0;}
-            /* Plain square tabs: a name between thin rules; the tab bar draws a bar under the open one. */
-            QTabBar#workspaceTabs::tab {background:transparent;color:#8f949c;border:0;border-right:1px solid #2a2c30;
-                border-radius:0;margin:0;padding:0 6px 0 14px;height:32px;font-size:12px;}
-            QTabBar#workspaceTabs::tab:hover:!selected {color:#d6d9dd;background:#1e1f23;}
-            QTabBar#workspaceTabs::tab:selected {color:#eef0f2;background:transparent;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab {color:#6b7079;border-right-color:#e1e4e8;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:hover:!selected {color:#2a2e34;background:#eef0f2;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar::tab:selected {color:#1f2328;}
-            QToolButton#workspaceTabClose {background:transparent;color:#a3a7b0;border:0;border-radius:3px;padding:0;font-size:15px;}
-            QToolButton#workspaceTabClose:hover {background:rgba(255,255,255,24);color:white;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose {color:#555a64;}
-            QWidget#documentTabStrip[sparkleLightTheme="true"] QToolButton#workspaceTabClose:hover {background:rgba(0,0,0,18);color:#202228;}
+            /* The pills themselves are drawn by the tab bar; these are the arrows when there are too many. */
+            QTabBar#workspaceTabs QToolButton {background:#060607;border:0;color:#d9dce1;}
+            QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar QToolButton {background:#eef0f2;color:#353940;}
         """)
-        tab_row = QHBoxLayout(self.tab_strip)
+        self.tab_strip.setFixedHeight(WorkspaceTabBar.HEIGHT)
+        tab_row = self.tab_row = QHBoxLayout(self.tab_strip)
         tab_row.setContentsMargins(8, 0, 8, 0)
         tab_row.addWidget(self.workspace_tabs, 1)
         self.workspace_tabs.setUsesScrollButtons(True)
-        shell_layout.addWidget(self.tab_strip, 1, 1, 1, 2)
+        self.workspace_tabs.countChanged.connect(lambda: self.sync_nav_bar())
+        shell_layout.addWidget(self.tab_strip, 0, 0)
         self.command_panel.setParent(shell)
         self.pages = WorkspacePages()
         self.pages.currentChanged.connect(lambda _: self.pages.updateGeometry())
@@ -758,19 +626,25 @@ class ShellMixin:
         # The rounded edge is painted by the frame's outline (see LibraryFrame), so it comes out smooth.
         self.library_frame = LibraryFrame(shell)
         self.library_frame.setObjectName("libraryOutline")
+        self.library_frame.setStyleSheet("QFrame#libraryOutline {background:transparent;border:0;}")
         self.library_inset = QVBoxLayout(self.library_frame)
         self.library_inset.addWidget(page_scroll)
         page_scroll.installEventFilter(self)
-        shell_layout.addWidget(self.library_frame, 2, 1)
-        # A quiet status line along the foot: what is open, which screen, which speakers.
-        from app.widgets.home_parts import StatusStrip
-        self.library_footer = StatusStrip(shell)
-        shell_layout.addWidget(self.library_footer, 3, 0, 1, 3)
-        self.workspace_tabs.currentChanged.connect(lambda _index: self.refresh_status_strip())
-        QApplication.instance().screenAdded.connect(lambda _screen: self.refresh_status_strip())
-        QApplication.instance().screenRemoved.connect(lambda _screen: self.refresh_status_strip())
+        shell_layout.addWidget(self.library_frame, 1, 0)
+        # The way to every page, under all of them, the slide editor included (a live window has none).
+        self.nav_bar = self.build_nav_bar()
+        self.build_account_button()      # beside the bell, which NotificationLayer puts before it
+        self.nav_bar.add_left(("Help", "help", self.help_menu))
+        shell_layout.addWidget(self.nav_bar, 2, 0)
+        # Outside the editor the open presentations stand over the bar instead of in the top line.
+        from app.widgets.open_dock import OpenDock
+        self.open_dock = OpenDock(self, shell)
+        # Windows' sound outputs are opened with the window: first opened later, in the middle of a show, they
+        # could crash the program as it closes.
         from app.audio_route import route
-        route().changed.connect(self.refresh_status_strip)
+        route().media_devices()
+        route().default_name()
+        self.window_corner.setParent(shell)
         self.setCentralWidget(shell)
 
         self.home_page = self.build_home_page()
@@ -795,24 +669,22 @@ class ShellMixin:
             self.market_page = self.build_market_page()
             self.pages.addWidget(self.market_page)
 
-        # The navigation rail stays beside every page, the slide editor's included (a live window has none).
         self.create_page = self.build_create_slide_page()
-        self.create_page.navigation_rail = self.library_rail(None)
-        self.rail_stack.addWidget(self.create_page.navigation_rail)
+        self.create_page.nav_name = ""
         self.pages.addWidget(self.create_page)
         if startup_progress:
             startup_progress(3)
         for widget in [self.create_page, *self.create_page.findChildren(QWidget)]:
             widget.installEventFilter(self)
 
-        central = QWidget()
+        # The live desk stands on the editor's ground (the city), its parts on panes of frosted glass.
+        central = StudioBackdrop()
         central.setObjectName("liveDesk")
         self.live_page = central
-        central.navigation_rail = self.library_rail(None)
-        self.rail_stack.addWidget(central.navigation_rail)
+        central.nav_name = "Launch Slide"
         self.pages.addWidget(central)
         self.pages.setCurrentWidget(self.home_page)
-        self.sync_navigation_rail()
+        self.sync_nav_bar()
         self.workspace_tabs.currentChanged.connect(self.on_workspace_tab_changed)
 
         root = QVBoxLayout(central)
@@ -830,13 +702,19 @@ class ShellMixin:
         self.hold_button = LiveIconButton("hold",msg("Hold: off"),self.toggle_hold)
         self.black_button = LiveIconButton("blackout",msg("Blackout: off"),self.toggle_blackout)
 
+        from app.widgets.live_keys import skin
         self.clock_summary = QPushButton()
         self.clock_summary.setObjectName("clockSummary")
-        self.clock_summary.setFixedSize(148,34)
+        self.clock_summary.setFixedSize(132,37)
+        digits = QFont("Segoe UI")
+        digits.setPixelSize(17)
+        digits.setWeight(QFont.Weight.DemiBold)
+        skin(self.clock_summary, font=digits)
         set_caption(self.clock_summary,"setToolTip",msg("Timers"))
         header_layout.addWidget(self.clock_summary)
         self.clock_switch = QToolButton()
-        self.clock_switch.setFixedSize(34,34)
+        self.clock_switch.setFixedSize(37,37)
+        skin(self.clock_switch)
         self.clock_switch.clicked.connect(lambda: self.toggle_live_stopwatch(self.stopwatches[0]))
         header_layout.addWidget(self.clock_switch)
         header_layout.addStretch()
@@ -848,7 +726,8 @@ class ShellMixin:
         self.playlist_launcher = QToolButton()
         self.playlist_launcher.setObjectName("playlistLauncher")
         self.playlist_launcher.setText("♫")
-        self.playlist_launcher.setFixedSize(34,34)
+        self.playlist_launcher.setFixedSize(37,37)
+        skin(self.playlist_launcher)
         set_caption(self.playlist_launcher,"setToolTip",msg("Presentation music"))
         self.playlist_launcher.clicked.connect(self.show_live_playlist)
         self.playlist_launcher.hide()
@@ -856,7 +735,8 @@ class ShellMixin:
         # Where the audience sees the slides; can change during the talk (a TV connected late, a cable pulled).
         self.live_screen_offer = QPushButton()
         self.live_screen_offer.setObjectName("primary")
-        self.live_screen_offer.setMinimumHeight(34)
+        self.live_screen_offer.setMinimumHeight(37)
+        skin(self.live_screen_offer, main=True)
         self.live_screen_offer.clicked.connect(self.accept_live_screen_offer)
         self.live_screen_offer.hide()
         header_layout.addWidget(self.live_screen_offer)
@@ -865,11 +745,14 @@ class ShellMixin:
         self.live_screen_button.setProperty("uiIcon", "screens")
         self.live_screen_button.setIconSize(QSize(18,18))
         self.live_screen_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.live_screen_button.setMinimumHeight(34)
+        self.live_screen_button.setFixedHeight(37)
+        self.live_screen_button.setProperty("tintIcon", True)
         self.live_screen_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         screen_menu = presentation_menu(self.live_screen_button)
         screen_menu.aboutToShow.connect(self.fill_live_screen_menu)
         self.live_screen_button.setMenu(screen_menu)
+        skin(self.live_screen_button)
+        header_layout.setSpacing(8)
         header_layout.addWidget(self.live_screen_button)
         root.addWidget(header)
 
@@ -878,7 +761,7 @@ class ShellMixin:
         workspace.setSpacing(14)
 
         # LEFT: SLIDE LIBRARY
-        sidebar = self.live_shelf = QFrame()
+        sidebar = self.live_shelf = FrostedSidebar()
         sidebar.setObjectName("slideShelf")
         deck_column = QVBoxLayout()
         deck_column.setSpacing(8)
@@ -895,7 +778,7 @@ class ShellMixin:
         queue_heading.addStretch()
 
         self.slide_count_label = localized_widget(QLabel, msg("Slides: {0}", 0))
-        self.slide_count_label.setObjectName("smallTag")
+        self.slide_count_label.setObjectName("mutedText")
         queue_heading.addWidget(self.slide_count_label)
         side_layout.addLayout(queue_heading)
 
@@ -907,7 +790,7 @@ class ShellMixin:
         self.slide_list.setWrapping(False)
         self.slide_list.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.slide_list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.slide_list.setGridSize(QSize(150, 106))
+        self.slide_list.setGridSize(QSize(150, 112))
         self.slide_list.setIconSize(QSize(134, 76))
         self.slide_list.setMinimumHeight(112)
         self.slide_list.setSpacing(5)
@@ -926,12 +809,17 @@ class ShellMixin:
         side_layout.addWidget(self.slide_list, 1)
 
         self.add_button = self.make_button(
-            msg('Add slides'), "primary", self.add_slides
+            msg('Add slides'), "secondary", self.add_slides
         )
+        self.add_button.setMinimumHeight(0)
+        self.add_button.setFixedHeight(33)
+        self.add_button.setMinimumWidth(104)
+        skin(self.add_button)
+        queue_heading.addSpacing(10)
         queue_heading.addWidget(self.add_button)
 
         # CENTER: PROGRAM OUTPUT
-        program_panel = QFrame()
+        program_panel = FrostedSidebar()
         program_panel.setObjectName("panel")
 
         program_layout = self.live_program_layout = QVBoxLayout(program_panel)
@@ -991,14 +879,14 @@ class ShellMixin:
 
 
         deck_column.addWidget(program_panel, 1)
-        sidebar.setFixedHeight(188)
+        sidebar.setFixedHeight(194)
         deck_column.addWidget(sidebar)
         workspace.addLayout(deck_column, 1)
 
         # RIGHT: NEXT SLIDE
-        next_panel = self.live_next_panel = QFrame()
+        next_panel = self.live_next_panel = FrostedSidebar()
         next_panel.setObjectName("panel")
-        next_panel.setFixedWidth(282)
+        next_panel.setFixedWidth(300)
 
         next_layout = self.live_next_layout = QVBoxLayout(next_panel)
         next_layout.setContentsMargins(14, 16, 14, 14)
@@ -1021,11 +909,22 @@ class ShellMixin:
         next_layout.addWidget(self.next_slide_label)
         self.prepared_path = self.previous_output = None
         self.take_button = self.make_button(msg("Take to air"),"primary",self.take_prepared)
+        self.take_button.setMinimumHeight(0)
+        self.take_button.setFixedHeight(41)
+        skin(self.take_button, main=True)
         next_layout.addWidget(self.take_button)
         self.return_button = self.make_button(msg("Last shown slide"),"secondary",self.return_to_output)
+        self.return_button.setMinimumHeight(0)
+        self.return_button.setFixedHeight(37)
+        skin(self.return_button)
         next_layout.addWidget(self.return_button)
         utilities = self.live_utilities = QTabWidget()
         utilities.setDocumentMode(True)
+        # Every tab shows whole: they share the row evenly, no scroll arrows.
+        utilities.tabBar().setUsesScrollButtons(False)
+        utilities.tabBar().setExpanding(True)
+        utilities.tabBar().setElideMode(Qt.TextElideMode.ElideRight)
+        utilities.tabBar().setDrawBase(False)
         timers_page = QWidget()
         notes_page = QWidget()
         timers_layout = QVBoxLayout(timers_page)
@@ -1054,9 +953,12 @@ class ShellMixin:
         timer_heading.addStretch()
         add_timer_button = QToolButton()
         add_timer_button.setText("+  " + str(msg("Add timer")))
-        add_timer_button.setMinimumHeight(28)
+        add_timer_button.setFixedHeight(31)
+        skin(add_timer_button)
         set_caption(add_timer_button, "setToolTip", msg("Add timer"))
         add_timer_button.clicked.connect(self.add_live_stopwatch)
+        from app.widgets.live_keys import fit_width
+        fit_width(add_timer_button)
         timer_heading.addWidget(add_timer_button)
         timers_layout.addLayout(timer_heading)
         timer_scroll = QScrollArea()
@@ -1108,12 +1010,27 @@ class ShellMixin:
         music_tools = QWidget()
         music_layout = QVBoxLayout(music_tools)
         self.stage_audio.layout().setDirection(QHBoxLayout.TopToBottom)
+        # In its tab: no second heading (the tab names it), its buttons as the desk's keys.
+        stage = self.stage_audio.layout()
+        stage.setContentsMargins(0, 4, 0, 0)
+        stage.setSpacing(8)
+        heading = stage.itemAt(0).widget() if stage.count() else None
+        if isinstance(heading, QLabel):
+            heading.hide()
+        for button in self.stage_audio.findChildren(QPushButton) + [self.stage_audio.play]:
+            button.setFixedHeight(35)
+            skin(button)
+        self.stage_audio.play.setProperty("tintIcon", True)
+        self.stage_audio.play.setIconSize(QSize(14, 14))
+        self.stage_audio.play.setFixedWidth(48)
+        self.stage_audio.volume.setMaximumWidth(16777215)
+        self.stage_audio.name.setObjectName("mutedText")
         music_layout.addWidget(self.stage_audio)
         music_layout.addStretch()
         utilities.addTab(music_tools, msg("Stage music"))
         self.setStyleSheet("""
             QMainWindow, QWidget {
-                background: #121214;
+                background: #060607;
                 color: #E2E8F0;
                 font-family: "Segoe UI";
             }
@@ -1343,6 +1260,9 @@ class ShellMixin:
         panel = getattr(self, "command_panel", None)
         if panel is not None and self.menu_button.isChecked():
             kind = event.type()
+            if kind == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Escape and panel.isVisible():
+                event.accept()          # the window's own Esc shortcut must not take it first
+                return False
             if kind == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape and panel.isVisible():
                 self.menu_button.setChecked(False)
                 return True
@@ -1350,13 +1270,15 @@ class ShellMixin:
                     and QApplication.activePopupWidget() is None):
                 spot = event.globalPosition().toPoint()
                 inside = any(widget.isVisible() and widget.rect().contains(widget.mapFromGlobal(spot))
-                             for widget in (panel, self.menu_button))
+                             for widget in (panel, self.menu_button, self.corner_menu))
                 if not inside:
                     self.menu_button.setChecked(False)
         if event.type()==QEvent.Type.Resize and watched is getattr(self,"preview_panel",None):
             self.fit_dock_tools()
         if event.type()==QEvent.Type.Resize and watched is getattr(self,"library_viewport",None):
             self.fit_live_layout()
+        if event.type()==QEvent.Type.Resize and hasattr(self,"home_scroll") and watched is self.home_scroll.viewport():
+            self.fit_home()
         if watched is getattr(self,"pages",None) and event.type()==QEvent.Type.Resize and hasattr(self,"loading_overlay"):
             self.loading_overlay.setGeometry(watched.rect())
         if (event.type() == QEvent.Type.MouseButtonPress

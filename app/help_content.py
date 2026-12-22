@@ -18,7 +18,7 @@ EN = [
              "<b>Home</b> (Ctrl+1): your recent presentations, and buttons to create, open or import one.",
              "<b>All slides</b> (Ctrl+2): every saved presentation, with search, pinning and the recycle bin.",
              "<b>Launch Slide</b> (Ctrl+3 or F5): Live Control, where you present.",
-             "<b>Logo menu</b>: click the Shine Up logo at the top left for every command, settings, help and updates.",
+             "<b>Logo menu</b>: click the Shine Up logo in the middle of the bar below for every command, settings, help and updates.",
          ]),
          ("h", "Make your first presentation"),
          ("steps", [
@@ -199,6 +199,7 @@ EN = [
              "<b>Export to PowerPoint</b> saves a .pptx file, with charts and transitions.",
              "<b>Export to Google Slides</b> saves a .pptx file for Google: in Google Slides choose <i>File › Import slides</i>, "
              "or upload the file to Google Drive and open it with Google Slides.",
+             "<b>Export to PDF</b> saves every slide as a page, ready to send or print. Skipped slides are left out.",
              "<b>This slide as image</b> saves the current slide as a 1920 × 1080 PNG picture.",
          ]),
      ]},
@@ -230,12 +231,12 @@ EN = [
          ("p", "Shine Up checks for a new version when it starts. When one is ready, an update tab shows the version and "
                "what changed; one click downloads and installs it. Your settings and presentations stay where they are."),
          ("list", [
-             "Check by hand: logo menu › <b>Help</b> › <b>Check for updates</b>.",
+             "Check by hand: <b>Help</b> in the bar below › <b>Check for updates</b>.",
              "If Windows asks for permission, choose <b>Yes</b> to let the update install.",
              "If Windows Security or your antivirus stops the download, Shine Up offers the download page on GitHub instead.",
          ]),
          ("h", "Send feedback"),
-         ("p", "Logo menu › <b>Help</b> › <b>Send feedback</b>: pick a face from 😞 to 😍 and write a few words. "
+         ("p", "<b>Help</b> in the bar below › <b>Send feedback</b>: pick a face from 😞 to 😍 and write a few words. "
                "We read every message."),
      ]},
     {"id": "keys", "title": "Keyboard shortcuts", "summary": "Every shortcut in one place.",
@@ -301,7 +302,7 @@ EN = [
          ("h", "The update did not install"),
          ("p", "Download the newest installer from the GitHub releases page and run it; it installs over your current version and keeps your work."),
          ("h", "Still stuck?"),
-         ("p", "Send us a message with logo menu › Help › <b>Send feedback</b>, or open an issue on GitHub. Tell us what you did "
+         ("p", "Send us a message with Help in the bar below › <b>Send feedback</b>, or open an issue on GitHub. Tell us what you did "
                "and what happened."),
      ]},
 ]
@@ -317,7 +318,7 @@ TR = [
              "<b>Ana ekran</b> (Ctrl+1): son sunumların ve sunum oluşturma, açma ya da içe aktarma düğmeleri.",
              "<b>Tüm slaytlar</b> (Ctrl+2): kayıtlı tüm sunumlar; arama, sabitleme ve geri dönüşüm kutusu.",
              "<b>Sunumu başlat</b> (Ctrl+3 ya da F5): sunum yaptığın Canlı Kontrol.",
-             "<b>Logo menüsü</b>: sol üstteki Shine Up logosuna tıkla; tüm komutlar, ayarlar, yardım ve güncellemeler buradadır.",
+             "<b>Logo menüsü</b>: alttaki barın ortasındaki Shine Up logosuna tıkla; tüm komutlar, ayarlar, yardım ve güncellemeler buradadır.",
          ]),
          ("h", "İlk sunumunu hazırla"),
          ("steps", [
@@ -496,6 +497,7 @@ TR = [
              "<b>PowerPoint olarak dışa aktar</b> grafikler ve geçişlerle birlikte bir .pptx dosyası kaydeder.",
              "<b>Google Slides için dışa aktar</b> Google için bir .pptx dosyası kaydeder: Google Slaytlar'da <i>Dosya › Slayt içe aktar</i>'ı "
              "seç ya da dosyayı Google Drive'a yükleyip Google Slaytlar ile aç.",
+             "<b>PDF olarak dışa aktar</b> her slaytı bir sayfa olarak kaydeder; göndermeye ve yazdırmaya hazırdır. Atlanan slaytlar eklenmez.",
              "<b>Bu slaytı resim olarak (PNG)</b> geçerli slaytı 1920 × 1080 PNG resmi olarak kaydeder.",
          ]),
      ]},
@@ -528,12 +530,12 @@ TR = [
          ("p", "Shine Up açılırken yeni sürüm olup olmadığını kontrol eder. Yeni sürüm hazır olduğunda bir güncelleme sekmesi "
                "sürümü ve yenilikleri gösterir; tek tıkla indirilip kurulur. Ayarların ve sunumların yerinde kalır."),
          ("list", [
-             "Elle kontrol: logo menüsü › <b>Yardım</b> › <b>Güncellemeleri kontrol et</b>.",
+             "Elle kontrol: alt bardaki <b>Yardım</b> › <b>Güncellemeleri kontrol et</b>.",
              "Windows izin isterse güncellemenin kurulması için <b>Evet</b>'i seç.",
              "Windows Güvenliği ya da antivirüs programın indirmeyi durdurursa Shine Up bunun yerine GitHub'daki indirme sayfasını önerir.",
          ]),
          ("h", "Geri bildirim gönder"),
-         ("p", "Logo menüsü › <b>Yardım</b> › <b>Geri bildirim gönder</b>: 😞'dan 😍'a bir yüz seç ve birkaç kelime yaz. "
+         ("p", "Alt bardaki <b>Yardım</b> › <b>Geri bildirim gönder</b>: 😞'dan 😍'a bir yüz seç ve birkaç kelime yaz. "
                "Her mesajı okuyoruz."),
      ]},
     {"id": "keys", "title": "Klavye kısayolları", "summary": "Tüm kısayollar tek yerde.",
@@ -600,7 +602,7 @@ TR = [
          ("h", "Güncelleme kurulmadı"),
          ("p", "En yeni kurulum dosyasını GitHub sürümler sayfasından indirip çalıştır; mevcut sürümün üzerine kurulur ve çalışmaların korunur."),
          ("h", "Hâlâ çözemedin mi?"),
-         ("p", "Logo menüsü › Yardım › <b>Geri bildirim gönder</b> ile bize yaz ya da GitHub'da bir kayıt (issue) aç. "
+         ("p", "Alt bardaki Yardım › <b>Geri bildirim gönder</b> ile bize yaz ya da GitHub'da bir kayıt (issue) aç. "
                "Ne yaptığını ve ne olduğunu anlat."),
      ]},
 ]

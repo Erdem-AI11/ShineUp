@@ -2,7 +2,7 @@
 import sys
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QCursor, QIcon
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication
 
 
@@ -41,11 +41,12 @@ if __name__ == "__main__":
         sys.exit(0)
     instance = InstanceServer()
 
-    from app.core import brand_logo, saved_language, set_ui_language
+    from app.brand import brand_icon
+    from app.core import saved_language, set_ui_language
     from app.widgets.common import StartupSplash
     from app.window.main_window import StageOne
 
-    app.setWindowIcon(QIcon(brand_logo()))
+    app.setWindowIcon(brand_icon())
     # The start-up card speaks the chosen language from its first moment (it used to start in English).
     set_ui_language(saved_language())
     screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()

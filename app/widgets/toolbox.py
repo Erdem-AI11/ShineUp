@@ -16,7 +16,8 @@ from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSize, Qt, Q
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QToolButton, QWidget
 
-from app.core import brand_logo, msg, set_caption
+from app.brand import brand_icon
+from app.core import msg, set_caption
 
 TOOLS = (("pen", "Pen"), ("highlighter", "Highlighter"), ("laser", "Laser pointer"),
          ("spotlight", "Spotlight"), ("magnifier", "Magnifier"), ("clear", "Clear drawings"),
@@ -523,7 +524,7 @@ class Toolbox(QWidget):
         super().__init__(host)
         self.state = state
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
-        self.logo = RoundButton(QIcon(brand_logo()), "Toolbox", 58, self)
+        self.logo = RoundButton(brand_icon(), "Toolbox", 58, self)
         self.logo.setStyleSheet(self.logo.styleSheet().replace("rgba(24,24,30,215)", "rgba(255,255,255,235)")
                                 .replace(":checked {background:#7357D9", ":checked {background:#ffffff"))
         self.logo.setIconSize(QSize(34, 34))

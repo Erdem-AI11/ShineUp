@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRegion
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -31,18 +31,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core import RELEASE, brand_logo, brand_scaled, brand_wordmark, msg, set_caption
-from app.graphics import paint_flat_logo
+from app.brand import COLOURS, brand_icon, paint_mark
+from app.core import RELEASE, msg, set_caption
 from app.touchpad import scroll_pixels, zoom_factor
 
 
 class StartupSplash(QWidget):
-    """The start-up card: a plain dark card with the name and a thin progress line, and a slide
-    being edited that leans out over its top right corner, larger than the card can hold."""
-    W, H = 640, 400                       # the window, room for the slide to stand out
-    CARD = QRectF(0, 72, 540, 300)        # the card itself
-    INK, MUTED, EDGE = QColor("#e6e8eb"), QColor("#8d929a"), QColor("#303236")
-    ACCENT = QColor("#a58bc9")
+    """The start-up card: a frosted glass card over the editor's own city ground (pearl and sky by day,
+    graphite and navy by night), the mark gathering itself in the middle of a soft light, the name and
+    version under it, a slide being built at the right, and a slim line in the bar's colour that fills
+    as start-up goes on. The theme and bar colour are read from the settings before the window loads,
+    so a light-theme person never sees a black card."""
+    W, H = 640, 400                       # the window, with room round the card for its shade
+    CARD = QRectF(28, 24, 584, 348)       # the card itself
+    RADIUS = 18
+    GATHER = .6                           # seconds the mark takes to come together
+    _test_settings = None                 # the tests set this instead of reading the settings file
 
     def __init__(self, screen):
         flags = (Qt.WindowType.SplashScreen | Qt.WindowType.FramelessWindowHint
@@ -50,20 +54,54 @@ class StartupSplash(QWidget):
         super().__init__(None, flags)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.mark = brand_wordmark().copy(8, 26, 296, 242)
-        self.marks = {}
         self.step = 0
         self.status = ""          # set while a new version comes in before the window opens
         self.percent = None       # that download's progress, 0-100
+        # The look the window will open with: glow() and bar_colours() read these from the window.
+        self.settings = self.saved_settings()
+        self._theme_is_light = self.wants_light()
         area = screen.availableGeometry()
         self.zoom = min(1, area.width() * .8 / self.W, area.height() * .8 / self.H)
         self.setFixedSize(round(self.W * self.zoom), round(self.H * self.zoom))
-        # The card, not the whole window, sits in the middle of the screen.
-        card_centre = (self.CARD.center() * self.zoom).toPoint()
-        self.move(area.center() - card_centre)
+        self.move(area.center() - (self.CARD.center() * self.zoom).toPoint())
+        self.born = time.monotonic()
+        self.ground = None
+        # The mark's short gathering; frames are drawn only while the event loop is free, and every
+        # step of start-up draws the card anew at the time it has reached.
+        self.motion = QTimer(self)
+        self.motion.setInterval(16)
+        self.motion.timeout.connect(self.tick)
+        self.motion.start()
+
+    def saved_settings(self):
+        if isinstance(self._test_settings, dict):
+            return dict(self._test_settings)
+        import json
+        from app.core import SETTINGS_FILE
+        try:
+            stored = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            return stored if isinstance(stored, dict) else {}
+        except (OSError, ValueError, TypeError):
+            return {}
+
+    def wants_light(self):
+        mode = self.settings.get("theme_mode", "system")
+        if mode == "system":
+            hints = QGuiApplication.styleHints()
+            return bool(hints and hints.colorScheme() == Qt.ColorScheme.Light)
+        return mode == "light"
 
     def closeEvent(self, event):
         event.ignore()
+
+    def hideEvent(self, event):
+        self.motion.stop()
+        super().hideEvent(event)
+
+    def tick(self):
+        if time.monotonic() - self.born > self.GATHER + .5:
+            self.motion.stop()
+        self.update()
 
     def advance(self, step):
         self.step = step
@@ -75,150 +113,201 @@ class StartupSplash(QWidget):
         self.status, self.percent = status, percent
         self.repaint()
 
-    # ----- the slide that stands out ----------------------------------------------------------
-    def paint_slide(self, p, centre, angle, front):
-        w, h = 300.0, 169.0
+    # ----- pieces -------------------------------------------------------------------------------------
+    def accent(self, alpha=255):
+        from app.widgets.bar_colour import glow
+        return glow(self, alpha)
+
+    def card_ground(self):
+        """The city ground, drawn once for the card's size."""
+        ratio = (self.devicePixelRatioF() or 1.0) * self.zoom
+        key = (self._theme_is_light, round(ratio, 3))
+        if self.ground is None or self.ground[0] != key:
+            size = QSize(round(self.CARD.width()), round(self.CARD.height()))
+            self.ground = key, city_ground(size, ratio, self._theme_is_light, self.accent())
+        return self.ground[1]
+
+    def paint_mark_gathering(self, p, rect, t):
+        """The two drops slide in from either side and meet as the mark."""
+        from app.brand import HEIGHT, WIDTH, mark_pieces
+        ease = 1 - (1 - min(1.0, t)) ** 3
+        scale = min(rect.width() / WIDTH, rect.height() / HEIGHT)
+        apart = (1 - ease) * 16
+        for piece, colour, way in zip(mark_pieces(), COLOURS, (1, -1)):
+            p.save()
+            p.setOpacity(.35 + .65 * ease)
+            p.translate(rect.center() - QPointF(WIDTH, HEIGHT) * (scale / 2) + QPointF(way * apart, -way * apart * .5))
+            p.scale(scale, scale)
+            p.fillPath(piece, QColor(colour))
+            p.restore()
+
+    def paint_slide(self, p, centre, angle):
+        """A slide being made, leaning a little: a white sheet with a title, a chart in the bar's colour
+        and a picture chosen in the editor."""
+        light = self._theme_is_light
+        w, h = 232.0, 131.0
         p.save()
         p.translate(centre)
         p.rotate(angle)
         sheet = QRectF(-w / 2, -h / 2, w, h)
-        # A soft shadow under the sheet, falling down and to the left (light from the top right).
         p.setPen(Qt.PenStyle.NoPen)
-        for ring in range(14, 0, -2):
-            p.setBrush(QColor(0, 0, 0, 9 if front else 6))
-            p.drawRect(sheet.translated(-4, 10).adjusted(-ring, -ring, ring, ring))
-        if not front:
-            # The slide behind: the next one in the deck, dark, only its outline and a few lines.
-            p.setBrush(QColor("#25272b"))
-            p.setPen(QPen(QColor("#3a3d42"), 1))
-            p.drawRect(sheet)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#3a3d42"))
-            p.drawRect(QRectF(sheet.left() + 22, sheet.top() + 26, 120, 9))
-            for row in range(3):
-                p.drawRect(QRectF(sheet.left() + 22, sheet.top() + 52 + row * 16, 170 - row * 34, 5))
-            p.restore()
-            return
-        p.setBrush(QColor("#f6f4ef"))
-        p.drawRect(sheet)
+        for ring in range(10, 0, -2):
+            p.setBrush(QColor(20, 40, 70, 7) if light else QColor(0, 0, 0, 22))
+            p.drawRoundedRect(sheet.translated(0, 7).adjusted(-ring, -ring, ring, ring), 8 + ring, 8 + ring)
+        p.setBrush(QColor("#ffffff") if light else QColor("#f4f6f9"))
+        p.drawRoundedRect(sheet, 7, 7)
         left, top = sheet.left(), sheet.top()
-        # A small tag and a title, as the deck templates have.
-        p.setBrush(QColor("#6f4f88"))
-        p.drawRect(QRectF(left + 20, top + 18, 46, 7))
-        p.setBrush(QColor("#2a2d33"))
-        p.drawRect(QRectF(left + 20, top + 33, 132, 11))
-        p.setBrush(QColor("#b9bcc2"))
-        p.drawRect(QRectF(left + 20, top + 52, 96, 5))
-        # A bar chart in the accent's shades, growing to the right.
-        base = top + 146
-        p.setPen(QPen(QColor("#c9ccd1"), 1))
-        p.drawLine(QPointF(left + 20, base), QPointF(left + 176, base))
+        accent = self.accent()
+        p.setBrush(accent)
+        p.drawRoundedRect(QRectF(left + 16, top + 15, 34, 5), 2.5, 2.5)
+        p.setBrush(QColor("#2a2f37"))
+        p.drawRoundedRect(QRectF(left + 16, top + 26, 104, 8), 3, 3)
+        p.setBrush(QColor("#c3c8d0"))
+        p.drawRoundedRect(QRectF(left + 16, top + 40, 74, 4), 2, 2)
+        base = top + 113
+        p.setPen(QPen(QColor("#dfe3e8"), 1))
+        p.drawLine(QPointF(left + 16, base), QPointF(left + 134, base))
         p.setPen(Qt.PenStyle.NoPen)
-        heights = (26, 40, 34, 58, 72)
-        shades = ("#d9cfe9", "#c3b2dc", "#ad95cd", "#8a6bb0", "#6f4f88")
-        for i, (height, shade) in enumerate(zip(heights, shades)):
-            p.setBrush(QColor(shade))
-            p.drawRect(QRectF(left + 26 + i * 30, base - height, 20, height))
-        # A picture block on the right, chosen in the editor: dashed frame and square handles.
-        picture = QRectF(left + 196, top + 70, 84, 76)
-        p.setBrush(QColor("#d4d7dc"))
-        p.drawRect(picture)
-        p.setBrush(QColor("#eef0f2"))
-        p.drawEllipse(QPointF(picture.right() - 18, picture.top() + 16), 7, 7)
-        hill = QPainterPath(QPointF(picture.left(), picture.bottom()))
-        hill.lineTo(picture.left() + 32, picture.top() + 38)
-        hill.lineTo(picture.left() + 58, picture.bottom())
-        hill.closeSubpath()
-        p.setBrush(QColor("#bfc3c9"))
-        p.drawPath(hill)
-        frame = picture.adjusted(-4, -4, 4, 4)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor("#7c5fa8"), 1, Qt.PenStyle.DashLine))
-        p.drawRect(frame)
-        p.setPen(QPen(QColor("#7c5fa8"), 1))
+        for i, height in enumerate((20, 31, 26, 44, 55)):
+            shade = QColor(accent)
+            shade.setAlphaF(.28 + .16 * i)
+            p.setBrush(shade)
+            p.drawRoundedRect(QRectF(left + 20 + i * 23, base - height, 15, height), 3, 3)
+        picture = QRectF(left + 152, top + 54, 62, 58)
+        p.setBrush(QColor("#e3e7ec"))
+        p.drawRoundedRect(picture, 4, 4)
         p.setBrush(QColor("#ffffff"))
-        for x in (frame.left(), frame.center().x(), frame.right()):
-            for y in (frame.top(), frame.center().y(), frame.bottom()):
-                if x != frame.center().x() or y != frame.center().y():
-                    p.drawRect(QRectF(x - 3, y - 3, 6, 6))
+        p.drawEllipse(QPointF(picture.right() - 14, picture.top() + 13), 5, 5)
+        hill = QPainterPath(QPointF(picture.left(), picture.bottom()))
+        hill.lineTo(picture.left() + 24, picture.top() + 28)
+        hill.lineTo(picture.left() + 44, picture.bottom())
+        hill.closeSubpath()
+        p.setBrush(QColor("#c9ced6"))
+        p.drawPath(hill)
+        frame = picture.adjusted(-3, -3, 3, 3)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(accent, 1, Qt.PenStyle.DashLine))
+        p.drawRoundedRect(frame, 5, 5)
+        p.setPen(QPen(accent, 1))
+        p.setBrush(QColor("#ffffff"))
+        for x in (frame.left(), frame.right()):
+            for y in (frame.top(), frame.bottom()):
+                p.drawEllipse(QPointF(x, y), 2.6, 2.6)
         p.restore()
 
     def paintEvent(self, event):
+        light = self._theme_is_light
+        ink, muted = (QColor("#1c2128"), QColor("#5d6672")) if light else (QColor("#e9ebef"), QColor("#8f97a3"))
+        accent = self.accent()
+        t = (time.monotonic() - self.born) / self.GATHER
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.scale(self.zoom, self.zoom)
         card = self.CARD
-        # The card: flat, square, one thin edge.
-        p.fillRect(card, QColor("#191a1d"))
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-        p.setPen(QPen(self.EDGE, 1))
-        p.drawRect(card.adjusted(0, 0, -1, -1))
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        # The slides: the next one behind, the open one in front, both leaning out past the corner.
-        self.paint_slide(p, QPointF(452, 168), -9, False)
-        self.paint_slide(p, QPointF(478, 140), -4, True)
-        # Name and version, top left.
-        ratio = self.devicePixelRatioF() * self.zoom
-        if ratio not in self.marks:
-            self.marks[ratio] = brand_scaled(self.mark, 30, 30, ratio)
-        mark = self.marks[ratio]
-        mw, mh = mark.width() / mark.devicePixelRatio(), mark.height() / mark.devicePixelRatio()
-        p.drawPixmap(QRectF(card.left() + 32, card.top() + 34 + (30 - mh) / 2, mw, mh), mark, QRectF(mark.rect()))
+        shape = QPainterPath()
+        shape.addRoundedRect(card, self.RADIUS, self.RADIUS)
+        # A soft shade under the floating card.
+        p.setPen(Qt.PenStyle.NoPen)
+        for ring in range(18, 0, -3):
+            p.setBrush(QColor(20, 40, 70, 4) if light else QColor(0, 0, 0, 11))
+            p.drawRoundedRect(card.translated(0, 7).adjusted(-ring, -ring, ring, ring),
+                              self.RADIUS + ring, self.RADIUS + ring)
+        # The city ground inside, under a thin frost.
+        p.save()
+        p.setClipPath(shape)
+        p.drawPixmap(card, self.card_ground(), QRectF(self.card_ground().rect()))
+        frost = QLinearGradient(card.topLeft(), card.bottomLeft())
+        frost.setColorAt(0, QColor(255, 255, 255, 90) if light else QColor(255, 255, 255, 10))
+        frost.setColorAt(1, QColor(255, 255, 255, 30) if light else QColor(255, 255, 255, 0))
+        p.fillRect(card, frost)
+        # The mark's soft light.
+        centre = QPointF(card.left() + 92, card.top() + 104)
+        halo = QRadialGradient(centre, 120)
+        lit = QColor(255, 255, 255, 190) if light else self.accent(46)
+        gone = QColor(lit)
+        gone.setAlpha(0)
+        halo.setColorAt(0, lit)
+        halo.setColorAt(1, gone)
+        p.fillRect(card, halo)
+        p.restore()
+        # The glass edge: brightest along the top, as if lit from above.
+        edge = QLinearGradient(card.topLeft(), card.bottomLeft())
+        edge.setColorAt(0, QColor(255, 255, 255, 240) if light else QColor(255, 255, 255, 54))
+        edge.setColorAt(.35, QColor(255, 255, 255, 90) if light else QColor(255, 255, 255, 14))
+        edge.setColorAt(1, QColor(255, 255, 255, 40) if light else QColor(255, 255, 255, 8))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(edge, 1.2))
+        p.drawPath(shape)
+        line = QLinearGradient(card.left() + 80, 0, card.right() - 80, 0)
+        faint = QColor(accent)
+        faint.setAlpha(0)
+        line.setColorAt(0, faint)
+        line.setColorAt(.5, self.accent(160 if light else 200))
+        line.setColorAt(1, faint)
+        p.setPen(QPen(line, 1.2))
+        p.drawLine(QPointF(card.left() + 80, card.top() + .6), QPointF(card.right() - 80, card.top() + .6))
+        # The slide being made, at the right, inside the card.
+        self.paint_slide(p, QPointF(card.right() - 150, card.top() + 128), -4)
+        # The mark gathering, then the name and version coming in under it.
+        self.paint_mark_gathering(p, QRectF(centre.x() - 40, centre.y() - 31, 80, 62), t)
+        words = max(0.0, min(1.0, (t - .45) / .6)) if t < 1.05 else 1.0
+        p.setOpacity(.25 + .75 * words)
         title = QFont("Segoe UI")
-        title.setPixelSize(24)
+        title.setPixelSize(28)
         title.setWeight(QFont.Weight.DemiBold)
         p.setFont(title)
-        p.setPen(self.INK)
-        p.drawText(QRectF(card.left() + 72, card.top() + 30, 220, 38), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   "Shine Up")
+        p.setPen(ink)
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        p.drawText(QRectF(card.left() + 40, card.top() + 150, 260, 40), left, "Shine Up")
         small = QFont("Segoe UI")
         small.setPixelSize(12)
         p.setFont(small)
-        p.setPen(self.MUTED)
-        p.drawText(QRectF(card.left() + 32, card.top() + 78, 220, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   str(msg("Presentation software for Windows")))
+        p.setPen(muted)
         from app.about import release_label
-        p.drawText(QRectF(card.left() + 32, card.top() + 96, 220, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   str(msg("Version {0}", release_label(RELEASE))))
-        # What is happening, and a thin line along the card's foot that fills as start-up goes on.
-        p.setPen(self.INK)
-        p.drawText(QRectF(card.left() + 32, card.bottom() - 50, 340, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   self.status or str(msg("Preparing your workspace")))
-        p.setPen(self.MUTED)
+        p.drawText(QRectF(card.left() + 42, card.top() + 192, 260, 18), left, str(msg("Version {0}", release_label(RELEASE))))
+        p.setOpacity(1)
+        # What is happening, and a slim line in the bar's colour that fills as start-up goes on.
+        status = QFont("Segoe UI")
+        status.setPixelSize(13)
+        status.setWeight(QFont.Weight.DemiBold)
+        p.setFont(status)
+        p.setPen(ink)
+        text = self.status or str(msg("Preparing your workspace"))
+        if self.percent is not None:
+            text = f"{text}  ·  %{int(self.percent)}"
+        p.drawText(QRectF(card.left() + 42, card.bottom() - 70, 420, 20), left, text)
         tiny = QFont("Segoe UI")
         tiny.setPixelSize(10)
         p.setFont(tiny)
-        p.drawText(QRectF(card.left() + 32, card.bottom() - 30, 300, 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   "© 2026 Erdem Corporation")
-        track = QRectF(card.left() + 1, card.bottom() - 3, card.width() - 2, 2)
-        p.fillRect(track, QColor("#2a2c30"))
+        p.setPen(muted)
+        p.drawText(QRectF(card.left() + 42, card.bottom() - 30, 300, 14), left, "© 2026 Erdem Corporation")
+        track = QRectF(card.left() + 42, card.bottom() - 44, card.width() - 84, 3)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(20, 40, 70, 22) if light else QColor(255, 255, 255, 22))
+        p.drawRoundedRect(track, 1.5, 1.5)
         done = self.percent / 100 if self.percent is not None else max(0, min(4, self.step)) / 4
-        p.fillRect(QRectF(track.left(), track.top(), track.width() * max(0, min(1, done)), 2), self.ACCENT)
+        done = max(.04, min(1.0, done))
+        filled = QRectF(track.left(), track.top(), track.width() * done, track.height())
+        fill = QLinearGradient(filled.topLeft(), filled.topRight())
+        fill.setColorAt(0, self.accent(120))
+        fill.setColorAt(1, accent)
+        p.setBrush(fill)
+        p.drawRoundedRect(filled, 1.5, 1.5)
+        glint = QRadialGradient(QPointF(filled.right(), filled.center().y()), 9)
+        glint.setColorAt(0, QColor(255, 255, 255, 230))
+        glint.setColorAt(.35, self.accent(150))
+        glint.setColorAt(1, self.accent(0))
+        p.setBrush(glint)
+        p.drawEllipse(QPointF(filled.right(), filled.center().y()), 9, 9)
         p.end()
-
-class SphereLogo(QLabel):
-    def __init__(self, diameter=36, parent=None):
-        super().__init__(parent)
-        self.logo = brand_logo()
-        self.diameter = diameter
-        self.setFixedSize(diameter + 10, diameter + 14)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        rect = QRectF(5, 1, self.diameter, self.diameter)
-        paint_flat_logo(painter, self.logo, rect)
-
 
 class LoadingScene(QWidget):
     def __init__(self,parent):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
-        self.mark = brand_logo()
         self.caption = "Preparing your workspace"
+        self.pattern = self.pattern_key = None
         self.started = time.monotonic()
         self.motion = QTimer(self)
         self.motion.setInterval(32)
@@ -248,9 +337,14 @@ class LoadingScene(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         w,h = self.width(),self.height()
         light = getattr(self.window(),"_theme_is_light",False)
-        p.fillRect(self.rect(), QColor("#f6f7f8" if light else "#191a1d"))
+        p.fillRect(self.rect(), QColor("#f6f7f8" if light else "#131316"))
         center = QPointF(w / 2, h / 2)
-        p.drawPixmap(QRectF(center.x()-16, center.y()-63, 32, 32), self.mark, QRectF(self.mark.rect()))
+        key = (w, h, self.devicePixelRatioF(), light)
+        if key != self.pattern_key:       # this page is drawn many times a second: the pattern only once
+            from app.widgets.backdrop import pattern_layer
+            self.pattern_key, self.pattern = key, pattern_layer(self.size(), key[2], light, center)
+        p.drawPixmap(0, 0, self.pattern)
+        paint_mark(p, QRectF(center.x()-18, center.y()-65, 36, 36))
         p.setPen(QPen(QColor("#77638d" if light else "#b7a7c7"), 2.5, Qt.SolidLine, Qt.RoundCap))
         angle = int((time.monotonic()-self.started)*240) if self.animated else 0
         p.drawArc(QRectF(center.x()-9, center.y()-9, 18, 18), -16*angle, 16*230)
@@ -259,14 +353,61 @@ class LoadingScene(QWidget):
 
 
 class LiveSlideDelegate(QStyledItemDelegate):
+    """A slide on the live desk's strip: its picture with rounded corners, its name under it. The slide on
+    air is ringed in the sky blue and named in it; the one pointed at or chosen sits on a faint field."""
     def paint(self, painter, option, index):
-        super().paint(painter, option, index)
-        if index.data(Qt.UserRole + 1):
-            rect = option.rect.adjusted(3, 0, -3, -2)
+        from PySide6.QtCore import QSizeF
+        from PySide6.QtWidgets import QStyle
+        view = option.widget
+        light = getattr(view.window(), "_theme_is_light", True) if view is not None else True
+        on_air = bool(index.data(Qt.UserRole + 1))
+        chosen = bool(option.state & QStyle.StateFlag.State_Selected)
+        over = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        cell = QRectF(option.rect).adjusted(3, 3, -3, -3)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setPen(Qt.PenStyle.NoPen)
+        if chosen or over:
+            painter.setBrush(QColor(20, 40, 70, 16 if chosen else 10) if light else QColor(255, 255, 255, 16 if chosen else 9))
+            painter.drawRoundedRect(cell, 8, 8)
+        size = view.iconSize() if view is not None else QSize(134, 76)
+        picture = QRectF(cell.center().x() - size.width() / 2, cell.top() + 5, size.width(), size.height())
+        icon = index.data(Qt.ItemDataRole.DecorationRole)
+        if isinstance(icon, QIcon) and not icon.isNull():
+            ratio = view.devicePixelRatioF() if view is not None else 1.0
+            pixmap = icon.pixmap(size, ratio)
+            shape = QPainterPath()
+            shape.addRoundedRect(picture, 6, 6)
             painter.save()
-            painter.setPen(QPen(QColor("#a688c4"), 2))
-            painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+            painter.setClipPath(shape)
+            painter.fillRect(picture, QColor("#07080b"))
+            fitted = QSizeF(pixmap.size()) / max(1.0, pixmap.devicePixelRatio())
+            fitted.scale(picture.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)   # fills: no dark sliver
+            spot = QRectF(QPointF(0, 0), fitted)
+            spot.moveCenter(picture.center())
+            painter.drawPixmap(spot, pixmap, QRectF(pixmap.rect()))
             painter.restore()
+        if on_air:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor("#1f86c2" if light else "#46b6ee"), 2))
+            painter.drawRoundedRect(picture.adjusted(-2, -2, 2, 2), 8, 8)
+        text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+        font = QFont(option.font)
+        font.setFamily("Segoe UI")
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.DemiBold if on_air else QFont.Weight.Medium)
+        painter.setFont(font)
+        colour = QColor("#1f86c2" if light else "#5cc2f2") if on_air else QColor("#3a3f47" if light else "#c3c8d0")
+        painter.setPen(colour)
+        label = QRectF(cell.left() + 4, picture.bottom() + 5, cell.width() - 8, max(0.0, cell.bottom() - picture.bottom() - 5))
+        painter.drawText(label, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                         painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(label.width())))
+        painter.restore()
+
+    def sizeHint(self, option, index):
+        view = option.widget
+        return view.gridSize() if view is not None else QSize(150, 112)
 
 
 class SlideListWidget(QListWidget):
@@ -330,10 +471,10 @@ class ImageView(QLabel):
         self.setMinimumHeight(220)
         self.setStyleSheet("""
             QLabel {
-                background: #080D15;
-                color: #718096;
-                border: 1px solid #263449;
-                border-radius: 8px;
+                background: #07080b;
+                color: #8a9099;
+                border: 0;
+                border-radius: 10px;
             }
         """)
         set_caption(self, 'setText', message)
@@ -352,10 +493,10 @@ class ImageView(QLabel):
         else:
             self.setStyleSheet("""
                 QLabel {
-                    background: #080D15;
-                    color: #718096;
-                    border: 1px solid #263449;
-                    border-radius: 8px;
+                    background: #07080b;
+                    color: #8a9099;
+                    border: 0;
+                    border-radius: 10px;
                 }
             """)
             self.refresh()
@@ -388,7 +529,7 @@ class ProjectorWindow(QWidget):
             Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
         )
         set_caption(self, 'setWindowTitle', msg("Shine Up · {0}", msg("Projector")))
-        self.setWindowIcon(QIcon(brand_logo()))
+        self.setWindowIcon(brand_icon())
         self.pixmap = QPixmap()
         self.is_black = False
         self.loading = False
@@ -496,17 +637,15 @@ class GlassCommands(QFrame):
 
 
 class LogoButton(QToolButton):
-    MARK = 21  # the mark's longer side, px
+    """The logo in the middle of the bar below; it opens the Shine Up menu and cannot be moved."""
+    MARK = 60  # the mark's longer side, px (a step smaller: it stood too large beside the places)
 
     def __init__(self):
         super().__init__()
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAutoFillBackground(False)
         self.progress = 0.0
-        # Cropped to the mark's own edges, so it sits truly centred in the button.
-        self.symbol = brand_wordmark().copy(8, 26, 296, 242)
-        self.marks = {}   # pixel ratio -> the mark shrunk for it
-        self.setFixedSize(42, 48)
+        self.setFixedSize(84, 62)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -514,24 +653,226 @@ class LogoButton(QToolButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.translate(self.width() / 2, self.height() / 2)
+        # The mark keeps its colours on every bar colour, with nothing drawn behind it.
         painter.rotate(360 * self.progress)
-        ratio = self.devicePixelRatioF()
-        if ratio not in self.marks:
-            self.marks[ratio] = brand_scaled(self.symbol, self.MARK, self.MARK, ratio)
-        mark = self.marks[ratio]
-        width, height = mark.width() / mark.devicePixelRatio(), mark.height() / mark.devicePixelRatio()
-        painter.drawPixmap(QRectF(-width / 2, -height / 2, width, height), mark, QRectF(mark.rect()))
+        if self.underMouse() or self.hasFocus() or self.isChecked():
+            painter.scale(1.06, 1.06)
+        from app.widgets.bar_colour import bar_colours
+        paint_mark(painter, QRectF(-self.MARK / 2, -self.MARK / 2, self.MARK, self.MARK), COLOURS)
+
+
+_grounds = {}
+
+
+def city_ground(size, ratio, light, accent):
+    """The editor's ground, quiet and airy: pearl and sky by day, graphite glass by night, a soft light
+    from above in the bar's colour and a few long, thin, sweeping lines like the edges of curved white
+    buildings. Drawn once for each size and kept."""
+    key = (size.width(), size.height(), round(ratio * 100), light, QColor(accent).rgba())
+    if key in _grounds:
+        return _grounds[key]
+    if len(_grounds) > 6:
+        _grounds.clear()
+    w, h = max(1, size.width()), max(1, size.height())
+    picture = QPixmap(QSize(round(w * ratio), round(h * ratio)))
+    picture.setDevicePixelRatio(ratio)
+    p = QPainter(picture)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    base = QLinearGradient(0, 0, 0, h)
+    if light:
+        base.setColorAt(0, QColor("#eef0f2"))
+        base.setColorAt(.22, QColor("#f2f5f8"))
+        base.setColorAt(1, QColor("#e6ebf0"))
+    else:
+        base.setColorAt(0, QColor("#060607"))
+        base.setColorAt(.25, QColor("#090b0f"))
+        base.setColorAt(1, QColor("#0b0f15"))
+    p.fillRect(QRectF(0, 0, w, h), base)
+    lit = QColor(accent)
+
+    def glow(cx, cy, radius, colour, alpha):
+        tint = QColor(colour)
+        tint.setAlpha(alpha)
+        gone = QColor(tint)
+        gone.setAlpha(0)
+        g = QRadialGradient(QPointF(cx, cy), radius)
+        g.setColorAt(0, tint)
+        g.setColorAt(1, gone)
+        p.fillRect(QRectF(0, 0, w, h), g)
+
+    # Daylight from above, and a breath of green low on the left (the terraces).
+    glow(w * .52, -h * .08, max(w, h) * .75, "#d3e6f6" if light else lit, 150 if light else 24)
+    glow(w * .08, h * 1.02, max(w, h) * .45, "#dcefe6" if light else "#3fae8c", 120 if light else 12)
+    glow(w * .95, h * .35, max(w, h) * .35, "#e8eef8" if light else lit, 90 if light else 10)
+
+    # Long sweeping lines: an edge of light over a faint shade, like glass on a curved facade.
+    sweeps = ((-.05, .92, .30, .55, .62, .20, 1.05, .08), (-.05, 1.02, .42, .70, .70, .34, 1.05, .22),
+              (.10, 1.05, .50, .86, .80, .60, 1.05, .52))
+    for x0, y0, x1, y1, x2, y2, x3, y3 in sweeps:
+        path = QPainterPath(QPointF(w * x0, h * y0))
+        path.cubicTo(w * x1, h * y1, w * x2, h * y2, w * x3, h * y3)
+        if light:
+            p.setPen(QPen(QColor(150, 166, 184, 34), 1.0))
+            p.drawPath(path.translated(0, 1.2))
+            p.setPen(QPen(QColor(255, 255, 255, 230), 1.2))
+        else:
+            line = QColor(lit)
+            line.setAlpha(30)
+            p.setPen(QPen(line, 1.0))
+        p.drawPath(path)
+    # A few thin upright lines that fade out, like the light along glass towers.
+    for share, top, length in ((.84, .06, .55), (.865, .14, .42), (.12, .10, .38)):
+        x = w * share
+        fade = QLinearGradient(0, h * top, 0, h * (top + length))
+        on = QColor(255, 255, 255, 150) if light else QColor(lit.red(), lit.green(), lit.blue(), 26)
+        off = QColor(on)
+        off.setAlpha(0)
+        fade.setColorAt(0, off)
+        fade.setColorAt(.35, on)
+        fade.setColorAt(1, off)
+        p.fillRect(QRectF(x, h * top, 1, h * length), fade)
+    p.end()
+    _grounds[key] = picture
+    return picture
+
+
+class ShellGround(QWidget):
+    """The window's middle widget. Under the slide editor it carries the editor's ground on down behind the
+    bar at the foot, so the bar and the keys on it stand on the page with nothing dark round them."""
+
+    def paintEvent(self, event):
+        from PySide6.QtWidgets import QStyle, QStyleOption
+        painter = QPainter(self)
+        option = QStyleOption()
+        option.initFrom(self)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget, option, painter, self)
+        window = self.window()
+        current = window.pages.currentWidget() if hasattr(window, "pages") else None
+        # The editor's page, or any page that stands on the same ground (the recycle bin, the live desk).
+        page = getattr(window, "designer_page", None) if current is getattr(window, "create_page", None) else \
+            (current if isinstance(current, StudioBackdrop) else None)
+        if page is None or not page.isVisible():
+            if current is not None and current.isVisible():
+                self.paint_below_page(painter, current)
+            return
+        ground, top = page.ground()
+        painter.setClipRect(event.rect())
+        painter.drawPixmap(QPointF(top), ground)
+        # The page's light and the panels' shades carry on below it, so nothing ends in a line there.
+        below = QRectF(event.rect()).intersected(QRectF(0, top.y() + page.height(), self.width(), self.height()))
+        if below.isEmpty():
+            return
+        painter.setClipRect(below)
+        painter.translate(QPointF(top))
+        page.paint_light(painter, below.translated(-QPointF(top)))
+
+
+def _sample_foot(page):
+    """The colour at the foot of a page, read off the page itself (its left margin, just above its end)."""
+    from PySide6.QtCore import QRect
+    picture = page.grab(QRect(3, max(0, page.height() - 3), 1, 1)).toImage()
+    return picture.pixelColor(0, 0) if not picture.isNull() else None
+
+
+def _paint_below_page(self, painter, page):
+    """Below a page that stands on a plain ground (the library pages, settings, ...): the page's own colour
+    on down behind the bar, so the window's grey never shows as a band above it."""
+    from PySide6.QtCore import QTimer
+    top = page.mapTo(self, QPoint())
+    below = QRectF(0, top.y() + page.height(), self.width(), self.height())
+    if below.height() <= 0:
+        return
+    key = (id(page), getattr(self.window(), "_theme_is_light", None), page.width(), page.height())
+    cache = self.__dict__.setdefault("_feet", {})
+    if key not in cache:
+        cache[key] = None
+        def read():
+            if page.isVisible():
+                cache[key] = _sample_foot(page)
+                self.update()
+        QTimer.singleShot(0, read)
+        return
+    colour = cache[key]
+    if colour is not None and colour.alpha() == 255:
+        painter.fillRect(below, colour)
+
+
+ShellGround.paint_below_page = _paint_below_page
 
 
 class StudioBackdrop(QWidget):
-    def paint_field(self, painter, origin):
+    """The editor page: the city ground, and a soft shade under each floating panel."""
+    def ground(self):
+        """The ground and where it starts in the window's middle widget. It is drawn on down past the page
+        to the window's foot, so it carries on unbroken behind the bar and the keys that stand on it."""
+        from app.widgets.bar_colour import glow
         light = getattr(self.window(), "_theme_is_light", False)
-        painter.fillRect(QRect(-origin.x(), -origin.y(), self.width(), self.height()),
-                         QColor("#e9ebee" if light else "#121315"))
+        ratio = self.devicePixelRatioF() or 1.0
+        shell = self.window().centralWidget() if self.window() is not None else None
+        top = self.mapTo(shell, QPoint()) if shell is not None and shell.isAncestorOf(self) else QPoint()
+        below = shell.height() - top.y() - self.height() if shell is not None and shell.isAncestorOf(self) else 0
+        size = QSize(self.width(), self.height() + max(0, below))
+        return city_ground(size, ratio, light, glow(self)), top
+
+    def paint_field(self, painter, origin):
+        painter.drawPixmap(QPointF(-origin.x(), -origin.y()), self.ground()[0])
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.setClipRect(event.rect())
         self.paint_field(painter, QPoint())
+        self.paint_light(painter, QRectF(event.rect()))
+        painter.end()
+        self.share_below()
+
+    def paint_light(self, painter, area):
+        """The slide's soft light and the panels' shades, in this page's own frame. `area`: the part to
+        paint; the window's middle widget paints them on below the page too, where they fade out."""
+        light = getattr(self.window(), "_theme_is_light", False)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        canvas = getattr(self.window(), "slide_canvas", None)
+        if canvas is not None and canvas.isVisible() and self.isAncestorOf(canvas):
+            # A soft light round the slide, as if it were lit from within: daylight by day, the bar's
+            # colour by night.
+            from app.widgets.bar_colour import glow
+            slide = QRectF(QRect(canvas.mapTo(self, QPoint()), canvas.size()))
+            aura = QColor(255, 255, 255, 140) if light else glow(self, 20)
+            gone = QColor(aura)
+            gone.setAlpha(0)
+            halo = QRadialGradient(slide.center(), max(slide.width(), slide.height()) * .78)
+            halo.setColorAt(.4, aura)
+            halo.setColorAt(1, gone)
+            painter.fillRect(area, halo)
+        for box in self.panel_boxes():
+            if not box.adjusted(-24, -24, 24, 30).intersects(area):
+                continue
+            for spread in range(12, 0, -2):
+                painter.setBrush(QColor(20, 40, 70, 4) if light else QColor(0, 0, 0, 16))
+                painter.drawRoundedRect(box.translated(0, 6).adjusted(-spread, -spread, spread, spread),
+                                        FrostedSidebar.RADIUS + spread, FrostedSidebar.RADIUS + spread)
+
+    def panel_boxes(self):
+        return [panel.glass_rect().translated(QPointF(panel.mapTo(self, QPoint())))
+                for panel in self.findChildren(FrostedSidebar)
+                if panel.isVisible() and panel.window() is self.window()]
+
+    def share_below(self):
+        """When the light or a panel's shade has moved, the strip under the page (behind the bar) is
+        painted again, so the two always meet without a seam."""
+        canvas = getattr(self.window(), "slide_canvas", None)
+        mark = (self.size(), getattr(self.window(), "_theme_is_light", False),
+                canvas.geometry().getRect() if canvas is not None and canvas.isVisible() else None,
+                tuple(box.getRect() for box in self.panel_boxes()))
+        if mark == getattr(self, "_below_mark", None):
+            return
+        self._below_mark = mark
+        shell = self.window().centralWidget() if self.window() is not None else None
+        if shell is None or not shell.isAncestorOf(self):
+            return
+        top = self.mapTo(shell, QPoint()).y() + self.height()
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: shell.update(0, top, shell.width(), max(0, shell.height() - top)))
 
 
 def hairline(widget):
@@ -552,7 +893,7 @@ class RoundedCard(QFrame):
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()).adjusted(width / 2, width / 2, -width / 2, -width / 2),
                             self.RADIUS, self.RADIUS)
-        painter.fillPath(path, QColor("#f7f8f9" if light else "#191a1d"))
+        painter.fillPath(path, QColor("#f7f8f9" if light else "#131316"))
         painter.setPen(QPen(QColor("#d9dce0" if light else "#303236"), width))
         painter.drawPath(path)
 
@@ -564,9 +905,17 @@ class PanelTab(QPushButton):
     def paintEvent(self, event):
         super().paintEvent(event)
         if self.isChecked():
-            light = getattr(self.window(), "_theme_is_light", False)
+            from app.widgets.bar_colour import glow
             painter = QPainter(self)
-            painter.fillRect(QRectF(0, self.height() - 2, self.width(), 2), QColor("#6f4f88" if light else "#a58bc9"))
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            # The bar's colour, with a faint halo above it: a lit edge rather than a printed line.
+            halo = QLinearGradient(0, self.height() - 8, 0, self.height())
+            halo.setColorAt(0, glow(self, 0))
+            halo.setColorAt(1, glow(self, 46))
+            painter.fillRect(QRectF(0, self.height() - 8, self.width(), 6), halo)
+            painter.setBrush(glow(self))
+            painter.drawRoundedRect(QRectF(0, self.height() - 2, self.width(), 2), 1, 1)
             painter.end()
 
 
@@ -582,18 +931,64 @@ class PanelTabRow(QWidget):
 
 
 class FrostedSidebar(QFrame):
-    """The editor's side panels: flat, square, flush with the editing area's edges, set off from the
-    slide by one thin line on their inner side, as in desktop editors."""
+    """The editor's side panels: floating panes of frosted glass, set in from the window's edges, with
+    large soft corners, a hairline edge that is brightest along the top (as light catches glass) and a
+    short line of the bar's colour lit along the top edge. The page draws their soft shade."""
     side = "left"
+    RADIUS = 16
+    foot = 0          # room left empty at its foot, where the insert bar reaches under it
+
+    def set_foot(self, foot):
+        if foot == self.foot:
+            return
+        layout = self.layout()
+        if layout is not None:
+            margins = layout.contentsMargins()
+            layout.setContentsMargins(margins.left(), margins.top(), margins.right(),
+                                      margins.bottom() - self.foot + foot)
+        self.foot = foot
+        self.update()
+        if self.parentWidget() is not None:
+            self.parentWidget().update()
+
+    def glass_rect(self):
+        return QRectF(0, 0, self.width(), max(0, self.height() - self.foot))
 
     def paintEvent(self, event):
+        from app.widgets.bar_colour import glow
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         light = getattr(self.window(), "_theme_is_light", False)
-        area = QRectF(self.rect())
-        painter.fillRect(area, QColor("#f7f8f9" if light else "#191a1d"))
         width = hairline(self)
-        x = area.width() - width if self.side == "left" else 0
-        painter.fillRect(QRectF(x, 0, width, area.height()), QColor("#d9dce0" if light else "#303236"))
+        area = self.glass_rect().adjusted(width / 2, width / 2, -width / 2, -width / 2)
+        shape = QPainterPath()
+        shape.addRoundedRect(area, self.RADIUS, self.RADIUS)
+        fill = QLinearGradient(0, 0, 0, area.height())
+        if light:
+            fill.setColorAt(0, QColor(255, 255, 255, 236))
+            fill.setColorAt(1, QColor(250, 252, 254, 205))
+        else:
+            fill.setColorAt(0, QColor(24, 27, 34, 232))
+            fill.setColorAt(1, QColor(15, 17, 22, 222))
+        painter.fillPath(shape, fill)
+        edge = QLinearGradient(0, 0, 0, area.height())
+        if light:
+            edge.setColorAt(0, QColor(255, 255, 255, 255))
+            edge.setColorAt(.08, QColor(206, 214, 224, 200))
+            edge.setColorAt(1, QColor(206, 214, 224, 150))
+        else:
+            edge.setColorAt(0, QColor(255, 255, 255, 46))
+            edge.setColorAt(.1, QColor(255, 255, 255, 20))
+            edge.setColorAt(1, QColor(255, 255, 255, 12))
+        painter.setPen(QPen(edge, width))
+        painter.drawPath(shape)
+        # The bar's colour, lit along the middle of the top edge and fading towards the corners.
+        top = QLinearGradient(area.left() + self.RADIUS, 0, area.right() - self.RADIUS, 0)
+        top.setColorAt(0, glow(self, 0))
+        top.setColorAt(.5, glow(self, 150 if light else 190))
+        top.setColorAt(1, glow(self, 0))
+        painter.setPen(QPen(top, max(width, 1.2)))
+        painter.drawLine(QPointF(area.left() + self.RADIUS, area.top()), QPointF(area.right() - self.RADIUS, area.top()))
 
 
 def studio_tool(parent, key, caption, callback):
@@ -781,10 +1176,35 @@ class InlineTextEdit(QTextEdit):
         if event.key() == Qt.Key.Key_Escape:
             self.parentWidget().release_selection()
             return
+        from app import lists
+        if lists.key_press(self, event):        # Tab levels, Enter / Backspace on list items
+            event.accept()
+            return
         super().keyPressEvent(event)
+        lists.after_key(self, event)            # "- " or "1. " at a line's start starts a list
         event.accept()  # Keep unhandled editing keys from reaching canvas actions.
 
+    def insertFromMimeData(self, source):
+        first = self.textCursor().blockNumber()
+        super().insertFromMimeData(source)
+        from app import lists
+        lists.after_paste(self, first, self.textCursor().blockNumber())
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        from app.lists import paint_editor_marks
+        paint_editor_marks(self)
+
     def contextMenuEvent(self, event):
+        # On a misspelled word: its suggestions, Add to dictionary and Ignore.
+        from app.spelling import fill_menu, word_at
+        if word_at(self, event.pos()) is not None:
+            from app.core import presentation_menu
+            menu = presentation_menu(self)
+            fill_menu(self, menu, event.pos())
+            menu.exec(event.globalPos())
+            menu.deleteLater()
+            return
         canvas = self.parentWidget()
         point = self.mapTo(canvas, event.pos())
         canvas.finish_inline_edit()
@@ -803,7 +1223,8 @@ class LiveIconButton(QPushButton):
         self.kind = kind
         self.navigation = kind in ("previous","next")
         diameter = 44 if self.navigation or kind=="playback" else 34
-        self.setFixedSize(diameter,diameter)
+        self.diameter = diameter
+        self.setFixedSize(diameter,diameter+3)        # 3 px under it for its shade
         self.setCheckable(not self.navigation)
         self.setCursor(Qt.PointingHandCursor)
         set_caption(self,"setToolTip",caption)
@@ -823,25 +1244,23 @@ class LiveIconButton(QPushButton):
             self.pulse.start()
 
     def paintEvent(self,event):
+        # A round key, as the desk's other keys: lit along its top, standing on its side, a soft shade by
+        # day. When on (hold, blackout) it takes the sky blue.
+        from app.widgets.live_keys import ACCENT, ink as key_ink, key_state, paint_key
         light = getattr(self.window(),"_theme_is_light",True)
-        fill,ink,edge = ("#e9eaed","#33363d","#cdd0d6") if light else ("#2b2d32","#dce0e6","#45484f")
-        if self.isChecked() or self.kind=="next":
-            fill,ink,edge = "#685276","#f4f1f6","#685276"
-        if not self.isEnabled():
-            fill,ink,edge = ("#f0f1f2","#989ca5","#e2e3e6") if light else ("#25272a","#7d828b","#34363b")
-        elif self.underMouse():
-            fill = QColor(fill).lighter(108).name()
+        on = self.isChecked()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.translate(self.width()/2,self.height()/2)
         pulse = self.pulse.currentValue() or 0
-        scale = 0.93 if self.isDown() else 1-0.09*pulse
+        box = QRectF(0, 0, self.diameter, self.diameter + 3)
+        paint_key(painter, box, light, key_state(self), on, self.diameter / 2, self.isEnabled())
+        ink = key_ink(light, on, self.isEnabled())
+        if self.kind == "next" and self.isEnabled():
+            ink = QColor(ACCENT if light else "#5cc2f2")
+        painter.translate(self.width()/2,(self.height()-3)/2 + (1 if self.isDown() else -1))
+        scale = 1-0.09*pulse
         painter.scale(scale,scale)
-        radius = self.width()/2-2
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(fill))
-        painter.drawEllipse(QPointF(0,0),radius,radius)
-        painter.setPen(QPen(QColor(ink),2.2,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+        painter.setPen(QPen(ink,2.2,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
         painter.setBrush(Qt.NoBrush)
         if self.navigation:
             direction = 1 if self.kind=="next" else -1
@@ -856,7 +1275,7 @@ class LiveIconButton(QPushButton):
             triangle.lineTo(7,0)
             triangle.lineTo(-4.5,7)
             triangle.closeSubpath()
-            painter.fillPath(triangle,QColor(ink))
+            painter.fillPath(triangle,ink)
         elif self.kind in ("hold","playback"):
             painter.drawLine(-3,-6,-3,6)
             painter.drawLine(3,-6,3,6)
@@ -865,6 +1284,23 @@ class LiveIconButton(QPushButton):
             painter.drawLine(-3,8,3,8)
             painter.drawLine(-7,6,7,-7)
         painter.end()
+
+    def event(self, event):
+        # A style sheet's button rules would stretch the round key: it keeps its own size.
+        handled = super().event(event)
+        target = QSize(self.diameter, self.diameter + 3)
+        if event.type() in (QEvent.Type.Polish, QEvent.Type.StyleChange, QEvent.Type.Show, QEvent.Type.Resize) \
+                and (self.minimumSize() != target or self.maximumSize() != target):
+            self.setFixedSize(self.diameter, self.diameter + 3)
+        return handled
+
+    def enterEvent(self, event):
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.update()
+        super().leaveEvent(event)
 
 
 class ToggleSwitch(QAbstractButton):
@@ -915,7 +1351,7 @@ class ToggleSwitch(QAbstractButton):
         light = getattr(self.window(), "_theme_is_light", True)
         off_track, off_edge, knob_off = (("#d5d7dc", "#c3c6cc", "#ffffff") if light
                                          else ("#3a3d42", "#4a4e55", "#c9ccd2"))
-        on_track = QColor("#7a5a93")
+        on_track = QColor("#1f9be0" if light else "#3fb3ee")      # the app's sky accent
         track = QColor(off_track)
         mix = self._position
         track = QColor.fromRgbF(track.redF() + (on_track.redF() - track.redF()) * mix,
