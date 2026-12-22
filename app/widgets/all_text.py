@@ -810,7 +810,7 @@ class AllTextView(QWidget):
     def cover(self):
         """Over the editor, as far as it shows: in a small window the editor is wider than the window."""
         page, host = self.host.designer_page, self.host
-        shown = host.width() - page.mapTo(host, QPoint(0, 0)).x() - getattr(host, "right_edge", 0)
+        shown = host.width() - page.mapTo(host, QPoint(0, 0)).x()
         self.setGeometry(0, 0, max(300, min(page.width(), shown)), page.height())
 
     def restyle(self):

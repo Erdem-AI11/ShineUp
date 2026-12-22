@@ -66,9 +66,12 @@ from app.graphics import (
     vector_hit,
     vector_path,
 )
+from app.backgrounds import (base_color, blur_image, glass_settings, paint_glows, paint_gradient, paint_pattern,
+                             scene_signature, style_signature)
 from app.rich_text import remap_runs, run_formats
 from app.widgets.canvas_touch import CanvasTouchMixin
 from app.widgets.canvas_marking import TextMarkMixin
+from app.widgets.canvas_crop import CropModeMixin
 from app.widgets.common import CanvasSurface, InlineTextEdit
 
 
@@ -103,7 +106,7 @@ class PictureCache(OrderedDict):
             del self[oldest]
 
 
-class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
+class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
     def wheelEvent(self,event):
         # A pinch (Ctrl+wheel) over the selected object resizes it.
         if event.modifiers() & Qt.ControlModifier and not self.stroke_points and self.wheel_pinch(event):
@@ -117,6 +120,16 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def event(self,event):
         surface = self.parentWidget()
+        if (event.type() == QEvent.Type.ShortcutOverride and getattr(self, "path_draw", None) is not None
+                and event.key() in (Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Backspace)):
+            event.accept()         # while a path is drawn these keys finish, cancel or step back
+            return True
+        if (event.type() == QEvent.Type.ShortcutOverride and self.crop_alive()
+                and event.key() in (Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Left,
+                                    Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Delete,
+                                    Qt.Key.Key_Backspace)):
+            event.accept()         # while cropping these keys finish, cancel or move the picture
+            return True
         if event.type() in (QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate, QEvent.Type.TouchEnd,
                             QEvent.Type.TouchCancel):
             return self.touch_event(event)
@@ -155,13 +168,19 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     def __init__(self):
         super().__init__()
         self.shape_target = None
-        self.entry_progress = None       # set (0..1) to draw entrance effects at that point (video export)
+        self.path_draw = None            # drawing a Custom Path: {"item", "anim", "points", "done", ...}
+        self.path_grab = None            # dragging one point of a drawn Custom Path
+        self.blends_as_picture = False   # PDF: highlighter ink and glass cards, which blend with what lies under them
+        self.entry_clock = None          # set (ms into the sequence) to draw entrances at that moment (video export)
         self.shape_animation = QVariantAnimation(self)
         self.shape_animation.setStartValue(0.0)
         self.shape_animation.setEndValue(1.0)
         self.shape_animation.setDuration(500)
-        self.shape_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        # The value is the time in ms; each object eases on its own (see entry_progress).
+        self.shape_animation.setEasingCurve(QEasingCurve.Type.Linear)
         self.shape_animation.valueChanged.connect(self.update_entry_frame)
+        self.shape_animation.finished.connect(self._entry_finished)
+        self._preview_sequence = False
         self.entry_reveal = QVariantAnimation(self)
         self.entry_reveal.setDuration(160)
         self.entry_reveal.setStartValue(0.0)
@@ -178,6 +197,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
         self.background = QColor("#172B43")
         self.background_image = ""
+        self.background_style = None        # gradient, pattern and light spots (app.backgrounds)
+        self._glass_cache = {}
+        self.entry_plan, self.entry_steps, self.entry_step = {}, [0], None
         self._background_source = None
         self._background_pixmap = QPixmap()
         self.items = []
@@ -419,7 +441,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         }.get(shape["shape"],(.05,.07,.90,.86))
         box = {**shape,"x":shape["x"]+left*shape["w"],"y":shape["y"]+top*shape["h"],
                "w":max(1,width*shape["w"]),"h":max(1,height*shape["h"]),
-               "color":self._auto_text_color(shape["color"]),"alignment":"center"}
+               "color":self._auto_text_color(self.glass_ground(shape) if shape.get("fill_style") == "glass"
+                                             else shape["color"]),"alignment":"center"}
         low,high = 1,max(1,min(128,round(box["h"]*.58),round(shape.get("font",36))))
         while low<high:
             middle = (low+high+1)//2
@@ -442,6 +465,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             self.countdownRequested.emit(next((n for n, one in enumerate(self.items) if one is item), -1))
             return
         editor = InlineTextEdit(self)
+        from app.spelling import attach
+        attach(editor)
         self.inline_editor, self.edited_item = editor, item
         editor.setAcceptRichText(False)
         editor.setFrameShape(QFrame.Shape.NoFrame)
@@ -453,6 +478,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         editor.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         editor.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         editor.setPlainText(item.get("text",""))
+        editor._list_fresh = True
         self.position_inline_editor()
         editor.setTextCursor(editor.cursorForPosition(editor.mapFrom(self, point)))
         recorded = False
@@ -467,6 +493,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             if item.get("runs"):
                 item["runs"] = remap_runs(item.get("text", ""), text, item["runs"])
             item["text"] = text
+            from app.lists import editor_entries, store
+            store(item, editor_entries(editor))
             if item.get("type")=="shape":
                 self.position_inline_editor()
                 self.update()
@@ -520,6 +548,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         block.setLineHeight(max(line_height * 0.55, line_height + item.get("line_spacing", 0) * scale),
                             QTextBlockFormat.LineHeightTypes.FixedHeight.value)
         all_text.mergeBlockFormat(block)
+        # List paragraphs: their indent at this zoom, their marks painted by the editor.
+        from app.lists import apply_to_editor
+        apply_to_editor(editor, self.edited_item if self.edited_item.get("type") != "shape" else item, scale_x)
         editor.setTextCursor(cursor)
         if not editor.toPlainText():
             editor.setCurrentCharFormat(fmt)
@@ -844,6 +875,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             "selected": self.selected,
             "background": QColor(self.background),
             "background_image": self.background_image,
+            "background_style": deepcopy(self.background_style),
         }
 
     def push_history(self):
@@ -859,6 +891,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             self.selection_group = self.members(self.selected)
         self.background = QColor(snapshot["background"])
         self.background_image = snapshot.get("background_image","")
+        self.background_style = deepcopy(snapshot.get("background_style"))
         self.guides = []
         self.update()
         self.selectionChanged.emit(self.selected)
@@ -1205,6 +1238,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
     ):
         sx, sy, sw, sh, sf = start
         mx, my = mouse_start
+        kind = (self.items[self.selected].get("type", "text")
+                if 0 <= self.selected < len(self.items) else "text")
+        # Text needs room for its letters; shapes, lines and drawings may shrink to a speck.
+        min_w, min_h = (12, 8) if kind == "text" else (2, 2)
 
         # Fare hareketini ilk tiklanan noktaya gore hesapla.
         sensitivity = 1.0
@@ -1214,7 +1251,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         if handle in ("e", "w"):
             new_w = sw + dx * (1 if handle == "e" else -1)
 
-            min_width = 12
+            min_width = min_w
             if 0 <= self.selected < len(self.items):
                 selected_item = self.items[self.selected]
                 if selected_item.get("type", "text") == "text":
@@ -1240,7 +1277,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
         elif handle in ("n", "s"):
             new_h = sh + dy * (-1 if handle == "n" else 1)
-            new_h = max(8, min(9600, new_h))
+            new_h = max(min_h, min(9600, new_h))
             is_image = (
                 0 <= self.selected < len(self.items)
                 and self.items[self.selected].get("type") == "image"
@@ -1268,7 +1305,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
             scale = (scale_x + scale_y) / 2
 
-        min_scale = max(12 / sw, 8 / sh, 3 / max(1, sf))
+        # The 3 px font floor only matters for text; it used to stop shapes at about 27x15.
+        min_scale = max(min_w / sw, min_h / sh, 3 / max(1, sf) if kind == "text" else 0)
         scale = max(min_scale, min(10.0, scale))
 
         def geometry_for(value):
@@ -1384,7 +1422,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
         horizontal_side = "w" if handle in ("nw", "sw") else "e"
         vertical_side = "n" if handle in ("nw", "ne") else "s"
-        min_scale = max(12 / sw, 8 / sh, 3 / max(1, sf))
+        if self.items[self.selected].get("type", "text") == "text":
+            min_scale = max(12 / sw, 8 / sh, 3 / max(1, sf))
+        else:
+            min_scale = max(2 / sw, 2 / sh)
         choices = self._resize_axis_candidates(
             nx, nw, sx, sw, horizontal_side, x_targets, sw * min_scale
         )
@@ -1459,6 +1500,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         text_width = max(
             1.0, float(item["w"] if width is None else width)
         )
+        from app.lists import has_lists
+        if has_lists(item):
+            layout = self.text_layout({**item, "w": text_width})
+            return max(50.0, layout.boundingRect().bottom() + 18.0)
 
         font = qfont(item.get("font_family"))
         font.setPixelSize(item["font"])
@@ -1529,7 +1574,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         option = QTextOption()
         option.setAlignment(text_alignment)
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        layout = QTextLayout(item.get("text", "").replace("\n", "\u2028"), font)
+        from app.lists import ListLayout, has_lists, lay_out
+        listed = has_lists(item)
+        layout = (ListLayout if listed else QTextLayout)(item.get("text", "").replace("\n", "\u2028"), font)
         layout.setTextOption(option)
         formats, outlined = [], None
         if item.get("outline_width",0)>0:
@@ -1549,6 +1596,9 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             layout.setFormats(formats)
 
         line_spacing = float(item.get("line_spacing", 0.0))
+        if listed:
+            # Each list paragraph indented, wrapped lines in line with its text, and its mark beside it.
+            return lay_out(item, layout, max(1.0, item["w"]), line_spacing)
         layout.beginLayout()
         y_offset = 0.0
         while True:
@@ -1609,6 +1659,57 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             return list(self.selection_group)
         return list(self.members(index))
 
+    # ----- lists ---------------------------------------------------------------------------------
+    def list_targets(self):
+        """The text boxes (and shapes with words) a list button works on."""
+        indices = self.selection_group or ([self.selected] if self.selected >= 0 else [])
+        return [self.items[i] for i in indices if 0 <= i < len(self.items)
+                and (self.items[i].get("type", "text") == "text" and not self.items[i].get("countdown")
+                     or self.items[i].get("type") == "shape")]
+
+    def list_state(self):
+        """The list entry of the paragraph being typed in, else of the selected box's first paragraph."""
+        from app import lists
+        editor = self.inline_editor
+        if editor is not None:
+            return lists.block_entry(editor.textCursor().block())
+        targets = self.list_targets()
+        return lists.paragraphs(targets[0])[0] if targets else None
+
+    def apply_list(self, change):
+        """change(entry or None) -> entry or None, on the paragraphs being typed in, or on every paragraph
+        of the selected boxes. A box that starts a list while centred is set to the left, as lists read."""
+        from app import lists
+        editor = self.inline_editor
+        if editor is not None:
+            cursor = editor.textCursor()
+            cursor.beginEditBlock()
+            for block in lists.selected_blocks(editor):
+                lists.set_block(editor, block, change(lists.block_entry(block)))
+            cursor.endEditBlock()
+            if lists.has_lists(self.edited_item) and self.edited_item.get("alignment", "center") in ("center", "auto") \
+                    and self.edited_item.get("type", "text") == "text":
+                self.edited_item["alignment"] = "left"
+                self.position_inline_editor()
+            editor.setFocus()
+            return
+        targets = self.list_targets()
+        if not targets:
+            return
+        self.push_history()
+        for item in targets:
+            entries = [change(value) for value in lists.paragraphs(item)]
+            had = lists.has_lists(item)
+            lists.store(item, entries)
+            if not had and lists.has_lists(item) and item.get("type", "text") == "text" \
+                    and item.get("alignment", "center") in ("center", "auto"):
+                item["alignment"] = "left"
+            if item.get("type", "text") == "text":
+                item["h"] = max(item["h"], math.ceil(self.required_text_height(item)))
+        self.update()
+        self.previewChanged.emit()
+        self.selectionChanged.emit(self.selected)
+
     def set_link(self, index, link):
         if not 0 <= index < len(self.items):
             return
@@ -1653,11 +1754,44 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             return index
         return fallback
 
-    def draw_scene(self, painter, show_selection=False):
+    def paint_blend_picture(self, painter, index):
+        """A highlighter line or glass card with what lies under it, as a picture: a PDF can blend
+        neither (it would draw the ink as a veil and the glass rim solid white)."""
+        item = self.items[index]
+        area = vector_path(item).boundingRect()
+        turn = item_turn(item)
+        if turn is not None:
+            area = turn.mapRect(area)
+        reach = float(item.get("thickness", 3))
+        if item.get("type") == "shape":
+            from app.graphics import effect_reach
+            reach = effect_reach(item) + float(item.get("outline_width", 0) or 0) + 4
+        area = area.adjusted(-reach, -reach, reach, reach).intersected(QRectF(0, 0, self.slide_w, self.slide_h))
+        if area.isEmpty():
+            return
+        scale = 4
+        image = QImage(max(1, round(area.width() * scale)), max(1, round(area.height() * scale)),
+                       QImage.Format.Format_RGB32)
+        image.fill(self.background)
+        layer = QPainter(image)
+        layer.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing
+                             | QPainter.RenderHint.SmoothPixmapTransform)
+        layer.scale(image.width() / area.width(), image.height() / area.height())
+        layer.translate(-area.topLeft())
+        self.blends_as_picture = False
+        try:
+            self.draw_scene(layer, False, upto=index + 1, still=True)
+        finally:
+            self.blends_as_picture = True
+            layer.end()
+        painter.drawImage(area, image)
+
+    def draw_scene(self, painter, show_selection=False, upto=None, still=False):
+        """The slide on a painter in slide units. `upto` stops before that item (the backdrop of
+        a glass card); `still` draws every object in place, as if no entrance were playing."""
         painter.save()
         painter.setClipRect(QRectF(0, 0, self.slide_w, self.slide_h))
         paper = QRectF(0,0,self.slide_w,self.slide_h)
-        painter.fillRect(paper,self.background)
         if self._background_source != self.background_image:
             from PySide6.QtCore import QByteArray
             self._background_pixmap = QPixmap()
@@ -1665,17 +1799,27 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 self._background_pixmap.loadFromData(QByteArray.fromBase64(self.background_image.encode("ascii")))
             self._background_sample = self._background_pixmap.scaled(48,27).toImage() if not self._background_pixmap.isNull() else QImage()
             self._background_source = self.background_image
-        if not self._background_pixmap.isNull():
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.drawPixmap(paper,self._background_pixmap,QRectF(self._background_pixmap.rect()))
-            painter.restore()
+        if self.background_style:
+            self.paint_styled_background(painter, paper)
+        else:
+            self.paint_plain_background(painter, paper)
 
-        for index, item in enumerate(self.items):
+        # A group moves as one: its members spin, grow and fly about the group's own box.
+        group_boxes = {}
+        for member in self.items:
+            if member.get("group"):
+                box = QRectF(member["x"], member["y"], member["w"], member["h"])
+                group_boxes[member["group"]] = group_boxes.get(member["group"], box).united(box)
+        for index, item in enumerate(self.items if upto is None else self.items[:upto]):
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
+            fx_rect = group_boxes.get(item.get("group"), rect)
             if show_selection and item.get("hidden"):
                 continue
             item_type = item.get("type", "text")
+            if self.blends_as_picture and (item_type == "stroke" and item.get("tool") == "highlighter"
+                                           or item_type == "shape" and item.get("fill_style") == "glass"):
+                self.paint_blend_picture(painter, index)
+                continue
             painter.save()
             turn = item_turn(item) if item_type != "shape" else None
             if turn is not None:
@@ -1685,30 +1829,31 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 max(0, min(80 if item.get("tool")=="highlighter" else 100, int(item.get("opacity", 100)))) / 100.0
             )
 
-            progress = None
-            if animated_shape(item):
-                if self.entry_progress is not None:
-                    progress = self.entry_progress
-                elif (self.shape_animation.state() == QVariantAnimation.State.Running
-                        and (self.shape_target is None or (show_selection and item is self.shape_target))):
-                    progress = self.shape_animation.currentValue()
+            progress = None if still else self.entry_progress(item, show_selection)
+            if progress is not None and progress <= 0:
+                painter.restore()          # still waiting for its turn (or its click)
+                continue
+            # Its other animations (emphasis, exit, motion path), each at its own time.
+            from app.animations import anims_of
+            moving = [] if still or self.entry_step is None and self.entry_clock is None and self.shape_target is None \
+                else [(anim, self.anim_progress(item, anim)) for anim in anims_of(item)]
+            moving = [(anim, p) for anim, p in moving if p]
+            if moving:
+                from app.animations import path_offset
+                for anim, p in moving:
+                    if anim.get("class") == "path":       # first, so it carries every other change along
+                        painter.translate(*path_offset(anim, paper, p))
             if progress is not None:
-                painter.setOpacity(painter.opacity() * progress)
-                if item["entry_effect"] == "rise":
-                    painter.translate(0, 28 * (1 - progress))
-                elif item["entry_effect"] == "grow":
-                    center = rect.center()
-                    scale = 0.76 + 0.24 * progress
-                    painter.translate(center)
-                    painter.scale(scale, scale)
-                    painter.translate(-center)
-                elif item["entry_effect"] == "slide":
-                    painter.translate(-64 * (1 - progress), 0)
-                elif item["entry_effect"] == "typewriter" and item_type == "text" and not item.get("countdown"):
+                from app.animations import paint_entrance
+
+                def typewriter(shown, item=item, rect=rect, item_type=item_type):
+                    if item_type != "text" or item.get("countdown"):
+                        painter.setOpacity(painter.opacity() * shown)
+                        return
                     content = item.get("text", "")
                     # Keep the full text layout so centered lines stay in place.
                     layout = self.text_layout(item)
-                    visible = round(len(content) * progress)
+                    visible = round(len(content) * shown)
                     units = len(content[:visible].encode("utf-16-le")) // 2
                     region = QPainterPath()
                     for row in range(layout.lineCount()):
@@ -1718,15 +1863,40 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                             break
                         x1 = line.cursorToX(line.textStart())[0]
                         x2 = line.cursorToX(line.textStart() + count)[0]
-                        region.addRect(QRectF(rect.x() + min(x1,x2), rect.y() + line.y(),
-                                              abs(x2-x1)+1, line.height()))
+                        # From the box's left edge: a list mark beside the line shows with it.
+                        region.addRect(QRectF(rect.x() + min(0.0, x1, x2), rect.y() + line.y(),
+                                              max(x1, x2) - min(0.0, x1, x2) + 1, line.height()))
                     painter.setClipPath(region, Qt.IntersectClip)
+
+                if not paint_entrance(painter, item, fx_rect, paper, progress, typewriter):
+                    painter.restore()
+                    continue
+
+            emphasis_states = []
+            if moving:
+                from app.animations import apply_emphasis, emphasis_state, emphasis_stays, paint_exit, recoloured
+                gone = False
+                for anim, p in moving:
+                    kind = anim.get("class")
+                    if kind == "exit" and not paint_exit(painter, anim, item, fx_rect, paper, p):
+                        gone = True
+                        break
+                    if kind == "emph" and (p < 1 or emphasis_stays(anim)):
+                        state = emphasis_state(anim, p)
+                        apply_emphasis(painter, fx_rect, state)
+                        emphasis_states.append(state)
+                if gone:
+                    painter.restore()      # gone with its exit
+                    continue
+                shown = recoloured(item, emphasis_states)
+                if shown is not None:
+                    item = shown           # its colours as the emphasis has them, for this drawing only
 
             if item_type in ("image", "shape") and soft_edge_amount(item) > 0:
                 # Soft edges: the picture, video or shape fades out towards its outline.
                 if item_type == "image":
-                    outline = QPainterPath()
-                    outline.addRect(rect)
+                    from app.crop import outline as crop_outline
+                    outline = crop_outline(item, rect)
                     body = lambda target, item=item, rect=rect, index=index: self.paint_image_item(
                         target, item, rect, index, show_selection)
                 else:
@@ -1776,11 +1946,15 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 painter.setPen(item.get("color", QColor("#FFFFFF")))
                 layout.draw(painter, QPointF(rect.left(), rect.top()))
 
+            if emphasis_states:
+                from app.animations import picture_overlay
+                picture_overlay(painter, item, rect, emphasis_states)
             painter.restore()
 
         if show_selection:
             self.paint_link_marks(painter)
             self.paint_table_cell_mark(painter)
+            self.paint_motion_paths(painter)
         if show_selection and self.stroke_points and self.draw_tool in PENS:
             self.draw_live_ink(painter)
 
@@ -1803,7 +1977,8 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             painter.setPen(QPen(QColor("#754495" if light else "#d7a6f1"),1.5))
             painter.setBrush(QColor(144,79,178,48 if light else 64))
             painter.drawRect(self.marquee_rect)
-        if show_selection and not self.selection_group and 0 <= self.selected < len(self.items):
+        if show_selection and not self.selection_group and 0 <= self.selected < len(self.items) \
+                and not self.crop_alive():
             item = self.items[self.selected]
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
             painter.save()
@@ -1865,7 +2040,12 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         painter.restore()
 
     def paint_shape_item(self, painter, item, show_selection):
-        path = paint_shape(painter, item)
+        backdrop = None
+        if item.get("fill_style") == "glass":
+            index = next((i for i, other in enumerate(self.items) if other is item), None)
+            if index is not None:
+                backdrop = self.glass_backdrop(index, float(glass_settings(item)["glass_blur"]))
+        path = paint_shape(painter, item, backdrop)
         if item.get("text") and not (show_selection and self.edited_item is item):
             caption,layout = self.shape_caption(item)
             painter.save()
@@ -1897,6 +2077,13 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 QPainter.RenderHint.SmoothPixmapTransform, True
             )
             from PySide6.QtGui import QPixmapCache
+            from app.crop import is_cropped, outline, picture_rect
+            cropped = is_cropped(item)
+            if cropped:
+                # The whole picture where it lies, shown through the box (or the shape it is cut to).
+                painter.save()
+                painter.setClipPath(outline(item, rect), Qt.ClipOperation.IntersectClip)
+                rect = picture_rect(item, rect)
             size = painter.deviceTransform().mapRect(rect).size().toSize()
             device = painter.device()
             if device is not None and hasattr(device, "devicePixelRatioF"):
@@ -1919,6 +2106,83 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                         QPixmapCache.insert(key,scaled)
                     pixmap = scaled
             painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
+            if cropped:
+                painter.restore()
+
+    def paint_plain_background(self, painter, paper, style=None):
+        painter.fillRect(paper,self.background)
+        if style:
+            paint_gradient(painter, paper, style)
+        if not self._background_pixmap.isNull():
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawPixmap(paper,self._background_pixmap,QRectF(self._background_pixmap.rect()))
+            painter.restore()
+        if style:
+            paint_glows(painter, paper, style)
+            paint_pattern(painter, paper, style, base_color(style, self.background))
+
+    def paint_styled_background(self, painter, paper):
+        """Blend, picture, light and pattern, kept as one picture at the size it is shown: a 4K
+        frame of the show then costs one copy instead of thousands of fine lines."""
+        target = painter.deviceTransform().mapRect(paper)
+        width = max(1, min(7680, round(target.width())))
+        height = max(1, min(7680, round(target.height())))
+        key = (style_signature(self.background_style), QColor(self.background).rgba(), len(self.background_image),
+               self.background_image[:64], width, height, self.slide_w, self.slide_h)
+        # A few sizes are kept: the canvas, the glass backdrops and the thumbnails ask for their own.
+        kept = self.__dict__.setdefault("_styled_backgrounds", OrderedDict())
+        cached = kept.get(key)
+        if cached is None:
+            image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.transparent)
+            layer = QPainter(image)
+            layer.setRenderHint(QPainter.RenderHint.Antialiasing)
+            layer.scale(width / self.slide_w, height / self.slide_h)
+            self.paint_plain_background(layer, paper, self.background_style)
+            layer.end()
+            cached = kept[key] = image
+            while len(kept) > 4:
+                kept.popitem(last=False)
+        kept.move_to_end(key)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.drawImage(paper, cached)
+        painter.restore()
+
+    def glass_ground(self, shape):
+        """Roughly the colour seen through a glass card: the slide's colour under its tint."""
+        tint = QColor(shape.get("color", "#ffffff"))
+        share = min(1.0, glass_settings(shape)["glass_tint"] / 100 * 1.6)
+        ground = base_color(self.background_style, self.background) if self.background_style else QColor(self.background)
+        return QColor(round(ground.red() + (tint.red() - ground.red()) * share),
+                      round(ground.green() + (tint.green() - ground.green()) * share),
+                      round(ground.blue() + (tint.blue() - ground.blue()) * share))
+
+    def glass_backdrop(self, index, blur):
+        """What lies behind item `index`, blurred: (image, slide rectangle). Kept until that changes,
+        so dragging the card itself, or redrawing a 4K frame, costs nothing more."""
+        key = (scene_signature(self.items[:index], self.background, self.background_style, self.background_image),
+               round(blur), self.slide_w, self.slide_h)
+        cached = self._glass_cache.get(index)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        blur = max(1.0, blur * 2.2)        # the setting reads as a radius; this is the spread
+        width = max(96, min(1280, round(self.slide_w * 10 / blur)))
+        height = max(54, round(width * self.slide_h / self.slide_w))
+        image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(self.background)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.scale(width / self.slide_w, height / self.slide_h)
+        self.draw_scene(painter, False, upto=index, still=True)
+        painter.end()
+        backdrop = (blur_image(image, blur * width / self.slide_w), QRectF(0, 0, self.slide_w, self.slide_h))
+        if len(self._glass_cache) > 24:
+            self._glass_cache.clear()
+        self._glass_cache[index] = (key, backdrop)
+        return backdrop
 
     def editor_media_frame(self):
         for item in self.items:
@@ -1940,11 +2204,127 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 self.image_cache[item["path"]] = poster
         self.update()
 
-    def play_shape_entrance(self, target=None):
+    def play_animation(self, item, anim):
+        """Play one animation of one object on its own (the editor trying it)."""
+        from app.entrances import timing
+        if anim is None:
+            return self.play_shape_entrance(item)
+        self.shape_animation.stop()
+        self.shape_target, self.shape_target_anim = item, anim
+        self._preview_sequence = False
+        total = timing(item, anim)[2]
+        self.entry_plan, self.entry_steps = {}, [total]
+        self.shape_animation.setStartValue(0.0)
+        self.shape_animation.setEndValue(float(total))
+        self.shape_animation.setDuration(max(1, int(total)))
+        self.shape_animation.start()
+
+    def play_shape_entrance(self, target=None, step=0, chain_clicks=False):
+        """Play the slide's entrances: one object (`target`, the editor trying an effect), or step
+        `step` of the sequence (0 as the slide appears, then one per click in the show). With
+        `chain_clicks` the whole sequence plays in one go, as the editor's preview."""
+        from app.entrances import entry_duration, entry_plan
         self.shape_animation.stop()
         self.shape_target = target
-        if any(animated_shape(item) for item in ([target] if target is not None else self.items)):
-            self.shape_animation.start()
+        self.shape_target_anim = None
+        self._preview_sequence = chain_clicks
+        if target is not None:
+            if not animated_shape(target):
+                return
+            total = entry_duration(target)
+            self.entry_plan, self.entry_steps = {}, [total]
+        else:
+            self.entry_plan, self.entry_steps = entry_plan(self.items, chain_clicks)
+            self.entry_step = step
+            total = self.entry_steps[step] if step < len(self.entry_steps) else 0
+            if total <= 0:
+                self._entry_finished()
+                QWidget.update(self)
+                return
+        self.shape_animation.setStartValue(0.0)
+        self.shape_animation.setEndValue(float(total))
+        self.shape_animation.setDuration(max(1, int(total)))
+        self.shape_animation.start()
+
+    def _entry_finished(self):
+        if self._preview_sequence:      # the editor's preview: afterwards everything is simply there
+            self._preview_sequence = False
+            self.entry_plan, self.entry_steps, self.entry_step = {}, [0], None
+            QWidget.update(self)
+
+    def entry_click_steps(self):
+        """How many presses the slide still holds back before the next slide."""
+        if self.entry_step is None:
+            return 0
+        return max(0, len(self.entry_steps) - 1 - self.entry_step)
+
+    def show_entry_step(self, step):
+        """Jump to a step with everything up to it in place, no motion (going back in the show)."""
+        from app.entrances import entry_plan
+        self.shape_animation.stop()
+        self.shape_target = None
+        self.entry_plan, self.entry_steps = entry_plan(self.items)
+        self.entry_step = max(0, min(step, len(self.entry_steps) - 1))
+        QWidget.update(self)
+
+    def clear_entry_sequence(self):
+        self.shape_animation.stop()
+        self.shape_target = None
+        self.entry_plan, self.entry_steps, self.entry_step = {}, [0], None
+
+    def anim_progress(self, item, anim):
+        """How far one of the object's other animations has played: None or 0 = not begun, 1 = over."""
+        from app.entrances import timing
+        clamp = lambda t: max(0.0, min(1.0, t))
+        if self.entry_clock is not None:
+            entry = self.entry_plan.get(id(anim))
+            return None if entry is None else clamp((self.entry_clock - entry[1]) / entry[2])
+        running = self.shape_animation.state() == QVariantAnimation.State.Running
+        if self.shape_target is not None:
+            if not running or anim is not getattr(self, "shape_target_anim", None):
+                return None
+            return clamp(self.shape_animation.currentValue() / max(1, timing(item, anim)[2]))
+        if self.entry_step is None:
+            return None
+        entry = self.entry_plan.get(id(anim))
+        if entry is None:
+            return None
+        step, start, duration = entry
+        if step < self.entry_step:
+            return 1.0
+        if step > self.entry_step:
+            return 0.0
+        if not running:
+            return 1.0
+        return clamp((self.shape_animation.currentValue() - start) / duration)
+
+    def entry_progress(self, item, show_selection=False):
+        """None when the object is simply shown; otherwise how far it has come in (0 = not yet)."""
+        if not animated_shape(item):
+            return None
+        # Plain time, 0..1: each effect eases in its own way (app/animations.py).
+        ease_out = lambda t: max(0.0, min(1.0, t))
+        if self.entry_clock is not None:
+            entry = self.entry_plan.get(id(item))
+            return None if entry is None else ease_out((self.entry_clock - entry[1]) / entry[2])
+        running = self.shape_animation.state() == QVariantAnimation.State.Running
+        if self.shape_target is not None:
+            if not running or item is not self.shape_target or getattr(self, "shape_target_anim", None) is not None:
+                return None
+            return ease_out(self.shape_animation.currentValue() / max(1, self.entry_steps[0]))
+        if self.entry_step is None:
+            return None
+        entry = self.entry_plan.get(id(item))
+        if entry is None:
+            return None
+        step, start, duration = entry
+        if step < self.entry_step:
+            return None
+        if step > self.entry_step:
+            return 0.0
+        if not running:
+            return None
+        return ease_out((self.shape_animation.currentValue() - start) / duration)
 
     def update_entry_frame(self, progress):
         QWidget.update(self)
@@ -2059,6 +2439,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             painter.translate(self.slide_w / 2 * (1.0 - scale), self.slide_h / 2 * (1.0 - scale))
             painter.scale(scale, scale)
         self.draw_scene(painter, True)
+        self.paint_crop(painter)
         if revealing:
             veil = QColor("#e4e5e8" if getattr(self.window(), "_theme_is_light", False) else "#18191c")
             veil.setAlphaF(0.16 * remaining)
@@ -2078,6 +2459,176 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             box = self.moving_bounds()
             self.draw_badge(painter, f"X {round(box.left())}   Y {round(box.top())}")
         painter.end()
+
+    # ----- Custom Path: drawn on the slide as in PowerPoint ----------------------------------------
+    # Drag to draw freehand, or click point after point and double-click (Enter, right-click) to
+    # finish; Esc leaves it as it was and Backspace takes the last point back. The path starts at the
+    # object's centre. Once drawn, its points can be dragged while the object is selected.
+    def start_path_drawing(self, item, anim, done=None):
+        self.finish_inline_edit()
+        self.draw_tool = None
+        self.path_draw = {"item": item, "anim": anim, "points": [(item["x"] + item["w"] / 2, item["y"] + item["h"] / 2)],
+                          "done": done, "pressed": False, "hover": None, "dragged": 0}
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setFocus()
+        self.update()
+
+    def path_draw_press(self, event):
+        draw = self.path_draw
+        if event.button() == Qt.MouseButton.RightButton:
+            self.finish_path_drawing()
+            return
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        draw["points"].append(self.scene_position(event.position()))
+        draw["pressed"] = True
+        draw["dragged"] = 0
+        self.update()
+
+    def path_draw_move(self, event):
+        point = self.scene_position(event.position())
+        if self.path_grab is not None:
+            anim, n, (cx, cy) = self.path_grab
+            first = anim["points"][0]
+            anim["points"][n] = [round(first[0] + (point[0] - cx) / self.slide_w, 5),
+                                 round(first[1] + (point[1] - cy) / self.slide_h, 5)]
+            self.update()
+            return
+        draw = self.path_draw
+        draw["hover"] = point
+        if draw["pressed"]:
+            last = draw["points"][-1]
+            if math.hypot(point[0] - last[0], point[1] - last[1]) >= 6:
+                draw["points"].append(point)
+                draw["dragged"] += 1
+        self.update()
+
+    def path_draw_release(self, event):
+        if self.path_grab is not None:
+            self.path_grab = None
+            self.previewChanged.emit()
+            self.update()
+            return
+        draw = self.path_draw
+        draw["pressed"] = False
+        if draw["dragged"] >= 4:
+            self.finish_path_drawing()          # a freehand stroke is done when the button lets go
+
+    def finish_path_drawing(self, cancel=False):
+        draw, self.path_draw = self.path_draw, None
+        self.unsetCursor()
+        if draw is None:
+            return
+        points = _thin_path(draw["points"])
+        made = not cancel and len(points) >= 2
+        if made:
+            self.push_history()
+            x0, y0 = points[0]
+            draw["anim"]["points"] = [[round((x - x0) / self.slide_w, 5), round((y - y0) / self.slide_h, 5)]
+                                      for x, y in points]
+        if draw["done"]:
+            draw["done"](made)
+        self.update()
+        self.previewChanged.emit()
+
+    def path_marks(self):
+        """(item, anim, points on the slide) of the chosen objects' motion paths."""
+        from app.animations import anims_of, path_points
+        chosen = self.selection_group or ([self.selected] if 0 <= self.selected < len(self.items) else [])
+        paper = QRectF(0, 0, self.slide_w, self.slide_h)
+        marks = []
+        for index in chosen:
+            if not 0 <= index < len(self.items):
+                continue
+            item = self.items[index]
+            cx, cy = item["x"] + item["w"] / 2, item["y"] + item["h"] / 2
+            for anim in anims_of(item):
+                if anim.get("class") == "path":
+                    marks.append((item, anim, [(cx + x, cy + y) for x, y in path_points(anim, paper)]))
+        return marks
+
+    def grab_path_point(self, event):
+        """A press on a point of a chosen object's Custom Path starts dragging that point."""
+        if self.path_draw is not None or self.entry_step is not None:
+            return False
+        point = self.scene_position(event.position())
+        reach = 9 * self.handle_unit()
+        for item, anim, points in self.path_marks():
+            if anim.get("effect") != "custom" or not anim.get("points"):
+                continue
+            for n, (x, y) in enumerate(points):
+                if n and math.hypot(point[0] - x, point[1] - y) <= reach:
+                    self.push_history()
+                    self.path_grab = (anim, n, (item["x"] + item["w"] / 2, item["y"] + item["h"] / 2))
+                    return True
+        return False
+
+    def paint_motion_paths(self, painter):
+        """The chosen objects' motion paths, dashed, green where they start and red where they end
+        (as PowerPoint shows them), and the path being drawn."""
+        playing = self.entry_step is not None or self.shape_animation.state() == QVariantAnimation.State.Running
+        draw = self.path_draw
+        marks = [] if playing or draw is not None else self.path_marks()
+        if not marks and draw is None:
+            return
+        unit = self.handle_unit()
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        def trail(points, colour, dash=True):
+            if len(points) < 2:
+                return
+            path = QPainterPath(QPointF(*points[0]))
+            for x, y in points[1:]:
+                path.lineTo(x, y)
+            halo = QPen(QColor(255, 255, 255, 170), 4.2 * unit)
+            halo.setCapStyle(Qt.PenCapStyle.RoundCap)
+            halo.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(halo)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(path)
+            pen = QPen(colour, 1.8 * unit, Qt.PenStyle.DashLine if dash else Qt.PenStyle.SolidLine)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.drawPath(path)
+            (x1, y1), (x2, y2) = points[-2], points[-1]
+            angle = math.atan2(y2 - y1, x2 - x1)
+            tip = QPainterPath(QPointF(x2 + math.cos(angle) * 7 * unit, y2 + math.sin(angle) * 7 * unit))
+            for turn in (2.4, -2.4):
+                tip.lineTo(x2 + math.cos(angle + turn) * 7 * unit, y2 + math.sin(angle + turn) * 7 * unit)
+            tip.closeSubpath()
+            painter.setPen(QPen(QColor("#ffffff"), 1.2 * unit))
+            painter.setBrush(QColor("#e5534b"))
+            painter.drawPath(tip)
+
+        def start(point):
+            painter.setPen(QPen(QColor("#ffffff"), 1.2 * unit))
+            painter.setBrush(QColor("#2ea043"))
+            painter.drawEllipse(QPointF(*point), 5 * unit, 5 * unit)
+
+        for item, anim, points in marks:
+            trail(points, QColor("#3a3f48"))
+            start(points[0])
+            if anim.get("effect") == "custom":
+                painter.setPen(QPen(QColor("#3a7bd5"), 1.2 * unit))
+                painter.setBrush(QColor("#ffffff"))
+                for x, y in points[1:-1]:
+                    painter.drawEllipse(QPointF(x, y), 3.2 * unit, 3.2 * unit)
+        if draw is not None:
+            points = list(draw["points"])
+            if draw["hover"] is not None and not draw["pressed"]:
+                points.append(draw["hover"])
+            trail(points, QColor("#3a7bd5"), dash=False)
+            start(draw["points"][0])
+        painter.restore()
+        if draw is not None:
+            painter.save()
+            painter.resetTransform()
+            # Top left, where no side panel covers it.
+            self.draw_badge(painter, str(msg("Draw the path: drag, or click points · double-click or Enter to finish · Esc to cancel")),
+                            QPointF(-6, -4))
+            painter.restore()
 
     def resize_measure(self,item):
         if item.get("type")=="line":
@@ -2262,6 +2813,11 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                 if action:
                     self.masterAction.emit(action, ref)
                 return
+            handler = getattr(self, "slide_menu_handler", None)
+            if handler is not None:
+                menu.deleteLater()
+                handler(x, y, global_pos)       # the editor's own menu for the slide, with symbols
+                return
             paste_here = menu.addAction(msg("Paste")) if self.clipboard_item is not None else None
             create = menu.addAction(msg("Create text"))
             background = menu.addAction(msg("Background color"))
@@ -2376,7 +2932,10 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
                     self.image_cache[path] = pix
                     item["path"] = path
                     item.pop("image_colors",None)
+                    item.pop("crop",None)
             menu.addAction(msg("Replace image"),replace_image)
+            if self.croppable(index) and Path(str(item.get("path", ""))).suffix.lower() not in VIDEO_SUFFIXES:
+                self.fill_crop_menu(menu.addMenu(msg("Crop")), index)
         if not self.selection_group and item.get("type","text")=="text":
             keys = ("font","font_family","color","bold","italic","underline","strikeout","alignment",
                     "opacity","letter_spacing","line_spacing")
@@ -2518,6 +3077,13 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.inline_editor.selectAll()
 
     def mousePressEvent(self, event):
+        if self.path_draw is not None:
+            self.path_draw_press(event)
+            return
+        if self.crop_press(event):
+            return
+        if event.button() == Qt.MouseButton.LeftButton and not self.draw_tool and self.grab_path_point(event):
+            return
         self.stop_entry_reveal()
         self.pending_text_edit = None
         self.finish_inline_edit()
@@ -2693,6 +3259,11 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
     def mouseMoveEvent(self, event):
         self.pointer_at = event.position()
+        if self.path_draw is not None or self.path_grab is not None:
+            self.path_draw_move(event)
+            return
+        if self.crop_move(event):
+            return
         if (self.transfer or (self.dragging and self.selected>=0 and not self.items[self.selected].get("group")
                               and self.items[self.selected].get("type")=="text")) and self.track_slide_hover(event):
             return
@@ -2943,6 +3514,11 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
 
 
     def mouseReleaseEvent(self, event):
+        if self.path_draw is not None or self.path_grab is not None:
+            self.path_draw_release(event)
+            return
+        if self.crop_release(event):
+            return
         if event.button()==Qt.LeftButton and getattr(self, "table_line_drag", None):
             self.finish_table_line_drag()
             return
@@ -3056,8 +3632,17 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         self.update()
 
     def mouseDoubleClickEvent(self,event):
+        if self.path_draw is not None:
+            self.finish_path_drawing()
+            return
+        if self.crop_alive():
+            return
         if event.button()==Qt.LeftButton and not event.modifiers() and not self.draw_tool:
             index = self.item_at_point(*self.scene_position(event.position()))
+            if self.croppable(index) and not self.items[index].get("video") and Path(str(self.items[index].get("path", ""))).suffix.lower() not in VIDEO_SUFFIXES:
+                # Double-clicking a picture crops it, as in PowerPoint.
+                self.start_crop(index)
+                return
             if index>=0 and self.items[index].get("type")=="chart" and not self.layer_locked(index):
                 # Double-clicking a chart opens its data, as in other presentation apps.
                 self.chartRequested.emit(index)
@@ -3092,6 +3677,17 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
         super().leaveEvent(event)
 
     def keyPressEvent(self, event):
+        if self.crop_key(event):
+            return
+        if self.path_draw is not None:
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self.finish_path_drawing()
+            elif event.key() == Qt.Key.Key_Escape:
+                self.finish_path_drawing(cancel=True)
+            elif event.key() == Qt.Key.Key_Backspace and len(self.path_draw["points"]) > 1:
+                self.path_draw["points"].pop()
+                self.update()
+            return
         if (event.key()==Qt.Key.Key_G and event.modifiers() & Qt.KeyboardModifier.ControlModifier
                 and getattr(self.window(),"settings",{}).get("shortcuts_enabled",True)):
             self.group_selection(bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
@@ -3110,3 +3706,18 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, QWidget):
             self.delete_selected()
         else:
             super().keyPressEvent(event)
+
+
+def _thin_path(points, step=4.0, most=60):
+    """A drawn path with its crowded points thinned out (at most `most` points), ends kept."""
+    if len(points) < 3:
+        return list(points)
+    kept = [points[0]]
+    for point in points[1:-1]:
+        if math.hypot(point[0] - kept[-1][0], point[1] - kept[-1][1]) >= step:
+            kept.append(point)
+    kept.append(points[-1])
+    if len(kept) > most:
+        stride = (len(kept) - 1) / (most - 1)
+        kept = [kept[round(n * stride)] for n in range(most)]
+    return kept

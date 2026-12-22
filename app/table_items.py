@@ -311,7 +311,7 @@ def paint_table(painter, item, rect=None, hide_cell=None):
         layout, height = text_layout(item, row, text, box.width())
         painter.setPen(text_color(item, row, col))
         painter.save()
-        painter.setClipRect(box.adjusted(PADDING - 1, 1, -PADDING + 1, -1))
+        painter.setClipRect(box.adjusted(PADDING - 1, 1, -PADDING + 1, -1), Qt.ClipOperation.IntersectClip)
         # Centred top to bottom, as the cell editor and PowerPoint show it.
         layout.draw(painter, QPointF(box.x() + PADDING, box.y() + max(3.0, (box.height() - height) / 2)))
         painter.restore()

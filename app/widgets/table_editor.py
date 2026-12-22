@@ -19,6 +19,15 @@ class TableCellEditor(QPlainTextEdit):
         self.setTabChangesFocus(False)
         self.cell = None           # (item, row, col)
         self.closing = False
+        from app.spelling import attach
+        attach(self)
+
+    def contextMenuEvent(self, event):
+        from app.spelling import fill_menu
+        menu = self.createStandardContextMenu(event.pos())
+        fill_menu(self, menu, event.pos())
+        menu.exec(event.globalPos())
+        menu.deleteLater()
 
     def keyPressEvent(self, event):
         key = event.key()

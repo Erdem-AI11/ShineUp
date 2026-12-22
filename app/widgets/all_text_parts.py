@@ -53,6 +53,13 @@ class TextField(QTextEdit):
     step = Signal(int)
     entered = Signal()
 
+    def contextMenuEvent(self, event):
+        from app.spelling import fill_menu
+        menu = self.createStandardContextMenu(event.pos())
+        fill_menu(self, menu, event.pos())
+        menu.exec(event.globalPos())
+        menu.deleteLater()
+
     def __init__(self, field, text, rank="body", parent=None):
         super().__init__(parent)
         self.field = field
@@ -70,6 +77,8 @@ class TextField(QTextEdit):
         self.document().setDocumentMargin(0)
         self.setPlainText(text)
         self._space_lines()
+        from app.spelling import attach
+        attach(self)
         self.textChanged.connect(self.edited)
         self.document().documentLayout().documentSizeChanged.connect(lambda _size: self.fit_height())
 
