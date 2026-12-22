@@ -1,11 +1,11 @@
 :root {
-  --bg: #0c0a12;
-  --card: #17141f;
-  --line: #2c2340;
-  --ink: #f2eff8;
-  --muted: #a49cb4;
-  --accent: #8f3cff;
-  --accent-soft: #2a1a45;
+  --bg: #f7f9fc;
+  --card: #ffffff;
+  --line: rgba(28, 48, 80, .14);
+  --ink: #16191d;
+  --muted: #56606c;
+  --accent: #1f9be0;
+  --accent-soft: #e6f4fc;
   --good: #22a861;
 }
 * { box-sizing: border-box; }
@@ -81,7 +81,7 @@ button {
   place-items: center;
   font-weight: 700;
   background: var(--accent-soft);
-  color: #d9c2ff;
+  color: #1782c4;
 }
 .choice.picked { border-color: var(--accent); background: var(--accent-soft); }
 .choice.picked .letter { background: var(--accent); color: #fff; }
