@@ -9,10 +9,10 @@ from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPat
 VIOLET, SKY = ("#b06bff", "#7a22ff"), ("#8fe6ff", "#35b6ff")       # each from its top left to its bottom right
 DARK = dict(violet=VIOLET, sky=SKY, white="#ffffff", red="#ff3347", pink="#ff5c9a", pink_soft="#ffd0e1",
             mint="#34d3a6", mint_soft="#a5f3dc", mint_deep="#0c4a3a", amber="#ffb02e", amber_soft="#ffe0a3",
-            folder="#ffd27a", dots="#eaf5fa")
+            folder="#ffd27a", dots="#eaf5fa", gold=("#ffe9a6", "#f5a524"))
 LIGHT = dict(violet=("#9a4dff", "#6a12f0"), sky=("#5fd0ff", "#1597ea"), white="#ffffff", red="#e8203a", pink="#f0347c",
              pink_soft="#8f0f43", mint="#14b588", mint_soft="#0b8a66", mint_deep="#d8fff3", amber="#f59b0b",
-             amber_soft="#a86500", folder="#ffd27a", dots="#12303d")
+             amber_soft="#a86500", folder="#ffd27a", dots="#12303d", gold=("#f6c443", "#d4820a"))
 
 
 def _blend(colors, box):
@@ -138,6 +138,22 @@ def _market(p, c, _light):
     p.drawPath(handle)
 
 
+def _pro(p, c, _light):
+    """Shine Up Pro: a cut gem in gold."""
+    gem = _polygon(((7.4, 4.4), (16.6, 4.4), (20.6, 9.6), (12, 20.4), (3.4, 9.6)))
+    _duo(p, gem, c["gold"])
+    p.setPen(_pen(_ink(c["gold"]), LINE * .8))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    facets = QPainterPath(QPointF(4.2, 9.6))
+    facets.lineTo(19.8, 9.6)
+    facets.moveTo(9.6, 4.8)
+    facets.lineTo(8.6, 9.6)
+    facets.lineTo(12, 19.2)
+    facets.lineTo(15.4, 9.6)
+    facets.lineTo(14.4, 4.8)
+    p.drawPath(facets)
+
+
 def _bin(p, c, _light):
     body = QPainterPath(QPointF(6.2, 8.6))
     body.lineTo(17.8, 8.6)
@@ -246,7 +262,7 @@ def _person(p, c, _light):
     p.drawPath(disc)
 
 
-SYMBOLS = {"bell": _bell, "person": _person, "help": _help, "project": _project, "more": _more, "home": _home, "presentations": _presentations, "launch": _launch, "market": _market, "bin": _bin, "settings": _settings}
+SYMBOLS = {"bell": _bell, "person": _person, "help": _help, "project": _project, "more": _more, "home": _home, "presentations": _presentations, "launch": _launch, "market": _market, "pro": _pro, "bin": _bin, "settings": _settings}
 
 
 SIZE = 26           # shown a little larger than the 24-unit grid it is drawn on

@@ -55,7 +55,6 @@ from app.widgets.common import (
     SlideListWidget,
     ToggleSwitch,
 )
-from app.market import MARKET_ENABLED
 from app.widgets.media import OperatorNote, SlideMotion, SlideMusic, StageAudio, VideoTransport
 from app.widgets.canvas import SlideCanvas
 from app.widgets.panels import (
@@ -665,9 +664,9 @@ class ShellMixin:
         self.pages.addWidget(self.help_page)
         self.create_hub_page = self.build_create_hub_page()
         self.pages.addWidget(self.create_hub_page)
-        if MARKET_ENABLED:
-            self.market_page = self.build_market_page()
-            self.pages.addWidget(self.market_page)
+        # The market's place in the bar now holds Shine Up Pro (its code stays for when it opens).
+        self.pro_page = self.build_pro_page()
+        self.pages.addWidget(self.pro_page)
 
         self.create_page = self.build_create_slide_page()
         self.create_page.nav_name = ""

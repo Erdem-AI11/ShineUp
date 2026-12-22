@@ -27,7 +27,6 @@ from app.core import (
     write_text_atomic,
 )
 from app.graphics import ui_icon_pixmap
-from app.market import MARKET_ENABLED
 from app.widgets.nav_bar import NavBar
 
 
@@ -49,9 +48,8 @@ class HomeMixin:
 
     def build_nav_bar(self):
         """The way to every page, along the window's foot."""
-        market = [("Market", "market", self.open_market)] if MARKET_ENABLED else []
         bar = NavBar([("Home", "home", self.open_workspace_home), ("All presentations", "presentations", self.open_projects),
-                      ("Launch Slide", "launch", self.open_live_control), *market],
+                      ("Launch Slide", "launch", self.open_live_control), ("Shine Up Pro", "pro", self.open_pro)],
                      [("Project", "project", self.project_menu), ("Recycle bin", "bin", self.open_bin),
                       ("Settings", "settings", self.open_settings)],
                      self.menu_button, self.settings.get("nav_order") or ())
