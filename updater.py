@@ -15,7 +15,15 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "3.1.0"
+VERSION = "2312.1.0"          # shown as 2312.1 (see shown_version); the update check needs three numbers
+
+
+def shown_version(value):
+    """The version as people read it: 2312.1.0 -> 2312.1 (the date-like numbers from 2312 on drop a last .0);
+    3.1.0 and 0.2.5-beta.1 stay as they are."""
+    text = (value or "").lstrip("v")
+    match = re.fullmatch(r"(\d+)\.(\d+)\.0", text)
+    return f"{match.group(1)}.{match.group(2)}" if match and int(match.group(1)) >= 1000 else text
 
 
 def version_key(value):
@@ -154,7 +162,7 @@ class UpdatePage(QWidget):
         self.eyebrow = None
         self.title = QLabel(tr("A new update is available"))
         self.title.setObjectName("updateTitle")
-        self.badge = QLabel(f"{VERSION}  →  {tag.lstrip('v')}")
+        self.badge = QLabel(f"{shown_version(VERSION)}  →  {shown_version(tag)}")
         self.badge.setObjectName("updateBadge")
         title_row = QHBoxLayout()
         title_row.setSpacing(12)
@@ -174,7 +182,7 @@ class UpdatePage(QWidget):
             self.title.setWordWrap(True)
             text.addWidget(self.title)
         self.subtitle = QLabel(tr("Shine Up {0} is ready to download. You are using {1}.").format(
-            tag.lstrip("v"), VERSION))
+            shown_version(tag), shown_version(VERSION)))
         self.subtitle.setObjectName("updateSubtitle")
         self.subtitle.setWordWrap(True)
         text.addWidget(self.subtitle)

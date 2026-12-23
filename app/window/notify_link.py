@@ -27,10 +27,10 @@ class NotificationsMixin:
     def announce_installed_version(self):
         """The first start of a new version says so once, with a link to what changed."""
         import sys
-        from updater import REPOSITORY, VERSION
+        from updater import REPOSITORY, VERSION, shown_version
         if not getattr(sys, "frozen", False) or self.notification_host() is not self:
             return
-        self.notify("update", msg("Shine Up {0} is installed", VERSION),
+        self.notify("update", msg("Shine Up {0} is installed", shown_version(VERSION)),
                     msg("New: music in every show, a bigger playlist, and notifications. Click to see everything."),
                     "url", {"url": f"https://github.com/{REPOSITORY}/releases/tag/v{VERSION}"},
                     key=f"installed:{VERSION}")

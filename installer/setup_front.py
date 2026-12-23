@@ -14,6 +14,7 @@ Command lines it understands besides /INNER, the same ones the Inno installer ta
 import json
 import locale
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -287,6 +288,8 @@ class SidePanel(QWidget):
 
     def version_label(self):
         v = self.version
+        if re.fullmatch(r"\d{4,}\.\d+\.0", v):
+            v = v[:-2]                   # 2312.1.0 reads 2312.1
         for stage in ("alpha", "beta", "rc"):
             v = v.replace(f"-{stage}.", f" {stage} ")
         return ("Sürüm " if TR else "Version ") + v if v else ""

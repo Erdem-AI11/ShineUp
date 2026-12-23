@@ -45,7 +45,7 @@ def parse(text):
 
 
 def number(heading):
-    match = re.search(r"\d+\.\d+\.\d+", heading)
+    match = re.search(r"\d+\.\d+(?:\.\d+)?", heading)
     return match.group(0) if match else heading
 
 
@@ -69,7 +69,7 @@ def release_notes(language):
 
 def label(heading):
     """0.2.5 Beta 1 stays as it is; a bare 3.0.0 reads Shine Up 3.0.0."""
-    return heading if not re.fullmatch(r"\d+\.\d+\.\d+", heading) else f"Shine Up {heading}"
+    return heading if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", heading) else f"Shine Up {heading}"
 
 
 class Item(QWidget):

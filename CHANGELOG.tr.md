@@ -1,5 +1,24 @@
 # Sürüm geçmişi
 
+## 2312.1
+
+### Yeni
+- Sürümler artık tarihe göre numaralanıyor: bu sürüm 2312.1.
+- Sunumlar Tüm sunumlar'dan canlı başlatılıyor: her sunumda Sunumu başlat (ya da çift tık); Düzenle sunumu açıyor. Canlı sunumun barda ayrı yeri kalmadı.
+- Yeni sunum doğrudan düzenleyicide açılıyor. Adı ilk kaydedişte soruluyor; düzenleyicinin sağ panelindeki Sunum adı alanından her zaman değiştirilebiliyor.
+- Shine Up açılmadan önce yeni güncelleme ekranı: şimdiki ve yeni sürüm, boyut ve hızla ince bir ilerleme çizgisi; indirme olmazsa Tekrar dene ya da Devam et.
+- Windows'a uyan açık ve koyu yeni kurulum penceresi.
+
+### Değişenler
+- Hiçbir yerde mor kalmadı: şablonlar (Bilgi yarışması), kalem ve fosforlu kalemler, grafikler, tablolar, anketler, arka plan ışıkları, şekil stilleri ve efektler yeni renklerde. Kendi sunumlarında seçtiğin renkler aynı kalıyor.
+- Shine Up Pro, çöp kutusu ve Yenilikler doğrudan sayfada duruyor; uyarı kutuları ve Hakkında yeni görünümde.
+- Hakkında'da © 2026 Erdem Corporation yazıyor.
+
+### Düzeltilenler
+- Bildirimler zilden aşağı doğru açılıyor.
+- Kilitli bir görsele sağ tıklayınca görselin kendi menüsü açılıyor (Konum kilidini aç ile).
+- Slaytı kaplayan bir görsel, slayt 16:9 ile 9:16 arasında değişince oranını koruyor.
+
 ## 3.1.0
 
 ### Yeni

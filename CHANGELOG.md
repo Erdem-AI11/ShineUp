@@ -1,5 +1,24 @@
 # Version history
 
+## 2312.1
+
+### New
+- Versions are now numbered by date: this one is 2312.1.
+- All presentations is where a presentation is started live: Start presentation (or a double click) on any of them; Edit opens it. Launch Slide no longer has its own place in the bar.
+- A new presentation opens straight into the editor. Its name is asked the first time it is saved, and it can be changed any time in the Presentation name field on the editor's right panel.
+- A new update screen before Shine Up opens: the current and the new version, a thin progress line with size and speed, and Try again or Continue if the download fails.
+- A new setup window in light and dark, following Windows.
+
+### Changed
+- No purple anywhere: templates (Quiz night), pens and highlighters, charts, tables, polls, background lights, shape styles and effects use the new colours. Colours chosen in your own presentations stay.
+- Shine Up Pro, the recycle bin and What's new stand on the page itself; message boxes and About follow the new look.
+- About reads © 2026 Erdem Corporation.
+
+### Fixed
+- Notifications open downwards from the bell.
+- A locked picture opens its own menu on a right click (with Unlock position).
+- A picture that fills the slide keeps its shape when the slide changes between 16:9 and 9:16.
+
 ## 3.1.0
 
 ### New

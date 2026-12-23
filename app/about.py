@@ -25,8 +25,9 @@ def windows_name():
 
 
 def release_label(version):
-    """0.1.2-beta.1 -> 0.1.2 Beta 1."""
-    text = version or ""
+    """0.1.2-beta.1 -> 0.1.2 Beta 1; 2312.1.0 -> 2312.1."""
+    from updater import shown_version
+    text = shown_version(version or "")
     for stage in ("alpha", "beta", "rc"):
         text = text.replace(f"-{stage}.", f" {stage.capitalize() if stage != 'rc' else 'RC'} ")
     return text

@@ -1,7 +1,7 @@
 // Shine Up website: screenshot tabs, the latest GitHub release and the feedback form.
 (function () {
   // Bump when the screenshots change, so browsers fetch the new ones instead of a cached copy.
-  const SHOTS_VERSION = "20261223a";
+  const SHOTS_VERSION = "20261223b";
   // Never run inside someone else's frame (a hidden copy of the page could trick clicks).
   if (window.top !== window.self) {
     try { window.top.location.replace(window.self.location.href); } catch (_) { document.documentElement.hidden = true; }
@@ -118,7 +118,7 @@
       return;
     }
     list.innerHTML = shown.map((release, i) => {
-      const version = release.tag_name.replace(/^v/, "");
+      const version = label(release.tag_name);
       const date = new Date(release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
       const limit = i ? 3 : 6;
       const sections = releaseSections(release.body).map((section) =>
@@ -135,7 +135,10 @@
   // The app ships as beta pre-releases, which /releases/latest skips, so list releases instead.
   function label(tag) {
     const m = /(alpha|beta|rc)\.?(\d+)/i.exec(tag);
-    return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + " " + m[2] : tag.replace(/^v/, "");
+    if (m) return m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + " " + m[2];
+    const plain = tag.replace(/^v/, "");
+    const dated = /^(\d{4,})\.(\d+)\.0$/.exec(plain);   // 2312.1.0 reads 2312.1
+    return dated ? dated[1] + "." + dated[2] : plain;
   }
   fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers: { Accept: "application/vnd.github+json" } })
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
