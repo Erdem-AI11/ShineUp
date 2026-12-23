@@ -53,6 +53,7 @@ def turkish():
 TR = turkish()
 TEXT = {
     "welcome": ("Shine Up'a hoş geldin", "Welcome to Shine Up"),
+    "welcome_update": ("Shine Up'ı güncelle", "Update Shine Up"),
     "intro": ("Sunumlarını tasarla, canlı sun ve ikinci ekranda yönet. Kurulum yalnızca birkaç saniye sürer.",
               "Design your presentations, present them live and run them from a second screen. "
               "Setting up takes only a few seconds."),
@@ -80,6 +81,7 @@ TEXT = {
     "retry": ("Yeniden dene", "Try again"),
     "close": ("Kapat", "Close"),
     "step1": ("Hoş geldin", "Welcome"),
+    "step1_update": ("Başla", "Start"),
     "step2": ("Kurulum", "Install"),
     "step3": ("Hazır", "Ready"),
     "pick": ("Shine Up nereye kurulsun?", "Where should Shine Up go?"),
@@ -266,7 +268,8 @@ class SidePanel(QWidget):
         p.setFont(QFont("Segoe UI", 9))
         p.drawText(QRectF(33, 156, 200, 20), Qt.AlignmentFlag.AlignLeft, self.version_label())
         y = 230
-        for index, key in enumerate(("step1", "step2", "step3")):
+        first = "step1_update" if installed_folder() else "step1"
+        for index, key in enumerate((first, "step2", "step3")):
             done, current = index < self.step, index == self.step
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(ACCENT) if current else QColor(INK) if done else QColor(RULE))
@@ -357,6 +360,7 @@ class Window(QWidget):
 
     def buttons(self, layout, *buttons):
         row = QHBoxLayout()
+        row.setSpacing(10)
         row.addStretch()
         for button in buttons:
             row.addWidget(button)
@@ -372,7 +376,7 @@ class Window(QWidget):
 
     def welcome_page(self):
         page, layout = self.page()
-        layout.addWidget(self.label(t("welcome"), "title"))
+        layout.addWidget(self.label(t("welcome_update") if installed_folder() else t("welcome"), "title"))
         layout.addSpacing(34)
         layout.addWidget(self.label(t("folder").upper(), "fieldLabel"))
         layout.addSpacing(8)
