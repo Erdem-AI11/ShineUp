@@ -22,8 +22,8 @@ from app.core import localized_widget, msg, set_caption
 from app.graphics import paint_stroke, workshop_icon
 
 PEN_COLORS = ("#111827", "#475569", "#ffffff", "#e5484d", "#f97316", "#facc15", "#22c55e", "#14b8a6",
-              "#0ea5e9", "#2563eb", "#7c3aed", "#db2777", "#92400e", "#1b2f5e", "#f9a8d4", "#a3e635")
-HIGHLIGHTER_COLORS = ("#ffe028", "#a3f75b", "#5ee6f0", "#ff8fd8", "#ffb347", "#c4a5ff", "#7ff2b4", "#ff6b6b")
+              "#0ea5e9", "#2563eb", "#0f766e", "#db2777", "#92400e", "#1b2f5e", "#f9a8d4", "#a3e635")
+HIGHLIGHTER_COLORS = ("#ffe028", "#a3f75b", "#5ee6f0", "#ff8fd8", "#ffb347", "#ffc9a8", "#7ff2b4", "#ff6b6b")
 SWATCH = 40
 
 
@@ -189,12 +189,12 @@ class PenPalette(QFrame):
             f" #penPaletteLabel, #penPaletteValue {{color:{muted};font-size:13px;background:transparent;}}"
             f" QPushButton {{background:{field};color:{ink};border:1px solid {edge};border-radius:8px;"
             f"padding:6px 12px;font-size:13px;font-weight:600;}}"
-            f" QPushButton:hover {{border-color:#8b6aa0;}}"
+            f" QPushButton:hover {{border-color:#7e858c;}}"
             f" #penStop {{color:#c2414b;}}"
             f" QSlider::groove:horizontal {{height:6px;border-radius:3px;background:{groove};}}"
-            f" QSlider::sub-page:horizontal {{height:6px;border-radius:3px;background:#8b5ca5;}}"
+            f" QSlider::sub-page:horizontal {{height:6px;border-radius:3px;background:#798188;}}"
             f" QSlider::handle:horizontal {{width:22px;height:22px;margin:-8px 0;border-radius:11px;"
-            f"background:white;border:2px solid #8b5ca5;}}"
+            f"background:white;border:2px solid #798188;}}"
             f" QLabel, QSlider {{background:transparent;}}")
 
     def paint_swatches(self):
@@ -207,7 +207,7 @@ class PenPalette(QFrame):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.scale(2, 2)
             if chosen:
-                painter.setPen(QPen(QColor("#8b5ca5"), 2.4))
+                painter.setPen(QPen(QColor("#798188"), 2.4))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawEllipse(QRectF(1.5, 1.5, SWATCH - 3, SWATCH - 3))
             painter.setPen(QPen(QColor(0, 0, 0, 60), 1))
@@ -330,7 +330,7 @@ class EraserPalette(PenPalette):
         self.style_palette()
         self.setStyleSheet(self.styleSheet() +
                            " QPushButton#eraserMode {text-align:left;padding:6px 12px;}"
-                           " QPushButton#eraserMode:checked {border:2px solid #8b5ca5;}")
+                           " QPushButton#eraserMode:checked {border:2px solid #798188;}")
         self.show_mode()
 
     def set_value(self, key, value):
@@ -358,7 +358,7 @@ class PenPaletteMixin:
         """The eraser in the tool menu wears the badge of the way it erases now."""
         button = getattr(self, "pen_buttons", {}).get("eraser")
         if button is not None:
-            ink = getattr(self, "_dock_ink", "#f6f5fc")
+            ink = getattr(self, "_dock_ink", "#f8f9f9")
             button.setIcon(workshop_icon(f"eraser:{self.slide_canvas.eraser_mode()}", ink))
 
     def tap_pen(self, name, checked):

@@ -15,7 +15,15 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "3.1.0"
+VERSION = "2312.1.0"          # shown as 2312.1 (see shown_version); the update check needs three numbers
+
+
+def shown_version(value):
+    """The version as people read it: 2312.1.0 -> 2312.1 (the date-like numbers from 2312 on drop a last .0);
+    3.1.0 and 0.2.5-beta.1 stay as they are."""
+    text = (value or "").lstrip("v")
+    match = re.fullmatch(r"(\d+)\.(\d+)\.0", text)
+    return f"{match.group(1)}.{match.group(2)}" if match and int(match.group(1)) >= 1000 else text
 
 
 def version_key(value):
@@ -85,9 +93,12 @@ def _update_colors(owner, widget):
     if light is None:
         mode = getattr(owner, "settings", {}).get("theme_mode") if owner is not None else None
         light = mode == "light" or (mode != "dark" and widget.palette().window().color().lightness() > 128)
+    accent = "#ea3d14" if light else "#ff5a2e"
     if light:
-        return {"panel": "#ffffff", "ink": "#1d2026", "soft": "#5d626c", "edge": "#dfe2e7", "card": "#f7f8fa", "ghost": "#eef0f3"}
-    return {"panel": "#151619", "ink": "#f1f2f5", "soft": "#a4a8b1", "edge": "#30333a", "card": "#1d1e23", "ghost": "#26282e"}
+        return {"panel": "#ffffff", "ink": "#111214", "soft": "#646a72", "edge": "#dfe2e6", "card": "#f7f8f9", "ghost": "#ffffff",
+                "accent": accent, "accent_over": "#d23510"}
+    return {"panel": "#141517", "ink": "#eceef0", "soft": "#979ca4", "edge": "#33363b", "card": "#1d1f22", "ghost": "#141517",
+            "accent": accent, "accent_over": "#ff7047"}
 
 
 class NotesView(QTextBrowser):
@@ -151,7 +162,7 @@ class UpdatePage(QWidget):
         self.eyebrow = None
         self.title = QLabel(tr("A new update is available"))
         self.title.setObjectName("updateTitle")
-        self.badge = QLabel(tag.lstrip("v"))
+        self.badge = QLabel(f"{shown_version(VERSION)}  →  {shown_version(tag)}")
         self.badge.setObjectName("updateBadge")
         title_row = QHBoxLayout()
         title_row.setSpacing(12)
@@ -171,7 +182,7 @@ class UpdatePage(QWidget):
             self.title.setWordWrap(True)
             text.addWidget(self.title)
         self.subtitle = QLabel(tr("Shine Up {0} is ready to download. You are using {1}.").format(
-            tag.lstrip("v"), VERSION))
+            shown_version(tag), shown_version(VERSION)))
         self.subtitle.setObjectName("updateSubtitle")
         self.subtitle.setWordWrap(True)
         text.addWidget(self.subtitle)
@@ -239,23 +250,23 @@ class UpdatePage(QWidget):
             QWidget#updatePage {{background:{c['panel']};}}
             QWidget#updateColumn {{background:transparent;}}
             QLabel {{background:transparent;color:{c['ink']};}}
-            QLabel#updateEyebrow {{color:#8b6fc0;font-size:11px;font-weight:700;letter-spacing:2px;}}
-            QLabel#updateTitle {{font-size:{28 if big else 19}px;font-weight:700;}}
+            QLabel#updateEyebrow {{color:{c['accent']};font-size:11px;font-weight:700;letter-spacing:2px;}}
+            QLabel#updateTitle {{font-family:Georgia,"Times New Roman",serif;font-size:{32 if big else 21}px;font-weight:400;}}
             QLabel#updateSubtitle {{color:{c['soft']};font-size:{14 if big else 13}px;}}
             QLabel#updateSection {{color:{c['soft']};font-size:11px;font-weight:700;letter-spacing:{2 if big else 1}px;}}
-            QLabel#updateBadge {{background:#644c88;color:white;border-radius:{11 if big else 9}px;padding:{'3px 11px' if big else '2px 9px'};font-size:{12 if big else 11}px;font-weight:700;}}
+            QLabel#updateBadge {{background:transparent;color:{c['soft']};border:1px solid {c['edge']};border-radius:3px;padding:{'2px 9px' if big else '1px 7px'};font-size:{12 if big else 11}px;font-weight:600;}}
             QFrame#updateRule {{background:{c['edge']};border:none;}}
-            QTextBrowser {{background:{c['card']};color:{c['ink']};border:1px solid {c['edge']};border-radius:{12 if big else 10}px;padding:{'4px 6px' if big else '8px 10px'};font-size:{14 if big else 13}px;}}
+            QTextBrowser {{background:{c['card']};color:{c['ink']};border:1px solid {c['edge']};border-radius:3px;padding:{'4px 6px' if big else '8px 10px'};font-size:{14 if big else 13}px;}}
             QScrollBar:vertical {{background:transparent;width:8px;margin:4px 2px;}}
             QScrollBar::handle:vertical {{background:{c['edge']};border-radius:3px;min-height:30px;}}
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
             QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
-            QPushButton {{min-height:{38 if big else 34}px;border-radius:8px;padding:0 {22 if big else 18}px;font-size:13px;font-weight:600;}}
-            QPushButton#updateLater {{background:{c['ghost']};color:{c['ink']};border:none;}}
-            QPushButton#updateLater:hover {{background:{c['edge']};}}
-            QPushButton#updateNow {{background:#644c88;color:white;border:none;}}
-            QPushButton#updateNow:hover {{background:#715597;}}
-            QPushButton#updateNow:disabled {{background:#4d405f;color:#cfc6dc;}}
+            QPushButton {{min-height:{38 if big else 34}px;border-radius:3px;padding:0 {22 if big else 18}px;font-size:13px;font-weight:600;}}
+            QPushButton#updateLater {{background:{c['ghost']};color:{c['ink']};border:1px solid {c['edge']};}}
+            QPushButton#updateLater:hover {{border-color:{c['ink']};}}
+            QPushButton#updateNow {{background:{c['accent']};color:white;border:none;}}
+            QPushButton#updateNow:hover {{background:{c['accent_over']};}}
+            QPushButton#updateNow:disabled {{background:{c['edge']};color:{c['soft']};}}
         """)
 
     def set_busy(self, busy):

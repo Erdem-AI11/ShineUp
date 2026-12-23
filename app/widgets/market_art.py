@@ -6,8 +6,8 @@ from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath
 
 from app.themes import TEMPLATE_PHOTOS, THEMES
 
-BACKS = {"cloud": ("#7cc4ff", "#3f6fe8", "#2a2f9e"), "share": ("#5fe3b4", "#129a8c", "#0b4a63"),
-         "polls": ("#ff9ad0", "#a742d6", "#43209a"), "themes": ("#ffd071", "#f5793a", "#b42b52")}
+BACKS = {"cloud": ("#7cc4ff", "#3f6fe8", "#b63312"), "share": ("#5fe3b4", "#129a8c", "#0b4a63"),
+         "polls": ("#ffae9a", "#ea532e", "#a92f11"), "themes": ("#ffd071", "#f5793a", "#b42b52")}
 
 
 @lru_cache(maxsize=4)
@@ -30,7 +30,7 @@ def _block(painter, rect, radius, fill):
 
 def _shadow(painter, rect, radius, strength=15):
     for grow in range(16, 0, -3):
-        _block(painter, rect.adjusted(-grow, -grow + 12, grow, grow + 12), radius + grow, QColor(10, 0, 40, strength))
+        _block(painter, rect.adjusted(-grow, -grow + 12, grow, grow + 12), radius + grow, QColor(10, 12, 16, strength))
 
 
 def _slide(painter, x, y, width, turn, photo=None, colours=None):
@@ -113,9 +113,9 @@ def _polls(painter):
     card = QRectF(46, 70, 308, 300)
     _shadow(painter, card, 28)
     _block(painter, card, 28, QColor("#ffffff"))
-    _block(painter, QRectF(74, 100, 190, 18), 9, QColor("#2b1850"))
-    _block(painter, QRectF(74, 130, 120, 12), 6, QColor("#cfc4e2"))
-    for number, (height, top, low) in enumerate(((84, "#ffc24d", "#ff8a3c"), (164, "#ff7ac0", "#d23bb0"),
+    _block(painter, QRectF(74, 100, 190, 18), 9, QColor("#313437"))
+    _block(painter, QRectF(74, 130, 120, 12), 6, QColor("#f7bdaf"))
+    for number, (height, top, low) in enumerate(((84, "#ffc24d", "#ff8a3c"), (164, "#ff957a", "#e94b24"),
                                                  (118, "#7ea2ff", "#4a5cf0"), (56, "#5fe0c0", "#15a88c"))):
         bar = QRectF(76 + number * 64, 342 - height, 50, height)
         fill = QLinearGradient(0, bar.top(), 0, bar.bottom())
@@ -124,7 +124,7 @@ def _polls(painter):
         _block(painter, bar, 12, fill)
     badge = QPointF(112, 366)
     _shadow(painter, QRectF(badge.x() - 46, badge.y() - 46, 92, 92), 46, 11)
-    _block(painter, QRectF(badge.x() - 46, badge.y() - 46, 92, 92), 46, QColor("#2b1850"))
+    _block(painter, QRectF(badge.x() - 46, badge.y() - 46, 92, 92), 46, QColor("#313437"))
     painter.setPen(QPen(QColor("#ffffff"), 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawLine(QPointF(112, 342), QPointF(112, 372))

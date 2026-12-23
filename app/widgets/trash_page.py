@@ -296,6 +296,7 @@ def build_trash_page(window):
     root = QVBoxLayout(page)
     root.setContentsMargins(24, 20, 24, 18)
     pane = FrostedSidebar()
+    pane.plain = True
     pane.setObjectName("trashPane")
     root.addWidget(pane, 1)
     column = QVBoxLayout(pane)
@@ -355,7 +356,9 @@ def style_trash_page(page, light):
     parts = page.trash
     ink = "#1f2328" if light else "#eef0f3"
     muted = "#69707a" if light else "#a2a8b2"
-    parts["title"].setStyleSheet(f"color:{ink};font:700 20px 'Segoe UI';background:transparent;")
+    from app.identity import direction
+    face = "font-family:Georgia,'Times New Roman',serif;font-size:28px;font-weight:400;" if direction() else "font:700 20px 'Segoe UI';"
+    parts["title"].setStyleSheet(f"color:{ink};{face}background:transparent;")
     for label in (parts["count"], parts["chosen"]):
         label.setStyleSheet(f"color:{muted};font:600 13px 'Segoe UI';background:transparent;padding-top:3px;")
     page.update()

@@ -3,7 +3,7 @@
 A poll is one slide object:
     {"type": "poll", "poll_id": "<hex>", "x", "y", "w", "h",
      "question": "...", "options": ["...", ...] (2-6), "correct": None or the right option's index,
-     "bar": "#6f4f88", "color": QColor (text), "font_family": "Segoe UI", "opacity": 100}
+     "bar": "#ea3d14", "color": QColor (text), "font_family": "Segoe UI", "opacity": 100}
 
 During a show the slide's polls go live: each gets a 6-digit code on the server and a QR code that
 opens the voting page on a phone. Votes come back every 1.5 seconds and the bars grow. The next
@@ -35,7 +35,7 @@ LIVE = {}
 def new_poll(x, y, w, h, question="", options=None):
     return {"type": "poll", "poll_id": uuid.uuid4().hex, "x": int(x), "y": int(y), "w": int(w), "h": int(h),
             "question": question, "options": list(options or ["", ""]), "correct": None,
-            "bar": "#6f4f88", "color": QColor("#1f2328"), "font_family": "Segoe UI", "opacity": 100, "font": 24}
+            "bar": "#ea3d14", "color": QColor("#1f2328"), "font_family": "Segoe UI", "opacity": 100, "font": 24}
 
 
 def option_labels(item):
@@ -77,7 +77,7 @@ def paint_poll(painter, item, rect=None, live=False):
     counts += [0] * (len(options) - len(counts))
     total = sum(counts)
     ink = QColor(item.get("color", QColor("#1f2328")))
-    bar = QColor(item.get("bar") or "#6f4f88")
+    bar = QColor(item.get("bar") or "#ea3d14")
     family = item.get("font_family") or "Segoe UI"
     correct = item.get("correct")
     reveal = state == "closed" and isinstance(correct, int) and 0 <= correct < len(options)

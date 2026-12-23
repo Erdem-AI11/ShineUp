@@ -104,6 +104,11 @@ class WorkspaceTabBar(QTabBar):
     newRequested = Signal()
     renameRequested = Signal(int)
     countChanged = Signal()
+    textChanged = Signal(int)                    # a tab's name was changed
+
+    def setTabText(self, index, text):
+        super().setTabText(index, text)
+        self.textChanged.emit(index)
 
     def __init__(self, parent=None):
         super().__init__(parent)

@@ -15,12 +15,12 @@ from app.core import msg
 
 def colors_for(parent):
     light = bool(getattr(parent.window() if parent else None, "_theme_is_light", False))
-    # The shell's own flat greys, with the one muted violet it uses for what is chosen or primary.
+    # The shell's own flat greys, with the one red-orange it uses for what is chosen or primary.
     if light:
         return dict(light=True, back="#f7f8f9", card="#ffffff", line="#d9dce0", ink="#1f2328", muted="#656b74",
                     accent="#ea3d14", accent_hi="#f2552d", pick="#eceef1", track="#e6e8eb")
     return dict(light=False, back="#131316", card="#1f2024", line="#303236", ink="#e6e8eb", muted="#9298a1",
-                accent="#6b5290", accent_hi="#7c5fa8", pick="#26282c", track="#2a2c30")
+                accent="#ea3d14", accent_hi="#ff5a2e", pick="#26282c", track="#2a2c30")
 
 
 def file_kind(path):
@@ -60,7 +60,7 @@ class FileBadge(QWidget):
         corner.lineTo(w - fold, 1 + fold)
         corner.lineTo(w, 1 + fold)
         corner.closeSubpath()
-        p.setBrush(QColor("#DCD6E8"))
+        p.setBrush(QColor("#DDDFE1"))
         p.setPen(Qt.PenStyle.NoPen)
         p.drawPath(corner)
         band = QRectF(-1, h * .56, w * .82, h * .26)
@@ -72,7 +72,7 @@ class FileBadge(QWidget):
         p.setFont(font)
         p.setPen(QColor("white"))
         p.drawText(band, Qt.AlignmentFlag.AlignCenter, self.label)
-        p.setPen(QPen(QColor("#D9D3E5"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setPen(QPen(QColor("#DADCDE"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         for i, length in enumerate((.55, .4)):
             y = h * (.24 + i * .13)
             p.drawLine(QPointF(w * .14, y), QPointF(w * (.14 + length), y))

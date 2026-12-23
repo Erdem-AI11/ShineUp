@@ -124,7 +124,7 @@ class EditorChartsMixin:
         table.setMinimumSize(QSize(360, 260))
         table.setStyleSheet(f"""
             QTableWidget {{background:{card};color:{ink};border:1px solid {edge};border-radius:8px;
-                gridline-color:{edge};selection-background-color:#7a5a93;selection-color:white;}}
+                gridline-color:{edge};selection-background-color:#6f777e;selection-color:white;}}
             QTableWidget::item {{padding:4px 6px;}}
         """)
         preview = QLabel()

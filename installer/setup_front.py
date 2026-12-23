@@ -14,6 +14,7 @@ Command lines it understands besides /INNER, the same ones the Inno installer ta
 import json
 import locale
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,7 @@ def turkish():
 TR = turkish()
 TEXT = {
     "welcome": ("Shine Up'a hoş geldin", "Welcome to Shine Up"),
+    "welcome_update": ("Shine Up'ı güncelle", "Update Shine Up"),
     "intro": ("Sunumlarını tasarla, canlı sun ve ikinci ekranda yönet. Kurulum yalnızca birkaç saniye sürer.",
               "Design your presentations, present them live and run them from a second screen. "
               "Setting up takes only a few seconds."),
@@ -80,6 +82,7 @@ TEXT = {
     "retry": ("Yeniden dene", "Try again"),
     "close": ("Kapat", "Close"),
     "step1": ("Hoş geldin", "Welcome"),
+    "step1_update": ("Başla", "Start"),
     "step2": ("Kurulum", "Install"),
     "step3": ("Hazır", "Ready"),
     "pick": ("Shine Up nereye kurulsun?", "Where should Shine Up go?"),
@@ -136,60 +139,64 @@ def default_folder():
                     or r"C:\Program Files") / "Shine Up")
 
 
-VIOLET = "#8B5CF6"
-VIOLET_DEEP = "#6D3FD8"
-INK = "#F4EFFC"
-MUTED = "#B9AECB"
-CARD = "#16121F"
-FIELD = "#221C2E"
+def system_light():
+    """Windows' own app theme (SHINEUP_SETUP_THEME=light/dark picks one for checking the window)."""
+    chosen = os.environ.get("SHINEUP_SETUP_THEME", "")
+    if chosen in ("light", "dark"):
+        return chosen == "light"
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return bool(winreg.QueryValueEx(key, "AppsUseLightTheme")[0])
+    except (OSError, ImportError):
+        return True
+
+
+# Shine Up's own look: white (or charcoal), ink, cool grey rules and one red-orange.
+LIGHT = system_light()
+PAPER, SHEET, INK, MUTED, RULE, FIELD = (("#ffffff", "#f7f8f9", "#111214", "#646a72", "#dfe2e6", "#ffffff") if LIGHT else
+                                         ("#141517", "#1d1f22", "#eceef0", "#979ca4", "#33363b", "#1d1f22"))
+ACCENT, ACCENT_OVER = ("#ea3d14", "#d23510") if LIGHT else ("#ff5a2e", "#ff7047")
+CARD = PAPER
 
 STYLE = f"""
 QWidget {{ color: {INK}; font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 10pt; }}
-QLabel#title {{ font-size: 21pt; font-weight: 600; font-family: "Segoe UI Variable Display", "Segoe UI"; }}
+QLabel#title {{ font-size: 24pt; font-weight: 400; font-family: Georgia, "Times New Roman", serif; }}
 QLabel#body {{ color: {MUTED}; font-size: 10.5pt; }}
 QLabel#small {{ color: {MUTED}; font-size: 9pt; }}
 QLabel#fieldLabel {{ color: {MUTED}; font-size: 9pt; font-weight: 600; letter-spacing: 0.4px; }}
-QLineEdit {{ background: {FIELD}; border: 1px solid #332a44; border-radius: 8px; padding: 9px 12px;
-             selection-background-color: {VIOLET}; }}
-QLineEdit:focus {{ border-color: {VIOLET}; }}
-QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9D6BFF, stop:1 {VIOLET_DEEP});
-    border: none; border-radius: 10px; padding: 11px 30px; font-weight: 600; font-size: 10.5pt; color: white; }}
-QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #AE85FF, stop:1 #7C4FEA); }}
-QPushButton#primary:pressed {{ background: {VIOLET_DEEP}; }}
-QPushButton#primary:disabled {{ background: #3a3050; color: #8d84a0; }}
-QPushButton#secondary {{ background: transparent; border: 1px solid #3a3050; border-radius: 10px;
-    padding: 11px 22px; color: {INK}; }}
-QPushButton#secondary:hover {{ border-color: {VIOLET}; background: #1f1830; }}
-QPushButton#ghost {{ background: {FIELD}; border: 1px solid #332a44; border-radius: 8px; padding: 9px 16px; }}
-QPushButton#ghost:hover {{ border-color: {VIOLET}; }}
-QPushButton#closeButton {{ background: transparent; border: none; border-radius: 8px; color: {MUTED};
+QLineEdit {{ background: {FIELD}; border: 1px solid {RULE}; border-radius: 3px; padding: 9px 12px;
+             selection-background-color: {ACCENT}; selection-color: white; }}
+QLineEdit:focus {{ border-color: {INK}; }}
+QPushButton#primary {{ background: {ACCENT}; border: none; border-radius: 3px; padding: 11px 30px;
+    font-weight: 600; font-size: 10.5pt; color: white; }}
+QPushButton#primary:hover {{ background: {ACCENT_OVER}; }}
+QPushButton#primary:disabled {{ background: {RULE}; color: {MUTED}; }}
+QPushButton#secondary {{ background: {PAPER}; border: 1px solid {RULE}; border-radius: 3px; padding: 11px 22px; color: {INK}; }}
+QPushButton#secondary:hover {{ border-color: {INK}; }}
+QPushButton#ghost {{ background: {PAPER}; border: 1px solid {RULE}; border-radius: 3px; padding: 9px 16px; }}
+QPushButton#ghost:hover {{ border-color: {INK}; }}
+QPushButton#closeButton {{ background: transparent; border: none; border-radius: 3px; color: {MUTED};
     font-size: 13pt; padding: 0; }}
 QPushButton#closeButton:hover {{ background: #c42b1c; color: white; }}
 QCheckBox {{ spacing: 10px; color: {INK}; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #4a3e60; background: {FIELD}; }}
-QCheckBox::indicator:hover {{ border-color: {VIOLET}; }}
-QCheckBox::indicator:checked {{ background: {VIOLET}; border-color: {VIOLET};
-    image: url(CHECK); }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 3px; border: 1px solid {MUTED}; background: {FIELD}; }}
+QCheckBox::indicator:hover {{ border-color: {INK}; }}
+QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; image: url(CHECK); }}
 """
 
 
 class Progress(QWidget):
-    """A rounded violet bar with a soft moving shine while it waits."""
+    """A thin red-orange rule on a grey hairline, as on Shine Up's start-up card."""
 
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(10)
+        self.setFixedHeight(4)
         self._value = 0.0
         self.shine = 0.0
         self.animation = QPropertyAnimation(self, b"value", self)
         self.animation.setDuration(450)
         self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.timer = QTimer(self, interval=30, timeout=self.tick)
-        self.timer.start()
-
-    def tick(self):
-        self.shine = (self.shine + 0.012) % 1.4
-        self.update()
 
     def get_value(self):
         return self._value
@@ -212,32 +219,15 @@ class Progress(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect())
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#2a2238"))
-        p.drawRoundedRect(r, 5, 5)
-        width = max(10.0, r.width() * self._value) if self._value > 0 else 0
+        p.fillRect(QRectF(0, r.center().y() - .5, r.width(), 1), QColor(RULE))
+        width = r.width() * self._value
         if width:
-            fill = QRectF(0, 0, width, r.height())
-            g = QLinearGradient(0, 0, r.width(), 0)
-            g.setColorAt(0, QColor("#B48CFF"))
-            g.setColorAt(1, QColor(VIOLET_DEEP))
-            p.setBrush(g)
-            p.drawRoundedRect(fill, 5, 5)
-            x = (self.shine - 0.2) * r.width()
-            s = QLinearGradient(x - 60, 0, x + 60, 0)
-            s.setColorAt(0, QColor(255, 255, 255, 0))
-            s.setColorAt(0.5, QColor(255, 255, 255, 70))
-            s.setColorAt(1, QColor(255, 255, 255, 0))
-            path = QPainterPath()
-            path.addRoundedRect(fill, 5, 5)
-            p.setClipPath(path)
-            p.fillRect(fill, s)
+            p.fillRect(QRectF(0, r.center().y() - 1, width, 2), QColor(ACCENT))
 
 
 class SidePanel(QWidget):
-    """The violet left side: logo, name, version and the three steps."""
+    """The left side: logo, name, version and the three steps."""
 
     def __init__(self, version):
         super().__init__()
@@ -257,21 +247,10 @@ class SidePanel(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = QRectF(self.rect())
         path = QPainterPath()
-        path.addRoundedRect(r.adjusted(0, 0, 20, 0), 16, 16)
+        path.addRoundedRect(r.adjusted(.5, .5, 20, -.5), 8, 8)
         p.setClipPath(path)
-        g = QLinearGradient(0, 0, r.width() * .6, r.height())
-        g.setColorAt(0, QColor("#4C1D95"))
-        g.setColorAt(.55, QColor("#5B21B6"))
-        g.setColorAt(1, QColor("#2E1065"))
-        p.fillRect(r, g)
-        glow = QRadialGradient(r.width() * .2, r.height() * .15, r.width() * .9)
-        glow.setColorAt(0, QColor(196, 160, 255, 90))
-        glow.setColorAt(1, QColor(196, 160, 255, 0))
-        p.fillRect(r, glow)
-        glow2 = QRadialGradient(r.width(), r.height(), r.width())
-        glow2.setColorAt(0, QColor(236, 72, 153, 55))
-        glow2.setColorAt(1, QColor(236, 72, 153, 0))
-        p.fillRect(r, glow2)
+        p.fillRect(r, QColor(SHEET))                # flat, a step off the page; the logo keeps its colour
+        p.fillRect(QRectF(r.right() - 1, 0, 1, r.height()), QColor(RULE))
         if not self.logo.isNull():
             # Shrunk ahead of time with area averaging for this screen: drawing the 512 px picture
             # straight into 64 px leaves a grainy, stepped outline.
@@ -283,31 +262,34 @@ class SidePanel(QWidget):
                 small.setDevicePixelRatio(ratio)
                 self.logo_small[ratio] = small
             p.drawPixmap(QPointF(32, 44), self.logo_small[ratio])
-        p.setPen(QColor("white"))
-        p.setFont(QFont("Segoe UI Variable Display", 20, QFont.Weight.DemiBold))
+        p.setPen(QColor(INK))
+        p.setFont(QFont("Georgia", 21))
         p.drawText(QRectF(32, 120, 200, 40), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Shine Up")
-        p.setPen(QColor(230, 220, 255, 170))
+        p.setPen(QColor(MUTED))
         p.setFont(QFont("Segoe UI", 9))
         p.drawText(QRectF(33, 156, 200, 20), Qt.AlignmentFlag.AlignLeft, self.version_label())
         y = 230
-        for index, key in enumerate(("step1", "step2", "step3")):
+        first = "step1_update" if installed_folder() else "step1"
+        for index, key in enumerate((first, "step2", "step3")):
             done, current = index < self.step, index == self.step
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("white") if (done or current) else QColor(255, 255, 255, 40))
+            p.setBrush(QColor(ACCENT) if current else QColor(INK) if done else QColor(RULE))
             p.drawEllipse(QRectF(34, y + 2, 20, 20))
-            p.setPen(QColor("#5B21B6") if (done or current) else QColor(255, 255, 255, 140))
+            p.setPen(QColor("white") if current else QColor(PAPER) if done else QColor(MUTED))
             p.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             p.drawText(QRectF(34, y + 2, 20, 20), Qt.AlignmentFlag.AlignCenter, "✓" if done else str(index + 1))
-            p.setPen(QColor("white") if current else QColor(255, 255, 255, 150 if done else 110))
+            p.setPen(QColor(INK) if current or done else QColor(MUTED))
             p.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold if current else QFont.Weight.Normal))
             p.drawText(QRectF(66, y, 160, 24), Qt.AlignmentFlag.AlignVCenter, t(key))
             if index < 2:
-                p.setPen(QPen(QColor(255, 255, 255, 60), 1.5))
+                p.setPen(QPen(QColor(RULE), 1))
                 p.drawLine(44, y + 26, 44, y + 44)
             y += 48
 
     def version_label(self):
         v = self.version
+        if re.fullmatch(r"\d{4,}\.\d+\.0", v):
+            v = v[:-2]                   # 2312.1.0 reads 2312.1
         for stage in ("alpha", "beta", "rc"):
             v = v.replace(f"-{stage}.", f" {stage} ")
         return ("Sürüm " if TR else "Version ") + v if v else ""
@@ -381,6 +363,7 @@ class Window(QWidget):
 
     def buttons(self, layout, *buttons):
         row = QHBoxLayout()
+        row.setSpacing(10)
         row.addStretch()
         for button in buttons:
             row.addWidget(button)
@@ -396,9 +379,7 @@ class Window(QWidget):
 
     def welcome_page(self):
         page, layout = self.page()
-        layout.addWidget(self.label(t("welcome"), "title"))
-        layout.addSpacing(10)
-        layout.addWidget(self.label(t("intro"), "body"))
+        layout.addWidget(self.label(t("welcome_update") if installed_folder() else t("welcome"), "title"))
         layout.addSpacing(34)
         layout.addWidget(self.label(t("folder").upper(), "fieldLabel"))
         layout.addSpacing(8)
@@ -602,11 +583,11 @@ class Window(QWidget):
         card = QRectF(self.card.geometry()).translated(0, 6)
         steps = 18
         for i in range(steps, 0, -1):
-            p.setBrush(QColor(10, 0, 30, round(20 * (1 - i / (steps + 1)) ** 2) + 1))
-            p.drawRoundedRect(card.adjusted(-i, -i * .6, i, i), 16 + i, 16 + i)
-        p.setPen(QPen(QColor(255, 255, 255, 18), 1))
+            p.setBrush(QColor(10, 12, 16, round((12 if LIGHT else 20) * (1 - i / (steps + 1)) ** 2) + 1))
+            p.drawRoundedRect(card.adjusted(-i, -i * .6, i, i), 8 + i, 8 + i)
+        p.setPen(QPen(QColor(RULE), 1))
         p.setBrush(QColor(CARD))
-        p.drawRoundedRect(QRectF(self.card.geometry()).adjusted(.5, .5, -.5, -.5), 16, 16)
+        p.drawRoundedRect(QRectF(self.card.geometry()).adjusted(.5, .5, -.5, -.5), 8, 8)
 
 
 def check_image():

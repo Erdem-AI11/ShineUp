@@ -34,10 +34,10 @@ def section_text(section):
 def palette(light):
     if light:
         return {"page": "#F4F5F7", "panel": "#FFFFFF", "line": "#E1E4EA", "ink": "#1F232A", "soft": "#3D434D",
-                "muted": "#6B7280", "accent": "#E0684A", "pick": "#FEEDE9", "tip": "#F1ECFF", "warn": "#FFF4E5",
+                "muted": "#6B7280", "accent": "#E0684A", "pick": "#FEEDE9", "tip": "#F5F6F6", "warn": "#FFF4E5",
                 "warn_edge": "#E7A33E", "key": "#F0F1F4", "key_edge": "#D5D9E0"}
     return {"page": "#121316", "panel": "#1A1C20", "line": "#2A2D33", "ink": "#EEF0F3", "soft": "#C9CED6",
-            "muted": "#8C93A0", "accent": "#F8A692", "pick": "#2A2340", "tip": "#231E36", "warn": "#2E2516",
+            "muted": "#8C93A0", "accent": "#F8A692", "pick": "#2F3234", "tip": "#272A2D", "warn": "#2E2516",
             "warn_edge": "#C98A2E", "key": "#24272D", "key_edge": "#3A3E46"}
 
 

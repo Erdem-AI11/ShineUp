@@ -120,7 +120,7 @@ class TabsMixin:
         editor.selectAll()
         light = getattr(self, "_theme_is_light", self.settings.get("theme_mode") == "light")
         editor.setStyleSheet(
-            "QLineEdit#tabRenameEditor {background:%s;color:%s;border:1px solid #8f78ad;border-radius:12px;"
+            "QLineEdit#tabRenameEditor {background:%s;color:%s;border:1px solid #8c9399;border-radius:12px;"
             "padding:0 9px;selection-background-color:#ea3d14;selection-color:white;font-weight:600;}"
             % (("#ffffff", "#1d2026") if light else ("#15161a", "#f2f3f6")))
         height = min(26, rect.height() - 6)

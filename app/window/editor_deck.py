@@ -1202,14 +1202,8 @@ class EditorDeckMixin:
 
     def start_blank_slide(self):
         state = {"project_path": None, "slides": []}
-        key = self.create_scratch_tab(state, select=True)
-        # Name the presentation right away: the new tab opens with its name selected.
-        def ask_name():
-            index = next((i for i in range(self.workspace_tabs.count()) if self.workspace_tabs.tabData(i) == key), -1)
-            if index > 0 and self.workspace_tabs.currentIndex() == index and self.isVisible():
-                self.rename_workspace_tab(index)
-        QTimer.singleShot(0, ask_name)
-        return key
+        # It opens straight into the editor with a provisional name; the first save asks the real one.
+        return self.create_scratch_tab(state, select=True)
 
     def start_portrait_slide(self):
         """A new presentation with a tall 9:16 slide."""

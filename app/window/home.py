@@ -48,8 +48,9 @@ class HomeMixin:
 
     def build_nav_bar(self):
         """The way to every page, along the window's foot."""
+        # All presentations is also where a presentation is started live, so Launch Slide has no item of its own.
         bar = NavBar([("Home", "home", self.open_workspace_home), ("All presentations", "presentations", self.open_projects),
-                      ("Launch Slide", "launch", self.open_live_control), ("Shine Up Pro", "pro", self.open_pro)],
+                      ("Shine Up Pro", "pro", self.open_pro)],
                      [("Project", "project", self.project_menu), ("Recycle bin", "bin", self.open_bin),
                       ("Settings", "settings", self.open_settings)],
                      self.menu_button, self.settings.get("nav_order") or ())
@@ -85,7 +86,7 @@ class HomeMixin:
         self.home_search = self.header_search.field
         commands = [("Create presentation", self.start_blank_slide), ("All presentations", self.open_projects),
                     ("Import PowerPoint, Google Slides or PDF", self.import_presentation),
-                    ("Launch Slide", self.open_live_control), ("Settings", self.open_settings)]
+                    ("Settings", self.open_settings)]
         suggestions = QFrame()
         choices = QHBoxLayout(suggestions)
         choices.setContentsMargins(36,5,16,5)
@@ -214,33 +215,33 @@ class HomeMixin:
         body.addWidget(scroll, 1)
         outer.addLayout(body,1)
         page.setStyleSheet("""
-            QFrame#shineAskBox {background:rgb(48,39,55);border:1px solid rgb(124,91,140);border-radius:20px;}
-            QLabel#shineAskMark {color:rgb(211,164,235);background:transparent;font-size:20px;}
-            QLineEdit#shineAskInput {background:transparent;color:rgb(246,235,250);border:0;padding:0;font-size:14px;}
-            QToolButton#shineAskSend {background:rgb(123,76,147);color:white;border:0;border-radius:15px;font-size:17px;}
-            QToolButton#shineAskSend:hover {background:rgb(148,91,172);}
-            QToolButton#shineAskSend:disabled {background:rgb(86,68,95);color:rgb(200,181,208);}
-            QWidget#presentationHome[sparkleLightTheme="true"] QFrame#shineAskBox {background:rgb(249,244,252);border-color:rgb(200,176,212);}
-            QWidget#presentationHome[sparkleLightTheme="true"] QLineEdit#shineAskInput {color:rgb(67,44,77);}
-            QWidget#presentationHome[sparkleLightTheme="true"] QLabel#shineAskMark {color:rgb(133,76,154);}
-            QLineEdit#presentationSearchInput {background:transparent;border:0;padding:0;color:#f9efed;font-size:15px;selection-background-color:#795191;}
-            QWidget#presentationHome[sparkleLightTheme="true"] QLineEdit#presentationSearchInput {color:rgb(61,38,71);}
+            QFrame#shineAskBox {background:rgb(44,47,50);border:1px solid rgb(109,116,122);border-radius:20px;}
+            QLabel#shineAskMark {color:rgb(245,172,154);background:transparent;font-size:20px;}
+            QLineEdit#shineAskInput {background:transparent;color:rgb(242,243,243);border:0;padding:0;font-size:14px;}
+            QToolButton#shineAskSend {background:rgb(203,57,20);color:white;border:0;border-radius:15px;font-size:17px;}
+            QToolButton#shineAskSend:hover {background:rgb(233,71,30);}
+            QToolButton#shineAskSend:disabled {background:rgb(77,82,86);color:rgb(191,195,198);}
+            QWidget#presentationHome[sparkleLightTheme="true"] QFrame#shineAskBox {background:rgb(248,248,248);border-color:rgb(190,194,198);}
+            QWidget#presentationHome[sparkleLightTheme="true"] QLineEdit#shineAskInput {color:rgb(57,61,64);}
+            QWidget#presentationHome[sparkleLightTheme="true"] QLabel#shineAskMark {color:rgb(209,58,21);}
+            QLineEdit#presentationSearchInput {background:transparent;border:0;padding:0;color:#f9efed;font-size:15px;selection-background-color:#6a7178;}
+            QWidget#presentationHome[sparkleLightTheme="true"] QLineEdit#presentationSearchInput {color:rgb(51,55,58);}
             QWidget#homeContent { background:#060607; }
             QWidget#homeRecentGrid, QWidget#presentationHome QLabel { background:transparent; }
             QLabel#homeBrand {font-size:22px;font-weight:700;}
             QLabel#homeHeading {font-size:30px;font-weight:750;}
             QLabel#homeSection {font-size:19px;font-weight:650;}
-            QPushButton#homeNav,QPushButton#homeActive {text-align:left;padding:5px 8px;border:1px solid #504259;border-radius:10px;background:#302936;color:#f0e9f4;font-weight:600;}
-            QPushButton#homeActive,QPushButton#homeNav:hover,QPushButton#homeNav:focus {background:#493751;border-color:#ae82be;color:white;}
-            QWidget#presentationHome[sparkleLightTheme="true"] QPushButton#homeNav {background:#f6f1f8;border-color:#d9cce0;color:#37283f;}
+            QPushButton#homeNav,QPushButton#homeActive {text-align:left;padding:5px 8px;border:1px solid #494e52;border-radius:10px;background:#2d3032;color:#eeefef;font-weight:600;}
+            QPushButton#homeActive,QPushButton#homeNav:hover,QPushButton#homeNav:focus {background:#404448;border-color:#ee7152;color:white;}
+            QWidget#presentationHome[sparkleLightTheme="true"] QPushButton#homeNav {background:#f4f5f5;border-color:#d4d6d8;color:#303437;}
             QWidget#presentationHome[sparkleLightTheme="true"] QPushButton#homeNav:hover,
-            QWidget#presentationHome[sparkleLightTheme="true"] QPushButton#homeActive {background:#e9dcef;border-color:#9873aa;color:#34233e;}
+            QWidget#presentationHome[sparkleLightTheme="true"] QPushButton#homeActive {background:#e4e6e7;border-color:#888f95;color:#2e3133;}
             QPushButton#homePrimary {background:rgb(130,52,85);color:white;font-weight:650;border:0;border-radius:8px;padding:0 16px;}
             QPushButton#homePrimary:hover {background:rgb(156,66,105);}
-            QFrame#recentActivityPreview {background:#242530;border:1px solid #454451;border-radius:10px;}
-            QFrame#recentActivityPreview:hover {border:1px solid #bc88a6;}
-            QLabel#recentName {font-size:16px;font-weight:700;color:#f4f1f5;}
-            QLabel#recentTime,QLabel#recentCount {font-size:11px;color:#b8b4c4;}
+            QFrame#recentActivityPreview {background:#272a2d;border:1px solid #464b4f;border-radius:10px;}
+            QFrame#recentActivityPreview:hover {border:1px solid #9ca2a8;}
+            QLabel#recentName {font-size:16px;font-weight:700;color:#f2f3f4;}
+            QLabel#recentTime,QLabel#recentCount {font-size:11px;color:#b8bcc0;}
             QFrame#homeEmptyState {background:transparent;border:0;}
             QLabel#homeEmptyTitle {font-size:22px;font-weight:650;color:#e2e5eb;}
             QLabel#homeEmptyNote {font-size:13px;color:#969ba5;}
@@ -250,19 +251,19 @@ class HomeMixin:
             QLabel#homeQuickCaption {color:#d8dbe1;font-size:13px;}
             QLabel#homeQuickKey {background:#1b1d20;color:#aeb3bc;border:1px solid #36393f;border-radius:4px;padding:3px 7px;font-size:11px;}
             QWidget#presentationHome[sparkleLightTheme="true"] QFrame#recentActivityPreview,
-            QWidget#presentationHome[sparkleLightTheme="true"] QToolButton#templateCard {background:white;color:#382940;}
-            QWidget#presentationHome[sparkleLightTheme="true"] QLabel#recentName {color:rgb(45,37,52);}
+            QWidget#presentationHome[sparkleLightTheme="true"] QToolButton#templateCard {background:white;color:#313538;}
+            QWidget#presentationHome[sparkleLightTheme="true"] QLabel#recentName {color:rgb(42,45,47);}
             QWidget#presentationHome[sparkleLightTheme="true"] QLabel#recentTime,
-            QWidget#presentationHome[sparkleLightTheme="true"] QLabel#recentCount {color:rgb(92,82,99);}
+            QWidget#presentationHome[sparkleLightTheme="true"] QLabel#recentCount {color:rgb(85,91,96);}
             QWidget#presentationHome[sparkleLightTheme="true"] QWidget#homeContent {background:transparent;}
 
-            QToolButton#templateCard {background:#242530;color:#f4f1f5;border:1px solid #454451;border-radius:9px;padding:5px;font-size:13px;font-weight:600;}
-            QToolButton#templateCard:hover {border:1px solid #bc88a6;background:#322c3b;}
+            QToolButton#templateCard {background:#272a2d;color:#f2f3f4;border:1px solid #464b4f;border-radius:9px;padding:5px;font-size:13px;font-weight:600;}
+            QToolButton#templateCard:hover {border:1px solid #9ca2a8;background:#303437;}
         """)
         # Library screens reuse the base stylesheet. Scope the landing palette to this page.
         for light, palette in (
             (False, (design.DARK["page"], "#1a1b1e", "#353539", "#e2e8f0", "#b3b7bf", "#2a2c30")),
-            (True, (design.LIGHT["page"], "#ffffff", "#dedbe5", "#282c32", "#585e66", "#e9ebee")),
+            (True, (design.LIGHT["page"], "#ffffff", "#dee0e2", "#282c32", "#585e66", "#e9ebee")),
         ):
             background, surface, edge, ink, muted, active = palette
             scope = 'QWidget#presentationHome[homeLanding="true"][sparkleLightTheme="%s"] ' % str(light).lower()
@@ -272,8 +273,8 @@ class HomeMixin:
                 "QLabel#homeSection": f"color:{ink};font-size:22px;font-weight:650;",
                 "QPushButton#homeNav": f"background:transparent;border:1px solid transparent;color:{ink};",
                 "QPushButton#homeNav:hover": f"background:{active};",
-                "QPushButton#homePrimary": "background:rgb(104,66,170);color:white;padding:0 10px;border:2px solid transparent;border-radius:10px;font-weight:650;",
-                "QPushButton#homePrimary:hover": "background:rgb(121,77,193);",
+                "QPushButton#homePrimary": "background:rgb(215,60,21);color:white;padding:0 10px;border:2px solid transparent;border-radius:10px;font-weight:650;",
+                "QPushButton#homePrimary:hover": "background:rgb(233,76,37);",
                 "QPushButton#homeBrowse": f"background:{surface};color:{ink};border:1px solid {edge};border-radius:8px;padding:0 14px;",
                 "QPushButton#homeBrowse:hover": f"background:{active};",
                 "QFrame#recentActivityPreview": f"background:{surface};border:1px solid {edge};border-radius:12px;",
@@ -305,14 +306,14 @@ class HomeMixin:
                 "QToolButton#dashboardIcon": f"background:{active};color:{ink};border:1px solid {edge};border-radius:14px;font-size:16px;font-weight:650;",
                 "QToolButton#dashboardIcon::menu-indicator": "image:none;width:0px;",
                 "QToolButton#dashboardIcon:hover": f"border-color:{muted};",
-                "QPushButton#homeActive": f"text-align:left;background:{active};color:{ink};padding:5px 8px;border:0;border-left:3px solid rgb(159,128,207);border-radius:8px;",
-                "QPushButton#homePrimary": "background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #634297,stop:1 #944579);color:white;border:1px solid #9e71a9;border-radius:10px;font-weight:650;",
+                "QPushButton#homeActive": f"text-align:left;background:{active};color:{ink};padding:5px 8px;border:0;border-left:3px solid rgb(239,124,96);border-radius:8px;",
+                "QPushButton#homePrimary": "background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #c53714,stop:1 #c53714);color:white;border:1px solid #868d94;border-radius:10px;font-weight:650;",
                 "QFrame#recentActivityPreview": f"background:{glass};border:1px solid {edge};border-radius:12px;",
                 "QToolButton#templateCard": f"background:{glass};color:{ink};border:1px solid {edge};border-radius:10px;",
             })
             rules["QLabel#homeEmptyNote"] = f"color:{muted};font-size:13px;padding-left:8px;"
             for name in ("QPushButton#homePrimary", "QPushButton#homeBrowse", "QPushButton#homeNav", "QToolButton#templateCard"):
-                rules[name + ":focus"] = "border:2px solid rgb(163,129,217);"
+                rules[name + ":focus"] = "border:2px solid rgb(240,133,106);"
             page.setStyleSheet(page.styleSheet() + "".join(scope + item + "{" + style + "}" for item, style in rules.items()))
         self.refresh_recent_activity()
         return page

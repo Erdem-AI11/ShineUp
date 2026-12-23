@@ -93,23 +93,27 @@ def update_first(splash, arguments=()):
     from app.about import release_label
     name = release_label(tag.lstrip("v"))
     installer = cached_installer(asset)
-    if installer is None:
+    size = asset.get("size", 0)
+    while installer is None:
         got = {}
         loop = QEventLoop()
         job = UpdateJob(asset)
         _keep(job)
         job.progress.connect(lambda value: splash.show_update(
-            str(msg("Downloading Shine Up {0}…", name)), value))
+            str(msg("Downloading Shine Up {0}…", name)), value, name, size))
         job.result.connect(lambda path: (got.setdefault("path", path), loop.quit()))
         job.failed.connect(lambda error: (got.setdefault("error", error), loop.quit()))
-        splash.show_update(str(msg("Downloading Shine Up {0}…", name)), 0)
+        splash.show_update(str(msg("Downloading Shine Up {0}…", name)), 0, name, size)
         job.start()
         _wait(loop)
         installer = got.get("path")
         if installer is None:
-            splash.show_update("", None)
-            return False
-    splash.show_update(str(msg("Installing Shine Up {0}…", name)), 100)
+            # Asked on the card: again, or open this version now (the notice comes later as usual).
+            if not splash.ask_again(str(msg("The update could not be downloaded.")),
+                                    str(msg("Try again")), str(msg("Continue"))):
+                splash.show_update("", None)
+                return False
+    splash.show_update(str(msg("Installing Shine Up {0}…", name)), 100, name, size)
     remember(arguments)
     try:
         run_installer(installer)

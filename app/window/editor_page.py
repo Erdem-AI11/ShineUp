@@ -556,13 +556,13 @@ class EditorPageMixin:
         bar.setObjectName("editorMusicBar")
         bar.setFixedHeight(32)
         bar.setStyleSheet("""
-            QFrame#editorMusicBar {background:rgb(78,57,91);border-radius:10px;}
+            QFrame#editorMusicBar {background:rgb(70,74,78);border-radius:10px;}
             QFrame#editorMusicBar QToolButton {background:transparent;color:white;border:0;padding:0;}
-            QFrame#editorMusicBar QToolButton:hover {background:rgb(119,83,141);border-radius:6px;}
+            QFrame#editorMusicBar QToolButton:hover {background:rgb(105,112,119);border-radius:6px;}
             QFrame#editorMusicBar QLabel {background:transparent;color:white;font-size:11px;}
             QFrame#editorMusicBar QSlider {background:transparent;}
-            QFrame#editorMusicBar QSlider::groove:horizontal {height:4px;background:rgb(151,130,164);border-radius:2px;}
-            QFrame#editorMusicBar QSlider::sub-page:horizontal {background:rgb(223,191,245);}
+            QFrame#editorMusicBar QSlider::groove:horizontal {height:4px;background:rgb(141,147,153);border-radius:2px;}
+            QFrame#editorMusicBar QSlider::sub-page:horizontal {background:rgb(248,200,188);}
             QFrame#editorMusicBar QSlider::handle:horizontal {width:10px;background:white;margin:-3px 0;border-radius:5px;}
         """)
         audio_row = QHBoxLayout(bar)
@@ -1007,6 +1007,15 @@ class EditorPageMixin:
         slide_layout = QVBoxLayout(self.slide_section)
         slide_layout.setContentsMargins(0, 0, 0, 0)
         slide_layout.setSpacing(0)
+        # The presentation's name, changed here as on its tab; Enter keeps it, Esc puts the old one back.
+        from app.widgets.name_field import PresentationNameField
+        name_caption = localized_widget(QLabel, msg("Presentation name"))
+        name_caption.setObjectName("presentationNameCaption")
+        name_caption.setContentsMargins(10, 0, 10, 4)
+        slide_layout.addWidget(name_caption)
+        self.presentation_name_field = PresentationNameField(self)
+        slide_layout.addWidget(self.presentation_name_field)
+        slide_layout.addSpacing(10)
         for caption, callback, icon_kind in (("Background", self.open_background_drawer, "background"),
                                              ("Background image", self.choose_background_image, "image"),
                                              ("Slide settings", self.slide_options, "settings"),
@@ -1346,27 +1355,27 @@ class EditorPageMixin:
             QWidget#createSlidePage QFrame#propertyFieldCard {
                 background: rgba(36,38,47,170); border: 1px solid rgb(73,75,87); border-radius: 10px;
             }
-            QWidget#createSlidePage QLabel#sectionTitle { color: rgb(218,216,228); }
+            QWidget#createSlidePage QLabel#sectionTitle { color: rgb(220,222,224); }
             QFrame#floatingTypographyBar { background: rgb(40,41,50); border:0; }
         """)
         for sidebar in (tools_panel, geometry_panel):
             sidebar.setStyleSheet("""
                 QLabel { color: rgb(230,234,245); background:transparent; }
                 QPushButton,QToolButton { color:white;background:rgba(98,108,132,80);border:1px solid rgba(203,211,237,56);border-radius:9px;padding:4px; }
-                QPushButton:hover,QToolButton:hover { background:rgba(144,120,178,112);border-color:rgb(186,169,221); }
+                QPushButton:hover,QToolButton:hover { background:rgba(143,149,155,112);border-color:rgb(244,165,146); }
                 QFrame#propertyFieldCard { background:rgba(36,42,56,156);border:1px solid rgba(180,194,220,50);border-radius:11px; }
             """)
         self.layer_list.setStyleSheet("QListWidget {background:rgba(19,23,32,142);color:white;border:1px solid rgba(204,210,235,55);border-radius:10px;} QListWidget::item {padding:6px;} QListWidget::item:selected {background:white;color:rgb(27,30,38);}")
         for button in tools_panel.findChildren(QPushButton):
             if self.inspector_body.isAncestorOf(button) or button.objectName() == "inspectorTab":
                 continue   # the inspector is styled as a whole by style_inspector
-            button.setStyleSheet("QPushButton { color:rgb(230,227,237); background:rgb(49,50,61);"
-                                 " border:1px solid rgb(80,79,94); border-radius:8px; padding:4px; }"
-                                 "QPushButton:hover {background:rgb(73,62,86);border-color:rgb(163,138,182);}")
-        self.layer_list.setStyleSheet("QListWidget {background:rgb(31,32,40);color:rgb(234,230,242);"
-                                     "border:1px solid rgb(67,66,79);border-radius:10px;}"
+            button.setStyleSheet("QPushButton { color:rgb(231,232,233); background:rgb(52,55,58);"
+                                 " border:1px solid rgb(81,87,92); border-radius:8px; padding:4px; }"
+                                 "QPushButton:hover {background:rgb(70,74,78);border-color:rgb(154,160,166);}")
+        self.layer_list.setStyleSheet("QListWidget {background:rgb(31,32,40);color:rgb(235,236,237);"
+                                     "border:1px solid rgb(68,73,77);border-radius:10px;}"
                                      "QListWidget::item {padding:7px;}"
-                                     "QListWidget::item:selected {background:white;color:rgb(32,31,41);}")
+                                     "QListWidget::item:selected {background:white;color:rgb(34,36,38);}")
         return page
 
     def style_studio_actions(self,light):
@@ -1394,7 +1403,7 @@ class EditorPageMixin:
         self.deck_tools_button.setIconSize(QSize(20,20))
         for button,kind in ((self.preview_button,"preview"),(self.project_save_button,"save")):
             primary = kind=="save"
-            button.setStyleSheet(f"QPushButton {{background:{'#744986' if primary else fill};color:{'white' if primary else ink};border:1px solid {edge};border-radius:6px;padding:3px 10px;font-weight:600;}} QPushButton:hover {{background:{'#845598' if primary else hover};border-color:{edge};}} QPushButton:pressed {{background:{hover};color:{ink};}}")
+            button.setStyleSheet(f"QPushButton {{background:{'#ea3d14' if primary else fill};color:{'white' if primary else ink};border:1px solid {edge};border-radius:6px;padding:3px 10px;font-weight:600;}} QPushButton:hover {{background:{'#6f777e' if primary else hover};border-color:{edge};}} QPushButton:pressed {{background:{hover};color:{ink};}}")
             pix = QPixmap(48,48)
             pix.fill(Qt.transparent)
             painter = QPainter(pix)
@@ -1509,7 +1518,7 @@ class EditorPageMixin:
             QAbstractButton {{background:{field};color:{ink};border:1px solid {edge};border-radius:5px;padding:4px 8px;}}
             QAbstractButton:hover {{background:{hover};border-color:{muted};}}
             QAbstractButton:pressed {{background:{edge};}}
-            QAbstractButton:checked {{background:{hover};border-color:#9683af;}}
+            QAbstractButton:checked {{background:{hover};border-color:#93999f;}}
         """
         for sidebar in self.create_page.findChildren(FrostedSidebar):
             for button in sidebar.findChildren(QPushButton) + sidebar.findChildren(QToolButton):
@@ -1591,7 +1600,7 @@ class EditorPageMixin:
 
         def palette(bar):
             ink, muted, edge, hover = theme[3:]
-            tint, tint_ink = (("rgba(112,75,133,0.13)", "#5b3a72") if light else ("rgba(160,128,224,0.20)", "#fde1da"))
+            tint, tint_ink = (("rgba(98,104,110,0.13)", "#9d2c0f") if light else ("rgba(241,137,111,0.20)", "#fde1da"))
             faint = edge
             if bar:
                 from app.widgets.bar_colour import blend

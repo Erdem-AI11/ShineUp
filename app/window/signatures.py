@@ -154,16 +154,16 @@ class SignatureDialog(QDialog):
             QLabel#signatureHeading {{font:700 14px "Segoe UI";}}
             QLabel#signatureHint {{color:{soft};font-size:12px;}}
             QToolButton#savedSignature {{background:{chip};border:2px solid {edge};border-radius:10px;padding:4px;}}
-            QToolButton#savedSignature:hover {{border-color:#8b6cc4;}}
+            QToolButton#savedSignature:hover {{border-color:#ec6544;}}
             QToolButton#signatureDelete {{background:transparent;color:{soft};border:0;font-size:11px;}}
             QToolButton#signatureDelete:hover {{color:#e5484d;}}
             QToolButton#inkChip {{background:{chip};border:1px solid {edge};border-radius:14px;}}
-            QToolButton#inkChip:checked {{border:2px solid #8b6cc4;}}
+            QToolButton#inkChip:checked {{border:2px solid #ec6544;}}
             QPushButton {{background:{chip};color:{ink};border:1px solid {edge};border-radius:8px;
                           min-height:34px;padding:0 14px;font:600 12px "Segoe UI";}}
-            QPushButton:hover {{border-color:#8b6cc4;}}
+            QPushButton:hover {{border-color:#ec6544;}}
             QPushButton:disabled {{color:{soft};}}
-            QPushButton#signaturePrimary {{background:#644c88;color:#ffffff;border:0;}}
+            QPushButton#signaturePrimary {{background:#ea3d14;color:#ffffff;border:0;}}
             QPushButton#signaturePrimary:disabled {{background:{edge};color:{soft};}}
         """)
         layout = QVBoxLayout(self)

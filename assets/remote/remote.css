@@ -1,4 +1,4 @@
-/* The same flat greys, muted violet and small corners as Shine Up itself (app/import_dialogs.py). */
+/* The same flat greys, one red-orange and small corners as Shine Up itself (app/import_dialogs.py). */
 :root {
   color-scheme: dark;
   --bg: #191a1d;
@@ -6,12 +6,12 @@
   --line: #303236;
   --ink: #e6e8eb;
   --muted: #9298a1;
-  --accent: #6b5290;
-  --accent-hi: #7c5fa8;
-  --note: #b49bd6;
+  --accent: #ea3d14;
+  --accent-hi: #ff5a2e;
+  --note: #f2967f;
   --pick: #26282c;
   --track: #3a3d42;
-  --pattern: rgba(138, 92, 255, .17);
+  --pattern: rgba(255, 255, 255, .06);
 }
 :root.light {
   color-scheme: light;
@@ -20,9 +20,9 @@
   --line: #d9dce0;
   --ink: #1f2328;
   --muted: #656b74;
-  --accent: #6f4f88;
-  --accent-hi: #7d5c99;
-  --note: #6f4f88;
+  --accent: #ea3d14;
+  --accent-hi: #d23510;
+  --note: #656c72;
   --pick: #eceef1;
   --track: #d3d6db;
   --pattern: rgba(44, 54, 84, .08);

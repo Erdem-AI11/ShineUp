@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 from app.core import msg
 
 DARK = {"back": "#17181c", "card": "#202227", "ink": "#eceef2", "muted": "#9095a0", "line": "#33363d",
-        "hover": "#2a2c32", "accent": "#EA3D14", "accent_hi": "#e68168", "pick": "#2e2740"}
+        "hover": "#2a2c32", "accent": "#EA3D14", "accent_hi": "#e68168", "pick": "#303437"}
 LIGHT = {"back": "#f6f7f9", "card": "#ffffff", "ink": "#22252b", "muted": "#6b7079", "line": "#dcdfe4",
          "hover": "#eef0f3", "accent": "#EA3D14", "accent_hi": "#e68168", "pick": "#fbebe7"}
 

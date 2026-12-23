@@ -137,9 +137,9 @@ class FeedbackDialog(QDialog):
 
     @staticmethod
     def style_for(dark):
-        ink, muted, field, line, face = (("#F2EFF8", "#A49CB4", "#1E1929", "#332B42", "#221C2E") if dark else
-                                         ("#1F1A29", "#6B6380", "#FFFFFF", "#DDD6EA", "#F6F3FB"))
-        back = "#17131F" if dark else "#FBFAFE"
+        ink, muted, field, line, face = (("#F3F4F4", "#A3A8AD", "#1F2123", "#33373A", "#232527") if dark else
+                                         ("#1F2224", "#6B7278", "#FFFFFF", "#DEE0E2", "#F7F7F7"))
+        back = "#17191A" if dark else "#FBFAFE"
         return f"""
         QDialog#feedbackDialog {{ background: {back}; }}
         QLabel {{ color: {ink}; }}
@@ -151,7 +151,7 @@ class FeedbackDialog(QDialog):
         QPushButton#feedbackFace:hover {{ border-color: #F8A38E; }}
         QLabel#feedbackEmoji {{ font-family: "Segoe UI Emoji"; font-size: 22pt; background: transparent; }}
         QLabel#feedbackFaceText {{ font-size: 9pt; background: transparent; }}
-        QPushButton#feedbackFace:checked {{ border: 2px solid #F2552D; background: {"#2C2142" if dark else "#FDEBE7"}; }}
+        QPushButton#feedbackFace:checked {{ border: 2px solid #F2552D; background: {"#2F3234" if dark else "#FDEBE7"}; }}
         QPlainTextEdit#feedbackText {{ background: {field}; color: {ink}; border: 1px solid {line}; border-radius: 10px;
             padding: 8px; font-size: 10.5pt; selection-background-color: #F2552D; }}
         QPlainTextEdit#feedbackText:focus {{ border-color: #F2552D; }}

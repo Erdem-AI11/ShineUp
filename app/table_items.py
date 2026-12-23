@@ -5,7 +5,7 @@ A table is one slide object:
      "rows": 3, "cols": 4, "cells": [["", ...], ...],        # text, row by row
      "col_widths": [.25, ...], "row_heights": [.33, ...],     # shares of w and h, each list sums to 1
      "merges": [[row, col, row_span, col_span], ...],         # merged cells; the text is in the first
-     "fill": "#ffffff", "header": True, "header_fill": "#6f4f88",
+     "fill": "#ffffff", "header": True, "header_fill": "#2a2d31",
      "border": "#9a9ea6", "border_width": 1,
      "cell_fills": {"1,2": "#ffeeaa"},                        # cells coloured on their own
      "cell_texts": {"0,1": "#e5484d"},                        # cells whose text has its own colour
@@ -27,7 +27,7 @@ def new_table(rows, cols, x, y, w, h):
     return {"type": "table", "x": int(x), "y": int(y), "w": int(w), "h": int(h),
             "rows": rows, "cols": cols, "cells": [["" for _ in range(cols)] for _ in range(rows)],
             "col_widths": [1 / cols] * cols, "row_heights": [1 / rows] * rows, "merges": [],
-            "fill": "#ffffff", "header": True, "header_fill": "#6f4f88",
+            "fill": "#ffffff", "header": True, "header_fill": "#2a2d31",
             "border": "#9a9ea6", "border_width": 1, "cell_fills": {}, "cell_texts": {},
             "font": 14, "font_family": "Segoe UI", "color": QColor("#1f2328"), "opacity": 100}
 
@@ -266,7 +266,7 @@ def cell_fill(item, row, col):
     if own:
         return QColor(own)
     if item.get("header") and row == 0:
-        return QColor(item.get("header_fill") or "#6f4f88")
+        return QColor(item.get("header_fill") or "#2a2d31")
     return QColor(item.get("fill") or "#ffffff")
 
 

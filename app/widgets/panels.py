@@ -203,7 +203,7 @@ class PresentationSearch(QWidget):
         painter.setBrush(QColor(colors["press" if writing else "panel"] if light else colors["field_over" if writing else "press"]))
         painter.drawRoundedRect(box, design.CORNER, design.CORNER)
         painter.setBrush(Qt.NoBrush)
-        painter.setPen(QPen(QColor("#645d70" if light else "#bcb8c5"), 1.6))
+        painter.setPen(QPen(QColor("#60676d" if light else "#bbbfc2"), 1.6))
         painter.drawEllipse(QPointF(14,13),4,4)
         painter.drawLine(17,16,21,20)
         painter.end()
@@ -977,10 +977,10 @@ class CreateChoiceCard(QAbstractButton):
     def palette_colors(self):
         light = getattr(self.window(), "_theme_is_light", False)
         if light:
-            return dict(card="#ffffff", hover="#fbf9fd", edge="#dfe0e3", stage="#f1eef5", ink="#26282c",
-                        muted="#6b6f76", sheet="#ffffff", line="#d4cfdc", accent="#ea3d14", chip="#f0f1f3")
-        return dict(card="#1d1f22", hover="#232529", edge="#303338", stage="#26232b", ink="#e7e8ea",
-                    muted="#9a9da3", sheet="#f4f2f7", line="#cfc8d8", accent="#ff7a52", chip="#2a2c30")
+            return dict(card="#ffffff", hover="#fbfbfb", edge="#dfe0e3", stage="#f1f2f2", ink="#26282c",
+                        muted="#6b6f76", sheet="#ffffff", line="#d3d6d8", accent="#ea3d14", chip="#f0f1f3")
+        return dict(card="#1d1f22", hover="#232529", edge="#303338", stage="#252729", ink="#e7e8ea",
+                    muted="#9a9da3", sheet="#f4f5f5", line="#cdd0d3", accent="#ff7a52", chip="#2a2c30")
 
     def paint_preview(self, painter, stage, c):
         accent = QColor(c["accent"])
@@ -1284,7 +1284,7 @@ class ProjectCardDelegate(LaunchCardDelegate):
             label = str(index.data(self.ACTIVE))
             pill = QRectF(thumb.left() + 6, thumb.top() + 6, QFontMetrics(font).horizontalAdvance(label) + 14, 18)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(122, 90, 147, 235))
+            painter.setBrush(QColor(234, 61, 20, 235))
             painter.drawRoundedRect(pill, 9, 9)
             painter.setPen(QColor("#ffffff"))
             painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, label)

@@ -105,7 +105,7 @@ class CanvasTouchMixin:
         self.touch_mouse(QEvent.Type.MouseButtonRelease, position)
         self.touch_mode = "spent"
         x, y = self.scene_position(position)
-        self.open_item_menu(x, y, self.mapToGlobal(position).toPoint(), self.item_at_point(x, y))
+        self.open_item_menu(x, y, self.mapToGlobal(position).toPoint(), self.item_at_point(x, y, locked=True))
 
     def cancel_pointer(self):
         """Drop whatever one finger had started, so the second finger can take over."""

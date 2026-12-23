@@ -70,6 +70,7 @@ class MessageCards(QObject):
         # corners showed black): it stays solid and Windows 11 rounds its corners instead.
         box.setWindowFlags(box.windowFlags() | Qt.WindowType.FramelessWindowHint)
         box.setStyleSheet(_style_sheet(colors))
+        self.line_icon(box, colors)
         title = box.windowTitle().strip()
         if title and title.casefold() != "shine up":
             label = QLabel(title, box)
@@ -83,6 +84,34 @@ class MessageCards(QObject):
         for button in box.findChildren(QObject):
             if hasattr(button, "setCursor") and button.metaObject().className() == "QPushButton":
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def line_icon(self, box, colors):
+        """Qt's round blue icons become a thin ring with its sign, in the ink (red-orange for a warning)."""
+        from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
+        from PySide6.QtCore import QRectF
+        from PySide6.QtWidgets import QMessageBox
+        signs = {QMessageBox.Icon.Question: "?", QMessageBox.Icon.Information: "i",
+                 QMessageBox.Icon.Warning: "!", QMessageBox.Icon.Critical: "!"}
+        sign = signs.get(box.icon())
+        if sign is None:
+            return
+        light = QColor(colors["back"]).lightness() > 128
+        ink = QColor(("#ea3d14" if light else "#ff5a2e") if sign == "!" else ("#111214" if light else "#eceef0"))
+        ratio = box.devicePixelRatioF() or 1.0
+        side = 34
+        picture = QPixmap(round(side * ratio), round(side * ratio))
+        picture.setDevicePixelRatio(ratio)
+        picture.fill(Qt.GlobalColor.transparent)
+        p = QPainter(picture)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(ink, 1.6))
+        p.drawEllipse(QRectF(2, 2, side - 4, side - 4))
+        font = QFont("Georgia")
+        font.setPixelSize(19)
+        p.setFont(font)
+        p.drawText(QRectF(0, 0, side, side - 1), Qt.AlignmentFlag.AlignCenter, sign)
+        p.end()
+        box.setIconPixmap(picture)
 
     def place_title(self, box):
         label = box.findChild(QLabel, "cardBoxTitle")
@@ -98,7 +127,7 @@ class MessageCards(QObject):
             box.move(frame.center().x() - box.width() // 2, frame.center().y() - box.height() // 2)
 
     def paint(self, box):
-        back, line = box.property("shineBack") or "#17131F", box.property("shineLine") or "#302841"
+        back, line = box.property("shineBack") or "#17191A", box.property("shineLine") or "#313538"
         p = QPainter(box)
         p.fillRect(box.rect(), QColor(back))
         p.setPen(QPen(QColor(line), 1))
