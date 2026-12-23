@@ -96,6 +96,13 @@ def mark_colours(light):
     return accent.name(), second.name()
 
 
+def serif_heading(label, pixels=30):
+    """A page's title in the serif, as the masthead's name: set on the label itself, so it wins over the
+    page's own sheet."""
+    if direction() and _base(direction()) == "A":
+        label.setStyleSheet(f'font-family:Georgia,"Times New Roman",serif;font-size:{pixels}px;font-weight:400;')
+
+
 def masthead():
     """The bar stands at the top under the tabs, as a masthead, instead of along the foot."""
     return bool(direction())

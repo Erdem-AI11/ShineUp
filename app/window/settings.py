@@ -80,7 +80,7 @@ class SettingsMixin:
                     and (190 <= hue * 360 <= 265 or hue * 360 <= 28)):
                 return value      # the clear accents (Shine Up's red-orange among them) stay
             if saturation < 0.10:
-                return "#F4F6F9" if lightness < 0.20 else "#E8EDF4"
+                return "#FFFFFF" if lightness < 0.20 else "#F2F3F5"
             color.setHslF(hue, min(saturation * 0.24, 0.18),
                           0.945 if lightness < 0.34 else 0.90)
             return color.name().upper()
@@ -89,7 +89,7 @@ class SettingsMixin:
             if lightness >= 0.55:
                 return value
             if saturation < 0.10:
-                return "#DCE3EB" if lightness < 0.40 else "#E5EAF0"
+                return "#DFE2E6" if lightness < 0.40 else "#E6E8EB"
             color.setHslF(hue, min(saturation * 0.30, 0.22), 0.82)
             return color.name().upper()
 
@@ -99,14 +99,14 @@ class SettingsMixin:
             if saturation >= 0.45:
                 color.setHslF(hue, min(saturation, 0.78), 0.38)
                 return color.name().upper()
-            return "#1C293A"
+            return "#111214"
         if lightness >= 0.54:
             if saturation >= 0.38:
                 color.setHslF(hue, saturation * 0.62, 0.40)
                 return color.name().upper()
-            return "#53647A"
+            return "#5D636B"
         if lightness < 0.20:
-            return "#2C3D53"
+            return "#2A2D31"
         return value
 
     @classmethod

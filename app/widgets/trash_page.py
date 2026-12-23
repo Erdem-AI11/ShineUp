@@ -305,6 +305,8 @@ def build_trash_page(window):
     head.setSpacing(10)
     title = localized_widget(QLabel, msg("Recycle bin"))
     title.setObjectName("trashTitle")
+    from app.identity import serif_heading
+    serif_heading(title, 28)
     count = QLabel()
     count.setObjectName("trashCount")
     head.addWidget(title)

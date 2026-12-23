@@ -465,7 +465,7 @@ class ShellMixin:
         self.workspace_tabs.setDocumentMode(True)
         self.workspace_tabs.setDrawBase(False)
         self.workspace_tabs.setTabsClosable(True)
-        self.workspace_tabs.setAutoHide(True)
+        self.workspace_tabs.setAutoHide(not self.workspace_tabs.flat)     # the home tab always shows in Shine Up's row
         self.workspace_tabs.setExpanding(False)
         self.workspace_tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.home_tab_index = self.workspace_tabs.addTab(msg('Home'))

@@ -129,6 +129,8 @@ class ProPage(QWidget):
         layout.addSpacing(16)
         self.title = QLabel("Shine Up Pro")
         self.title.setObjectName("proTitle")
+        from app.identity import serif_heading
+        serif_heading(self.title, 34)
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.title)
         layout.addSpacing(10)

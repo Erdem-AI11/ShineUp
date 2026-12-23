@@ -207,6 +207,8 @@ class WhatsNewPage(QWidget):
         head.setSpacing(12)
         self.title = localized_widget(QLabel, msg("What's new"))
         self.title.setObjectName("whatsTitle")
+        from app.identity import serif_heading
+        serif_heading(self.title, 30)
         head.addWidget(self.title)
         self.badge = QLabel(label(versions[0][0]) if versions else "")
         self.badge.setObjectName("whatsBadge")

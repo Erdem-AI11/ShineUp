@@ -185,6 +185,8 @@ class LibraryMixin:
         content.setSpacing(0)
         title = localized_widget(QLabel, msg('What would you like to create?'))
         title.setObjectName("createTitle")
+        from app.identity import serif_heading
+        serif_heading(title, 32)
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         content.addWidget(title)
         content.addSpacing(30)
@@ -327,6 +329,8 @@ class LibraryMixin:
         layout.setSpacing(14)
         heading = localized_widget(QLabel,msg(title))
         heading.setObjectName("homeHeading")
+        from app.identity import serif_heading
+        serif_heading(heading, 32)
         layout.addWidget(heading)
         return page,layout
 
