@@ -427,6 +427,19 @@ class ProjectsMixin:
             if _animate:
                 self.hide_menu_loading()
 
+    def first_slide_title(self):
+        """The words of the first slide's title (its largest text), if it has one."""
+        import html as _html
+        from app.themes import infer_role
+        pages = self.capture_design_page() if getattr(self, "design_pages", None) else []
+        items = [item for item in (pages[0]["items"] if pages else []) if item.get("type", "text") == "text"]
+        titles = [item for item in items if infer_role(item) == "title"] or items
+        if not titles:
+            return ""
+        best = max(titles, key=lambda item: item.get("font", 32))
+        text = re.sub(r"<[^>]+>", " ", str(best.get("text", "")))
+        return " ".join(_html.unescape(text).split())[:80]
+
     def save_design_project(self):
         recovery_key = str(self._active_workspace_tab_data)
         self.slide_canvas.finish_inline_edit()
@@ -436,10 +449,12 @@ class ProjectsMixin:
         if new:
             tab_name = self.workspace_tabs.tabText(self.workspace_tabs.currentIndex())
             if recovery_key in self._user_named_drafts and tab_name.strip():
-                name, ok = tab_name, True
+                name = tab_name
             else:
-                name, ok = QInputDialog.getText(self, msg("Save project"), msg("Project name"), text=tab_name)
-            if not ok or not name.strip():
+                # The first save asks the name: the first slide's title, or the tab's provisional name.
+                from app.widgets.name_dialog import ask_presentation_name
+                name = ask_presentation_name(self, self.first_slide_title() or tab_name or msg("Untitled presentation"))
+            if not name or not name.strip():
                 return False
             name = " ".join(name.split())
             safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", name.strip()).strip(". ") or "Project"

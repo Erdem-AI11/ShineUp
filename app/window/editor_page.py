@@ -1007,6 +1007,15 @@ class EditorPageMixin:
         slide_layout = QVBoxLayout(self.slide_section)
         slide_layout.setContentsMargins(0, 0, 0, 0)
         slide_layout.setSpacing(0)
+        # The presentation's name, changed here as on its tab; Enter keeps it, Esc puts the old one back.
+        from app.widgets.name_field import PresentationNameField
+        name_caption = localized_widget(QLabel, msg("Presentation name"))
+        name_caption.setObjectName("presentationNameCaption")
+        name_caption.setContentsMargins(10, 0, 10, 4)
+        slide_layout.addWidget(name_caption)
+        self.presentation_name_field = PresentationNameField(self)
+        slide_layout.addWidget(self.presentation_name_field)
+        slide_layout.addSpacing(10)
         for caption, callback, icon_kind in (("Background", self.open_background_drawer, "background"),
                                              ("Background image", self.choose_background_image, "image"),
                                              ("Slide settings", self.slide_options, "settings"),
