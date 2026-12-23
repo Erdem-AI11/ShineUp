@@ -164,10 +164,10 @@ class DirectionDial(QWidget):
         angle = math.radians(self._value)
         reach = ring.width() / 2 - 6
         tip = QPointF(centre.x() + math.cos(angle) * reach, centre.y() + math.sin(angle) * reach)
-        painter.setPen(QPen(QColor("#8b6cc4"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.setPen(QPen(QColor("#ec6544"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         painter.drawLine(centre, tip)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#8b6cc4"))
+        painter.setBrush(QColor("#ec6544"))
         painter.drawEllipse(tip, 4.5, 4.5)
         painter.setBrush(QColor("#8d9199"))
         painter.drawEllipse(centre, 2, 2)
@@ -470,16 +470,16 @@ class ShapeEffectsMixin:
             QToolButton#effectsTab {{background:{tile};color:{soft};border:0;border-radius:8px;padding:0 6px;
                                      font:600 12px "Segoe UI";}}
             QToolButton#effectsTab:hover {{color:{ink};}}
-            QToolButton#effectsTab:checked {{background:#644c88;color:#ffffff;}}
+            QToolButton#effectsTab:checked {{background:#646a70;color:#ffffff;}}
             QWidget#effectRow, QWidget#effectSettings, QScrollArea#effectsScroll, QStackedWidget#effectsPages, QStackedWidget#effectsPages > QWidget {{background:transparent;}}
             QToolButton#effectTile {{background:{tile};color:{ink};border:2px solid transparent;border-radius:10px;
                                      padding:4px 2px 2px 2px;font:600 11px "Segoe UI";}}
             QToolButton#effectTile:hover {{background:{tile_hover};}}
-            QToolButton#effectTile:checked {{border-color:#8b6cc4;background:{tile_hover};}}
+            QToolButton#effectTile:checked {{border-color:#ec6544;background:{tile_hover};}}
             QToolButton#effectTool, QToolButton#effectSwatch, QToolButton#effectPalette {{background:{tile};color:{ink};
                                      border:1px solid {edge};border-radius:7px;}}
             QToolButton#effectTool:hover, QToolButton#effectSwatch:hover, QToolButton#effectPalette:hover {{background:{tile_hover};}}
-            QToolButton#effectTool:checked, QToolButton#effectPalette:checked {{background:#644c88;color:white;border-color:#8b6cc4;}}
+            QToolButton#effectTool:checked, QToolButton#effectPalette:checked {{background:#646a70;color:white;border-color:#ec6544;}}
             QPushButton#effectRemove {{background:transparent;color:{soft};border:1px solid {edge};border-radius:8px;
                                        min-height:32px;max-height:32px;padding:0 10px;font:600 12px "Segoe UI";}}
             QPushButton#effectRemove:hover {{color:{ink};background:{tile};}}
@@ -496,7 +496,7 @@ class ShapeEffectsMixin:
             QPushButton#effectsButton {{background:transparent;color:{ink};border:0;
                 border-radius:3px;padding:0 8px;text-align:left;font:400 12px "Segoe UI";min-height:32px;max-height:32px;}}
             QPushButton#effectsButton:hover {{background:{hover};}}
-            QPushButton#effectsButton:checked {{background:{hover};color:{'#5b3f72' if light else '#c9b6e6'};}}
+            QPushButton#effectsButton:checked {{background:{hover};color:{'#53595e' if light else '#f6b6a6'};}}
         """)
 
     # ----- drawer --------------------------------------------------------------------------

@@ -136,60 +136,64 @@ def default_folder():
                     or r"C:\Program Files") / "Shine Up")
 
 
-VIOLET = "#FF5A2E"
-VIOLET_DEEP = "#EA3D14"
-INK = "#F5F6F6"
-MUTED = "#B9BDC0"
-CARD = "#17191A"
-FIELD = "#232527"
+def system_light():
+    """Windows' own app theme (SHINEUP_SETUP_THEME=light/dark picks one for checking the window)."""
+    chosen = os.environ.get("SHINEUP_SETUP_THEME", "")
+    if chosen in ("light", "dark"):
+        return chosen == "light"
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return bool(winreg.QueryValueEx(key, "AppsUseLightTheme")[0])
+    except (OSError, ImportError):
+        return True
+
+
+# Shine Up's own look: white (or charcoal), ink, cool grey rules and one red-orange.
+LIGHT = system_light()
+PAPER, SHEET, INK, MUTED, RULE, FIELD = (("#ffffff", "#f7f8f9", "#111214", "#646a72", "#dfe2e6", "#ffffff") if LIGHT else
+                                         ("#141517", "#1d1f22", "#eceef0", "#979ca4", "#33363b", "#1d1f22"))
+ACCENT, ACCENT_OVER = ("#ea3d14", "#d23510") if LIGHT else ("#ff5a2e", "#ff7047")
+CARD = PAPER
 
 STYLE = f"""
 QWidget {{ color: {INK}; font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 10pt; }}
-QLabel#title {{ font-size: 21pt; font-weight: 600; font-family: "Segoe UI Variable Display", "Segoe UI"; }}
+QLabel#title {{ font-size: 24pt; font-weight: 400; font-family: Georgia, "Times New Roman", serif; }}
 QLabel#body {{ color: {MUTED}; font-size: 10.5pt; }}
 QLabel#small {{ color: {MUTED}; font-size: 9pt; }}
 QLabel#fieldLabel {{ color: {MUTED}; font-size: 9pt; font-weight: 600; letter-spacing: 0.4px; }}
-QLineEdit {{ background: {FIELD}; border: 1px solid #34373a; border-radius: 8px; padding: 9px 12px;
-             selection-background-color: {VIOLET}; }}
-QLineEdit:focus {{ border-color: {VIOLET}; }}
-QPushButton#primary {{ background: {VIOLET_DEEP};
-    border: none; border-radius: 10px; padding: 11px 30px; font-weight: 600; font-size: 10.5pt; color: white; }}
-QPushButton#primary:hover {{ background: {VIOLET}; }}
-QPushButton#primary:pressed {{ background: {VIOLET_DEEP}; }}
-QPushButton#primary:disabled {{ background: #3c4044; color: #8b9299; }}
-QPushButton#secondary {{ background: transparent; border: 1px solid #3c4044; border-radius: 10px;
-    padding: 11px 22px; color: {INK}; }}
-QPushButton#secondary:hover {{ border-color: {VIOLET}; background: #222426; }}
-QPushButton#ghost {{ background: {FIELD}; border: 1px solid #34373a; border-radius: 8px; padding: 9px 16px; }}
-QPushButton#ghost:hover {{ border-color: {VIOLET}; }}
-QPushButton#closeButton {{ background: transparent; border: none; border-radius: 8px; color: {MUTED};
+QLineEdit {{ background: {FIELD}; border: 1px solid {RULE}; border-radius: 3px; padding: 9px 12px;
+             selection-background-color: {ACCENT}; selection-color: white; }}
+QLineEdit:focus {{ border-color: {INK}; }}
+QPushButton#primary {{ background: {ACCENT}; border: none; border-radius: 3px; padding: 11px 30px;
+    font-weight: 600; font-size: 10.5pt; color: white; }}
+QPushButton#primary:hover {{ background: {ACCENT_OVER}; }}
+QPushButton#primary:disabled {{ background: {RULE}; color: {MUTED}; }}
+QPushButton#secondary {{ background: {PAPER}; border: 1px solid {RULE}; border-radius: 3px; padding: 11px 22px; color: {INK}; }}
+QPushButton#secondary:hover {{ border-color: {INK}; }}
+QPushButton#ghost {{ background: {PAPER}; border: 1px solid {RULE}; border-radius: 3px; padding: 9px 16px; }}
+QPushButton#ghost:hover {{ border-color: {INK}; }}
+QPushButton#closeButton {{ background: transparent; border: none; border-radius: 3px; color: {MUTED};
     font-size: 13pt; padding: 0; }}
 QPushButton#closeButton:hover {{ background: #c42b1c; color: white; }}
 QCheckBox {{ spacing: 10px; color: {INK}; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #4a4f54; background: {FIELD}; }}
-QCheckBox::indicator:hover {{ border-color: {VIOLET}; }}
-QCheckBox::indicator:checked {{ background: {VIOLET}; border-color: {VIOLET};
-    image: url(CHECK); }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 3px; border: 1px solid {MUTED}; background: {FIELD}; }}
+QCheckBox::indicator:hover {{ border-color: {INK}; }}
+QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; image: url(CHECK); }}
 """
 
 
 class Progress(QWidget):
-    """A rounded violet bar with a soft moving shine while it waits."""
+    """A thin red-orange rule on a grey hairline, as on Shine Up's start-up card."""
 
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(10)
+        self.setFixedHeight(4)
         self._value = 0.0
         self.shine = 0.0
         self.animation = QPropertyAnimation(self, b"value", self)
         self.animation.setDuration(450)
         self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.timer = QTimer(self, interval=30, timeout=self.tick)
-        self.timer.start()
-
-    def tick(self):
-        self.shine = (self.shine + 0.012) % 1.4
-        self.update()
 
     def get_value(self):
         return self._value
@@ -212,25 +216,11 @@ class Progress(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect())
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#2a2d30"))
-        p.drawRoundedRect(r, 5, 5)
-        width = max(10.0, r.width() * self._value) if self._value > 0 else 0
+        p.fillRect(QRectF(0, r.center().y() - .5, r.width(), 1), QColor(RULE))
+        width = r.width() * self._value
         if width:
-            fill = QRectF(0, 0, width, r.height())
-            p.setBrush(QColor(VIOLET_DEEP))
-            p.drawRoundedRect(fill, 5, 5)
-            x = (self.shine - 0.2) * r.width()
-            s = QLinearGradient(x - 60, 0, x + 60, 0)
-            s.setColorAt(0, QColor(255, 255, 255, 0))
-            s.setColorAt(0.5, QColor(255, 255, 255, 70))
-            s.setColorAt(1, QColor(255, 255, 255, 0))
-            path = QPainterPath()
-            path.addRoundedRect(fill, 5, 5)
-            p.setClipPath(path)
-            p.fillRect(fill, s)
+            p.fillRect(QRectF(0, r.center().y() - 1, width, 2), QColor(ACCENT))
 
 
 class SidePanel(QWidget):
@@ -254,10 +244,10 @@ class SidePanel(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = QRectF(self.rect())
         path = QPainterPath()
-        path.addRoundedRect(r.adjusted(0, 0, 20, 0), 16, 16)
+        path.addRoundedRect(r.adjusted(.5, .5, 20, -.5), 8, 8)
         p.setClipPath(path)
-        p.fillRect(r, QColor("#222427"))            # flat, a step lighter than the card; the logo keeps its colour
-        p.fillRect(QRectF(r.right() - 1, 0, 1, r.height()), QColor("#33363b"))
+        p.fillRect(r, QColor(SHEET))                # flat, a step off the page; the logo keeps its colour
+        p.fillRect(QRectF(r.right() - 1, 0, 1, r.height()), QColor(RULE))
         if not self.logo.isNull():
             # Shrunk ahead of time with area averaging for this screen: drawing the 512 px picture
             # straight into 64 px leaves a grainy, stepped outline.
@@ -269,26 +259,26 @@ class SidePanel(QWidget):
                 small.setDevicePixelRatio(ratio)
                 self.logo_small[ratio] = small
             p.drawPixmap(QPointF(32, 44), self.logo_small[ratio])
-        p.setPen(QColor("white"))
-        p.setFont(QFont("Segoe UI Variable Display", 20, QFont.Weight.DemiBold))
+        p.setPen(QColor(INK))
+        p.setFont(QFont("Georgia", 21))
         p.drawText(QRectF(32, 120, 200, 40), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Shine Up")
-        p.setPen(QColor(255, 255, 255, 150))
+        p.setPen(QColor(MUTED))
         p.setFont(QFont("Segoe UI", 9))
         p.drawText(QRectF(33, 156, 200, 20), Qt.AlignmentFlag.AlignLeft, self.version_label())
         y = 230
         for index, key in enumerate(("step1", "step2", "step3")):
             done, current = index < self.step, index == self.step
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(VIOLET_DEEP) if current else QColor("white") if done else QColor(255, 255, 255, 40))
+            p.setBrush(QColor(ACCENT) if current else QColor(INK) if done else QColor(RULE))
             p.drawEllipse(QRectF(34, y + 2, 20, 20))
-            p.setPen(QColor("white") if current else QColor(VIOLET_DEEP) if done else QColor(255, 255, 255, 140))
+            p.setPen(QColor("white") if current else QColor(PAPER) if done else QColor(MUTED))
             p.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             p.drawText(QRectF(34, y + 2, 20, 20), Qt.AlignmentFlag.AlignCenter, "✓" if done else str(index + 1))
-            p.setPen(QColor("white") if current else QColor(255, 255, 255, 150 if done else 110))
+            p.setPen(QColor(INK) if current or done else QColor(MUTED))
             p.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold if current else QFont.Weight.Normal))
             p.drawText(QRectF(66, y, 160, 24), Qt.AlignmentFlag.AlignVCenter, t(key))
             if index < 2:
-                p.setPen(QPen(QColor(255, 255, 255, 60), 1.5))
+                p.setPen(QPen(QColor(RULE), 1))
                 p.drawLine(44, y + 26, 44, y + 44)
             y += 48
 
@@ -383,8 +373,6 @@ class Window(QWidget):
     def welcome_page(self):
         page, layout = self.page()
         layout.addWidget(self.label(t("welcome"), "title"))
-        layout.addSpacing(10)
-        layout.addWidget(self.label(t("intro"), "body"))
         layout.addSpacing(34)
         layout.addWidget(self.label(t("folder").upper(), "fieldLabel"))
         layout.addSpacing(8)
@@ -588,11 +576,11 @@ class Window(QWidget):
         card = QRectF(self.card.geometry()).translated(0, 6)
         steps = 18
         for i in range(steps, 0, -1):
-            p.setBrush(QColor(10, 0, 30, round(20 * (1 - i / (steps + 1)) ** 2) + 1))
-            p.drawRoundedRect(card.adjusted(-i, -i * .6, i, i), 16 + i, 16 + i)
-        p.setPen(QPen(QColor(255, 255, 255, 18), 1))
+            p.setBrush(QColor(10, 12, 16, round((12 if LIGHT else 20) * (1 - i / (steps + 1)) ** 2) + 1))
+            p.drawRoundedRect(card.adjusted(-i, -i * .6, i, i), 8 + i, 8 + i)
+        p.setPen(QPen(QColor(RULE), 1))
         p.setBrush(QColor(CARD))
-        p.drawRoundedRect(QRectF(self.card.geometry()).adjusted(.5, .5, -.5, -.5), 16, 16)
+        p.drawRoundedRect(QRectF(self.card.geometry()).adjusted(.5, .5, -.5, -.5), 8, 8)
 
 
 def check_image():

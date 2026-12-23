@@ -76,7 +76,7 @@ class AboutDialog(_Card):
         names = QVBoxLayout()
         names.setSpacing(1)
         name = QLabel("Shine Up")
-        name.setStyleSheet("font-size: 15pt; font-weight: 600;")
+        name.setStyleSheet('font-family: Georgia, "Times New Roman", serif; font-size: 17pt; font-weight: 400;')
         names.addWidget(name)
         head.addLayout(names, 1)
         version = QLabel(str(msg("Version {0}", release_label(VERSION) or "—")))

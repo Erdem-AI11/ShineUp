@@ -19,8 +19,8 @@ THEMES = {
                       soft="#EEF1FB", title_font="Segoe UI", title_weight=600, body_font="Segoe UI"),
     "midnight":  dict(name="Midnight",  background="#0F1420", title="#F2F4F8", body="#B4BDCE", accent="#7AA2FF",
                       soft="#1A2234", title_font="Segoe UI", title_weight=600, body_font="Segoe UI"),
-    "shine":     dict(name="Shine",     background="#1D1428", title="#F7F1FB", body="#CDBFDA", accent="#C39BEA",
-                      soft="#2B2039", title_font="Bahnschrift", title_weight=600, body_font="Segoe UI"),
+    "shine":     dict(name="Shine",     background="#141517", title="#F4F5F6", body="#B9BEC5", accent="#FF5A2E",
+                      soft="#22252A", title_font="Georgia", title_weight=400, body_font="Segoe UI"),
     "paper":     dict(name="Paper",     background="#F7F3EA", title="#2B2A26", body="#5E5A52", accent="#B5523B",
                       soft="#EDE5D3", title_font="Georgia", title_weight=700, body_font="Segoe UI"),
     "ocean":     dict(name="Ocean",     background="#0D3040", title="#EEF7F6", body="#A9C9CC", accent="#5CC8B8",
@@ -53,7 +53,7 @@ def derived_theme(background):
     color = QColor(background)
     dark = color.lightnessF() < 0.5
     base = dict(THEMES["midnight" if dark else "minimal"])
-    base.update(background=color.name().upper(), accent="#C39BEA" if dark else "#7A5A93",
+    base.update(background=color.name().upper(), accent="#FF5A2E" if dark else "#EA3D14",
                 soft=color.lighter(130).name() if dark else color.darker(106).name())
     return base
 

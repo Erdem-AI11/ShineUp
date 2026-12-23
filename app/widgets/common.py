@@ -57,6 +57,8 @@ class StartupSplash(QWidget):
         self.step = 0
         self.status = ""          # set while a new version comes in before the window opens
         self.percent = None       # that download's progress, 0-100
+        self.coming = None        # the version coming in and its size, for the update card
+        self.question = None      # (words, again, go on) when the update could not come in
         # The look the window will open with: glow() and bar_colours() read these from the window.
         self.settings = self.saved_settings()
         self._theme_is_light = self.wants_light()
@@ -99,7 +101,7 @@ class StartupSplash(QWidget):
         super().hideEvent(event)
 
     def tick(self):
-        if time.monotonic() - self.born > self.GATHER + .5:
+        if time.monotonic() - self.born > self.GATHER + .5 and not getattr(self, "coming", None):
             self.motion.stop()
         self.update()
 
@@ -107,11 +109,164 @@ class StartupSplash(QWidget):
         self.step = step
         self.repaint()
 
-    def show_update(self, status, percent=None):
+    def show_update(self, status, percent=None, version="", size=0):
         """A new version is downloaded and installed before Shine Up opens: what is happening, and
-        its progress on the line along the card's foot."""
+        its progress on the line along the card's foot. `version` (the new one) and `size` (bytes)
+        turn the card into the update card: the two versions, and the amount and speed as it comes."""
         self.status, self.percent = status, percent
+        if version and (self.coming or {}).get("version") != version:
+            self.coming = {"version": version, "size": size}
+        if not status:
+            self.coming = None
+        if percent is not None and getattr(self, "coming", None) and self.coming["size"]:
+            now, got = time.monotonic(), self.coming["size"] * percent / 100
+            seen = self.coming.setdefault("seen", [])
+            seen.append((now, got))
+            while len(seen) > 2 and now - seen[0][0] > 3:
+                seen.pop(0)
+        if getattr(self, "coming", None) and not self.motion.isActive():
+            self.motion.start()            # the caret on the sheet keeps blinking while it comes in
         self.repaint()
+
+    def ask_again(self, question, again, go_on):
+        """The update could not come in: the question and two keys on the card. True for again."""
+        from PySide6.QtCore import QEventLoop
+        self.question = (question, again, go_on)
+        self.answer = None
+        self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, False)
+        self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, False)
+        self.show()
+        self.activateWindow()
+        self.repaint()
+        self.asking = QEventLoop()
+        self.asking.exec()
+        self.question, self.asking = None, None
+        self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, True)
+        self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, True)
+        self.show()
+        return bool(self.answer)
+
+    def answer_with(self, again):
+        if getattr(self, "asking", None):
+            self.answer = again
+            self.asking.quit()
+
+    def key_rects(self):
+        card = self.CARD
+        go_on = QRectF(card.right() - 40 - 112, card.bottom() - 62, 112, 34)
+        again = QRectF(go_on.left() - 10 - 124, go_on.top(), 124, 34)
+        return again, go_on
+
+    def mousePressEvent(self, event):
+        if getattr(self, "question", None):
+            point = event.position() / self.zoom
+            again, go_on = self.key_rects()
+            if again.contains(point):
+                self.answer_with(True)
+            elif go_on.contains(point):
+                self.answer_with(False)
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if getattr(self, "question", None):
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self.answer_with(True)
+            elif event.key() == Qt.Key.Key_Escape:
+                self.answer_with(False)
+        super().keyPressEvent(event)
+
+    def paint_update(self, trial):
+        """The update card, in Shine Up's own look: the mark and the name, the version it is on and the
+        one coming, a stack of sheets at the right whose top one is ruled line by line as the download
+        goes on (a caret blinks where the next line will be), and a thin red-orange rule along the foot,
+        with the amount and the speed in small grey type beside it."""
+        from app.identity import display_font, text_font
+        from app.about import release_label
+        from updater import VERSION
+        ink, muted, rule, accent, sheet = (QColor(trial[k]) for k in ("ink", "muted", "rule", "accent", "sheet"))
+        paper = QColor(trial["paper"])
+        coming = self.coming or {}
+        done = (self.percent or 0) / 100
+        t = (time.monotonic() - self.born) / self.GATHER
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.scale(self.zoom, self.zoom)
+        card = self.CARD
+        p.setPen(QPen(rule, 1))
+        p.setBrush(paper)
+        p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 3, 3)
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        x = card.left() + 40
+        self.paint_mark_gathering(p, QRectF(x, card.top() + 40, 34, 26), max(t, 1.0))
+        p.setFont(display_font(26, QFont.Weight.Normal))
+        p.setPen(ink)
+        p.drawText(QRectF(x + 46, card.top() + 36, 220, 34), left, "Shine Up")
+        # The versions: where it is, a short red-orange arrow, where it goes.
+        old, new = release_label(VERSION), release_label(coming.get("version", ""))
+        p.setFont(display_font(40, QFont.Weight.Normal))
+        metrics = p.fontMetrics()
+        y = card.top() + 112
+        p.setPen(muted)
+        p.drawText(QRectF(x, y, 200, 56), left, old)
+        across = x + metrics.horizontalAdvance(old) + 18
+        p.setPen(QPen(accent, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        mid = y + 30
+        p.drawLine(QPointF(across, mid), QPointF(across + 30, mid))
+        p.drawLine(QPointF(across + 30, mid), QPointF(across + 23, mid - 6))
+        p.drawLine(QPointF(across + 30, mid), QPointF(across + 23, mid + 6))
+        p.setPen(ink)
+        p.drawText(QRectF(across + 46, y, 220, 56), left, new)
+        # What is happening.
+        p.setFont(text_font(13, QFont.Weight.Medium))
+        p.setPen(ink)
+        question = getattr(self, "question", None)
+        p.drawText(QRectF(x, card.bottom() - 110, 330, 20), left, question[0] if question else self.status)
+        # The sheets.
+        for i in (2, 1, 0):
+            page = QRectF(card.right() - 196 + i * 9, card.top() + 40 + i * 9, 136, 172)
+            p.setPen(QPen(rule if i else ink, 1))
+            p.setBrush(paper if i else sheet)
+            p.drawRect(page)
+        page = QRectF(card.right() - 196, card.top() + 40, 136, 172)
+        p.fillRect(QRectF(page.left() + 14, page.top() + 18, 24, 3), accent)
+        lines = 9
+        written = min(lines, int(lines * done))
+        for row in range(written):
+            width = 108 if row % 4 != 3 else 62
+            p.fillRect(QRectF(page.left() + 14, page.top() + 36 + row * 15, width, 1.4), muted)
+        if written < lines and not question and int(time.monotonic() * 2) % 2 == 0:
+            p.fillRect(QRectF(page.left() + 14, page.top() + 30 + written * 15, 1.4, 10), accent)
+        if question:
+            again, go_on = self.key_rects()
+            for box, words, main in ((again, question[1], True), (go_on, question[2], False)):
+                p.setPen(Qt.PenStyle.NoPen if main else QPen(rule, 1))
+                p.setBrush(accent if main else paper)
+                p.drawRoundedRect(box.adjusted(.5, .5, -.5, -.5), 3, 3)
+                p.setPen(QColor("#ffffff") if main else ink)
+                p.setFont(text_font(12, QFont.Weight.DemiBold))
+                p.drawText(box, Qt.AlignmentFlag.AlignCenter, words)
+            p.end()
+            return
+        # The rule along the foot, and the amount and speed under it.
+        track = QRectF(x, card.bottom() - 74, card.width() - 80, 2)
+        p.fillRect(QRectF(track.left(), track.top() + .5, track.width(), 1), rule)
+        if self.percent is not None:
+            p.fillRect(QRectF(track.left(), track.top(), track.width() * max(.01, done), 2), accent)
+        size = coming.get("size", 0)
+        p.setFont(text_font(11))
+        p.setPen(muted)
+        if size and self.percent is not None and self.percent < 100:
+            mb = 1024 * 1024
+            amount = f"{size * done / mb:.1f} / {size / mb:.1f} MB"
+            seen = coming.get("seen", [])
+            if len(seen) > 1 and seen[-1][0] > seen[0][0]:
+                speed = (seen[-1][1] - seen[0][1]) / (seen[-1][0] - seen[0][0]) / mb
+                amount += f"  ·  {speed:.1f} MB/s"
+            p.drawText(QRectF(x, track.bottom() + 10, 300, 16), left, amount)
+        if self.percent is not None:
+            p.drawText(QRectF(track.right() - 80, track.bottom() + 10, 80, 16),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{int(done * 100)}%")
+        p.end()
 
     # ----- pieces -------------------------------------------------------------------------------------
     def accent(self, alpha=255):
@@ -275,6 +430,9 @@ class StartupSplash(QWidget):
         ink, muted = (QColor("#1c2128"), QColor("#5d6672")) if light else (QColor("#e9ebef"), QColor("#8f97a3"))
         accent = self.accent()
         from app.identity import look
+        if look(light) and (getattr(self, "coming", None) or getattr(self, "question", None)):
+            self.paint_update(look(light))
+            return
         if look(light):
             self.paint_trial(look(light))
             return
@@ -1068,6 +1226,10 @@ class FrostedSidebar(QFrame):
         area = self.glass_rect().adjusted(width / 2, width / 2, -width / 2, -width / 2)
         from app.identity import look
         trial = look(bool(light))
+        if trial and getattr(self, "plain", False):
+            # A whole page (Pro, recycle bin, what's new) stands on the page itself.
+            painter.fillRect(self.rect(), QColor(trial["paper"]))
+            return
         if trial:
             # Shine Up's look: a flat sheet on a hairline, no glass, no lit edge.
             painter.setPen(QPen(QColor(trial["rule"]), width))
@@ -1128,7 +1290,7 @@ def studio_tool(parent, key, caption, callback):
             painter.drawLine(x,y,u,v)
     else:
         painter.drawEllipse(QRectF(3, 3, 18, 18))
-        painter.setBrush(QColor(235, 229, 249))
+        painter.setBrush(QColor(238, 240, 242))
         painter.drawPie(QRectF(5, 5, 14, 14), 90*16, 180*16)
     painter.end()
     button.setIcon(QIcon(icon))

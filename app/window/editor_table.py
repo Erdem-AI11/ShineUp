@@ -147,7 +147,7 @@ class EditorTableMixin:
             control.setEnabled(not locked)
         from app.widgets.inspector_controls import swatch_icon
         colors = {"cell": cell_fill(item, *(cell or (1 if item["rows"] > 1 else 0, 0))),
-                  "header_fill": QColor(item.get("header_fill", "#6f4f88")),
+                  "header_fill": QColor(item.get("header_fill", "#2a2d31")),
                   "border": QColor(item.get("border", "#9a9ea6")),
                   "text": text_color(item, *(cell or (1 if item["rows"] > 1 else 0, 0)))}
         for key, button in self.table_color_buttons.items():
@@ -198,7 +198,7 @@ class EditorTableMixin:
         item = canvas.items[index]
         cell = canvas.chosen_table_cell(index)
         start = {"cell": cell_fill(item, *(cell or (min(1, item["rows"] - 1), 0))),
-                 "header_fill": QColor(item.get("header_fill", "#6f4f88")),
+                 "header_fill": QColor(item.get("header_fill", "#2a2d31")),
                  "border": QColor(item.get("border", "#9a9ea6")),
                  "text": text_color(item, *(cell or (min(1, item["rows"] - 1), 0)))}[name]
         color = get_color(start, self, str(msg("Color")))

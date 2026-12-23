@@ -73,8 +73,8 @@ class PictureButton(QAbstractButton):
 
     def colours(self):
         if getattr(self.window(), "_theme_is_light", False):
-            return {"ink": "#26282c", "muted": "#6b6f76", "edge": "#dfe0e3", "stage": "#eceaf0", "accent": "#7a5a93"}
-        return {"ink": "#e7e8ea", "muted": "#9a9da3", "edge": "#2b2e33", "stage": "#232128", "accent": "#b59ccb"}
+            return {"ink": "#26282c", "muted": "#6b6f76", "edge": "#dfe0e3", "stage": "#ecedee", "accent": "#6f777e"}
+        return {"ink": "#e7e8ea", "muted": "#9a9da3", "edge": "#2b2e33", "stage": "#222527", "accent": "#f18e76"}
 
     def words(self, pixels, weight=QFont.Weight.DemiBold):
         font = QFont(self.font())
@@ -292,7 +292,7 @@ class SlideView(QAbstractButton):
         rect = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
         frame = QPainterPath()
         frame.addRoundedRect(rect, self.radius, self.radius)
-        painter.fillPath(frame, QColor("#f1eef5" if light else "#26232b"))
+        painter.fillPath(frame, QColor("#f1f2f2" if light else "#252729"))
         if not self.image.isNull():
             ratio = self.devicePixelRatioF()
             # The whole slide, in the middle: a portrait one keeps its shape.
@@ -305,7 +305,7 @@ class SlideView(QAbstractButton):
             painter.drawPixmap(place, fitted, QRectF(fitted.rect()))
             painter.restore()
         strong = self.chosen or self.hasFocus()
-        edge = ("#7a5a93" if light else "#b59ccb") if strong else ("#dfe0e3" if light else "#303338")
+        edge = ("#6f777e" if light else "#f18e76") if strong else ("#dfe0e3" if light else "#303338")
         painter.setPen(QPen(QColor(edge), 2 if strong else 1))
         painter.drawPath(frame)
         painter.end()
@@ -635,7 +635,7 @@ class MarketPage(QWidget):
             background, ink, muted, edge, field, hover = "#060607", "#e7e8ea", "#9a9da3", "#303338", "#1d1f22", "#232529"
         ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])
         self.back.setIcon(QIcon(ui_icon_pixmap("back", muted, 16, ratio)))
-        self.bag.setPixmap(ui_icon_pixmap("market", "#7a5a93" if light else "#b59ccb", 52, ratio, 1.3))
+        self.bag.setPixmap(ui_icon_pixmap("market", "#6f777e" if light else "#f18e76", 52, ratio, 1.3))
         self.link.setIcon(QIcon(ui_icon_pixmap("forward", ink, 16, ratio)))
         for arrow, kind in zip(self.strip_of_tiles.arrows, ("back", "forward")):
             arrow.setIcon(QIcon(ui_icon_pixmap(kind, "#26282c", 18, ratio)))
@@ -658,7 +658,7 @@ class MarketPage(QWidget):
             QFrame#marketEmpty {{background:{field};border:1px solid {edge};border-radius:14px;}}
             QLineEdit#marketSearch {{background:{field};color:{ink};border:1px solid {edge};border-radius:10px;
                 padding:0 12px;font-size:14px;}}
-            QLineEdit#marketSearch:focus {{border:1px solid #9785aa;}}
+            QLineEdit#marketSearch:focus {{border:1px solid #91989e;}}
             QPushButton#marketLink {{background:transparent;color:{ink};border:0;border-radius:8px;padding:0 8px;
                 font-size:13px;font-weight:600;min-height:30px;max-height:30px;}}
             QPushButton#marketLink:hover,QPushButton#marketLink:focus {{background:{hover};}}
@@ -668,8 +668,8 @@ class MarketPage(QWidget):
             QPushButton#marketBack {{background:transparent;color:{muted};border:0;border-radius:8px;padding:0 12px 0 8px;
                 font-size:13px;font-weight:600;min-height:32px;max-height:32px;}}
             QPushButton#marketBack:hover,QPushButton#marketBack:focus {{background:{hover};color:{ink};}}
-            QPushButton#marketUse {{background:#644c88;color:#f6f2fb;border:0;border-radius:10px;padding:0 18px;
+            QPushButton#marketUse {{background:#646a70;color:#f6f7f7;border:0;border-radius:10px;padding:0 18px;
                 font-size:15px;font-weight:650;min-height:44px;max-height:44px;}}
-            QPushButton#marketUse:hover,QPushButton#marketUse:focus {{background:#715597;}}
+            QPushButton#marketUse:hover,QPushButton#marketUse:focus {{background:#6f767d;}}
             QPushButton#marketUse:disabled {{background:{hover};color:{muted};}}
         """

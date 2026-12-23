@@ -130,8 +130,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .hero-glow::after {
   content: ""; position: absolute; inset: 0;
   background:
-    radial-gradient(45% 55% at 82% 8%, rgba(63, 192, 245, .20), transparent 70%),
-    radial-gradient(30% 35% at 60% 0%, rgba(111, 60, 240, .10), transparent 70%);
+    none;
 }
 .hero-inner { position: relative; max-width: 760px; margin-left: max(20px, (100% - var(--wrap)) / 2); }
 .eyebrow { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; margin: 0 0 20px; }
@@ -143,7 +142,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 h1 { font-size: clamp(40px, 6.2vw, 72px); font-weight: 700; letter-spacing: -.02em; }
 h1 em {
   font-style: normal;
-  background: linear-gradient(90deg, #3fc0f5, #1f9be0 45%, #6f3cf0);
+  background: none;
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .lead { color: var(--muted); font-size: 19px; max-width: 620px; margin: 22px 0 0; }

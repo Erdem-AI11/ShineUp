@@ -1983,7 +1983,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
         if show_selection and self.marquee_start is not None:
             light = getattr(self.window(),"_theme_is_light",True)
             painter.setPen(QPen(QColor("#c53714" if light else "#f6b2a1"),1.5))
-            painter.setBrush(QColor(144,79,178,48 if light else 64))
+            painter.setBrush(QColor(234,61,20,40 if light else 56))
             painter.drawRect(self.marquee_rect)
         if show_selection and not self.selection_group and 0 <= self.selected < len(self.items) \
                 and not self.crop_alive():
@@ -2969,7 +2969,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
                     "opacity","letter_spacing","line_spacing")
             def copy_style():
                 self.copied_style = {k:item[k] for k in keys if k in item}
-                self.copied_style.update(font_weight=item.get("font_weight",400),outline_width=item.get("outline_width",0),outline_color=item.get("outline_color","#59356c"))
+                self.copied_style.update(font_weight=item.get("font_weight",400),outline_width=item.get("outline_width",0),outline_color=item.get("outline_color","#2a2d31"))
             def paste_style():
                 self.push_history()
                 item.update(self.copied_style)

@@ -6,11 +6,11 @@ import math
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 
-VIOLET, SKY = ("#b06bff", "#7a22ff"), ("#8fe6ff", "#35b6ff")       # each from its top left to its bottom right
+VIOLET, SKY = ("#ff7a52", "#ea3d14"), ("#8fe6ff", "#35b6ff")       # each from its top left to its bottom right
 DARK = dict(violet=VIOLET, sky=SKY, white="#ffffff", red="#ff3347", pink="#ff5c9a", pink_soft="#ffd0e1",
             mint="#34d3a6", mint_soft="#a5f3dc", mint_deep="#0c4a3a", amber="#ffb02e", amber_soft="#ffe0a3",
             folder="#ffd27a", dots="#eaf5fa", gold=("#ffe9a6", "#f5a524"))
-LIGHT = dict(violet=("#9a4dff", "#6a12f0"), sky=("#5fd0ff", "#1597ea"), white="#ffffff", red="#e8203a", pink="#f0347c",
+LIGHT = dict(violet=("#ff6a3d", "#d23510"), sky=("#5fd0ff", "#1597ea"), white="#ffffff", red="#e8203a", pink="#f0347c",
              pink_soft="#8f0f43", mint="#14b588", mint_soft="#0b8a66", mint_deep="#d8fff3", amber="#f59b0b",
              amber_soft="#a86500", folder="#ffd27a", dots="#12303d", gold=("#f6c443", "#d4820a"))
 

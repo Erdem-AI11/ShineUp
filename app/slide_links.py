@@ -138,7 +138,7 @@ def action_button(kind, slide_w, slide_h, order=0):
     width, height, margin = 150, 42, 24
     return {"type": "shape", "shape": "rectangle", "radius": .22, "thickness": 4, "dash": "Solid",
             "x": int(slide_w - margin - width - order * (width + 10)), "y": int(slide_h - margin - height),
-            "w": width, "h": height, "font": 18, "color": QColor("#6F4F88"), "opacity": 100,
+            "w": width, "h": height, "font": 18, "color": QColor("#EA3D14"), "opacity": 100,
             "text": caption, "link": {"kind": kind}}
 
 

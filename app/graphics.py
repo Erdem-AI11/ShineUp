@@ -524,7 +524,7 @@ def eraser_badge(painter, mode):
     """The small purple mark at the eraser's top left that tells its three ways apart."""
     painter.save()
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#8b5ca5"))
+    painter.setBrush(QColor("#ea3d14"))
     painter.drawEllipse(QPointF(7.5, 7.5), 7, 7)
     white = QPen(QColor("#ffffff"), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
     painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -589,7 +589,7 @@ def workshop_icon(kind, color="#f6f5fc"):
         for point in points[1:]:
             path.lineTo(*point)
         path.closeSubpath()
-        painter.setBrush(QColor({"pen":"#80afdf","pencil":"#f0c24b","brush":"#b798e2","marker":"#f07a7d",
+        painter.setBrush(QColor({"pen":"#80afdf","pencil":"#f0c24b","brush":"#f2a07f","marker":"#f07a7d",
                                  "calligraphy":"#9aa3b5","signature":"#7d9be0","highlighter":"#f2d75d",
                                  "eraser":"#ec9cb2"}[kind]))
         painter.drawPath(path)
@@ -646,20 +646,20 @@ EFFECT_DEFAULTS = {
 EFFECT_NAMES = {"": "None", "shadow": "Shadow", "lift": "Float", "glow": "Halo", "echo": "Echo",
                 "split": "Split", "neon": "Neon", "hollow": "Outline only", "splice": "Offset print"}
 SPLIT_PALETTES = {"cyan_magenta": ("#00E5FF", "#FF2BD6"), "blue_red": ("#2F6BFF", "#FF3B3B"),
-                  "lime_violet": ("#B6FF3B", "#8B3BFF")}
+                  "lime_violet": ("#B6FF3B", "#FF5A2E")}
 # Ready-made looks: colours, outline and an effect in one click.
 QUICK_STYLES = {
     "uranium": ("Uranium", {"color": "#7CFF3A", "fill_style": "radial", "fill2": "#138A35", "outline_width": 0,
                             "effect": {"kind": "glow", "size": 26, "opacity": 85, "color": "#9DFF4A"}}),
     "seventies": ("Seventies", {"color": "#F4C95D", "fill_style": "solid", "outline_width": 4, "outline_color": "#3B2416",
                                 "effect": {"kind": "shadow", "angle": 45, "distance": 10, "blur": 0, "opacity": 100, "color": "#E0592A"}}),
-    "night_owl": ("Night Owl", {"color": "#1B2550", "fill_style": "linear", "fill2": "#4A2E8C", "gradient_angle": 135,
+    "night_owl": ("Night Owl", {"color": "#1B2550", "fill_style": "linear", "fill2": "#1E3A6B", "gradient_angle": 135,
                                 "outline_width": 2, "outline_color": "#8FA8FF",
                                 "effect": {"kind": "glow", "size": 18, "opacity": 60, "color": "#5C7CFF"}}),
     "circuit": ("Circuit", {"color": "#0E1A1F", "fill_style": "solid", "outline_width": 3, "outline_color": "#2EF2D0",
                             "effect": {"kind": "split", "angle": 0, "distance": 5, "palette": "cyan_magenta"}}),
-    "aura": ("Aura", {"color": "#FFD1E8", "fill_style": "radial", "fill2": "#B8A4FF", "outline_width": 0,
-                      "effect": {"kind": "glow", "size": 34, "opacity": 80, "color": "#E6A8FF"}}),
+    "aura": ("Aura", {"color": "#FFD1E8", "fill_style": "radial", "fill2": "#FFB59E", "outline_width": 0,
+                      "effect": {"kind": "glow", "size": 34, "opacity": 80, "color": "#FFC2A8"}}),
     "cassette_dusk": ("Cassette Dusk", {"color": "#FFB347", "fill_style": "linear", "fill2": "#D63AAF", "gradient_angle": 90,
                                         "outline_width": 0, "effect": {"kind": "split", "angle": 0, "distance": 3, "palette": "blue_red"}}),
     "chrome": ("Chrome", {"color": "#F4F6F9", "fill_style": "linear", "fill2": "#6F7785", "gradient_angle": 90,
@@ -1199,7 +1199,7 @@ def glyph_outline(item,scale=1.0,alpha=1.0):
     width = item.get("outline_width",0)*scale
     if width<=0:
         return QPen(Qt.NoPen)
-    color = QColor(item.get("outline_color","#59356c"))
+    color = QColor(item.get("outline_color","#2a2d31"))
     color.setAlphaF(alpha)
     return QPen(color,width,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin)
 

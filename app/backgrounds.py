@@ -6,7 +6,7 @@ A slide may carry page["background_style"], a plain dict that saves as it is:
      "colors": ["#rrggbb", "#rrggbb"(, "#rrggbb")],     # the blend, two or three stops
      "angle": 135,                                        # linear: degrees, clockwise from "to the right"
      "pattern": {"kind": "grid" | "dots" | "lines", "size": 48, "opacity": 8},
-     "glows": [{"x": .2, "y": .3, "size": .45, "color": "#7a22ff", "strength": 60}, ...]}
+     "glows": [{"x": .2, "y": .3, "size": .45, "color": "#ff5a2e", "strength": 60}, ...]}
 
 Every part is optional; a slide without it is drawn exactly as before (its colour, then its
 picture). The light spots are soft radial blends rather than blurred pictures, so they cost
@@ -25,19 +25,19 @@ from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPa
 BACKGROUND_KINDS = {"solid": "Solid", "linear": "Linear gradient", "radial": "Radial gradient"}
 PATTERNS = {"": "None", "grid": "Grid", "dots": "Dots", "lines": "Lines"}
 PATTERN_DEFAULT = {"kind": "grid", "size": 40, "opacity": 7}
-GLOW_DEFAULT = {"x": .5, "y": .5, "size": .45, "color": "#7a22ff", "strength": 55}
+GLOW_DEFAULT = {"x": .5, "y": .5, "size": .45, "color": "#ff5a2e", "strength": 55}
 MAX_GLOWS = 3
 
 # Ready-made backgrounds. Kept calm and international: colour, light and a little structure.
 BACKGROUND_PRESETS = {
-    "midnight": ("Midnight", {"kind": "linear", "colors": ["#0b1026", "#1b1446", "#0a2a4a"], "angle": 120,
+    "midnight": ("Midnight", {"kind": "linear", "colors": ["#0b1026", "#14203a", "#0a2a4a"], "angle": 120,
                               "pattern": {"kind": "grid", "size": 40, "opacity": 6},
-                              "glows": [{"x": .18, "y": .22, "size": .5, "color": "#7a22ff", "strength": 55},
+                              "glows": [{"x": .18, "y": .22, "size": .5, "color": "#3d7bff", "strength": 55},
                                         {"x": .86, "y": .8, "size": .55, "color": "#38c6ff", "strength": 40}]}),
     "aurora": ("Aurora", {"kind": "linear", "colors": ["#061a24", "#0b3b3f", "#1c1a4a"], "angle": 160,
                           "glows": [{"x": .3, "y": .15, "size": .6, "color": "#2ee6a8", "strength": 45},
-                                    {"x": .75, "y": .35, "size": .5, "color": "#7a22ff", "strength": 40}]}),
-    "dusk": ("Dusk", {"kind": "linear", "colors": ["#2a0f3d", "#7a1f5c", "#f27a54"], "angle": 100,
+                                    {"x": .75, "y": .35, "size": .5, "color": "#ff5a2e", "strength": 40}]}),
+    "dusk": ("Dusk", {"kind": "linear", "colors": ["#1a1416", "#7a2a1f", "#f27a54"], "angle": 100,
                       "glows": [{"x": .8, "y": .85, "size": .45, "color": "#ffb45c", "strength": 50}]}),
     "ocean": ("Ocean", {"kind": "radial", "colors": ["#1d5fa8", "#0c2a5a", "#060f24"],
                         "pattern": {"kind": "dots", "size": 26, "opacity": 8}}),
@@ -45,12 +45,12 @@ BACKGROUND_PRESETS = {
                           "pattern": {"kind": "grid", "size": 48, "opacity": 5}}),
     "paper": ("Paper", {"kind": "linear", "colors": ["#fbfaf7", "#eef0f5"], "angle": 90,
                         "pattern": {"kind": "dots", "size": 24, "opacity": 10},
-                        "glows": [{"x": .85, "y": .15, "size": .45, "color": "#b9a4ff", "strength": 35}]}),
+                        "glows": [{"x": .85, "y": .15, "size": .45, "color": "#ffd2c2", "strength": 35}]}),
     "mint": ("Mint", {"kind": "linear", "colors": ["#e9fbf4", "#d4eefc"], "angle": 135,
                       "glows": [{"x": .15, "y": .85, "size": .5, "color": "#8ef0c8", "strength": 45}]}),
     "neon": ("Neon", {"kind": "solid", "colors": ["#08080c"],
                       "pattern": {"kind": "lines", "size": 32, "opacity": 6},
-                      "glows": [{"x": .2, "y": .75, "size": .4, "color": "#ff2bd6", "strength": 55},
+                      "glows": [{"x": .2, "y": .75, "size": .4, "color": "#ff5a2e", "strength": 55},
                                 {"x": .8, "y": .25, "size": .4, "color": "#38c6ff", "strength": 55}]}),
 }
 

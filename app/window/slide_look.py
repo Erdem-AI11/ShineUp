@@ -284,7 +284,7 @@ class SlideLookMixin:
             QToolButton#effectChip {{background:{tile};color:{ink};border:1px solid transparent;border-radius:8px;
                                      min-height:30px;padding:0 6px;font:600 12px "Segoe UI";}}
             QToolButton#effectChip:hover {{background:{tile_hover};}}
-            QToolButton#effectChip:checked {{background:#644c88;color:#ffffff;border-color:#8b6cc4;}}
+            QToolButton#effectChip:checked {{background:#646a70;color:#ffffff;border-color:#ec6544;}}
             QToolButton#effectChip:disabled {{color:{soft};}}
             QFrame#animPane {{background:{pane};border:1px solid {edge};border-radius:12px;}}
             QLabel#animPaneTitle {{color:{ink};font:700 12px "Segoe UI";background:transparent;}}
@@ -321,7 +321,7 @@ class SlideLookMixin:
         drawer, body = self._look_drawer("Background", self.close_look_drawers)
         self.background_drawer = drawer
         self._look_history = (None, 0.0)
-        self._look_colors = ["#1b1446", "#0a2a4a", "#7a22ff"]
+        self._look_colors = ["#141517", "#2a2d31", "#ff5a2e"]
         self._look_glow = 0
         grid = QGridLayout()
         grid.setSpacing(6)
@@ -526,7 +526,7 @@ class SlideLookMixin:
                 widget.setVisible(bool(style.get("pattern")))
         glows = style.get("glows", [])
         self.look_glow_color.setEnabled(bool(glows))
-        self.look_glow_color.setIcon(_swatch(glows[self._look_glow]["color"] if glows else "#7a22ff"))
+        self.look_glow_color.setIcon(_swatch(glows[self._look_glow]["color"] if glows else "#ff5a2e"))
         self.look_glow_add.setEnabled(len(glows) < MAX_GLOWS)
         self.look_glow_remove.setEnabled(bool(glows))
         for row in self.look_glow_rows:
@@ -647,7 +647,7 @@ class SlideLookMixin:
         if len(glows) >= MAX_GLOWS:
             return
         spots = [(.22, .25), (.8, .75), (.75, .2)]
-        colors = ["#7a22ff", "#38c6ff", "#ff6aa8"]
+        colors = ["#ff5a2e", "#38c6ff", "#ffc24b"]
         x, y = spots[len(glows)]
         glows.append({**GLOW_DEFAULT, "x": x, "y": y, "color": colors[len(glows)]})
         self._look_glow = len(glows) - 1

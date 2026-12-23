@@ -14,7 +14,7 @@ from app.font_fallback import qfont
 CHART_KINDS = ("column", "bar", "line", "pie", "donut")
 CHART_NAMES = {"column": "Column chart", "bar": "Bar chart", "line": "Line chart",
                "pie": "Pie chart", "donut": "Donut chart"}
-DEFAULT_COLORS = ["#4F6BED", "#2BB3A3", "#F2A541", "#E35D6A", "#8E6CD8", "#5AA9E6"]
+DEFAULT_COLORS = ["#4F6BED", "#2BB3A3", "#F2A541", "#E35D6A", "#7C8591", "#5AA9E6"]
 
 
 def theme_chart_colors(t):

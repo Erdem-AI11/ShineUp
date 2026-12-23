@@ -461,7 +461,7 @@ class EditorTextMixin:
     def refresh_glyph_controls(self,item):
         self.weight_value.setText(str(item.get("font_weight",400)))
         self.outline_value.setText(f"{item.get('outline_width',0):g} px")
-        color = QColor(item.get("outline_color","#59356c"))
+        color = QColor(item.get("outline_color","#2a2d31"))
         swatch = QPixmap(16,16)
         swatch.fill(color)
         self.outline_button.setIcon(QIcon(swatch))
@@ -472,7 +472,7 @@ class EditorTextMixin:
         if not 0<=canvas.selected<len(canvas.items):
             return
         item = canvas.items[canvas.selected]
-        color = get_color(QColor(item.get("outline_color","#59356c")),self,msg("Outline color"))
+        color = get_color(QColor(item.get("outline_color","#2a2d31")),self,msg("Outline color"))
         if color.isValid():
             canvas.push_history()
             item["outline_color"] = color.name()

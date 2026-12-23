@@ -62,11 +62,9 @@ class Feature(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         box = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
-        p.setPen(QPen(QColor(28, 48, 80, 26) if light else QColor(255, 255, 255, 22), 1))
-        p.setBrush(QColor(255, 255, 255, 200) if light else QColor(255, 255, 255, 10))
-        p.drawRoundedRect(box, 14, 14)
-        p.setPen(QPen(QColor(255, 255, 255, 230) if light else QColor(255, 255, 255, 30), 1))
-        p.drawLine(box.topLeft() + type(box.topLeft())(14, .5), box.topRight() + type(box.topLeft())(-14, .5))
+        p.setPen(QPen(QColor(design.tokens(self)["rule"]), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(box, 4, 4)
         if self.owned:
             mark = QRectF(box.right() - 34, box.top() + 14, 20, 20)
             p.setPen(Qt.PenStyle.NoPen)
@@ -100,6 +98,7 @@ class ProPage(QWidget):
         root = QVBoxLayout(self.backdrop)
         root.setContentsMargins(24, 20, 24, 18)
         pane = FrostedSidebar()
+        pane.plain = True
         pane.setObjectName("proPane")
         root.addWidget(pane, 1)
         inside = QVBoxLayout(pane)
@@ -191,7 +190,7 @@ class ProPage(QWidget):
                 else f"color:{gold};background:transparent;border:1px solid {gold};")
         self.backdrop.setStyleSheet(f"""
             QWidget#proPage QLabel, QWidget#proHolder, QWidget#proColumn, QScrollArea#proScroll,
-            QScrollArea#proScroll > QWidget > QWidget {{background:transparent;}}
+            QScrollArea#proScroll > QWidget, QScrollArea#proScroll > QWidget > QWidget {{background:transparent;}}
             QLabel#proTitle {{color:{ink};font:700 30px 'Segoe UI';letter-spacing:-.4px;}}
             QWidget#proPage QLabel#proChip {{{chip}font:700 12px 'Segoe UI';padding:4px 12px;border-radius:12px;letter-spacing:.6px;}}
             QLabel#proDetail {{color:{muted};font:14px 'Segoe UI';}}

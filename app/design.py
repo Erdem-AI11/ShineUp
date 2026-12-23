@@ -14,7 +14,7 @@ LIGHT = dict(light=True, page="#ffffff", panel="#f4f5f6", field="#e9ebee", field
              press="#e6e8eb", ink="#111214", muted="#5d636b",
              accent="#ea3d14", accent_over="#d23510", mark="#ea3d14", rule="#dfe2e6")
 
-PATTERN_DARK, PATTERN_LIGHT = QColor(138, 92, 255, 46), QColor(44, 54, 84, 20)     # the lines behind empty pages
+PATTERN_DARK, PATTERN_LIGHT = QColor(160, 166, 176, 30), QColor(44, 54, 84, 20)     # the lines behind empty pages
 
 CORNER = 3                                       # controls, rows, covers
 BAR, CONTROL = 56, 30                            # heights: a page's top line, a button

@@ -177,6 +177,7 @@ class WhatsNewPage(QWidget):
         root = QVBoxLayout(self.backdrop)
         root.setContentsMargins(24, 20, 24, 18)
         self.pane = FrostedSidebar()
+        self.pane.plain = True
         self.pane.setObjectName("whatsPane")
         root.addWidget(self.pane, 1)
         inside = QVBoxLayout(self.pane)
