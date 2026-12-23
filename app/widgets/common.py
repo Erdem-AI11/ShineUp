@@ -133,7 +133,8 @@ class StartupSplash(QWidget):
         ease = 1 - (1 - min(1.0, t)) ** 3
         scale = min(rect.width() / WIDTH, rect.height() / HEIGHT)
         apart = (1 - ease) * 16
-        for piece, colour, way in zip(mark_pieces(), COLOURS, (1, -1)):
+        from app.identity import mark_colours
+        for piece, colour, way in zip(mark_pieces(), mark_colours(bool(getattr(self, "_theme_is_light", True))) or COLOURS, (1, -1)):
             p.save()
             p.setOpacity(.35 + .65 * ease)
             p.translate(rect.center() - QPointF(WIDTH, HEIGHT) * (scale / 2) + QPointF(way * apart, -way * apart * .5))
@@ -735,8 +736,9 @@ class LogoButton(QToolButton):
         painter.rotate(360 * self.progress)
         if self.underMouse() or self.hasFocus() or self.isChecked():
             painter.scale(1.06, 1.06)
-        from app.widgets.bar_colour import bar_colours
-        paint_mark(painter, QRectF(-self.MARK / 2, -self.MARK / 2, self.MARK, self.MARK), COLOURS)
+        from app.identity import mark_colours
+        light = bool(getattr(self.window(), "_theme_is_light", True))
+        paint_mark(painter, QRectF(-self.MARK / 2, -self.MARK / 2, self.MARK, self.MARK), mark_colours(light) or COLOURS)
 
 
 _grounds = {}

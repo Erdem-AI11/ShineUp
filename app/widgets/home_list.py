@@ -327,6 +327,8 @@ class ContinueCard(Pressable):
         if path != self.path:
             self.path, self.picture = path, read_cover(path, QSize(960, 540)) if path else None
         self.edit_button.setText(str(msg("Edit" if paths else "New presentation")))
+        from app.identity import leads_with_blank
+        self.edit_button.setVisible(bool(paths) or not leads_with_blank())     # the large block below says it
         self.present_button.setText(str(msg("Present")))
         self.strip.show_slides(paths, at)
         self.setAccessibleName(name or str(msg("No presentations yet")))
@@ -361,7 +363,8 @@ class ContinueCard(Pressable):
         spare = self.cover.bottom() - (top + 34)
         self.strip.setVisible(len(self.paths) > 1 and not stacked and spare >= SlideStrip.TALL + 12)
         self.strip.setGeometry(round(x), round(self.cover.bottom()) - SlideStrip.TALL, round(room), SlideStrip.TALL)
-        self.setFixedHeight(round(floor if self.paths else 196))
+        from app.identity import leads_with_blank
+        self.setFixedHeight(round(floor if self.paths else 128 if leads_with_blank() else 196))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -506,8 +509,8 @@ class StartTile(Swelling, Pressable):
         self.size_to(self.WIDE)
         self.say()
 
-    def size_to(self, wide):
-        self.wide, self.tall = wide, round(wide * 9 / 16)
+    def size_to(self, wide, tall=None):
+        self.wide, self.tall = wide, (round(wide * 9 / 16) if tall is None else tall)
         self.setFixedSize(wide + 2 * self.MARGIN, self.MARGIN + self.tall + self.FOOT)
 
     def say(self):
@@ -529,9 +532,15 @@ class StartTile(Swelling, Pressable):
         c, p = design.tokens(self), begin(self)
         self.arriving(p)
         box = self.swollen()
-        paint_shadow(p, box, design.COVER, max(0.0, min(1.0, self.jelly.size)), c["light"])
+        trial = bar_colours(self).get("identity")
+        if not (trial and self.kind != "template"):
+            paint_shadow(p, box, trial["radius"] if trial else design.COVER, max(0.0, min(1.0, self.jelly.size)), c["light"])
+        if trial and self.kind != "template":
+            self.paint_trial(p, box, trial, c)
+            p.end()
+            return
         if self.kind == "template":
-            draw_cover(p, box, self.picture, c, self.hasFocus(), design.COVER)
+            draw_cover(p, box, self.picture, c, self.hasFocus(), trial["radius"] if trial else design.COVER)
         else:
             # The two ways that are not templates on the bar's own surface, so they read as tools.
             bar = bar_colours(self)
@@ -549,6 +558,45 @@ class StartTile(Swelling, Pressable):
         line_of(p, QRectF(self.MARGIN + 1, self.MARGIN + self.tall + 6, self.wide - 2, 22), str(msg(self.caption)),
                 design.SMALL, True, c["ink"])
         p.end()
+
+
+    def paint_trial(self, p, box, trial, c):
+        """The two ways that are not templates in a trial identity: a hairline sheet with a line symbol in ink;
+        where the page leads with it, the blank one is a large block in the one colour, its name inside."""
+        from app.identity import display_font, leads_with_blank
+        corner = trial["radius"]
+        featured = self.kind == "blank" and leads_with_blank()
+        ink = QColor(trial["on_accent"] if featured else trial["ink"])
+        shape = QPainterPath()
+        shape.addRoundedRect(box, corner, corner)
+        if featured:
+            p.fillPath(shape, QColor(trial["accent"]))
+        else:
+            p.fillPath(shape, QColor(trial["sheet"]))
+            p.setPen(QPen(QColor(trial["ink"] if self.hasFocus() else trial["rule"]), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(shape)
+        if featured and self.hasFocus():
+            p.setPen(QPen(QColor(trial["ink"]), 2))
+            p.drawRoundedRect(box.adjusted(-3, -3, 3, 3), corner + 2, corner + 2)
+        size = 22 if featured else 13
+        middle = QPointF(box.left() + 28 + size, box.top() + 28 + size) if featured else box.center()
+        p.setPen(QPen(ink, 2.4 if featured else 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin))
+        if self.kind == "blank":
+            p.drawLine(middle - QPointF(size, 0), middle + QPointF(size, 0))
+            p.drawLine(middle - QPointF(0, size), middle + QPointF(0, size))
+        else:
+            p.drawLine(middle - QPointF(0, 15), middle + QPointF(0, 5))
+            p.drawPolyline([middle + QPointF(-8, -3), middle + QPointF(0, 5), middle + QPointF(8, -3)])
+            p.drawPolyline([middle + QPointF(-15, 5), middle + QPointF(-15, 14), middle + QPointF(15, 14), middle + QPointF(15, 5)])
+        if featured:
+            p.setFont(display_font(34))
+            p.setPen(ink)
+            p.drawText(box.adjusted(28, 0, -28, -24), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
+                       str(msg("Blank presentation")))
+        else:
+            line_of(p, QRectF(self.MARGIN + 1, self.MARGIN + self.tall + 6, self.wide - 2, 22), str(msg(self.caption)),
+                    design.SMALL, True, c["ink"])
 
 
 class StartRow(QScrollArea):
@@ -583,6 +631,10 @@ class StartRow(QScrollArea):
             self.arrange()
 
     def arrange(self):
+        from app.identity import leads_with_blank
+        if leads_with_blank():
+            self.arrange_led()
+            return
         self.count = max(2, min(4, round(self.width() / 320))) if self.wrapped else len(self.tiles)
         wide = (self.width() - (self.count - 1) * self.SPACE) // self.count if self.wrapped else StartTile.WIDE
         for number, tile in enumerate(self.tiles):
@@ -593,6 +645,33 @@ class StartRow(QScrollArea):
         across = min(self.count, len(self.tiles))
         self.widget().setFixedSize(across * (tile.wide + self.SPACE) - self.SPACE, last.bottom() + 1)
         self.setFixedHeight(last.bottom() + 1)
+
+    def arrange_led(self):
+        """The first tile as one block two places wide and two lines tall; the others in two lines beside it,
+        then on in full lines below where the page is spread."""
+        self.count = max(3, min(5, round(self.width() / 280))) if self.wrapped else len(self.tiles)
+        wide = (self.width() - (self.count - 1) * self.SPACE) // self.count if self.wrapped else StartTile.WIDE
+        wide = max(100, wide)
+        first, rest = self.tiles[0], self.tiles[1:]
+        for tile in rest:
+            tile.size_to(wide)
+        m, line = first.MARGIN, rest[0].height() + self.SPACE if rest else 0
+        first.size_to(2 * wide + self.SPACE, m + 2 * rest[0].tall + first.FOOT + self.SPACE if rest else None)
+        first.move(-m, 0)
+        beside = self.count - 2 if self.wrapped else 10 ** 6
+        for number, tile in enumerate(rest):
+            if number < 2 * beside:
+                column, row = (number % beside, number // beside) if self.wrapped else (number // 2, number % 2)
+                column += 2
+            else:
+                later = number - 2 * beside
+                column, row = later % self.count, 2 + later // self.count
+            tile.move(column * (wide + self.SPACE) - m, row * line)
+        columns = self.count if self.wrapped else 2 + -(-len(rest) // 2)
+        right = columns * (wide + self.SPACE) - self.SPACE
+        bottom = max(tile.geometry().bottom() for tile in self.tiles) + 1
+        self.widget().setFixedSize(right, bottom)
+        self.setFixedHeight(bottom)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

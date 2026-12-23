@@ -34,6 +34,15 @@ Gölge yok, 1 px çizgiler, kare köşeler. Simgeler tek çizgi, açık sayfa ko
 - Teenage Engineering / Nothing: donanım gibi karakter, tek vurgu rengi, tek çizgi simgeler.
 - Arc: sekmeleri bir efekt değil, bir ürün kararı olarak ele alma.
 
+## A2 · Baskı, beyaz zemin
+A'nın serif başlıkları, ince çizgileri, gölgesiz düz yüzeyleri, açılıştaki sayfa yığını ve kâğıt fiş sekmeleri aynen kalıyor. Kâğıt rengi yerine temiz beyaz zemin, soğuk açık gri çizgiler ve nötr kömür grisi koyu tema var.
+Üç renk seçeneği: `A2-1` kırmızı-turuncu, `A2-2` zümrüt yeşili, `A2-3` mürekkep mavisi (`"identity_direction": "A2-1"` gibi).
+
+- Logo: aynı iki damla, seçilen renkte (öndeki damla tam renk, öbürü onun açığı). Asıl logo dosyası değişmedi.
+- Ana ekran: şablonlar artık birbirinin aynısı bir kart ızgarası değil. Solda iki sıra yüksekliğinde büyük, renkli bir "Boş sunum" bloğu var, şablonlar yanında iki sıra hâlinde. Boş hâldeki ayrı "Yeni sunum" düğmesi kalktı; bu iş artık büyük bloğun.
+
+Görüntüler: `compare_A2_home_tabs_*.png`, `compare_A2_splash_*.png`, `compare_A2_home_empty_*.png`.
+
 ## Henüz yapılmayanlar
 - Editör ekranı, ayarlar ve diğer sayfalar bu yönleri henüz almadı; biri seçilince onlara da yayılır.
 - Logo (iki damla) olduğu gibi duruyor; seçilen yöne göre renkleri tek renge indirilebilir.

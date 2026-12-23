@@ -6,6 +6,9 @@ keys, and the ground behind every page.
 
 A, "Print": warm paper, ink, one signal orange, a serif for headings, flat, hairline rules.
 B, "Instrument": cool greys, one cobalt, a narrow grotesk for headings, 1 px rules, square corners, no shade.
+A2-1, A2-2, A2-3: A's shapes and type on clean white and neutral charcoal instead of paper, in one of three
+colours (red-orange, emerald, cobalt); the logo takes that colour, and the home page leads with one large
+"blank presentation" block.
 Both faces ship with Windows 10 and 11 (Georgia, Bahnschrift), so nothing extra is bundled."""
 import json
 import os
@@ -24,7 +27,8 @@ def direction():
                 chosen = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("identity_direction", "")
             except Exception:
                 chosen = ""
-        _cache.append(chosen.upper() if chosen and chosen.upper() in ("A", "B") else "")
+        chosen = chosen.upper().replace("A2", "A2-").replace("--", "-") if chosen else ""
+        _cache.append(chosen if chosen in ("A", "B", "A2-1", "A2-2", "A2-3") else "")
     return _cache[0]
 
 
@@ -50,18 +54,53 @@ _LOOKS = {
 }
 
 
+_WHITE = {
+    True: dict(paper="#ffffff", sheet="#f7f8f9", ink="#111214", muted="#646a72", rule="#dfe2e6", on_accent="#ffffff",
+               bar="#f7f8f9"),
+    False: dict(paper="#141517", sheet="#1d1f22", ink="#eceef0", muted="#979ca4", rule="#33363b", on_accent="#ffffff",
+                bar="#1d1f22"),
+}
+_ACCENTS = {"A2-1": ("#ea3d14", "#ff5a2e"), "A2-2": ("#047857", "#22b07d"), "A2-3": ("#1f3fd1", "#5f7cff")}
+
+
+def _base(chosen):
+    return "A" if chosen.startswith("A") else "B"
+
+
 def look(light):
     """The colours of the chosen direction for a theme, or None when no direction is chosen."""
     chosen = direction()
     if not chosen:
         return None
-    colours = dict(_LOOKS[chosen][light])
-    colours.update(direction=chosen, light=light, radius=_LOOKS[chosen]["radius"])
+    base = _base(chosen)
+    if chosen in _ACCENTS:
+        colours = dict(_WHITE[light], accent=_ACCENTS[chosen][0 if light else 1])
+    else:
+        colours = dict(_LOOKS[base][light])
+    colours.update(direction=base, variant=chosen, light=light, radius=_LOOKS[base]["radius"])
     return colours
 
 
+def mark_colours(light):
+    """The logo in the one colour of a white trial: the front drop in it, the other a lighter step of it;
+    None where the logo keeps its own colours."""
+    chosen = direction()
+    if chosen not in _ACCENTS:
+        return None
+    accent = QColor(_ACCENTS[chosen][0 if light else 1])
+    toward = QColor("#ffffff") if light else QColor(_WHITE[False]["ink"])
+    mix = .45 if light else .38
+    second = QColor.fromRgbF(*(a + (b - a) * mix for a, b in zip(accent.getRgbF()[:3], toward.getRgbF()[:3])))
+    return accent.name(), second.name()
+
+
+def leads_with_blank():
+    """The home page's templates start with one large "blank presentation" block."""
+    return direction() in _ACCENTS
+
+
 def display_font(pixels, weight=QFont.Weight.Normal):
-    face = QFont(_LOOKS[direction() or "A"]["display"])
+    face = QFont(_LOOKS[_base(direction() or "A")]["display"])
     face.setPixelSize(round(pixels))
     face.setWeight(weight)
     if direction() == "B":
@@ -70,7 +109,7 @@ def display_font(pixels, weight=QFont.Weight.Normal):
 
 
 def text_font(pixels, weight=QFont.Weight.Normal):
-    face = QFont(_LOOKS[direction() or "A"]["text"])
+    face = QFont(_LOOKS[_base(direction() or "A")]["text"])
     face.setPixelSize(round(pixels))
     face.setWeight(weight)
     return face
