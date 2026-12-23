@@ -647,27 +647,32 @@ class StartRow(QScrollArea):
         self.setFixedHeight(last.bottom() + 1)
 
     def arrange_led(self):
-        """The first tile as one block two places wide and two lines tall; the others in two lines beside it,
-        then on in full lines below where the page is spread."""
-        self.count = max(3, min(5, round(self.width() / 280))) if self.wrapped else len(self.tiles)
-        wide = (self.width() - (self.count - 1) * self.SPACE) // self.count if self.wrapped else StartTile.WIDE
-        wide = max(100, wide)
+        """The first tile as one block two places wide and two lines tall; the import beside it as tall as the
+        block where that leaves the templates an even count; the templates in two lines after them. The places
+        widen to fill the row; only where they would get too small does the row scroll."""
         first, rest = self.tiles[0], self.tiles[1:]
+        if not rest:
+            return
+        tall_import = len(rest) > 1 and len(rest) % 2 == 1      # then the templates make two full lines
+        columns = 2 + (1 if tall_import else 0) + -(-(len(rest) - (1 if tall_import else 0)) // 2)
+        wide = (self.width() - (columns - 1) * self.SPACE) // columns
+        if wide < 150:
+            wide = StartTile.WIDE
+        self.count = 1 if self.wrapped else columns      # templates run down in pairs: a line down is the next one
         for tile in rest:
             tile.size_to(wide)
-        m, line = first.MARGIN, rest[0].height() + self.SPACE if rest else 0
-        first.size_to(2 * wide + self.SPACE, m + 2 * rest[0].tall + first.FOOT + self.SPACE if rest else None)
+        m, line = first.MARGIN, rest[-1].height() + self.SPACE
+        block = m + 2 * rest[-1].tall + first.FOOT + self.SPACE
+        first.size_to(2 * wide + self.SPACE, block)
         first.move(-m, 0)
-        beside = self.count - 2 if self.wrapped else 10 ** 6
-        for number, tile in enumerate(rest):
-            if number < 2 * beside:
-                column, row = (number % beside, number // beside) if self.wrapped else (number // 2, number % 2)
-                column += 2
-            else:
-                later = number - 2 * beside
-                column, row = later % self.count, 2 + later // self.count
-            tile.move(column * (wide + self.SPACE) - m, row * line)
-        columns = self.count if self.wrapped else 2 + -(-len(rest) // 2)
+        column = 2
+        others = rest
+        if tall_import:
+            rest[0].size_to(wide, block)
+            rest[0].move(column * (wide + self.SPACE) - m, 0)
+            column, others = 3, rest[1:]
+        for number, tile in enumerate(others):
+            tile.move((column + number // 2) * (wide + self.SPACE) - m, (number % 2) * line)
         right = columns * (wide + self.SPACE) - self.SPACE
         bottom = max(tile.geometry().bottom() for tile in self.tiles) + 1
         self.widget().setFixedSize(right, bottom)
@@ -675,7 +680,8 @@ class StartRow(QScrollArea):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self.wrapped and event.size().width() != event.oldSize().width():
+        from app.identity import leads_with_blank
+        if (self.wrapped or leads_with_blank()) and event.size().width() != event.oldSize().width():
             self.arrange()
 
     def tell(self):

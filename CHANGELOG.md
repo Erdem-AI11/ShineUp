@@ -1,5 +1,23 @@
 # Version history
 
+## 3.1.0
+
+### New
+- A new look: white pages, ink-black text and one red-orange colour. Page titles are in a serif face; panels and keys are flat, without glass, glows or gradients. The logo is one colour, with new icons for the app and the Store.
+- The bar moves to the top, like a magazine's masthead: the logo and the name on the left, the pages in the middle, search and the icons on the right. The bottom bar and the shelf are gone.
+- Tabs work like a browser's: Home is the first tab, a "+" opens a new presentation, tabs can be dragged into a new order, a middle click closes one and Ctrl+T opens a new one.
+- In the editor, Slide, View, Preview, Save and Export sit in the middle of the top row.
+- Shine Up Pro takes the Market's place in the bar (coming soon). Epic transitions and the phone remote are part of Pro.
+- Five new transitions: cube, page turn, shatter, light burst and gallery.
+- The templates on the home page fill the whole width of the window.
+
+### Changed
+- The account window is calmer and shorter.
+
+### Fixed
+- Lights can be added over a picture that fills the whole slide and is locked.
+- Changing the slide size to 9:16 and back to 16:9 no longer leaves pictures small in the middle.
+
 ## 3.0.0
 
 ### New
