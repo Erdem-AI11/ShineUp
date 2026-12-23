@@ -45,7 +45,12 @@ def refit_items(items, old, new):
             continue
         covers = box[:4] == [0, 0, ow, oh] or (item.get("type") in ("image", "video") and box[0] <= .5 and box[1] <= .5
                   and box[0] + box[2] >= ow - .5 and box[1] + box[3] >= oh - .5)
-        if covers:
+        if covers and item.get("type") in ("image", "video") and box[2] > 0 and box[3] > 0:
+            # A picture keeps its shape: as large as it takes to cover the new slide, centred, the rest cut off.
+            grow = max(nw / box[2], nh / box[3])
+            item["w"], item["h"] = box[2] * grow, box[3] * grow
+            item["x"], item["y"] = (nw - item["w"]) / 2, (nh - item["h"]) / 2
+        elif covers:
             item["x"], item["y"], item["w"], item["h"] = 0, 0, nw, nh
         else:
             item["x"] = box[0] * scale + dx

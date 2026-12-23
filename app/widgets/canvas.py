@@ -1723,11 +1723,15 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
         self.previewChanged.emit()
         self.selectionChanged.emit(self.selected)
 
-    def item_at_point(self, x, y):
+    def item_at_point(self, x, y, locked=False):
+        """The object under a point, the top one first. A locked one only with `locked` (a right click: its
+        own menu still opens, with Unlock position, though it cannot be picked up or moved)."""
         fallback = -1
         for index in range(len(self.items) - 1, -1, -1):
             item = self.items[index]
-            if item.get("hidden") or self.layer_locked(index):
+            if item.get("hidden") or item.get("from_master"):
+                continue
+            if self.layer_locked(index) and not locked:
                 continue
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
             if item.get("type") in ("shape","line","stroke"):
@@ -3139,7 +3143,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
             return
         if event.button() == Qt.MouseButton.RightButton:
             self.placing_text = False
-            self.open_item_menu(x,y,event.globalPosition().toPoint(),self.item_at_point(x,y))
+            self.open_item_menu(x,y,event.globalPosition().toPoint(),self.item_at_point(x,y,locked=True))
             return
         if event.button() != Qt.MouseButton.LeftButton:
             return
