@@ -426,6 +426,7 @@ class RisingPicture(QWidget):
     """The notification window while it opens or closes: a picture of it that shoots up out of the bell, a
     little past its size and back, or is drawn into the bell again."""
     ROOM = 40                # for going past its size
+    top_room = 40
     finished = Signal()
 
     def __init__(self, parent):
@@ -450,7 +451,9 @@ class RisingPicture(QWidget):
     def run(self, picture, box, tip, opening):
         """`tip`: the point over the bell that it grows out of, in the picture."""
         self.picture, self.tip = picture, QPointF(tip)
-        self.setGeometry(box.adjusted(-self.ROOM, -self.ROOM, self.ROOM, 0))
+        below = self.tip.y() < 1      # it grows down out of a bell above it (the masthead)
+        self.setGeometry(box.adjusted(-self.ROOM, 0 if below else -self.ROOM, self.ROOM, self.ROOM if below else 0))
+        self.top_room = 0 if below else self.ROOM
         self.grown = 0.0 if opening else 1.0
         self.motion.stop()
         self.motion.setStartValue(self.grown)
@@ -468,7 +471,7 @@ class RisingPicture(QWidget):
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         p.setOpacity(min(1.0, grown * 2.2))
-        p.translate(self.tip + QPointF(self.ROOM, self.ROOM))
+        p.translate(self.tip + QPointF(self.ROOM, self.top_room))
         # It rises first as a narrow jet and then spreads out.
         p.scale(.12 + .88 * grown ** 1.5, max(.02, grown))
         p.translate(-self.tip)
@@ -484,6 +487,7 @@ class NotificationPanel(QFrame):
         super().__init__(parent)
         self.bell = bell
         self.tip = 30
+        self.below = False               # under a bell in the masthead, its point upwards
         self.setObjectName("notificationPanel")
         see_through(self)
         self.setAccessibleName(str(msg("Notifications")))
@@ -609,27 +613,46 @@ class NotificationPanel(QFrame):
             QTimer.singleShot(0, self.refill)      # the theme changed while the window is open
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        box = QRectF(self.rect()).adjusted(.5, .5, -.5, -TAIL - .5)
-        card, tail = QPainterPath(), QPainterPath(QPointF(self.tip - 11, box.bottom() - 1))
-        card.addRoundedRect(box, CORNER, CORNER)
-        tail.quadTo(self.tip - 3, box.bottom() + 1, self.tip, box.bottom() + TAIL - 1)
-        tail.quadTo(self.tip + 3, box.bottom() + 1, self.tip + 11, box.bottom() - 1)
+        if self.below:
+            box = QRectF(self.rect()).adjusted(.5, TAIL + .5, -.5, -.5)
+            card, tail = QPainterPath(), QPainterPath(QPointF(self.tip - 11, box.top() + 1))
+            card.addRoundedRect(box, CORNER, CORNER)
+            tail.quadTo(self.tip - 3, box.top() - 1, self.tip, box.top() - TAIL + 1)
+            tail.quadTo(self.tip + 3, box.top() - 1, self.tip + 11, box.top() + 1)
+        else:
+            box = QRectF(self.rect()).adjusted(.5, .5, -.5, -TAIL - .5)
+            card, tail = QPainterPath(), QPainterPath(QPointF(self.tip - 11, box.bottom() - 1))
+            card.addRoundedRect(box, CORNER, CORNER)
+            tail.quadTo(self.tip - 3, box.bottom() + 1, self.tip, box.bottom() + TAIL - 1)
+            tail.quadTo(self.tip + 3, box.bottom() + 1, self.tip + 11, box.bottom() - 1)
         p.setPen(QPen(QColor(c["line"]), 1))
         p.setBrush(QColor(c["back"]))
         p.drawPath(card.united(tail))
         p.end()
 
     def place(self):
-        """Right above the bell, its point over the bell's middle."""
+        """Right above the bell, its point over the bell's middle; right under it when the bell is in the
+        masthead at the top of the window."""
         window = self.parentWidget()
         over = self.bell.mapTo(window, QPoint(self.bell.width() // 2, 0))
+        below = over.y() < window.height() / 2
+        if below != self.below:
+            self.below = below
+            self.layout().setContentsMargins(18, 14 + TAIL, 14, 12) if below else \
+                self.layout().setContentsMargins(18, 14, 14, 12 + TAIL)
         width = min(PANEL_WIDTH, window.width() - 16)
-        left = max(8, min(over.x() - 40, window.width() - width - 8))
+        left = max(8, min(over.x() - width + 40, window.width() - width - 8)) if below else \
+            max(8, min(over.x() - 40, window.width() - width - 8))
         self.tip = max(CORNER + 12, over.x() - left)
         self.list.layout().activate()
         wide = width - 36
         rows = self.list.layout()
         wanted = 112 + TAIL + (rows.heightForWidth(wide) if rows.hasHeightForWidth() else self.list.sizeHint().height())
+        if below:
+            top = over.y() + self.bell.height() + 2
+            height = max(140, min(PANEL_HEIGHT, wanted, window.height() - top - 8))
+            self.setGeometry(left, top, width, height)
+            return
         bottom = over.y() - 6
         height = max(140, min(PANEL_HEIGHT, wanted, bottom - 8))
         self.setGeometry(left, bottom - height, width, height)
@@ -641,7 +664,7 @@ class NotificationPanel(QFrame):
             self._open()
             return
         self.layout().activate()
-        self.rising.run(self.grab(), self.geometry(), QPoint(self.tip, self.height()), True)
+        self.rising.run(self.grab(), self.geometry(), QPoint(self.tip, 0 if self.below else self.height()), True)
 
     def _open(self):
         self.show()
@@ -664,7 +687,7 @@ class NotificationPanel(QFrame):
         picture = self.grab()
         self.hide()
         if animations_on(self):
-            self.rising.run(picture, self.geometry(), QPoint(self.tip, self.height()), False)
+            self.rising.run(picture, self.geometry(), QPoint(self.tip, 0 if self.below else self.height()), False)
         else:
             self.rising.hide()
 
