@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractButton, QHBoxLayout, QLabel, QScrollArea
 from app import design
 from app.core import APP_DIR, localized_widget, msg, set_caption
 
-SKY = {True: "#1782c4", False: "#6fcaf5"}
+SKY = {True: "#c43a17", False: "#f58a6f"}
 
 
 def changelog_files():

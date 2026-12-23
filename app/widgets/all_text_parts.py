@@ -421,11 +421,11 @@ SMALL = '"Segoe UI Variable Small","Segoe UI"'
 def view_colors(light):
     if light:
         return {"back": "#ffffff", "side": "#f7f8f9", "field": "#ffffff", "ink": "#1d1f23", "text": "#33363c",
-                "muted": "#6b6f76", "edge": "#d5d8dd", "line": "#e6e8eb", "hover": "#eceef1", "accent": "#7a5a93",
+                "muted": "#6b6f76", "edge": "#d5d8dd", "line": "#e6e8eb", "hover": "#eceef1", "accent": "#ea3d14",
                 "faint": "#b3b8bf", "warn": "#a3540a", "key": "#ffffff", "button": "#e9ebee",
                 "found": "#fde9a9", "found_ink": "#26200c", "now": "#f7b733", "now_ink": "#26200c"}
     return {"back": "#141518", "side": "#1b1d20", "field": "#141518", "ink": "#f2f2f3", "text": "#cfd1d5",
-            "muted": "#8f939a", "edge": "#36393f", "line": "#26282c", "hover": "#282b2f", "accent": "#a58bc9",
+            "muted": "#8f939a", "edge": "#36393f", "line": "#26282c", "hover": "#282b2f", "accent": "#ff7a52",
             "faint": "#5d626a", "warn": "#f0b35c", "key": "#26282c", "button": "#2b2d31",
             "found": "#5f4f1e", "found_ink": "#fff3cf", "now": "#f2b632", "now_ink": "#1f1a08"}
 

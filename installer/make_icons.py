@@ -17,7 +17,8 @@ from app.brand import paint_mark  # noqa: E402
 
 ASSETS = ROOT / "assets"
 SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
-TILE = QColor("#131019")
+TILE = QColor("#ffffff")          # white, as the app; the mark in its one red-orange
+EDGE = QColor("#e1e4e8")
 
 
 def canvas(size, paint):
@@ -40,7 +41,9 @@ def bare(painter, size):
 
 def tile(painter, size):
     painter.setBrush(TILE)
-    painter.drawRoundedRect(QRectF(4, 4, 248, 248), 56, 56)
+    painter.setPen(QPen(EDGE, max(2, 256 / size)))
+    painter.drawRoundedRect(QRectF(5, 5, 246, 246), 56, 56)
+    painter.setPen(Qt.PenStyle.NoPen)
     paint_mark(painter, QRectF(42, 42, 172, 172) if size > 32 else QRectF(30, 30, 196, 196))
 
 
@@ -97,6 +100,7 @@ def main():
         write_ico(ASSETS / f"{name}.ico", paint)
     canvas(512, tile).save(str(ASSETS / "brand" / "icon.png"))
     canvas(64, tile).save(str(ASSETS / "remote" / "favicon.png"))
+    canvas(64, bare).save(str(ROOT / "docs" / "favicon.png"))       # the website's
     app.processEvents()
 
 

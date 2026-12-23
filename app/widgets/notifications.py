@@ -40,9 +40,9 @@ def _colors(widget):
     light = bool(getattr(widget.window() if widget else None, "_theme_is_light", False))
     if light:
         return dict(light=True, back="#f7f8f9", card="#ffffff", line="#d9dce0", ink="#1f2328", muted="#656b74",
-                    accent="#6f4f88", accent_hi="#7d5c99", pick="#eceef1", track="#e6e8eb")
+                    accent="#ea3d14", accent_hi="#f2552d", pick="#eceef1", track="#e6e8eb")
     return dict(light=False, back="#131316", card="#1f2024", line="#303236", ink="#e6e8eb", muted="#9298a1",
-                accent="#7c5fa8", accent_hi="#a58bc9", pick="#26282c", track="#2a2c30")
+                accent="#7c5fa8", accent_hi="#ff7a52", pick="#26282c", track="#2a2c30")
 
 
 def notifications_file():
@@ -186,7 +186,7 @@ def paint_kind(p, rect, kind, colors):
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
-    tint = {"update": "#7357D9", "cloud": "#3E8EDE", "warning": "#E5484D"}.get(kind, "#7357D9")
+    tint = {"update": "#EA3D14", "cloud": "#DE5E3E", "warning": "#E5484D"}.get(kind, "#EA3D14")
     p.setBrush(QColor(tint))
     p.drawEllipse(rect)
     s = rect.width() / 24
@@ -307,7 +307,7 @@ class NotificationBell(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         if self.hover or self.hasFocus():
             # As the bar's places: no field behind it, a faint sky line under it.
-            line = QColor("#1f9be0" if light else "#5cc2f2")
+            line = QColor("#e0461f" if light else "#ff7a52")
             line.setAlpha(110)
             p.setBrush(line)
             p.drawRoundedRect(QRectF(self.width() / 2 - 6, self.height() - 5, 12, 3), 1.5, 1.5)
@@ -319,7 +319,9 @@ class NotificationBell(QWidget):
         from app.widgets.rail_icons import DARK as SYMBOL_DARK, LIGHT as SYMBOL_LIGHT, paint_symbol
         colours = dict(SYMBOL_LIGHT if light else SYMBOL_DARK)
         colours["amber"] = "#f2a900" if light else (YELLOW_OVER if self.hover else YELLOW)     # always its own yellow
-        paint_symbol(p, "bell", 0, 0, light, colours, clapper=self.clapper)
+        from app.identity import look
+        trial = look(bool(light))
+        paint_symbol(p, "bell", 0, 0, light, colours, clapper=self.clapper, mono=trial["ink"] if trial else None)
         p.restore()
         if self.count:
             text = "9+" if self.count > 9 else str(self.count)

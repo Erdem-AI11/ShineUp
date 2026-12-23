@@ -512,7 +512,7 @@ class RoundButton(QToolButton):
         self.setStyleSheet(
             f"QToolButton {{background:rgba(24,24,30,215);border:1px solid rgba(255,255,255,40);border-radius:{radius}px;}}"
             f" QToolButton:hover {{background:rgba(70,56,98,235);border-color:rgba(255,255,255,90);}}"
-            f" QToolButton:checked {{background:#7357D9;border-color:#b9a6ff;}}")
+            f" QToolButton:checked {{background:#EA3D14;border-color:#fabbab;}}")
 
 
 class Toolbox(QWidget):
@@ -526,7 +526,7 @@ class Toolbox(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.logo = RoundButton(brand_icon(), "Toolbox", 58, self)
         self.logo.setStyleSheet(self.logo.styleSheet().replace("rgba(24,24,30,215)", "rgba(255,255,255,235)")
-                                .replace(":checked {background:#7357D9", ":checked {background:#ffffff"))
+                                .replace(":checked {background:#EA3D14", ":checked {background:#ffffff"))
         self.logo.setIconSize(QSize(34, 34))
         self.logo.toggled.connect(self.fold)
         self.buttons = {}

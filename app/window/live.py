@@ -210,7 +210,7 @@ class LiveMixin:
         else:
             ink, muted, card, hover, edge, control, placeholder = (
                 "#e6e8eb", "#9298a1", "#1f2024", "#222327", "#303236", "#26282c", "#26282c")
-        accent, accent_hover = "#6f4f88", "#7d5c99"
+        accent, accent_hover = "#ea3d14", "#f2552d"
         sheet = f"""
             QWidget#launchBody,QFrame#launchEmpty {{background:transparent;border:0;}}
             QWidget#launchBody QLabel {{background:transparent;color:{ink};}}
@@ -234,7 +234,7 @@ class LiveMixin:
         """
         body.setStyleSheet(self.borderless_buttons(sheet))
         self.launch_delegate.set_colors(card=card, hover=hover, edge=edge, ink=ink, muted=muted,
-                                        accent="#7a5a93" if light else "#9785aa", placeholder=placeholder)
+                                        accent="#ea3d14" if light else "#ff7a52", placeholder=placeholder)
         ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])
         self.launch_start_button.setIcon(QIcon(ui_icon_pixmap("play", "#ffffff", 16, ratio)))
         self.launch_manage_button.setIcon(QIcon(ui_icon_pixmap("presentations", ink, 16, ratio)))
@@ -242,7 +242,7 @@ class LiveMixin:
         self.live_project_list.viewport().update()
         if hasattr(self, "project_delegate"):
             self.project_delegate.set_colors(card=card, hover=hover, edge=edge, ink=ink, muted=muted,
-                                             accent="#7a5a93" if light else "#9785aa", placeholder=placeholder)
+                                             accent="#ea3d14" if light else "#ff7a52", placeholder=placeholder)
             self.project_list.viewport().update()
 
     def refresh_live_project_list(self):

@@ -670,7 +670,7 @@ class EditorDeckMixin:
             light = bool(getattr(self, "_theme_is_light", False))
             back, line, ink, muted, pick = (("#ffffff", "#d9dce0", "#1f2328", "#656b74", "#eceef1") if light
                                             else ("#1f2024", "#303236", "#e6e8eb", "#9298a1", "#26282c"))
-            accent = "#6f4f88"
+            accent = "#ea3d14"
             danger, danger_line, danger_back = (("#b42318", "#e8b4ae", "#fbeceb") if light
                                                 else ("#f08a80", "#6b3a36", "#3a2423"))
             bar.setStyleSheet(f"""
@@ -689,7 +689,7 @@ class EditorDeckMixin:
                 QPushButton#masterClose {{ background: {accent}; color: white; border: 1px solid {accent};
                     border-radius: 3px; padding: 0 12px; min-height: 26px; max-height: 26px; font-size: 12px;
                     font-weight: 500; }}
-                QPushButton#masterClose:hover {{ background: #7d5c99; }}
+                QPushButton#masterClose:hover {{ background: #f2552d; }}
             """)
             bar.adjustSize()
             bar.move(16, 12)
@@ -978,8 +978,8 @@ class EditorDeckMixin:
         note.setWordWrap(True)
         layout.addWidget(note)
         light = self._theme_is_light
-        card, ink, edge, accent = (("#ffffff", "#2b3036", "#d7dade", "#7a5a93") if light else
-                                   ("#24262a", "#e2e8f0", "#414449", "#9785aa"))
+        card, ink, edge, accent = (("#ffffff", "#2b3036", "#d7dade", "#ea3d14") if light else
+                                   ("#24262a", "#e2e8f0", "#414449", "#ff7a52"))
         grid = QGridLayout()
         grid.setSpacing(12)
         current = self.current_theme_id()

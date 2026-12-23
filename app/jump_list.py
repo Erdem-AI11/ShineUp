@@ -174,7 +174,7 @@ def task_icon(kind, folder):
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#7357D9"))
+    painter.setBrush(QColor("#EA3D14"))
     painter.drawRoundedRect(QRectF(1, 1, size - 2, size - 2), 8, 8)
     glyph = ui_icon_pixmap(TASK_ICONS.get(kind, kind), "#FFFFFF", 20, 1.0, 2.2)
     painter.drawPixmap(6, 6, glyph)

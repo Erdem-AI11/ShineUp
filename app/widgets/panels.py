@@ -540,7 +540,7 @@ class SlideThumbDelegate(QStyledItemDelegate):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.colors = dict(ink=QColor("#e2e6ec"), muted=QColor("#a2a9b3"), hover=QColor("#2e3238"),
-                           edge=QColor("#34383e"), accent=QColor("#9785aa"))
+                           edge=QColor("#34383e"), accent=QColor("#ff7a52"))
 
     def set_colors(self, **colors):
         self.colors.update({key: QColor(value) for key, value in colors.items()})
@@ -829,7 +829,7 @@ class LaunchCardDelegate(QStyledItemDelegate):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.colors = dict(card=QColor("#1d1f22"), hover=QColor("#25272b"), edge=QColor("#303338"),
-                           ink=QColor("#e7e8ea"), muted=QColor("#9a9da3"), accent=QColor("#9785aa"),
+                           ink=QColor("#e7e8ea"), muted=QColor("#9a9da3"), accent=QColor("#ff7a52"),
                            placeholder=QColor("#2a2c30"))
 
     def set_colors(self, **colors):
@@ -889,7 +889,7 @@ class LaunchCardDelegate(QStyledItemDelegate):
             badge = self.badge_rect(option.rect)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#6f4f88"))
+            painter.setBrush(QColor("#ea3d14"))
             painter.drawRoundedRect(badge, 2, 2)
             centre = badge.center()
             triangle = QPainterPath(QPointF(centre.x() - 4, centre.y() - 6))
@@ -978,9 +978,9 @@ class CreateChoiceCard(QAbstractButton):
         light = getattr(self.window(), "_theme_is_light", False)
         if light:
             return dict(card="#ffffff", hover="#fbf9fd", edge="#dfe0e3", stage="#f1eef5", ink="#26282c",
-                        muted="#6b6f76", sheet="#ffffff", line="#d4cfdc", accent="#7a5a93", chip="#f0f1f3")
+                        muted="#6b6f76", sheet="#ffffff", line="#d4cfdc", accent="#ea3d14", chip="#f0f1f3")
         return dict(card="#1d1f22", hover="#232529", edge="#303338", stage="#26232b", ink="#e7e8ea",
-                    muted="#9a9da3", sheet="#f4f2f7", line="#cfc8d8", accent="#9785aa", chip="#2a2c30")
+                    muted="#9a9da3", sheet="#f4f2f7", line="#cfc8d8", accent="#ff7a52", chip="#2a2c30")
 
     def paint_preview(self, painter, stage, c):
         accent = QColor(c["accent"])

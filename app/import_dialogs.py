@@ -18,15 +18,15 @@ def colors_for(parent):
     # The shell's own flat greys, with the one muted violet it uses for what is chosen or primary.
     if light:
         return dict(light=True, back="#f7f8f9", card="#ffffff", line="#d9dce0", ink="#1f2328", muted="#656b74",
-                    accent="#6f4f88", accent_hi="#7d5c99", pick="#eceef1", track="#e6e8eb")
+                    accent="#ea3d14", accent_hi="#f2552d", pick="#eceef1", track="#e6e8eb")
     return dict(light=False, back="#131316", card="#1f2024", line="#303236", ink="#e6e8eb", muted="#9298a1",
                 accent="#6b5290", accent_hi="#7c5fa8", pick="#26282c", track="#2a2c30")
 
 
 def file_kind(path):
     suffix = str(path).rsplit(".", 1)[-1].lower() if "." in str(path) else ""
-    return {"pdf": ("PDF", "#E5484D"), "pptx": ("PPTX", "#E8743B"), "mp4": ("MP4", "#3E8EDE")}.get(
-        suffix, (suffix.upper()[:4] or "FILE", "#8B5CF6"))
+    return {"pdf": ("PDF", "#E5484D"), "pptx": ("PPTX", "#E8743B"), "mp4": ("MP4", "#DE5E3E")}.get(
+        suffix, (suffix.upper()[:4] or "FILE", "#F2552D"))
 
 
 class FileBadge(QWidget):

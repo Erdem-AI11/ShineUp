@@ -774,7 +774,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
         editor.setFont(cell_font(item, row, float(item.get("font", 14)) * scale))
         editor.document().setDocumentMargin(max(1, PADDING * scale - 2))
         editor.setStyleSheet(f"QPlainTextEdit {{ background: {cell_fill(item, row, col).name()};"
-                             f" color: {text_color(item, row, col).name()}; border: 2px solid #6f4f88; }}")
+                             f" color: {text_color(item, row, col).name()}; border: 2px solid #ea3d14; }}")
 
     def finish_table_edit(self):
         editor = getattr(self, "table_editor", None)

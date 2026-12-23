@@ -7,7 +7,7 @@ import math
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap, QTransform
 
-VIOLET, SKY = "#7a22ff", "#38c6ff"
+VIOLET, SKY = "#ea3d14", "#f6a28a"      # the one colour: the front drop in it, the other a lighter step
 COLOURS = (VIOLET, SKY)
 GOLD = ("#f2b035", "#ffd67a")      # what belongs to Shine Up Pro
 WIDTH, HEIGHT = 94.0, 72.0         # the mark's own grid; its edges touch all four sides

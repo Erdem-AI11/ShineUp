@@ -1,7 +1,7 @@
-"""Two trial looks for Shine Up's own identity, for the owner to compare before one becomes the look.
+"""Shine Up's own identity, and the trial looks it was chosen from.
 
-Off unless the settings say "identity_direction": "A" or "B" (or SHINEUP_IDENTITY is set); the app's look
-does not change otherwise. They reach the bar, the start-up card, the home page and the open-presentation
+A2-1 (white, ink, one red-orange, a serif for headings, hairlines, flat) is the look. The hidden setting
+"identity_direction" (or SHINEUP_IDENTITY) can still show A, B, A2-2, A2-3, or "classic" for the old drawing. They reach the bar, the start-up card, the home page and the open-presentation
 keys, and the ground behind every page.
 
 A, "Print": warm paper, ink, one signal orange, a serif for headings, flat, hairline rules.
@@ -27,7 +27,8 @@ def direction():
                 chosen = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("identity_direction", "")
             except Exception:
                 chosen = ""
-        chosen = chosen.upper().replace("A2", "A2-").replace("--", "-") if chosen else ""
+        chosen = chosen.upper().replace("A2", "A2-").replace("--", "-") if chosen else "A2-1"
+        # Shine Up's look is A2-1; "classic" (a hidden flag for comparing) brings back the old drawing.
         _cache.append(chosen if chosen in ("A", "B", "A2-1", "A2-2", "A2-3") else "")
     return _cache[0]
 
@@ -56,9 +57,9 @@ _LOOKS = {
 
 _WHITE = {
     True: dict(paper="#ffffff", sheet="#f7f8f9", ink="#111214", muted="#646a72", rule="#dfe2e6", on_accent="#ffffff",
-               bar="#f7f8f9"),
+               bar="#f7f8f9", strip="#e8eaed"),
     False: dict(paper="#141517", sheet="#1d1f22", ink="#eceef0", muted="#979ca4", rule="#33363b", on_accent="#ffffff",
-                bar="#1d1f22"),
+                bar="#1d1f22", strip="#0e0f11"),
 }
 _ACCENTS = {"A2-1": ("#ea3d14", "#ff5a2e"), "A2-2": ("#047857", "#22b07d"), "A2-3": ("#1f3fd1", "#5f7cff")}
 
@@ -77,6 +78,7 @@ def look(light):
         colours = dict(_WHITE[light], accent=_ACCENTS[chosen][0 if light else 1])
     else:
         colours = dict(_LOOKS[base][light])
+        colours.setdefault("strip", colours["paper"])
     colours.update(direction=base, variant=chosen, light=light, radius=_LOOKS[base]["radius"])
     return colours
 
@@ -92,6 +94,11 @@ def mark_colours(light):
     mix = .45 if light else .38
     second = QColor.fromRgbF(*(a + (b - a) * mix for a, b in zip(accent.getRgbF()[:3], toward.getRgbF()[:3])))
     return accent.name(), second.name()
+
+
+def masthead():
+    """The bar stands at the top under the tabs, as a masthead, instead of along the foot."""
+    return bool(direction())
 
 
 def leads_with_blank():

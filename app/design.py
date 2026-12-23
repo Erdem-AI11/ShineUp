@@ -7,12 +7,12 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 
-DARK = dict(light=False, page="#060607", panel="#17181b", field="#26282d", field_over="#33363c", hover="#141518",
-            press="#222429", ink="#f2f3f5", muted="#a9afb8",
-            accent="#6f4f94", accent_over="#7e5ca5", mark="#a58bc9")
-LIGHT = dict(light=True, page="#eef0f2", panel="#e3e6ea", field="#d2d6dc", field_over="#c5cad1", hover="#e4e7ea",
-             press="#d8dce1", ink="#16191d", muted="#4f5660",
-             accent="#6f4f94", accent_over="#7e5ca5", mark="#6f4f88")
+DARK = dict(light=False, page="#141517", panel="#1d1f22", field="#2a2d31", field_over="#34373c", hover="#232528",
+            press="#2c2f33", ink="#eceef0", muted="#979ca4",
+            accent="#ff5a2e", accent_over="#ff7047", mark="#ff5a2e", rule="#33363b")
+LIGHT = dict(light=True, page="#ffffff", panel="#f4f5f6", field="#e9ebee", field_over="#dfe2e6", hover="#f2f3f5",
+             press="#e6e8eb", ink="#111214", muted="#5d636b",
+             accent="#ea3d14", accent_over="#d23510", mark="#ea3d14", rule="#dfe2e6")
 
 PATTERN_DARK, PATTERN_LIGHT = QColor(138, 92, 255, 46), QColor(44, 54, 84, 20)     # the lines behind empty pages
 
@@ -128,6 +128,9 @@ def wash(widget):
     from app.widgets.bar_colour import bar_colours
     page, bar = tokens(widget)["page"], bar_colours(widget)["top"]
     light = tokens(widget)["light"]
+    from app.identity import look
+    if look(light):
+        return QColor(page), QColor(page)          # Shine Up's look: the page is one plain white (or charcoal)
     return shade(page, bar, .10 if light else .02), shade(page, bar, .55 if light else .12)
 
 

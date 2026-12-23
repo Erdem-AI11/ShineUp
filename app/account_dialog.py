@@ -41,8 +41,8 @@ def avatar_pixmap(name, picture=None, size=64, ring=None):
     else:
         from PySide6.QtGui import QLinearGradient
         disc = QLinearGradient(0, 0, size, size)          # the logo's sky running into its violet
-        disc.setColorAt(0, QColor("#3fc0f5"))
-        disc.setColorAt(1, QColor("#6f3cf0"))
+        disc.setColorAt(0, QColor("#f36541"))
+        disc.setColorAt(1, QColor("#f0603c"))
         p.fillPath(circle, disc)
         words = [w for w in (name or "?").split() if w] or ["?"]
         initials = (words[0][0] + (words[1][0] if len(words) > 1 else "")).upper()
@@ -77,7 +77,7 @@ def picture_data_url(path, side=256):
 GOOGLE_MARK = (
     ("#EA4335", "M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19"
                 "C12.43 13.72 17.74 9.5 24 9.5z"),
-    ("#4285F4", "M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6"
+    ("#F36643", "M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6"
                 "c4.51-4.18 7.09-10.36 7.09-17.65z"),
     ("#FBBC05", "M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24"
                 "c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"),
@@ -131,7 +131,7 @@ def day_text(stamp):
 def account_colours(host):
     """The shell's greys with the app's sky blue for what is primary."""
     c = dict(colors_for(host))
-    c.update(accent="#1f9be0", accent_hi="#1782c4") if c["light"] else c.update(accent="#1f8fd0", accent_hi="#3fb3ee")
+    c.update(accent="#e0461f", accent_hi="#c43a17") if c["light"] else c.update(accent="#d0421f", accent_hi="#ee623f")
     return c
 
 
@@ -397,7 +397,7 @@ class AccountDialog(QDialog):
         p = QPainter(pix)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if provider == "azure":
-            for (x, y), color in zip(((1, 1), (10, 1), (1, 10), (10, 10)), ("#F25022", "#7FBA00", "#00A4EF", "#FFB900")):
+            for (x, y), color in zip(((1, 1), (10, 1), (1, 10), (10, 10)), ("#F25022", "#7FBA00", "#E1380E", "#FFB900")):
                 p.fillRect(QRectF(x, y, 7.4, 7.4), QColor(color))
         else:
             p.scale(18 / 48, 18 / 48)

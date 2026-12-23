@@ -77,8 +77,8 @@ class SettingsMixin:
                 return value
             # Keep clear blue accents, while lifting dark surfaces to light ones.
             if (saturation >= 0.50 and 0.38 <= lightness <= 0.78
-                    and 190 <= hue * 360 <= 265):
-                return value
+                    and (190 <= hue * 360 <= 265 or hue * 360 <= 28)):
+                return value      # the clear accents (Shine Up's red-orange among them) stay
             if saturation < 0.10:
                 return "#F4F6F9" if lightness < 0.20 else "#E8EDF4"
             color.setHslF(hue, min(saturation * 0.24, 0.18),
@@ -134,7 +134,7 @@ class SettingsMixin:
                     hue, saturation, lightness, _alpha = color.getHslF()
                     hue = 0 if hue < 0 else hue
                     if (saturation >= 0.50 and lightness >= 0.38
-                            and 190 <= hue * 360 <= 265):
+                            and (190 <= hue * 360 <= 265 or hue * 360 <= 28)):
                         accent_background = True
 
             converted = []
@@ -300,7 +300,7 @@ class SettingsMixin:
             muted = "#646a73" if light else "#a9aeb7"
             field = "#eef1f5" if light else "#1b1f26"
             field_over = "#e6eaf0" if light else "#232831"
-            sky = "#1f86c2" if light else "#5cc2f2"
+            sky = "#ea3d14" if light else "#ff7a52"
             live_style = f"""
                 QWidget {{background:transparent;color:{ink};font-family:"Segoe UI";}}
                 QFrame#header,QFrame#controlDeck,QFrame#panel,QFrame#slideShelf {{background:transparent;border:0;}}
@@ -770,7 +770,7 @@ class SettingsMixin:
         ink, muted, card, edge, control, hover, accent = (
             c["ink"], c["muted"], c["card"], c["line"], c["track"], c["pick"], c["accent"])
         bad, good = ("#b4234a", "#1e7a45") if light else ("#f0a7b4", "#9be3b5")
-        link = "#6f4f88" if light else "#b39bd0"
+        link = "#ea3d14" if light else "#b39bd0"
         chevron = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if light else 'dark'}.svg").as_posix()
         sheet = f"""
             QWidget#settingsPanel,QWidget#settingsNav,QWidget#settingsPart,

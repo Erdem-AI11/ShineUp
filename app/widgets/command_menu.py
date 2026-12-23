@@ -21,14 +21,14 @@ def menu_palette(widget):
     if light:
         return {"light": True, "panel": "#ffffff", "edge": "#d9dee5", "hover": QColor(31, 155, 224, 26),
                 "press": QColor(31, 155, 224, 44), "ink": "#1f2329", "soft": "#5d636d", "muted": "#8a919b",
-                "rule": QColor(28, 48, 80, 22), "tile": "#f5f6f8", "tile_edge": "#e6e8ec", "accent": "#1f86c2",
-                "icon": "#1f8fd0", "accent_hover": "#2190cf", "on_accent": "#ffffff", "danger": "#d23a35",
-                "danger_bg": QColor(214, 58, 53, 22), "chip": "#e8f4fb", "chip_ink": "#1f6f9e"}
+                "rule": QColor(28, 48, 80, 22), "tile": "#f5f6f8", "tile_edge": "#e6e8ec", "accent": "#ea3d14",
+                "icon": "#d0421f", "accent_hover": "#cf4421", "on_accent": "#ffffff", "danger": "#d23a35",
+                "danger_bg": QColor(214, 58, 53, 22), "chip": "#fbece8", "chip_ink": "#9e381f"}
     return {"light": False, "panel": "#1f2024", "edge": "#303236", "hover": QColor(92, 194, 242, 30),
             "press": QColor(92, 194, 242, 50), "ink": "#eceef2", "soft": "#b3b8c0", "muted": "#858c96",
-            "rule": QColor(255, 255, 255, 18), "tile": "#24262b", "tile_edge": "#30333a", "accent": "#5cc2f2",
-            "icon": "#6fcaf5", "accent_hover": "#46b6ee", "on_accent": "#06141d", "danger": "#ff7b72",
-            "danger_bg": QColor(255, 110, 100, 30), "chip": "#1d3341", "chip_ink": "#8fd6f7"}
+            "rule": QColor(255, 255, 255, 18), "tile": "#24262b", "tile_edge": "#30333a", "accent": "#ff7a52",
+            "icon": "#f58a6f", "accent_hover": "#f2552d", "on_accent": "#06141d", "danger": "#ff7b72",
+            "danger_bg": QColor(255, 110, 100, 30), "chip": "#1d3341", "chip_ink": "#f7a48f"}
 
 
 def _font(widget, pixels, weight=QFont.Weight.Normal):

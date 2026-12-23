@@ -128,7 +128,7 @@ class AboutDialog(_Card):
         links.setSpacing(16)
         for caption_key, url in (("Website", WEBSITE), ("Release notes", REPOSITORY + "/releases"),
                                  ("Report a problem", REPOSITORY + "/issues")):
-            link = QLabel(f'<a href="{url}" style="color:{"#6f4f88" if c["light"] else "#b8a3d6"}; '
+            link = QLabel(f'<a href="{url}" style="color:{"#ea3d14" if c["light"] else "#ff7a52"}; '
                           f'text-decoration:none;">{msg(caption_key)}</a>')
             link.setOpenExternalLinks(True)
             link.setCursor(Qt.CursorShape.PointingHandCursor)

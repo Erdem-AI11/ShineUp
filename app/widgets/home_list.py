@@ -70,7 +70,7 @@ def draw_cover(p, box, picture, c, marked=False, corner=COVER_ROUND):
         p.drawRoundedRect(box.adjusted(.6, .6, -.6, -.6), corner, corner)
     if marked:
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor("#1597ea" if c["light"] else "#56c8fa"), 2))
+        p.setPen(QPen(QColor("#ea4015" if c["light"] else "#f57a5b"), 2))
         p.drawRoundedRect(box.adjusted(1, 1, -1, -1), corner, corner)
 
 
@@ -546,7 +546,7 @@ class StartTile(Swelling, Pressable):
             bar = bar_colours(self)
             draw_cover(p, box, None, dict(c, field=design.shade(QColor(bar["top"]), QColor(bar["foot"]), .5).name()),
                        self.hasFocus(), design.COVER)
-            middle, ink = box.center(), QColor("#1597ea" if c["light"] else "#56c8fa")
+            middle, ink = box.center(), QColor("#ea4015" if c["light"] else "#f57a5b")
             p.setPen(QPen(ink, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             if self.kind == "blank":
                 p.drawLine(middle - QPointF(13, 0), middle + QPointF(13, 0))
@@ -799,7 +799,7 @@ class RecentCard(Swelling, Pressable):
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(c["field_over"]))
                 p.drawRoundedRect(spot, spot.height() / 2, spot.height() / 2)
-            ink = ("#1597ea" if c["light"] else "#56c8fa") if self.pinned else c["muted"]
+            ink = ("#ea4015" if c["light"] else "#f57a5b") if self.pinned else c["muted"]
             icon = ui_icon_pixmap("pin", ink, 16, self.devicePixelRatioF())
             side = icon.width() / icon.devicePixelRatio()
             p.drawPixmap(QPointF(spot.center().x() - side / 2, spot.center().y() - side / 2), icon)

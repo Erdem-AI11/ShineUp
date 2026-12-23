@@ -278,7 +278,7 @@ class LibraryMixin:
             background, ink, muted, hover = "#f6f7f8", "#26282c", "#6b6f76", "#e9ebee"
         else:
             background, ink, muted, hover = "#060607", "#e7e8ea", "#9a9da3", "#232529"
-        accent = "#6f4f88" if light else "#b59ccb"
+        accent = "#ea3d14" if light else "#ff7a52"
         sheet = f"""
             QWidget#createHubPage {{background:{background};}}
             QWidget#createHubColumn,QScrollArea#createHubScroll,QWidget#createHubViewport,

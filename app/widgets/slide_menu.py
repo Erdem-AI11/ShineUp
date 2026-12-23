@@ -11,9 +11,9 @@ def menu_colours(widget):
     light = getattr(widget.window(), "_theme_is_light", False)
     if light:
         return dict(light=True, surface="#ffffff", ink="#2c3036", muted="#7a8088", edge="#e1e4e8",
-                    hover="#eef0f3", accent="#7a22ff", tile="#f5f6f8")
+                    hover="#eef0f3", accent="#ea3d14", tile="#f5f6f8")
     return dict(light=False, surface="#1f2125", ink="#e6e9ee", muted="#8d939b", edge="#33363c",
-                hover="#2c2f35", accent="#a274ff", tile="#26292e")
+                hover="#2c2f35", accent="#f7957c", tile="#26292e")
 
 
 def styled_menu(parent):

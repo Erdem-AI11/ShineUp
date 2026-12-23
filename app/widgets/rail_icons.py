@@ -25,6 +25,8 @@ def _blend(colors, box):
 def _pen(color, width=None):
     """A round-ended pen in one colour or in a blend."""
     width = LINE if width is None else width
+    if _mono[0] is not None:
+        color = QColor(_mono[0])            # one line colour for every symbol
     return QPen(QBrush(QColor(color) if isinstance(color, str) else color), width, Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
 
@@ -125,7 +127,7 @@ def _launch(p, c, _light):
     play.lineTo(10.2, 13)
     play.closeSubpath()
     p.setPen(_pen(c["red"], 1.4))
-    p.setBrush(QColor(c["red"]))
+    p.setBrush(QColor(_mono[0] or c["red"]))
     p.drawPath(play)
 
 
@@ -232,7 +234,7 @@ def _project(p, c, _light):
 
 def _more(p, c, _light):
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(c["dots"]))
+    p.setBrush(QColor(_mono[0] or c["dots"]))
     for x in (5.5, 12, 18.5):
         p.drawEllipse(QPointF(x, 12), 2, 2)
 
@@ -248,7 +250,7 @@ def _bell(p, c, _light, clapper=0.0):
     p.setPen(_pen(c["amber"]))
     p.drawLine(QPointF(12, 2.8), QPointF(12, 4.4))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(c["amber"]))
+    p.setBrush(QColor(_mono[0] or c["amber"]))
     p.drawEllipse(QPointF(12 - clapper, 20), 2.3, 1.9)
 
 

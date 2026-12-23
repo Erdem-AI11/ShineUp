@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter
 
 ROOT = Path(__file__).resolve().parents[2]
 ICON = ROOT / "assets" / "brand" / "icon.png"
-BACKGROUND = QColor("#0c0a12")   # the website's background, behind the wide tile
+BACKGROUND = QColor("#ffffff")   # the website's background, behind the wide tile
 
 
 def draw(source, width, height, fill=1.0, background=None):
