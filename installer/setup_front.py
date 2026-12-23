@@ -136,12 +136,12 @@ def default_folder():
                     or r"C:\Program Files") / "Shine Up")
 
 
-VIOLET = "#8B5CF6"
-VIOLET_DEEP = "#6D3FD8"
-INK = "#F4EFFC"
-MUTED = "#B9AECB"
-CARD = "#16121F"
-FIELD = "#221C2E"
+VIOLET = "#FF5A2E"
+VIOLET_DEEP = "#EA3D14"
+INK = "#F5F6F6"
+MUTED = "#B9BDC0"
+CARD = "#17191A"
+FIELD = "#232527"
 
 STYLE = f"""
 QWidget {{ color: {INK}; font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 10pt; }}
@@ -149,24 +149,24 @@ QLabel#title {{ font-size: 21pt; font-weight: 600; font-family: "Segoe UI Variab
 QLabel#body {{ color: {MUTED}; font-size: 10.5pt; }}
 QLabel#small {{ color: {MUTED}; font-size: 9pt; }}
 QLabel#fieldLabel {{ color: {MUTED}; font-size: 9pt; font-weight: 600; letter-spacing: 0.4px; }}
-QLineEdit {{ background: {FIELD}; border: 1px solid #332a44; border-radius: 8px; padding: 9px 12px;
+QLineEdit {{ background: {FIELD}; border: 1px solid #34373a; border-radius: 8px; padding: 9px 12px;
              selection-background-color: {VIOLET}; }}
 QLineEdit:focus {{ border-color: {VIOLET}; }}
-QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #9D6BFF, stop:1 {VIOLET_DEEP});
+QPushButton#primary {{ background: {VIOLET_DEEP};
     border: none; border-radius: 10px; padding: 11px 30px; font-weight: 600; font-size: 10.5pt; color: white; }}
-QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #AE85FF, stop:1 #7C4FEA); }}
+QPushButton#primary:hover {{ background: {VIOLET}; }}
 QPushButton#primary:pressed {{ background: {VIOLET_DEEP}; }}
-QPushButton#primary:disabled {{ background: #3a3050; color: #8d84a0; }}
-QPushButton#secondary {{ background: transparent; border: 1px solid #3a3050; border-radius: 10px;
+QPushButton#primary:disabled {{ background: #3c4044; color: #8b9299; }}
+QPushButton#secondary {{ background: transparent; border: 1px solid #3c4044; border-radius: 10px;
     padding: 11px 22px; color: {INK}; }}
-QPushButton#secondary:hover {{ border-color: {VIOLET}; background: #1f1830; }}
-QPushButton#ghost {{ background: {FIELD}; border: 1px solid #332a44; border-radius: 8px; padding: 9px 16px; }}
+QPushButton#secondary:hover {{ border-color: {VIOLET}; background: #222426; }}
+QPushButton#ghost {{ background: {FIELD}; border: 1px solid #34373a; border-radius: 8px; padding: 9px 16px; }}
 QPushButton#ghost:hover {{ border-color: {VIOLET}; }}
 QPushButton#closeButton {{ background: transparent; border: none; border-radius: 8px; color: {MUTED};
     font-size: 13pt; padding: 0; }}
 QPushButton#closeButton:hover {{ background: #c42b1c; color: white; }}
 QCheckBox {{ spacing: 10px; color: {INK}; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #4a3e60; background: {FIELD}; }}
+QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #4a4f54; background: {FIELD}; }}
 QCheckBox::indicator:hover {{ border-color: {VIOLET}; }}
 QCheckBox::indicator:checked {{ background: {VIOLET}; border-color: {VIOLET};
     image: url(CHECK); }}
@@ -215,15 +215,12 @@ class Progress(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect())
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#2a2238"))
+        p.setBrush(QColor("#2a2d30"))
         p.drawRoundedRect(r, 5, 5)
         width = max(10.0, r.width() * self._value) if self._value > 0 else 0
         if width:
             fill = QRectF(0, 0, width, r.height())
-            g = QLinearGradient(0, 0, r.width(), 0)
-            g.setColorAt(0, QColor("#B48CFF"))
-            g.setColorAt(1, QColor(VIOLET_DEEP))
-            p.setBrush(g)
+            p.setBrush(QColor(VIOLET_DEEP))
             p.drawRoundedRect(fill, 5, 5)
             x = (self.shine - 0.2) * r.width()
             s = QLinearGradient(x - 60, 0, x + 60, 0)
@@ -237,7 +234,7 @@ class Progress(QWidget):
 
 
 class SidePanel(QWidget):
-    """The violet left side: logo, name, version and the three steps."""
+    """The left side: logo, name, version and the three steps."""
 
     def __init__(self, version):
         super().__init__()
@@ -259,19 +256,8 @@ class SidePanel(QWidget):
         path = QPainterPath()
         path.addRoundedRect(r.adjusted(0, 0, 20, 0), 16, 16)
         p.setClipPath(path)
-        g = QLinearGradient(0, 0, r.width() * .6, r.height())
-        g.setColorAt(0, QColor("#4C1D95"))
-        g.setColorAt(.55, QColor("#5B21B6"))
-        g.setColorAt(1, QColor("#2E1065"))
-        p.fillRect(r, g)
-        glow = QRadialGradient(r.width() * .2, r.height() * .15, r.width() * .9)
-        glow.setColorAt(0, QColor(196, 160, 255, 90))
-        glow.setColorAt(1, QColor(196, 160, 255, 0))
-        p.fillRect(r, glow)
-        glow2 = QRadialGradient(r.width(), r.height(), r.width())
-        glow2.setColorAt(0, QColor(236, 72, 153, 55))
-        glow2.setColorAt(1, QColor(236, 72, 153, 0))
-        p.fillRect(r, glow2)
+        p.fillRect(r, QColor("#222427"))            # flat, a step lighter than the card; the logo keeps its colour
+        p.fillRect(QRectF(r.right() - 1, 0, 1, r.height()), QColor("#33363b"))
         if not self.logo.isNull():
             # Shrunk ahead of time with area averaging for this screen: drawing the 512 px picture
             # straight into 64 px leaves a grainy, stepped outline.
@@ -286,16 +272,16 @@ class SidePanel(QWidget):
         p.setPen(QColor("white"))
         p.setFont(QFont("Segoe UI Variable Display", 20, QFont.Weight.DemiBold))
         p.drawText(QRectF(32, 120, 200, 40), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Shine Up")
-        p.setPen(QColor(230, 220, 255, 170))
+        p.setPen(QColor(255, 255, 255, 150))
         p.setFont(QFont("Segoe UI", 9))
         p.drawText(QRectF(33, 156, 200, 20), Qt.AlignmentFlag.AlignLeft, self.version_label())
         y = 230
         for index, key in enumerate(("step1", "step2", "step3")):
             done, current = index < self.step, index == self.step
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("white") if (done or current) else QColor(255, 255, 255, 40))
+            p.setBrush(QColor(VIOLET_DEEP) if current else QColor("white") if done else QColor(255, 255, 255, 40))
             p.drawEllipse(QRectF(34, y + 2, 20, 20))
-            p.setPen(QColor("#5B21B6") if (done or current) else QColor(255, 255, 255, 140))
+            p.setPen(QColor("white") if current else QColor(VIOLET_DEEP) if done else QColor(255, 255, 255, 140))
             p.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             p.drawText(QRectF(34, y + 2, 20, 20), Qt.AlignmentFlag.AlignCenter, "✓" if done else str(index + 1))
             p.setPen(QColor("white") if current else QColor(255, 255, 255, 150 if done else 110))

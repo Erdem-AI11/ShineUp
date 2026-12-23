@@ -155,7 +155,7 @@ class EditorTextMixin:
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        ink = QColor("#49355c" if getattr(self, "_theme_is_light", False) else "#e2e8f0")
+        ink = QColor("#44494d" if getattr(self, "_theme_is_light", False) else "#e2e8f0")
         pen = QPen(ink, 1.8)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
@@ -316,7 +316,7 @@ class EditorTextMixin:
 
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor("#49355c" if getattr(self,"_theme_is_light",False) else "#e2e8f0"), 2.2)
+        pen = QPen(QColor("#44494d" if getattr(self,"_theme_is_light",False) else "#e2e8f0"), 2.2)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
 

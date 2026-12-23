@@ -295,8 +295,8 @@ class LiveMixin:
         dialog.setWindowTitle(msg("Presentation screens"))
         dialog.setMinimumWidth(660)
         light = self._theme_is_light
-        bg,card,ink,edge,accent = (("#f7f8f9","#ffffff","#2a2d31","#dbdde0","#704b85") if light else
-                                    ("#131316","#24262a","#e2e8f0","#414449","#78558d"))
+        bg,card,ink,edge,accent = (("#f7f8f9","#ffffff","#2a2d31","#dbdde0","#ea3d14") if light else
+                                    ("#131316","#24262a","#e2e8f0","#414449","#ff5a2e"))
         dialog.setStyleSheet(f"QDialog {{background:{bg};}} QLabel {{color:{ink};background:transparent;}} QComboBox {{background:{card};color:{ink};border:1px solid {edge};border-radius:8px;padding:7px;}} QPushButton#primary {{background:{accent};color:white;border:0;border-radius:8px;padding:8px 16px;}}")
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(24,20,24,20)
@@ -1017,7 +1017,7 @@ class LiveMixin:
         if item:
             item.setData(Qt.UserRole + 1, True)
             item.setText(f"{index+1} · {msg('On air')}")
-            item.setForeground(QColor("#a688c4"))
+            item.setForeground(QColor("#ef7a5d"))
             self.slide_list.scrollToItem(item)
         self._marked_live_row = index
 

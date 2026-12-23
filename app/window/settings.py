@@ -263,7 +263,7 @@ class SettingsMixin:
             self.style_studio_actions(light)
             dark = not light
             ink, surface, edge, hover = (("#e2e8f0","#232528","#404348","#313438") if dark else
-                                         ("#2a2d31","#faf9fc","#c8c4d2","#e8eaed"))
+                                         ("#2a2d31","#fafbfb","#c8cbce","#e8eaed"))
             for side in studio.findChildren(FrostedSidebar):
                 for label in side.findChildren(QLabel):
                     if not self.inspector_body.isAncestorOf(label):
@@ -273,19 +273,19 @@ class SettingsMixin:
                         continue
                     button.setStyleSheet(f"QAbstractButton {{ color:{ink};background:{surface};border:1px solid {edge};border-radius:8px;padding:4px; }} QAbstractButton:hover {{ background:{hover}; }}")
                 side.update()
-            self.layer_list.setStyleSheet(f"QListWidget {{color:{ink};background:{surface};border:1px solid {edge};border-radius:9px;}} QListWidget::item {{padding:6px;}} QListWidget::item:selected {{background:#705589;color:white;}}")
+            self.layer_list.setStyleSheet(f"QListWidget {{color:{ink};background:{surface};border:1px solid {edge};border-radius:9px;}} QListWidget::item {{padding:6px;}} QListWidget::item:selected {{background:#686f76;color:white;}}")
             control = "#ffffff" if light else "#2a2c30"
             accent = "#696f77" if light else "#8f959d"
             self.property_alignment_button.setIcon(self.make_alignment_icon(self.property_alignment))
             self.refresh_list_icons()
-            self.property_font.view().setStyleSheet(f"QListView {{background:{surface};color:{ink};selection-background-color:#704e83;selection-color:white;border:1px solid {edge};outline:0;}}")
+            self.property_font.view().setStyleSheet(f"QListView {{background:{surface};color:{ink};selection-background-color:#62696f;selection-color:white;border:1px solid {edge};outline:0;}}")
             self.typography_toolbar.setStyleSheet(f"""
                 QFrame#floatingTypographyBar {{background:{surface};border:0;border-radius:18px;}}
                 QLabel,QSlider,QLabel#toolbarValuePill {{background:transparent;color:{ink};border:0;}}
                 QLabel#sectionTitle {{color:{ink};font-size:11px;font-weight:650;padding:0;}}
                 QPushButton,QToolButton,QComboBox,QSpinBox {{color:{ink};background:{control};border:1px solid {edge};border-radius:7px;padding:2px 4px;}}
                 QPushButton:hover,QToolButton:hover,QComboBox:hover,QSpinBox:hover {{background:{hover};border-color:{accent};}}
-                QPushButton:checked {{background:#704e83;color:white;border-color:#a181b0;}}
+                QPushButton:checked {{background:#62696f;color:white;border-color:#92999f;}}
                 QComboBox::drop-down {{background:{hover};border:0;width:20px;}}
                 QComboBox::down-arrow,QSpinBox::up-arrow,QSpinBox::down-arrow {{image:none;border:0;width:0;height:0;}}
                 QSlider::groove:horizontal,QSlider::add-page:horizontal {{height:4px;background:{edge};border:0;border-radius:2px;}}
@@ -770,7 +770,7 @@ class SettingsMixin:
         ink, muted, card, edge, control, hover, accent = (
             c["ink"], c["muted"], c["card"], c["line"], c["track"], c["pick"], c["accent"])
         bad, good = ("#b4234a", "#1e7a45") if light else ("#f0a7b4", "#9be3b5")
-        link = "#ea3d14" if light else "#b39bd0"
+        link = "#ea3d14" if light else "#f29179"
         chevron = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if light else 'dark'}.svg").as_posix()
         sheet = f"""
             QWidget#settingsPanel,QWidget#settingsNav,QWidget#settingsPart,

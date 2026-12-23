@@ -201,8 +201,8 @@ class ShellMixin:
             toast.setObjectName("statusToast")
             toast.setWordWrap(True)
             toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            toast.setStyleSheet("QLabel#statusToast { background: rgba(30, 26, 40, 235); color: #F2EFF8;"
-                                " border: 1px solid #3A3150; border-radius: 10px; padding: 9px 16px; font-size: 10pt; }")
+            toast.setStyleSheet("QLabel#statusToast { background: rgba(31, 33, 35, 235); color: #F3F4F4;"
+                                " border: 1px solid #3D4144; border-radius: 10px; padding: 9px 16px; font-size: 10pt; }")
             self.status_toast_timer = QTimer(toast, singleShot=True, timeout=toast.hide)
         toast.setText(str(message))
         toast.ensurePolished()   # so the measurements below use the style sheet's font

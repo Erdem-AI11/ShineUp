@@ -239,11 +239,11 @@ class UpdatePage(QWidget):
             QWidget#updatePage {{background:{c['panel']};}}
             QWidget#updateColumn {{background:transparent;}}
             QLabel {{background:transparent;color:{c['ink']};}}
-            QLabel#updateEyebrow {{color:#8b6fc0;font-size:11px;font-weight:700;letter-spacing:2px;}}
+            QLabel#updateEyebrow {{color:#ec6543;font-size:11px;font-weight:700;letter-spacing:2px;}}
             QLabel#updateTitle {{font-size:{28 if big else 19}px;font-weight:700;}}
             QLabel#updateSubtitle {{color:{c['soft']};font-size:{14 if big else 13}px;}}
             QLabel#updateSection {{color:{c['soft']};font-size:11px;font-weight:700;letter-spacing:{2 if big else 1}px;}}
-            QLabel#updateBadge {{background:#644c88;color:white;border-radius:{11 if big else 9}px;padding:{'3px 11px' if big else '2px 9px'};font-size:{12 if big else 11}px;font-weight:700;}}
+            QLabel#updateBadge {{background:#646a70;color:white;border-radius:{11 if big else 9}px;padding:{'3px 11px' if big else '2px 9px'};font-size:{12 if big else 11}px;font-weight:700;}}
             QFrame#updateRule {{background:{c['edge']};border:none;}}
             QTextBrowser {{background:{c['card']};color:{c['ink']};border:1px solid {c['edge']};border-radius:{12 if big else 10}px;padding:{'4px 6px' if big else '8px 10px'};font-size:{14 if big else 13}px;}}
             QScrollBar:vertical {{background:transparent;width:8px;margin:4px 2px;}}
@@ -253,9 +253,9 @@ class UpdatePage(QWidget):
             QPushButton {{min-height:{38 if big else 34}px;border-radius:8px;padding:0 {22 if big else 18}px;font-size:13px;font-weight:600;}}
             QPushButton#updateLater {{background:{c['ghost']};color:{c['ink']};border:none;}}
             QPushButton#updateLater:hover {{background:{c['edge']};}}
-            QPushButton#updateNow {{background:#644c88;color:white;border:none;}}
-            QPushButton#updateNow:hover {{background:#715597;}}
-            QPushButton#updateNow:disabled {{background:#4d405f;color:#cfc6dc;}}
+            QPushButton#updateNow {{background:#646a70;color:white;border:none;}}
+            QPushButton#updateNow:hover {{background:#6f767d;}}
+            QPushButton#updateNow:disabled {{background:#4b5054;color:#ced1d4;}}
         """)
 
     def set_busy(self, busy):

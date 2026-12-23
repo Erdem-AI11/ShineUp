@@ -828,7 +828,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
         from app.table_items import range_rect
         painter.save()
         unit = self.handle_unit()
-        pen = QPen(QColor("#8b5cf6"), 3 * unit)
+        pen = QPen(QColor("#f67b5c"), 3 * unit)
         pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -997,7 +997,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
                 return False
         pixmap = QPixmap(480,270) if video else QPixmap(str(image_path))
         if video:
-            pixmap.fill(QColor("#24202b"))
+            pixmap.fill(QColor("#232628"))
         if pixmap.isNull():
             return False
         self.push_history()
@@ -1628,7 +1628,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
             # On the top edge near the right corner, clear of the corner handle and of the text.
             box = QRectF(item["x"] + item["w"] - size - 10 * unit, item["y"] - size / 2, size, size)
             painter.setPen(QPen(QColor("#ffffff"), 1 * unit))
-            painter.setBrush(QColor("#6F4F88"))
+            painter.setBrush(QColor("#656C72"))
             painter.drawRoundedRect(box, 2 * unit, 2 * unit)
             pen = QPen(QColor("#ffffff"), 1.4 * unit)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -1982,7 +1982,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
                     painter.drawEllipse(corner,4.5 * unit,4.5 * unit)
         if show_selection and self.marquee_start is not None:
             light = getattr(self.window(),"_theme_is_light",True)
-            painter.setPen(QPen(QColor("#754495" if light else "#d7a6f1"),1.5))
+            painter.setPen(QPen(QColor("#c53714" if light else "#f6b2a1"),1.5))
             painter.setBrush(QColor(144,79,178,48 if light else 64))
             painter.drawRect(self.marquee_rect)
         if show_selection and not self.selection_group and 0 <= self.selected < len(self.items) \
@@ -2022,11 +2022,11 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
         if show_selection:
             if self.near_inner_guide():
                 painter.save()
-                painter.setPen(QPen(QColor("#9985b9"),1,Qt.PenStyle.DashLine))
+                painter.setPen(QPen(QColor("#999fa5"),1,Qt.PenStyle.DashLine))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRect(self.inner_frame)
                 painter.restore()
-            painter.setPen(QPen(QColor("#dd55d4"),2))
+            painter.setPen(QPen(QColor("#ed6745"),2))
             gaps = self.gap_guides if self.dragging or self.group_drag is not None else ()
             for axis,lo,hi,center in gaps:
                 def point(v,tick=0):
@@ -2038,7 +2038,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
             for axis,lo,hi,center in gaps:
                 mid = (lo+hi)/2
                 self.draw_measure(painter, QPointF(mid,center-14) if axis=="x" else QPointF(center+22,mid), round(hi-lo))
-            painter.setPen(QPen(QColor("#d946ef"),1.4))
+            painter.setPen(QPen(QColor("#ef6846"),1.4))
             for orientation, coordinate in self.guides:
                 lo, hi = self.guide_extent(orientation, coordinate)
                 if orientation == "v":
@@ -2756,7 +2756,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
         width = painter.fontMetrics().horizontalAdvance(text) + 12 * unit
         pill = QRectF(center.x() - width / 2, center.y() - 9 * unit, width, 18 * unit)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#dd55d4"))
+        painter.setBrush(QColor("#ed6745"))
         painter.drawRoundedRect(pill, 9 * unit, 9 * unit)
         painter.setPen(QColor("white"))
         painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
@@ -3055,7 +3055,7 @@ class SlideCanvas(CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
         if self.draw_tool != "eraser":
             return
         outline = getattr(self, "eraser_outline", None)
-        accent = QColor("#8b5ca5")
+        accent = QColor("#798188")
         if outline and len(outline) > 1:
             fill = QColor(accent)
             fill.setAlpha(36)

@@ -160,7 +160,7 @@ class ResolutionCheck(QWidget):
         layout.setContentsMargins(40, 34, 40, 32)
         layout.setSpacing(12)
         title = QLabel(str(msg("Does the picture look right?")))
-        title.setStyleSheet("color:#f4f4f6;font-size:24pt;font-weight:700;background:transparent;")
+        title.setStyleSheet("color:#f4f5f6;font-size:24pt;font-weight:700;background:transparent;")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         text = QLabel(str(msg("{0} now runs at {1}. Without an answer it goes back by itself.", name,
                               size_text(size))))
@@ -179,8 +179,8 @@ class ResolutionCheck(QWidget):
             button.setMinimumHeight(56)
             button.setStyleSheet(
                 "QPushButton {border-radius:12px;font-size:14pt;font-weight:600;padding:0 28px;"
-                + ("background:#7b4fd6;color:white;border:0;} QPushButton:hover {background:#8d63e6;}" if accent else
-                   "background:transparent;color:#f4f4f6;border:1px solid #4a4c55;} QPushButton:hover {border-color:#9B87FF;}"))
+                + ("background:#eb5d3a;color:white;border:0;} QPushButton:hover {background:#ef785a;}" if accent else
+                   "background:transparent;color:#f4f5f6;border:1px solid #4a4c55;} QPushButton:hover {border-color:#FF9F87;}"))
             row.addWidget(button)
         layout.addLayout(row)
         self.yes.clicked.connect(lambda: self.answered.emit(True))

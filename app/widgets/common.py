@@ -424,7 +424,7 @@ class LoadingScene(QWidget):
             self.pattern_key, self.pattern = key, pattern_layer(self.size(), key[2], light, center)
         p.drawPixmap(0, 0, self.pattern)
         paint_mark(p, QRectF(center.x()-18, center.y()-65, 36, 36))
-        p.setPen(QPen(QColor("#77638d" if light else "#b7a7c7"), 2.5, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(QColor("#71787f" if light else "#b3b7bb"), 2.5, Qt.SolidLine, Qt.RoundCap))
         angle = int((time.monotonic()-self.started)*240) if self.animated else 0
         p.drawArc(QRectF(center.x()-9, center.y()-9, 18, 18), -16*angle, 16*230)
         p.setPen(QColor("#444850" if light else "#d1d4db"))
@@ -1135,7 +1135,7 @@ def studio_tool(parent, key, caption, callback):
     button.setFixedSize(40, 32)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setStyleSheet("QToolButton {background:rgb(48,51,63);border:1px solid rgb(91,94,111);border-radius:15px;}"
-                         "QToolButton:hover {background:rgb(84,74,105);border-color:rgb(190,166,232);}")
+                         "QToolButton:hover {background:rgb(84,90,95);border-color:rgb(245,171,153);}")
     button.clicked.connect(callback)
     return button
 

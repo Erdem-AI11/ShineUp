@@ -98,7 +98,7 @@ class MessageCards(QObject):
             box.move(frame.center().x() - box.width() // 2, frame.center().y() - box.height() // 2)
 
     def paint(self, box):
-        back, line = box.property("shineBack") or "#17131F", box.property("shineLine") or "#302841"
+        back, line = box.property("shineBack") or "#17191A", box.property("shineLine") or "#313538"
         p = QPainter(box)
         p.fillRect(box.rect(), QColor(back))
         p.setPen(QPen(QColor(line), 1))

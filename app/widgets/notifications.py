@@ -42,7 +42,7 @@ def _colors(widget):
         return dict(light=True, back="#f7f8f9", card="#ffffff", line="#d9dce0", ink="#1f2328", muted="#656b74",
                     accent="#ea3d14", accent_hi="#f2552d", pick="#eceef1", track="#e6e8eb")
     return dict(light=False, back="#131316", card="#1f2024", line="#303236", ink="#e6e8eb", muted="#9298a1",
-                accent="#7c5fa8", accent_hi="#ff7a52", pick="#26282c", track="#2a2c30")
+                accent="#ea3d14", accent_hi="#ff7a52", pick="#26282c", track="#2a2c30")
 
 
 def notifications_file():
