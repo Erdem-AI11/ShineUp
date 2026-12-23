@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 
 
 def version_key(value):

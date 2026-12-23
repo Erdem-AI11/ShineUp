@@ -507,7 +507,7 @@ class SoloShow(DesignPreview):
         menu.setStyleSheet("""
             QMenu#soloMenu {background:#1d1e23;color:#eceef2;border:1px solid #3a3c44;border-radius:12px;padding:6px;}
             QMenu#soloMenu::item {padding:8px 30px 8px 14px;border-radius:7px;font:500 14px "Segoe UI";}
-            QMenu#soloMenu::item:selected {background:#644c88;color:#ffffff;}
+            QMenu#soloMenu::item:selected {background:#ea3d14;color:#ffffff;}
             QMenu#soloMenu::item:disabled {color:#6b7079;}
             QMenu#soloMenu::separator {height:1px;background:#33353d;margin:5px 10px;}
             QMenu#soloMenu::right-arrow {width:8px;height:8px;margin-right:10px;}
@@ -558,7 +558,7 @@ class SoloShow(DesignPreview):
         if remote is not None and remote.status == "paired":
             menu.addAction(str(msg("Turn off the phone remote")), self.stop_phone_remote)
         else:
-            menu.addAction(str(msg("Control with your phone")), self.open_phone_remote)
+            menu.addAction(str(msg("Control with your phone")) + "\tPro", self.open_phone_remote)
         # Sound: the slide's music, the playlist and where the sound goes, in one place.
         sound = submenu("Sound")
         if self.current_slide_track() is not None:

@@ -1,7 +1,7 @@
 // Shine Up website: screenshot tabs, the latest GitHub release and the feedback form.
 (function () {
   // Bump when the screenshots change, so browsers fetch the new ones instead of a cached copy.
-  const SHOTS_VERSION = "20261222a";
+  const SHOTS_VERSION = "20261223a";
   // Never run inside someone else's frame (a hidden copy of the page could trick clicks).
   if (window.top !== window.self) {
     try { window.top.location.replace(window.self.location.href); } catch (_) { document.documentElement.hidden = true; }

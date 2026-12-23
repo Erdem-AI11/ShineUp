@@ -41,8 +41,8 @@ def avatar_pixmap(name, picture=None, size=64, ring=None):
     else:
         from PySide6.QtGui import QLinearGradient
         disc = QLinearGradient(0, 0, size, size)          # the logo's sky running into its violet
-        disc.setColorAt(0, QColor("#3fc0f5"))
-        disc.setColorAt(1, QColor("#6f3cf0"))
+        disc.setColorAt(0, QColor("#f36541"))
+        disc.setColorAt(1, QColor("#f0603c"))
         p.fillPath(circle, disc)
         words = [w for w in (name or "?").split() if w] or ["?"]
         initials = (words[0][0] + (words[1][0] if len(words) > 1 else "")).upper()
@@ -77,7 +77,7 @@ def picture_data_url(path, side=256):
 GOOGLE_MARK = (
     ("#EA4335", "M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19"
                 "C12.43 13.72 17.74 9.5 24 9.5z"),
-    ("#4285F4", "M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6"
+    ("#F36643", "M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6"
                 "c4.51-4.18 7.09-10.36 7.09-17.65z"),
     ("#FBBC05", "M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24"
                 "c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"),
@@ -128,6 +128,13 @@ def day_text(stamp):
     return QLocale().toString(QDateTime.fromString(str(stamp), Qt.DateFormat.ISODate).toLocalTime().date(), "d MMMM yyyy")
 
 
+def account_colours(host):
+    """The shell's greys with the app's sky blue for what is primary."""
+    c = dict(colors_for(host))
+    c.update(accent="#e0461f", accent_hi="#c43a17") if c["light"] else c.update(accent="#d0421f", accent_hi="#ee623f")
+    return c
+
+
 class AccountDialog(QDialog):
     def __init__(self, host):
         super().__init__(host)
@@ -139,7 +146,7 @@ class AccountDialog(QDialog):
         self.setWindowTitle(str(msg("Shine Up account")))
         self.setModal(True)
         self.setMinimumWidth(500)
-        self.setStyleSheet(self.style_for(colors_for(host)))
+        self.setStyleSheet(self.style_for(account_colours(host)))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 22)
         outer.setSpacing(0)
@@ -174,20 +181,24 @@ class AccountDialog(QDialog):
         QLabel#accountSection {{ color: {c["muted"]}; font-size: 9pt; font-weight: 600; }}
         QLabel#accountStatus {{ color: {bad}; }}
         QLabel#accountStatus[good="true"] {{ color: {good}; }}
-        QFrame#accountPlan {{ background: {c["card"]}; border: 1px solid {c["line"]}; border-radius: 3px; }}
+        QFrame#accountPlan, QFrame#accountCard {{ background: {c["card"]}; border: 1px solid {c["line"]}; border-radius: 12px; }}
+        QFrame#accountCard QLineEdit {{ background: transparent; border: 1px solid transparent; font-size: 12pt; font-weight: 600; padding: 4px 6px; }}
+        QFrame#accountCard QLineEdit:hover {{ border-color: {c["line"]}; }}
+        QFrame#accountCard QLineEdit:focus {{ border-color: {c["accent_hi"]}; background: {c["back"]}; }}
+        QLabel#accountEmpty {{ color: {c["muted"]}; padding: 10px 2px; }}
         QLabel#accountPlanName {{ font-size: 11pt; font-weight: 600; }}
         QProgressBar {{ background: {c["track"]}; border: 0; border-radius: 3px; }}
         QProgressBar::chunk {{ background: {c["accent_hi"]}; border-radius: 3px; }}
-        QLineEdit {{ background: {c["card"]}; color: {c["ink"]}; border: 1px solid {c["line"]}; border-radius: 3px;
+        QLineEdit {{ background: {c["card"]}; color: {c["ink"]}; border: 1px solid {c["line"]}; border-radius: 8px;
             padding: 7px 10px; font-size: 10pt; selection-background-color: {c["accent"]}; selection-color: white; }}
         QLineEdit:focus {{ border-color: {c["accent_hi"]}; }}
         QPushButton {{ min-height: 0; }}
         QPushButton#accountPrimary {{ background: {c["accent"]}; color: white; border: 1px solid {c["accent"]};
-            border-radius: 3px; padding: 7px 16px; font-weight: 600; font-size: 9.5pt; }}
+            border-radius: 8px; padding: 7px 16px; font-weight: 600; font-size: 9.5pt; }}
         QPushButton#accountPrimary:hover {{ background: {c["accent_hi"]}; border-color: {c["accent_hi"]}; }}
         QPushButton#accountPrimary:disabled {{ background: {c["track"]}; border-color: {c["line"]}; color: {c["muted"]}; }}
         QPushButton#accountSecondary, QPushButton#accountProvider {{ background: {c["card"]}; color: {c["ink"]};
-            border: 1px solid {c["line"]}; border-radius: 3px; padding: 7px 14px; font-weight: 600; font-size: 9.5pt; }}
+            border: 1px solid {c["line"]}; border-radius: 8px; padding: 7px 14px; font-weight: 600; font-size: 9.5pt; }}
         QPushButton#accountProvider {{ padding: 9px 14px; font-size: 10pt; }}
         QPushButton#accountSecondary:hover, QPushButton#accountProvider:hover {{ background: {c["pick"]};
             border-color: {c["accent_hi"]}; }}
@@ -195,9 +206,9 @@ class AccountDialog(QDialog):
         QPushButton#accountLink {{ background: transparent; color: {c["muted"]}; border: none; padding: 2px 0;
             font-size: 9.5pt; font-weight: 400; text-align: left; text-decoration: underline; }}
         QPushButton#accountLink:hover {{ color: {c["ink"]}; }}
-        QListWidget {{ background: {c["card"]}; color: {c["ink"]}; border: 1px solid {c["line"]}; border-radius: 3px;
+        QListWidget {{ background: {c["card"]}; color: {c["ink"]}; border: 1px solid {c["line"]}; border-radius: 10px;
             padding: 4px; outline: 0; font-size: 10pt; }}
-        QListWidget::item {{ padding: 7px 6px; border-radius: 2px; }}
+        QListWidget::item {{ padding: 7px 6px; border-radius: 6px; }}
         QListWidget::item:selected {{ background: {c["pick"]}; color: {c["ink"]}; }}
         QStackedWidget, QStackedWidget > QWidget, QWidget#accountPart, QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: 0; }}
         QScrollBar:vertical {{ background: {c["back"]}; border: 0; width: 8px; margin: 0; }}
@@ -262,10 +273,6 @@ class AccountDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.label("Sign in to Shine Up", "accountTitle"))
-        layout.addSpacing(6)
-        layout.addWidget(self.label(
-            "Take your settings to any computer. With Pro, back up your presentations and share them with a code too. Shine Up works fully without an account.",
-            "accountLead", True))
         layout.addSpacing(18)
         self.provider_box = QWidget()
         self.provider_box.setObjectName("accountPart")
@@ -390,7 +397,7 @@ class AccountDialog(QDialog):
         p = QPainter(pix)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if provider == "azure":
-            for (x, y), color in zip(((1, 1), (10, 1), (1, 10), (10, 10)), ("#F25022", "#7FBA00", "#00A4EF", "#FFB900")):
+            for (x, y), color in zip(((1, 1), (10, 1), (1, 10), (10, 10)), ("#F25022", "#7FBA00", "#E1380E", "#FFB900")):
                 p.fillRect(QRectF(x, y, 7.4, 7.4), QColor(color))
         else:
             p.scale(18 / 48, 18 / 48)
@@ -511,7 +518,10 @@ class AccountDialog(QDialog):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 6, 0)
         layout.setSpacing(0)
-        head = QHBoxLayout()
+        card = QFrame()
+        card.setObjectName("accountCard")
+        head = QHBoxLayout(card)
+        head.setContentsMargins(14, 12, 14, 12)
         head.setSpacing(14)
         self.avatar = QPushButton()
         self.avatar.setFixedSize(68, 68)
@@ -528,11 +538,12 @@ class AccountDialog(QDialog):
         self.name_edit.setPlaceholderText(str(msg("Your name")))
         self.name_edit.editingFinished.connect(self.save_name)
         self.email_label = self.label("", "accountEmail")
+        self.email_label.setContentsMargins(7, 0, 0, 0)      # under the name's text, not its frame
         names.addWidget(self.name_edit)
         names.addWidget(self.email_label)
         head.addLayout(names, 1)
-        layout.addLayout(head)
-        layout.addSpacing(18)
+        layout.addWidget(card)
+        layout.addSpacing(16)
 
         layout.addWidget(self.build_plan())
         # The cloud shows once the account's plan is known (see show_plan).
@@ -542,8 +553,9 @@ class AccountDialog(QDialog):
         page_layout, layout = layout, QVBoxLayout(self.cloud_part)
         layout.setContentsMargins(0, 0, 0, 18)
         layout.setSpacing(0)
-        layout.addWidget(self.label("PRESENTATIONS IN THE CLOUD", "accountSection"))
-        layout.addSpacing(6)
+        self.cloud_empty = self.label("The cloud is empty", "accountEmpty")
+        self.cloud_empty.hide()
+        layout.addWidget(self.cloud_empty)
         self.cloud_list = QListWidget()
         self.cloud_list.setFixedHeight(124)
         self.cloud_list.itemSelectionChanged.connect(self.refresh_cloud_buttons)
@@ -551,7 +563,8 @@ class AccountDialog(QDialog):
         layout.addSpacing(8)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.backup_button = self.button("Back up all now", "accountPrimary", self.back_up_all)
+        self.backup_button = self.button("Back up", "accountPrimary", self.back_up_all)
+        self.backup_button.setToolTip(str(msg("Back up all now")))
         self.download_button = self.button("Download", "accountSecondary", self.download_selected)
         self.share_button = self.button("Share with a code", "accountSecondary", self.share_selected)
         self.remove_button = self.button("Remove", "accountSecondary", self.remove_selected)
@@ -562,8 +575,6 @@ class AccountDialog(QDialog):
         layout = page_layout
         layout.addWidget(self.cloud_part)
 
-        layout.addWidget(self.label("OPEN A SHARED PRESENTATION", "accountSection"))
-        layout.addSpacing(6)
         row = QHBoxLayout()
         row.setSpacing(8)
         self.share_code = QLineEdit()
@@ -571,13 +582,15 @@ class AccountDialog(QDialog):
         self.share_code.setMaxLength(24)
         self.share_code.returnPressed.connect(self.open_code)
         row.addWidget(self.share_code, 1)
-        row.addWidget(self.button("Open", "accountSecondary", self.open_code))
+        go = self.button("→", "accountSecondary", self.open_code)
+        go.setToolTip(str(msg("Open a shared presentation")))
+        row.addWidget(go)
         layout.addLayout(row)
         layout.addSpacing(18)
 
         row = QHBoxLayout()
         row.setSpacing(8)
-        row.addWidget(self.button("Sign out", "accountSecondary", self.sign_out))
+        row.addWidget(self.button("Sign out", "accountLink", self.sign_out), 0, Qt.AlignmentFlag.AlignVCenter)
         row.addStretch(1)
         # Centred, or the row would be no taller than this thin link and cut the button beside it.
         row.addWidget(self.button("Account settings", "accountLink", self.open_account_settings), 0, Qt.AlignmentFlag.AlignVCenter)
@@ -594,7 +607,6 @@ class AccountDialog(QDialog):
         outer = QVBoxLayout(self.plan_part)
         outer.setContentsMargins(0, 0, 0, 18)
         outer.setSpacing(6)
-        outer.addWidget(self.label("YOUR PLAN", "accountSection"))
         card = QFrame()
         card.setObjectName("accountPlan")
         outer.addWidget(card)
@@ -618,7 +630,8 @@ class AccountDialog(QDialog):
     def show_plan(self, plan, rows):
         """`plan` is None when the server has no plans: then nothing is held back here."""
         pro = plan is None or plan["plan"] == "pro"
-        self.plan_part.setVisible(plan is not None)
+        # A free account that never had Pro has nothing to show here.
+        self.plan_part.setVisible(plan is not None and (pro or bool(plan.get("until"))))
         self.backup_button.setVisible(pro)
         self.cloud_part.setVisible(pro or bool(rows))      # Pro that ended: what is there can still be fetched
         if plan is None:
@@ -700,10 +713,8 @@ class AccountDialog(QDialog):
                 item = QListWidgetItem(text)
                 item.setData(Qt.ItemDataRole.UserRole, row)
                 self.cloud_list.addItem(item)
-            if not rows:
-                empty = QListWidgetItem(str(msg("Nothing in the cloud yet. Back up your presentations to see them here.")))
-                empty.setFlags(Qt.ItemFlag.NoItemFlags)
-                self.cloud_list.addItem(empty)
+            self.cloud_list.setVisible(bool(rows))
+            self.cloud_empty.setVisible(not rows)
             self.refresh_cloud_buttons()
             self.fit()
         self.work(lambda: (self.account.plan(), self.account.cloud_projects()), show, waiting=False)
@@ -716,6 +727,7 @@ class AccountDialog(QDialog):
         chosen = self.selected_row() is not None
         for button in (self.download_button, self.share_button, self.remove_button):
             button.setEnabled(chosen)
+            button.setVisible(chosen)        # they act on a presentation picked in the list
 
     def project_folders(self):
         base = Path(self.host.projects_dir)

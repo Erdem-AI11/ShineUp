@@ -1061,7 +1061,7 @@ class EditorPageMixin:
                 border: 1px solid #3f4042;
                 border-radius: 11px;
                 padding: 10px 12px;
-                selection-background-color: #746285;
+                selection-background-color: #ea3d14;
                 font-size: 12px;
             }
 
@@ -1073,13 +1073,13 @@ class EditorPageMixin:
 
             QWidget#createSlidePage QLineEdit:focus,
             QWidget#createSlidePage QTextEdit:focus {
-                border: 1px solid #746285;
+                border: 1px solid #ea3d14;
                 background-color: #212224;
             }
 
             QWidget#createSlidePage QLineEdit::placeholder,
             QWidget#createSlidePage QTextEdit {
-                selection-background-color: #746285;
+                selection-background-color: #ea3d14;
             }
 
             QWidget#createSlidePage QSpinBox,
@@ -1105,7 +1105,7 @@ class EditorPageMixin:
             QWidget#createSlidePage QSpinBox:focus,
             QWidget#createSlidePage QComboBox:focus,
             QWidget#createSlidePage QFontComboBox:focus {
-                border: 1px solid #746285;
+                border: 1px solid #ea3d14;
             }
 
             QWidget#createSlidePage QComboBox::drop-down,
@@ -1119,7 +1119,7 @@ class EditorPageMixin:
                 background-color: #222325;
                 color: #f0f1f3;
                 border: 1px solid #525355;
-                selection-background-color: #746285;
+                selection-background-color: #ea3d14;
                 selection-color: white;
                 outline: none;
                 padding: 5px;
@@ -1136,7 +1136,7 @@ class EditorPageMixin:
 
             QWidget#createSlidePage QSpinBox::up-button:hover,
             QWidget#createSlidePage QSpinBox::down-button:hover {
-                background-color: #746285;
+                background-color: #ea3d14;
             }
 
             QWidget#createSlidePage QPushButton {
@@ -1149,7 +1149,7 @@ class EditorPageMixin:
             }
 
             QWidget#createSlidePage QPushButton:hover {
-                border: 1px solid #746285;
+                border: 1px solid #ea3d14;
             }
 
             QWidget#createSlidePage QPushButton:pressed {
@@ -1180,11 +1180,11 @@ class EditorPageMixin:
             }
 
             QWidget#createSlidePage QCheckBox::indicator:hover {
-                border: 1px solid #746285;
+                border: 1px solid #ea3d14;
             }
 
             QWidget#createSlidePage QCheckBox::indicator:checked {
-                background-color: #746285;
+                background-color: #ea3d14;
                 border: 1px solid #9fa0a2;
             }
 
@@ -1250,13 +1250,13 @@ class EditorPageMixin:
             QFrame#floatingTypographyBar QPushButton#textEmphasisToggle:hover,
             QFrame#floatingTypographyBar QCheckBox#textStyleToggle:hover {
                 background-color: #37383a;
-                border: 1px solid #746285;
+                border: 1px solid #ea3d14;
             }
 
             QFrame#floatingTypographyBar QPushButton#textEmphasisToggle:checked,
             QFrame#floatingTypographyBar QCheckBox#textStyleToggle:checked {
                 color: white;
-                background-color: #746285;
+                background-color: #ea3d14;
                 border: 1px solid #9fa0a2;
             }
 
@@ -1310,7 +1310,7 @@ class EditorPageMixin:
             }
 
             QFrame#floatingTypographyBar QSlider::sub-page:horizontal {
-                background: #746285;
+                background: #ea3d14;
                 border-radius: 3px;
             }
 
@@ -1325,7 +1325,7 @@ class EditorPageMixin:
                 height: 14px;
                 margin: -5px 0px;
                 background: #f0f1f3;
-                border: 2px solid #746285;
+                border: 2px solid #ea3d14;
                 border-radius: 7px;
             }
 
@@ -1530,7 +1530,7 @@ class EditorPageMixin:
                 label.setStyleSheet(f"color:{muted};background:transparent;font-weight:700;font-size:11px;"
                                     f"letter-spacing:1.2px;")
             sidebar.update()
-        accent = "#6f4f88" if light else "#a58bc9"
+        accent = "#ea3d14" if light else "#ff7a52"
         self.layer_list.setStyleSheet(f"""
             QListWidget {{background:transparent;color:{ink};border:0;outline:0;font-size:12px;}}
             QListWidget::item {{padding:5px 4px;border:0;border-left:2px solid transparent;border-radius:0;}}
@@ -1591,7 +1591,7 @@ class EditorPageMixin:
 
         def palette(bar):
             ink, muted, edge, hover = theme[3:]
-            tint, tint_ink = (("rgba(112,75,133,0.13)", "#5b3a72") if light else ("rgba(160,128,224,0.20)", "#e3d8ff"))
+            tint, tint_ink = (("rgba(112,75,133,0.13)", "#5b3a72") if light else ("rgba(160,128,224,0.20)", "#fde1da"))
             faint = edge
             if bar:
                 from app.widgets.bar_colour import blend

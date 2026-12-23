@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 from app.core import msg
 
-ACCENT_DARK, ACCENT_LIGHT = "#a58bc9", "#6f4f88"
+ACCENT_DARK, ACCENT_LIGHT = "#ff7a52", "#ea3d14"
 
 
 def palette(widget):

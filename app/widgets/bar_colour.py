@@ -119,6 +119,16 @@ _READY = {value.lower() for _name, value in READY}
 
 
 def bar_colours(widget):
+    from app.identity import look
+    trial = look(bool(getattr(widget.window(), "_theme_is_light", False)))
+    if trial:
+        # A trial identity: a flat sheet with one hairline, nothing lit, no shade.
+        ink, rule = QColor(trial["ink"]), QColor(trial["rule"])
+        hover = QColor(ink)
+        hover.setAlpha(14)
+        return dict(top=trial["bar"], foot=trial["bar"], tab=(trial["bar"], trial["bar"]), ink=trial["ink"], over=hover,
+                    on=hover, light=trial["light"], symbols=None, mark=None, bell=None, lip=trial["bar"], rim=rule,
+                    identity=trial)
     name = chosen(widget)
     return made_from(name) if name else original(widget)
 
@@ -129,6 +139,10 @@ def glow(widget, alpha=255):
     light = getattr(widget.window(), "_theme_is_light", False)
     ground = QColor("#eef0f2" if light else "#060607")
     colours = bar_colours(widget)
+    if colours.get("identity"):
+        colour = QColor(colours["identity"]["accent"])
+        colour.setAlpha(alpha)
+        return colour
     colour = QColor(colours["top"])
     if not chosen(widget):
         colour = QColor("#2d8fc4" if light else "#56c8fa")      # the logo's sky blue

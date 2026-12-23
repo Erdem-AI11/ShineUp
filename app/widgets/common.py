@@ -133,7 +133,8 @@ class StartupSplash(QWidget):
         ease = 1 - (1 - min(1.0, t)) ** 3
         scale = min(rect.width() / WIDTH, rect.height() / HEIGHT)
         apart = (1 - ease) * 16
-        for piece, colour, way in zip(mark_pieces(), COLOURS, (1, -1)):
+        from app.identity import mark_colours
+        for piece, colour, way in zip(mark_pieces(), mark_colours(bool(getattr(self, "_theme_is_light", True))) or COLOURS, (1, -1)):
             p.save()
             p.setOpacity(.35 + .65 * ease)
             p.translate(rect.center() - QPointF(WIDTH, HEIGHT) * (scale / 2) + QPointF(way * apart, -way * apart * .5))
@@ -195,10 +196,88 @@ class StartupSplash(QWidget):
                 p.drawEllipse(QPointF(x, y), 2.6, 2.6)
         p.restore()
 
+    def paint_trial(self, trial):
+        """The start-up card in a trial identity: made of type and rules, no glow, no glass.
+        Print: a paper card, the name large in a serif, a small stack of sheets at the right being ruled one line
+        at a time, and an orange rule that grows along the foot.
+        Instrument: a square dark-edged card, the name in the grotesk, a ruler of ticks that fill in the one
+        colour, and the progress as a number."""
+        from app.identity import display_font, text_font
+        from app.about import release_label
+        ink, muted, rule, accent, sheet = (QColor(trial[k]) for k in ("ink", "muted", "rule", "accent", "sheet"))
+        print_look = trial["direction"] == "A"
+        t = (time.monotonic() - self.born) / self.GATHER
+        done = self.percent / 100 if self.percent is not None else max(0, min(4, self.step)) / 4
+        done = max(.04, min(1.0, done))
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.scale(self.zoom, self.zoom)
+        card = self.CARD
+        p.setPen(QPen(rule, 1))
+        p.setBrush(sheet)
+        if print_look:
+            p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 3, 3)
+        else:
+            p.drawRect(card.adjusted(.5, .5, -.5, -.5))
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        x = card.left() + 40
+        self.paint_mark_gathering(p, QRectF(x, card.top() + 38, 40, 31), t)
+        p.setFont(display_font(52 if print_look else 46, QFont.Weight.Normal if print_look else QFont.Weight.DemiBold))
+        p.setPen(ink)
+        p.drawText(QRectF(x - 2, card.top() + 96, 330, 70), left, "Shine Up")
+        p.setFont(text_font(12, QFont.Weight.DemiBold))
+        p.setPen(muted)
+        version = release_label(RELEASE)
+        p.drawText(QRectF(x, card.top() + 164, 260, 18), left, version if not print_look else str(msg("Version {0}", version)))
+        text = self.status or str(msg("Preparing your workspace"))
+        p.setFont(text_font(13, QFont.Weight.Medium))
+        p.setPen(ink)
+        p.drawText(QRectF(x, card.bottom() - 74, 380, 20), left, text)
+        track = QRectF(x, card.bottom() - 44, card.width() - 80, 2)
+        if print_look:
+            # The sheets: three ruled pages, the top one being written as start-up goes on.
+            for i in (2, 1, 0):
+                page = QRectF(card.right() - 210 + i * 10, card.top() + 44 + i * 10, 150, 190)
+                p.setPen(QPen(rule if i else ink, 1))
+                p.setBrush(sheet)
+                p.drawRect(page)
+            page = QRectF(card.right() - 210, card.top() + 44, 150, 190)
+            p.fillRect(QRectF(page.left() + 14, page.top() + 18, 26, 3), accent)
+            lines = int(9 * done)
+            for row in range(lines):
+                width = 122 if row % 4 != 3 else 70
+                p.fillRect(QRectF(page.left() + 14, page.top() + 36 + row * 16, width, 1.4), muted)
+            p.fillRect(QRectF(track.left(), track.top(), track.width(), 1), rule)
+            p.fillRect(QRectF(track.left(), track.top() - .5, track.width() * done, 2), accent)
+        else:
+            ticks = 48
+            step = track.width() / ticks
+            lit = int(ticks * done)
+            for i in range(ticks + 1):
+                tall = 10 if i % 8 == 0 else 5
+                colour = accent if i <= lit else rule
+                p.fillRect(QRectF(track.left() + i * step, track.bottom() - tall, 1, tall), colour)
+            p.setFont(display_font(13, QFont.Weight.DemiBold))
+            p.setPen(ink)
+            p.drawText(QRectF(card.right() - 120, card.bottom() - 74, 80, 20),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{int(done * 100):02d}%")
+            p.setFont(display_font(11, QFont.Weight.Normal))
+            p.setPen(muted)
+            p.drawText(QRectF(card.right() - 200, card.top() + 38, 160, 16),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "SHINE UP / " + version)
+        p.setFont(text_font(10))
+        p.setPen(muted)
+        p.drawText(QRectF(x, card.bottom() - 30, 300, 14), left, "© 2026 Erdem Corporation")
+        p.end()
+
     def paintEvent(self, event):
         light = self._theme_is_light
         ink, muted = (QColor("#1c2128"), QColor("#5d6672")) if light else (QColor("#e9ebef"), QColor("#8f97a3"))
         accent = self.accent()
+        from app.identity import look
+        if look(light):
+            self.paint_trial(look(light))
+            return
         t = (time.monotonic() - self.born) / self.GATHER
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -390,7 +469,7 @@ class LiveSlideDelegate(QStyledItemDelegate):
             painter.restore()
         if on_air:
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor("#1f86c2" if light else "#46b6ee"), 2))
+            painter.setPen(QPen(QColor("#ea3d14" if light else "#f2552d"), 2))
             painter.drawRoundedRect(picture.adjusted(-2, -2, 2, 2), 8, 8)
         text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
         font = QFont(option.font)
@@ -398,7 +477,7 @@ class LiveSlideDelegate(QStyledItemDelegate):
         font.setPixelSize(11)
         font.setWeight(QFont.Weight.DemiBold if on_air else QFont.Weight.Medium)
         painter.setFont(font)
-        colour = QColor("#1f86c2" if light else "#5cc2f2") if on_air else QColor("#3a3f47" if light else "#c3c8d0")
+        colour = QColor("#ea3d14" if light else "#ff7a52") if on_air else QColor("#3a3f47" if light else "#c3c8d0")
         painter.setPen(colour)
         label = QRectF(cell.left() + 4, picture.bottom() + 5, cell.width() - 8, max(0.0, cell.bottom() - picture.bottom() - 5))
         painter.drawText(label, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
@@ -657,8 +736,9 @@ class LogoButton(QToolButton):
         painter.rotate(360 * self.progress)
         if self.underMouse() or self.hasFocus() or self.isChecked():
             painter.scale(1.06, 1.06)
-        from app.widgets.bar_colour import bar_colours
-        paint_mark(painter, QRectF(-self.MARK / 2, -self.MARK / 2, self.MARK, self.MARK), COLOURS)
+        from app.identity import mark_colours
+        light = bool(getattr(self.window(), "_theme_is_light", True))
+        paint_mark(painter, QRectF(-self.MARK / 2, -self.MARK / 2, self.MARK, self.MARK), mark_colours(light) or COLOURS)
 
 
 _grounds = {}
@@ -668,9 +748,18 @@ def city_ground(size, ratio, light, accent):
     """The editor's ground, quiet and airy: pearl and sky by day, graphite glass by night, a soft light
     from above in the bar's colour and a few long, thin, sweeping lines like the edges of curved white
     buildings. Drawn once for each size and kept."""
-    key = (size.width(), size.height(), round(ratio * 100), light, QColor(accent).rgba())
+    from app.identity import look
+    trial = look(light)
+    key = (size.width(), size.height(), round(ratio * 100), light, QColor(accent).rgba(), trial and trial["direction"])
     if key in _grounds:
         return _grounds[key]
+    if trial:
+        # A trial identity: the page is plain paper, nothing drawn on it.
+        plain = QPixmap(QSize(round(max(1, size.width()) * ratio), round(max(1, size.height()) * ratio)))
+        plain.setDevicePixelRatio(ratio)
+        plain.fill(QColor(trial["paper"]))
+        _grounds[key] = plain
+        return plain
     if len(_grounds) > 6:
         _grounds.clear()
     w, h = max(1, size.width()), max(1, size.height())
@@ -701,9 +790,9 @@ def city_ground(size, ratio, light, accent):
         p.fillRect(QRectF(0, 0, w, h), g)
 
     # Daylight from above, and a breath of green low on the left (the terraces).
-    glow(w * .52, -h * .08, max(w, h) * .75, "#d3e6f6" if light else lit, 150 if light else 24)
+    glow(w * .52, -h * .08, max(w, h) * .75, "#f6dad3" if light else lit, 150 if light else 24)
     glow(w * .08, h * 1.02, max(w, h) * .45, "#dcefe6" if light else "#3fae8c", 120 if light else 12)
-    glow(w * .95, h * .35, max(w, h) * .35, "#e8eef8" if light else lit, 90 if light else 10)
+    glow(w * .95, h * .35, max(w, h) * .35, "#f8ebe8" if light else lit, 90 if light else 10)
 
     # Long sweeping lines: an edge of light over a faint shade, like glass on a curved facade.
     sweeps = ((-.05, .92, .30, .55, .62, .20, 1.05, .08), (-.05, 1.02, .42, .70, .70, .34, 1.05, .22),
@@ -782,6 +871,11 @@ def _paint_below_page(self, painter, page):
     below = QRectF(0, top.y() + page.height(), self.width(), self.height())
     if below.height() <= 0:
         return
+    from app.identity import look
+    if look(bool(getattr(self.window(), "_theme_is_light", False))):
+        from app import design
+        painter.fillRect(below, design.wash(page)[1])     # a trial identity: the page's own foot, known at once
+        return
     key = (id(page), getattr(self.window(), "_theme_is_light", None), page.width(), page.height())
     cache = self.__dict__.setdefault("_feet", {})
     if key not in cache:
@@ -829,6 +923,17 @@ class StudioBackdrop(QWidget):
         """The slide's soft light and the panels' shades, in this page's own frame. `area`: the part to
         paint; the window's middle widget paints them on below the page too, where they fade out."""
         light = getattr(self.window(), "_theme_is_light", False)
+        from app.identity import look
+        trial = look(bool(light))
+        if trial:
+            # Shine Up's look: no light and no shades; the slide sits on a hairline.
+            canvas = getattr(self.window(), "slide_canvas", None)
+            if canvas is not None and canvas.isVisible() and self.isAncestorOf(canvas):
+                slide = QRectF(QRect(canvas.mapTo(self, QPoint()), canvas.size()))
+                painter.setPen(QPen(QColor(trial["rule"]), 1))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(slide.adjusted(-1.5, -1.5, 1.5, 1.5))
+            return
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         canvas = getattr(self.window(), "slide_canvas", None)
@@ -961,6 +1066,14 @@ class FrostedSidebar(QFrame):
         light = getattr(self.window(), "_theme_is_light", False)
         width = hairline(self)
         area = self.glass_rect().adjusted(width / 2, width / 2, -width / 2, -width / 2)
+        from app.identity import look
+        trial = look(bool(light))
+        if trial:
+            # Shine Up's look: a flat sheet on a hairline, no glass, no lit edge.
+            painter.setPen(QPen(QColor(trial["rule"]), width))
+            painter.setBrush(QColor(trial["sheet"]))
+            painter.drawRoundedRect(area, trial["radius"], trial["radius"])
+            return
         shape = QPainterPath()
         shape.addRoundedRect(area, self.RADIUS, self.RADIUS)
         fill = QLinearGradient(0, 0, 0, area.height())
@@ -1256,7 +1369,7 @@ class LiveIconButton(QPushButton):
         paint_key(painter, box, light, key_state(self), on, self.diameter / 2, self.isEnabled())
         ink = key_ink(light, on, self.isEnabled())
         if self.kind == "next" and self.isEnabled():
-            ink = QColor(ACCENT if light else "#5cc2f2")
+            ink = QColor(ACCENT if light else "#ff7a52")
         painter.translate(self.width()/2,(self.height()-3)/2 + (1 if self.isDown() else -1))
         scale = 1-0.09*pulse
         painter.scale(scale,scale)
@@ -1351,7 +1464,7 @@ class ToggleSwitch(QAbstractButton):
         light = getattr(self.window(), "_theme_is_light", True)
         off_track, off_edge, knob_off = (("#d5d7dc", "#c3c6cc", "#ffffff") if light
                                          else ("#3a3d42", "#4a4e55", "#c9ccd2"))
-        on_track = QColor("#1f9be0" if light else "#3fb3ee")      # the app's sky accent
+        on_track = QColor("#e0461f" if light else "#ee623f")      # the app's sky accent
         track = QColor(off_track)
         mix = self._position
         track = QColor.fromRgbF(track.redF() + (on_track.redF() - track.redF()) * mix,
@@ -1369,7 +1482,7 @@ class ToggleSwitch(QAbstractButton):
         painter.setBrush(track)
         painter.drawRoundedRect(body, radius, radius)
         if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus and event is not None:
-            painter.setPen(QPen(QColor("#9785aa"), 1.4))
+            painter.setPen(QPen(QColor("#ff7a52"), 1.4))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(body.adjusted(-0.5, -0.5, 0.5, 0.5), radius, radius)
         diameter = body.height() - 6

@@ -185,6 +185,8 @@ class LibraryMixin:
         content.setSpacing(0)
         title = localized_widget(QLabel, msg('What would you like to create?'))
         title.setObjectName("createTitle")
+        from app.identity import serif_heading
+        serif_heading(title, 32)
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         content.addWidget(title)
         content.addSpacing(30)
@@ -278,7 +280,7 @@ class LibraryMixin:
             background, ink, muted, hover = "#f6f7f8", "#26282c", "#6b6f76", "#e9ebee"
         else:
             background, ink, muted, hover = "#060607", "#e7e8ea", "#9a9da3", "#232529"
-        accent = "#6f4f88" if light else "#b59ccb"
+        accent = "#ea3d14" if light else "#ff7a52"
         sheet = f"""
             QWidget#createHubPage {{background:{background};}}
             QWidget#createHubColumn,QScrollArea#createHubScroll,QWidget#createHubViewport,
@@ -327,6 +329,8 @@ class LibraryMixin:
         layout.setSpacing(14)
         heading = localized_widget(QLabel,msg(title))
         heading.setObjectName("homeHeading")
+        from app.identity import serif_heading
+        serif_heading(heading, 32)
         layout.addWidget(heading)
         return page,layout
 

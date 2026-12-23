@@ -62,6 +62,19 @@ class ToolDock(QFrame):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        from app.identity import look
+        trial = look(bool(getattr(self.window(), "_theme_is_light", False)))
+        if trial and self.attached is None:
+            # Shine Up's look: a flat sheet on a hairline.
+            from PySide6.QtGui import QPen
+            ratio = self.devicePixelRatioF() or 1.0
+            width = max(1, round(ratio)) / ratio
+            painter.setPen(QPen(QColor(trial["rule"]), width))
+            painter.setBrush(QColor(trial["sheet"]))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(FLARE + width / 2, width / 2, -FLARE - width / 2, -width / 2),
+                                    trial["radius"], trial["radius"])
+            painter.end()
+            return
         if self.attached is None:
             # Floating: the same frosted glass as the side panels, its edge brightest along the top.
             light = self.highlight.alpha() > 60
@@ -170,7 +183,7 @@ class DockLift(QObject):
                 dock.hide()
             self.was_here = False
             return
-        standing = bar.isVisible()
+        standing = bar.isVisible() and not getattr(bar, "top", False)     # a masthead is not a floor
         colours = None
         if standing:
             from app.widgets.bar_colour import bar_colours, blend

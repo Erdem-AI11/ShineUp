@@ -1213,9 +1213,11 @@ def resolved_text_alignment(item):
 
 # Slide transitions. The keys are stored per slide; labels are UI message keys.
 TRANSITIONS = {"none": "None", "fade": "Fade", "slide": "Slide left", "push": "Push",
-               "cover": "Slide in", "uncover": "Slide right", "zoom": "Zoom", "map": "Map"}
+               "cover": "Slide in", "uncover": "Slide right", "zoom": "Zoom", "map": "Map",
+               "cube": "Cube", "page": "Page turn", "shatter": "Shatter", "flash": "Light burst", "gallery": "Gallery"}
 # Styles that also draw the incoming slide on the moving layer.
-_NEEDS_NEW = {"push", "cover", "uncover", "zoom"}
+_NEEDS_NEW = {"push", "cover", "uncover", "zoom", "cube", "gallery"}
+_EPIC = {"cube": 900, "page": 950, "shatter": 1000, "flash": 760, "gallery": 820}
 
 
 class _TransitionLayer(QWidget):
@@ -1244,6 +1246,8 @@ class _TransitionLayer(QWidget):
 
 def transition_timing(style):
     """(milliseconds, easing curve) of a slide transition, in the show and in a video alike."""
+    if style in _EPIC:
+        return _EPIC[style], QEasingCurve.Type.InOutCubic
     return (320 if style in ("fade", "slide") else 480,
             QEasingCurve.Type.OutCubic if style in ("fade", "slide", "zoom") else QEasingCurve.Type.InOutCubic)
 
@@ -1289,8 +1293,133 @@ def paint_transition(painter, style, t, old, new, rect):
         painter.setOpacity(t)
         draw(target, new)
         painter.restore()
+    elif style in _EPIC:
+        _paint_epic(painter, style, t, old, new, rect, draw)
     else:
         draw(at(0), old)
+
+
+def _quad(points):
+    from PySide6.QtGui import QPolygonF
+    return QPolygonF([QPointF(*p) for p in points])
+
+
+def _draw_on(painter, picture, draw, quad, shade=0.0):
+    """A picture laid onto a four-cornered shape (in perspective), darkened by `shade` (0..1)."""
+    size = picture.size()
+    source = _quad(((0, 0), (size.width(), 0), (size.width(), size.height()), (0, size.height())))
+    transform = QTransform()
+    if not QTransform.quadToQuad(source, quad, transform):
+        return
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setTransform(transform, True)
+    draw(QRectF(0, 0, size.width(), size.height()), picture)
+    if shade > 0:
+        painter.fillRect(QRectF(0, 0, size.width(), size.height()), QColor(0, 0, 0, round(255 * min(.85, shade))))
+    painter.restore()
+
+
+def _paint_epic(painter, style, t, old, new, rect, draw):
+    """The Pro transitions: a turning cube, a page turned over, the slide shattering, a burst of light
+    and a gallery that slides the next picture in."""
+    x0, y0, w, h = rect.x(), rect.y(), rect.width(), rect.height()
+    cx, cy = x0 + w / 2, y0 + h / 2
+    if style == "cube":
+        painter.fillRect(rect, QColor("#000000"))
+        a = math.radians(90 * t)
+        half, depth = w / 2, w * 2.2
+
+        def project(x, z):
+            # Turn about the cube's upright axis, then look at it from `depth` in front of the old face.
+            rx = x * math.cos(a) + z * math.sin(a)
+            rz = -x * math.sin(a) + z * math.cos(a)
+            f = depth / (depth + rz + half)
+            return cx + rx * f, f
+
+        def face(picture, x1, z1, x2, z2, shade):
+            (px1, f1), (px2, f2) = project(x1, z1), project(x2, z2)
+            if px2 - px1 > .5:          # a face turned away from us is not drawn
+                _draw_on(painter, picture, draw, _quad(((px1, cy - h / 2 * f1), (px2, cy - h / 2 * f2),
+                                                        (px2, cy + h / 2 * f2), (px1, cy + h / 2 * f1))), shade)
+        face(old, -half, -half, half, -half, .6 * t)
+        face(new, half, -half, half, half, .6 * (1 - t))
+    elif style == "page":
+        fold = w * (1 - t) * 1.0
+        flap = min(w - fold, fold)
+        painter.save()
+        painter.setClipRect(QRectF(x0, y0, fold, h))
+        draw(rect, old)
+        painter.restore()
+        if fold > 1:
+            from PySide6.QtGui import QLinearGradient
+            # The shadow the page throws on the slide underneath.
+            shadow = QLinearGradient(x0 + fold, 0, x0 + fold + 40, 0)
+            shadow.setColorAt(0, QColor(0, 0, 0, round(110 * (1 - t))))
+            shadow.setColorAt(1, QColor(0, 0, 0, 0))
+            painter.fillRect(QRectF(x0 + fold, y0, 40, h), shadow)
+            # The back of the turned part, mirrored over the fold.
+            painter.save()
+            painter.setClipRect(QRectF(x0 + fold - flap, y0, flap, h))
+            mirror = QTransform(-1, 0, 0, 1, 2 * (x0 + fold), 0)
+            painter.setTransform(mirror, True)
+            draw(rect, old)
+            painter.restore()
+            back = QLinearGradient(x0 + fold - flap, 0, x0 + fold, 0)
+            back.setColorAt(0, QColor(255, 255, 255))
+            back.setColorAt(.85, QColor(238, 240, 244))
+            back.setColorAt(1, QColor(196, 202, 212))
+            painter.fillRect(QRectF(x0 + fold - flap, y0, flap, h), back)
+    elif style == "shatter":
+        cols, rows = 8, 5
+        tw, th = w / cols, h / rows
+        size = old.size()
+        sx, sy = size.width() / w, size.height() / h
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for row in range(rows):
+            for col in range(cols):
+                seed = (row * 7919 + col * 104729) % 1000 / 1000
+                start = .35 * seed
+                p = max(0.0, min(1.0, (t - start) / (1 - start)))
+                if p >= 1:
+                    continue
+                ex = (col + .5) / cols - .5
+                ey = (row + .5) / rows - .5
+                piece = QRectF(-tw / 2 - .6, -th / 2 - .6, tw + 1.2, th + 1.2)     # a hair larger: no seams
+                painter.save()
+                painter.translate(x0 + (col + .5) * tw + ex * w * .9 * p * p, y0 + (row + .5) * th + ey * h * .9 * p * p + h * .35 * p * p)
+                painter.rotate((seed - .5) * 160 * p)
+                painter.scale(1 - .5 * p, 1 - .5 * p)
+                painter.setOpacity(1 - p)
+                source = QRectF(col * tw * sx, row * th * sy, tw * sx, th * sy)
+                if isinstance(old, QImage):
+                    painter.drawImage(piece, old, source)
+                else:
+                    painter.drawPixmap(piece, old, source)
+                painter.restore()
+        painter.restore()
+    elif style == "flash":
+        from PySide6.QtGui import QRadialGradient
+        if t < .5:
+            draw(rect, old)
+        glow = 1 - abs(t - .5) * 2
+        burst = QRadialGradient(QPointF(cx, cy), max(w, h) * (.3 + .7 * glow))
+        burst.setColorAt(0, QColor(255, 255, 255, round(255 * glow)))
+        burst.setColorAt(.6, QColor(255, 250, 235, round(230 * glow)))
+        burst.setColorAt(1, QColor(255, 255, 255, round(150 * glow)))
+        painter.fillRect(rect, burst)
+    elif style == "gallery":
+        painter.fillRect(rect, QColor("#0b0c10"))
+        gap = w * .06
+        scale = 1 - .22 * math.sin(math.pi * t)
+        sw, sh = w * scale, h * scale
+        top = cy - sh / 2
+        shift = (sw + gap) * t
+        _draw_on(painter, old, draw, _quad(((cx - sw / 2 - shift, top), (cx + sw / 2 - shift, top),
+                                            (cx + sw / 2 - shift, top + sh), (cx - sw / 2 - shift, top + sh))))
+        left = cx + sw / 2 + gap - shift
+        _draw_on(painter, new, draw, _quad(((left, top), (left + sw, top), (left + sw, top + sh), (left, top + sh))))
 
 
 def transition_overlay(widget, style, atlas=None):

@@ -1,7 +1,7 @@
 """The home page's parts: the card of the presentation worked on last, the row of ways to start a new one,
 and the presentations themselves as even cards."""
 from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, QEasingCurve, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QScrollArea, QToolButton, QWidget
 
 from app import design
@@ -70,7 +70,7 @@ def draw_cover(p, box, picture, c, marked=False, corner=COVER_ROUND):
         p.drawRoundedRect(box.adjusted(.6, .6, -.6, -.6), corner, corner)
     if marked:
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor("#1597ea" if c["light"] else "#56c8fa"), 2))
+        p.setPen(QPen(QColor("#ea4015" if c["light"] else "#f57a5b"), 2))
         p.drawRoundedRect(box.adjusted(1, 1, -1, -1), corner, corner)
 
 
@@ -327,6 +327,8 @@ class ContinueCard(Pressable):
         if path != self.path:
             self.path, self.picture = path, read_cover(path, QSize(960, 540)) if path else None
         self.edit_button.setText(str(msg("Edit" if paths else "New presentation")))
+        from app.identity import leads_with_blank
+        self.edit_button.setVisible(bool(paths) or not leads_with_blank())     # the large block below says it
         self.present_button.setText(str(msg("Present")))
         self.strip.show_slides(paths, at)
         self.setAccessibleName(name or str(msg("No presentations yet")))
@@ -346,7 +348,8 @@ class ContinueCard(Pressable):
             self.cover = QRectF(pad, pad, wide, round(wide * 9 / 16))
             x, y = self.cover.right() + 24, pad - 17     # no label above the name: it starts at the top
         else:
-            self.cover, x, y = QRectF(), 28 if width < 700 else 190, 48
+            from app.identity import direction
+            self.cover, x, y = QRectF(), 28 if width < 700 or direction() else 190, 48
         room = max(60, width - x - pad - 4)
         self.lines = [QRectF(x, y, room, 18), QRectF(x, y + 21, room, 32), QRectF(x, y + 56, room, 20)]
         top = round(y + 90)
@@ -360,17 +363,25 @@ class ContinueCard(Pressable):
         spare = self.cover.bottom() - (top + 34)
         self.strip.setVisible(len(self.paths) > 1 and not stacked and spare >= SlideStrip.TALL + 12)
         self.strip.setGeometry(round(x), round(self.cover.bottom()) - SlideStrip.TALL, round(room), SlideStrip.TALL)
-        self.setFixedHeight(round(floor if self.paths else 196))
+        from app.identity import leads_with_blank
+        self.setFixedHeight(round(floor if self.paths else 128 if leads_with_blank() else 196))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if event.size().width() != event.oldSize().width():
             self.arrange()
 
+    def paint_trial(self, p, trial):
+        _paint_trial_hero(self, p, trial)
+
     def paintEvent(self, _event):
         from app.brand import paint_mark
         from app.widgets.backdrop import pattern_layer
         c, bar, p = design.tokens(self), bar_colours(self), begin(self)
+        if bar.get("identity"):
+            self.paint_trial(p, bar["identity"])
+            p.end()
+            return
         shape = QPainterPath()
         shape.addRoundedRect(QRectF(self.rect()), ROUND, ROUND)
         ground = QLinearGradient(0, 0, self.width(), self.height())      # the blue of the bar below
@@ -397,6 +408,38 @@ class ContinueCard(Pressable):
                                                    (muted, bar["ink"], muted)):
             line_of(p, box, text, size, strong, colour, size == 24)
         p.end()
+
+
+def _paint_trial_hero(self, p, trial):
+    """The home page's head in a trial identity: no card, no pattern; type does the work.
+    Print: a big serif line on the paper, a short orange rule over it, the cover on a hairline sheet.
+    Instrument: the grotesk, a 1 px rule under the whole head, square corners everywhere."""
+    from app.identity import display_font, text_font
+    ink, muted, rule, accent = (QColor(trial[k]) for k in ("ink", "muted", "rule", "accent"))
+    print_look = trial["direction"] == "A"
+    if self.paths:
+        p.setPen(QPen(rule, 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        draw_cover(p, self.cover, self.picture, design.tokens(self), self.hasFocus(), 3 if print_look else 0)
+        p.drawRect(self.cover.adjusted(-.5, -.5, .5, .5))
+        name, details = self.name, self.details
+    else:
+        name, details = str(msg("No presentations yet")), ""
+    head = self.lines[1]
+    if print_look:
+        p.fillRect(QRectF(head.left(), head.top() - 10, 28, 3), accent)
+    p.setFont(display_font(34 if print_look else 30, QFont.Weight.Normal if print_look else QFont.Weight.DemiBold))
+    p.setPen(ink)
+    metrics = QFontMetrics(p.font())
+    p.drawText(QRectF(head.left(), head.top() - 4, head.width(), metrics.height() + 6),
+               Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+               metrics.elidedText(name, Qt.TextElideMode.ElideRight, int(head.width())))
+    if details:
+        p.setFont(text_font(13))
+        p.setPen(muted)
+        p.drawText(self.lines[2].translated(0, 8), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, details)
+    if not print_look:
+        p.fillRect(QRectF(0, self.height() - 1, self.width(), 1), rule)
 
 
 class Swelling:
@@ -466,8 +509,8 @@ class StartTile(Swelling, Pressable):
         self.size_to(self.WIDE)
         self.say()
 
-    def size_to(self, wide):
-        self.wide, self.tall = wide, round(wide * 9 / 16)
+    def size_to(self, wide, tall=None):
+        self.wide, self.tall = wide, (round(wide * 9 / 16) if tall is None else tall)
         self.setFixedSize(wide + 2 * self.MARGIN, self.MARGIN + self.tall + self.FOOT)
 
     def say(self):
@@ -489,15 +532,21 @@ class StartTile(Swelling, Pressable):
         c, p = design.tokens(self), begin(self)
         self.arriving(p)
         box = self.swollen()
-        paint_shadow(p, box, design.COVER, max(0.0, min(1.0, self.jelly.size)), c["light"])
+        trial = bar_colours(self).get("identity")
+        if not (trial and self.kind != "template"):
+            paint_shadow(p, box, trial["radius"] if trial else design.COVER, max(0.0, min(1.0, self.jelly.size)), c["light"])
+        if trial and self.kind != "template":
+            self.paint_trial(p, box, trial, c)
+            p.end()
+            return
         if self.kind == "template":
-            draw_cover(p, box, self.picture, c, self.hasFocus(), design.COVER)
+            draw_cover(p, box, self.picture, c, self.hasFocus(), trial["radius"] if trial else design.COVER)
         else:
             # The two ways that are not templates on the bar's own surface, so they read as tools.
             bar = bar_colours(self)
             draw_cover(p, box, None, dict(c, field=design.shade(QColor(bar["top"]), QColor(bar["foot"]), .5).name()),
                        self.hasFocus(), design.COVER)
-            middle, ink = box.center(), QColor("#1597ea" if c["light"] else "#56c8fa")
+            middle, ink = box.center(), QColor("#ea4015" if c["light"] else "#f57a5b")
             p.setPen(QPen(ink, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             if self.kind == "blank":
                 p.drawLine(middle - QPointF(13, 0), middle + QPointF(13, 0))
@@ -509,6 +558,45 @@ class StartTile(Swelling, Pressable):
         line_of(p, QRectF(self.MARGIN + 1, self.MARGIN + self.tall + 6, self.wide - 2, 22), str(msg(self.caption)),
                 design.SMALL, True, c["ink"])
         p.end()
+
+
+    def paint_trial(self, p, box, trial, c):
+        """The two ways that are not templates in a trial identity: a hairline sheet with a line symbol in ink;
+        where the page leads with it, the blank one is a large block in the one colour, its name inside."""
+        from app.identity import display_font, leads_with_blank
+        corner = trial["radius"]
+        featured = self.kind == "blank" and leads_with_blank()
+        ink = QColor(trial["on_accent"] if featured else trial["ink"])
+        shape = QPainterPath()
+        shape.addRoundedRect(box, corner, corner)
+        if featured:
+            p.fillPath(shape, QColor(trial["accent"]))
+        else:
+            p.fillPath(shape, QColor(trial["sheet"]))
+            p.setPen(QPen(QColor(trial["ink"] if self.hasFocus() else trial["rule"]), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(shape)
+        if featured and self.hasFocus():
+            p.setPen(QPen(QColor(trial["ink"]), 2))
+            p.drawRoundedRect(box.adjusted(-3, -3, 3, 3), corner + 2, corner + 2)
+        size = 22 if featured else 13
+        middle = QPointF(box.left() + 28 + size, box.top() + 28 + size) if featured else box.center()
+        p.setPen(QPen(ink, 2.4 if featured else 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin))
+        if self.kind == "blank":
+            p.drawLine(middle - QPointF(size, 0), middle + QPointF(size, 0))
+            p.drawLine(middle - QPointF(0, size), middle + QPointF(0, size))
+        else:
+            p.drawLine(middle - QPointF(0, 15), middle + QPointF(0, 5))
+            p.drawPolyline([middle + QPointF(-8, -3), middle + QPointF(0, 5), middle + QPointF(8, -3)])
+            p.drawPolyline([middle + QPointF(-15, 5), middle + QPointF(-15, 14), middle + QPointF(15, 14), middle + QPointF(15, 5)])
+        if featured:
+            p.setFont(display_font(34))
+            p.setPen(ink)
+            p.drawText(box.adjusted(28, 0, -28, -24), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
+                       str(msg("Blank presentation")))
+        else:
+            line_of(p, QRectF(self.MARGIN + 1, self.MARGIN + self.tall + 6, self.wide - 2, 22), str(msg(self.caption)),
+                    design.SMALL, True, c["ink"])
 
 
 class StartRow(QScrollArea):
@@ -543,6 +631,10 @@ class StartRow(QScrollArea):
             self.arrange()
 
     def arrange(self):
+        from app.identity import leads_with_blank
+        if leads_with_blank():
+            self.arrange_led()
+            return
         self.count = max(2, min(4, round(self.width() / 320))) if self.wrapped else len(self.tiles)
         wide = (self.width() - (self.count - 1) * self.SPACE) // self.count if self.wrapped else StartTile.WIDE
         for number, tile in enumerate(self.tiles):
@@ -554,9 +646,42 @@ class StartRow(QScrollArea):
         self.widget().setFixedSize(across * (tile.wide + self.SPACE) - self.SPACE, last.bottom() + 1)
         self.setFixedHeight(last.bottom() + 1)
 
+    def arrange_led(self):
+        """The first tile as one block two places wide and two lines tall; the import beside it as tall as the
+        block where that leaves the templates an even count; the templates in two lines after them. The places
+        widen to fill the row; only where they would get too small does the row scroll."""
+        first, rest = self.tiles[0], self.tiles[1:]
+        if not rest:
+            return
+        tall_import = len(rest) > 1 and len(rest) % 2 == 1      # then the templates make two full lines
+        columns = 2 + (1 if tall_import else 0) + -(-(len(rest) - (1 if tall_import else 0)) // 2)
+        wide = (self.width() - (columns - 1) * self.SPACE) // columns
+        if wide < 150:
+            wide = StartTile.WIDE
+        self.count = 1 if self.wrapped else columns      # templates run down in pairs: a line down is the next one
+        for tile in rest:
+            tile.size_to(wide)
+        m, line = first.MARGIN, rest[-1].height() + self.SPACE
+        block = m + 2 * rest[-1].tall + first.FOOT + self.SPACE
+        first.size_to(2 * wide + self.SPACE, block)
+        first.move(-m, 0)
+        column = 2
+        others = rest
+        if tall_import:
+            rest[0].size_to(wide, block)
+            rest[0].move(column * (wide + self.SPACE) - m, 0)
+            column, others = 3, rest[1:]
+        for number, tile in enumerate(others):
+            tile.move((column + number // 2) * (wide + self.SPACE) - m, (number % 2) * line)
+        right = columns * (wide + self.SPACE) - self.SPACE
+        bottom = max(tile.geometry().bottom() for tile in self.tiles) + 1
+        self.widget().setFixedSize(right, bottom)
+        self.setFixedHeight(bottom)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self.wrapped and event.size().width() != event.oldSize().width():
+        from app.identity import leads_with_blank
+        if (self.wrapped or leads_with_blank()) and event.size().width() != event.oldSize().width():
             self.arrange()
 
     def tell(self):
@@ -680,7 +805,7 @@ class RecentCard(Swelling, Pressable):
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(c["field_over"]))
                 p.drawRoundedRect(spot, spot.height() / 2, spot.height() / 2)
-            ink = ("#1597ea" if c["light"] else "#56c8fa") if self.pinned else c["muted"]
+            ink = ("#ea4015" if c["light"] else "#f57a5b") if self.pinned else c["muted"]
             icon = ui_icon_pixmap("pin", ink, 16, self.devicePixelRatioF())
             side = icon.width() / icon.devicePixelRatio()
             p.drawPixmap(QPointF(spot.center().x() - side / 2, spot.center().y() - side / 2), icon)

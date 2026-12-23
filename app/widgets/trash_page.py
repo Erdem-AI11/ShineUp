@@ -112,7 +112,7 @@ class TrashCardDelegate(QStyledItemDelegate):
             p.drawRoundedRect(card, 12, 12)
         if chosen:
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor("#1f86c2" if light else "#46b6ee"), 2))
+            p.setPen(QPen(QColor("#ea3d14" if light else "#f2552d"), 2))
             p.drawRoundedRect(card.adjusted(1, 1, -1, -1), 11, 11)
         cover = self.cover_rect(option.rect).translated(0, -2 * lift)
         colours = design.LIGHT if light else design.DARK
@@ -136,7 +136,7 @@ class TrashCardDelegate(QStyledItemDelegate):
                 box = box.translated(0, -2 * lift)
                 state = "down" if pressed == (index.row(), kind) else ("over" if self.view.hover_chip == (index.row(), kind) else "rest")
                 paint_key(p, box, light, state, False, CHIP / 2)
-                colour = QColor("#d6453d" if light else "#ff7b72") if kind == "delete" else QColor("#1f86c2" if light else "#5cc2f2")
+                colour = QColor("#d6453d" if light else "#ff7b72") if kind == "delete" else QColor("#ea3d14" if light else "#ff7a52")
                 centre = QPointF(box.center().x(), box.top() + (CHIP - 2) / 2 + (1 if state == "down" else 0))
                 paint_symbol(p, kind, centre, colour)
         p.restore()
@@ -305,6 +305,8 @@ def build_trash_page(window):
     head.setSpacing(10)
     title = localized_widget(QLabel, msg("Recycle bin"))
     title.setObjectName("trashTitle")
+    from app.identity import serif_heading
+    serif_heading(title, 28)
     count = QLabel()
     count.setObjectName("trashCount")
     head.addWidget(title)

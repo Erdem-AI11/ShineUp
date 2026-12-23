@@ -368,7 +368,7 @@ class ColorDots(QWidget):
     """Colours that suit a countdown, and at the end any other one."""
     chosen = Signal(QColor)
     more = Signal()
-    COLORS = ("#000000", "#ffffff", "#6f4f88", "#2f6fde", "#2b8a57", "#e8a33d")
+    COLORS = ("#000000", "#ffffff", "#ea3d14", "#de522f", "#2b8a57", "#e8a33d")
 
     def __init__(self):
         super().__init__()

@@ -36,6 +36,7 @@ class AccountMixin:
         self.settings_push_timer.timeout.connect(self.account_push_settings)
         signals.changed.connect(self.refresh_account_button)
         signals.changed.connect(self.refresh_account_settings)
+        signals.changed.connect(lambda: self.refresh_pro_status() if hasattr(self, "pro_page") else None)
         self.refresh_account_button()
         QTimer.singleShot(2500, self.account_start)
 

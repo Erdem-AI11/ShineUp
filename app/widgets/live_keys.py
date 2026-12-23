@@ -8,8 +8,8 @@ from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QToolButton
 
-SKY_TOP, SKY_FOOT, SKY_DOWN, SKY_SIDE = "#46b6ee", "#2190cf", "#1f86c2", "#176c9e"
-ACCENT = "#1f86c2"
+SKY_TOP, SKY_FOOT, SKY_DOWN, SKY_SIDE = "#f2552d", "#cf4421", "#ea3d14", "#9e3217"
+ACCENT = "#ea3d14"
 SHADE_ROOM = 3          # kept free under each key for its shade
 
 
@@ -20,7 +20,7 @@ def faces(light, main, state):
         if state == "over":
             top, foot = top.lighter(108), foot.lighter(108)
         elif state == "down":
-            top, foot = QColor(SKY_DOWN), QColor("#2a95d2")
+            top, foot = QColor(SKY_DOWN), QColor("#d24c2a")
         return top, foot, QColor(255, 255, 255, 120), QColor(SKY_SIDE)
     if light:
         table = {"rest": ("#ffffff", "#e9edf2"), "over": ("#ffffff", "#f0f3f7"), "down": ("#e1e6ec", "#eef1f5")}

@@ -565,21 +565,34 @@ def _list_paragraph(paragraph, item, value, scale=1.0):
 _TRANSITIONS = {"fade": ("fade", {}), "slide": ("pull", {"dir": "l"}), "push": ("push", {"dir": "l"}),
                 "cover": ("cover", {"dir": "l"}), "uncover": ("pull", {"dir": "r"}), "zoom": ("zoom", {}),
                 "map": ("zoom", {})}
+# The Pro transitions are PowerPoint 2010 ones (p14), with a plain fade for older readers.
+_P14 = {"cube": ("prism", {"isContent": "1"}), "page": ("flip", {"dir": "l"}), "shatter": ("shred", {}),
+        "flash": ("flash", {}), "gallery": ("gallery", {"dir": "l"})}
+P14_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 
 def _set_transition(slide, style):
     """Write the slide's transition where PowerPoint expects it: right after the colour map."""
     from lxml import etree
     from pptx.oxml.ns import qn
-    if style not in _TRANSITIONS:
+    if style not in _TRANSITIONS and style not in _P14:
         return
-    tag, attributes = _TRANSITIONS[style]
     element = slide._element
     for old in element.findall(qn("p:transition")):
         element.remove(old)
-    transition = etree.SubElement(element, qn("p:transition"), spd="med")
-    etree.SubElement(transition, qn("p:" + tag), **attributes)
-    element.remove(transition)
+    if style in _P14:
+        tag, attributes = _P14[style]
+        transition = etree.Element(f"{{{MC_NS}}}AlternateContent", nsmap={"mc": MC_NS})
+        choice = etree.SubElement(transition, f"{{{MC_NS}}}Choice", Requires="p14", nsmap={"p14": P14_NS})
+        rich = etree.SubElement(choice, qn("p:transition"), spd="slow")
+        etree.SubElement(rich, f"{{{P14_NS}}}{tag}", **attributes)
+        plain = etree.SubElement(etree.SubElement(transition, f"{{{MC_NS}}}Fallback"), qn("p:transition"), spd="slow")
+        etree.SubElement(plain, qn("p:fade"))
+    else:
+        tag, attributes = _TRANSITIONS[style]
+        transition = etree.Element(qn("p:transition"), spd="med")
+        etree.SubElement(transition, qn("p:" + tag), **attributes)
     anchor = element.find(qn("p:clrMapOvr"))
     if anchor is None:
         anchor = element.find(qn("p:cSld"))

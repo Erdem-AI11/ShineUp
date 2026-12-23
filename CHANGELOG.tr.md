@@ -1,5 +1,23 @@
 # Sürüm geçmişi
 
+## 3.1.0
+
+### Yeni
+- Yeni görünüm: beyaz sayfalar, mürekkep siyahı yazılar ve tek renk kırmızı-turuncu. Sayfa başlıkları serif yazı tipinde; paneller ve tuşlar düz, cam, parıltı ve renk geçişi yok. Logo tek renk; uygulama ve Store için yeni simgeler.
+- Bar bir dergi başlığı gibi üste taşındı: solda logo ve ad, ortada sayfalar, sağda arama ve simgeler. Alttaki bar ve raf kalktı.
+- Sekmeler bir tarayıcıdaki gibi çalışıyor: Ana ekran ilk sekme, "+" yeni sunum açıyor, sekmeler sürüklenerek sıralanabiliyor, orta tık sekmeyi kapatıyor, Ctrl+T yeni sekme açıyor.
+- Editörde Slayt, Görünüm, Önizle, Kaydet ve Dışa aktar üst satırın ortasında.
+- Bardaki Market'in yerini Shine Up Pro aldı (yakında). Epik geçişler ve telefon kumandası Pro'ya dahil.
+- Beş yeni geçiş: Küp, Sayfa çevirme, Parçalanma, Işık patlaması ve Galeri.
+- Ana ekrandaki şablonlar pencerenin tüm genişliğini dolduruyor.
+
+### Değişenler
+- Hesap penceresi daha sade ve kısa.
+
+### Düzeltilenler
+- Tüm slaydı kaplayan kilitli bir görselin üzerine artık ışık efekti eklenebiliyor.
+- Slayt boyutu 9:16 yapılıp tekrar 16:9'a döndürülünce görseller artık ortada küçük kalmıyor.
+
 ## 3.0.0
 
 ### Yeni

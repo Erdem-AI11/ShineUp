@@ -27,7 +27,6 @@ from app.core import (
     write_text_atomic,
 )
 from app.graphics import ui_icon_pixmap
-from app.market import MARKET_ENABLED
 from app.widgets.nav_bar import NavBar
 
 
@@ -41,17 +40,16 @@ class HomeMixin:
         edge = self.HOME_EDGE if self.home_scroll.width() >= 560 else 14
         taken = self.home_scroll.width() - self.home_scroll.viewport().width()
         dock = getattr(self, "open_dock", None)
-        self.home_rows.setContentsMargins(edge, 4, max(0, edge - taken),
-                                          self.nav_bar.HEIGHT + 16 + (dock.room() if dock is not None else 0))   # the page runs on under the bar: the last names stand clear above it
+        foot = 28 if self.nav_bar.top else self.nav_bar.HEIGHT + 16 + (dock.room() if dock is not None else 0)
+        self.home_rows.setContentsMargins(edge, 20 if self.nav_bar.top else 4, max(0, edge - taken), foot)   # the page runs on under the bar: the last names stand clear above it
         wide = self.home_scroll.width() >= 900        # room to keep the search near the middle
         self.home_line.setStretch(0, 4 if wide else 0)
         self.home_line.setStretch(2, 3 if wide else 0)
 
     def build_nav_bar(self):
         """The way to every page, along the window's foot."""
-        market = [("Market", "market", self.open_market)] if MARKET_ENABLED else []
         bar = NavBar([("Home", "home", self.open_workspace_home), ("All presentations", "presentations", self.open_projects),
-                      ("Launch Slide", "launch", self.open_live_control), *market],
+                      ("Launch Slide", "launch", self.open_live_control), ("Shine Up Pro", "pro", self.open_pro)],
                      [("Project", "project", self.project_menu), ("Recycle bin", "bin", self.open_bin),
                       ("Settings", "settings", self.open_settings)],
                      self.menu_button, self.settings.get("nav_order") or ())
@@ -132,7 +130,11 @@ class HomeMixin:
         line.setContentsMargins(self.HOME_EDGE, 0, self.HOME_EDGE, 0)
         line.setSpacing(design.GAP)
         line.addStretch(4)
-        line.addWidget(self.header_search, 6)
+        from app.identity import masthead
+        if masthead():
+            bar.hide()                      # the search stands in the masthead, the window's buttons in the tabs' row
+        else:
+            line.addWidget(self.header_search, 6)
         line.addStretch(3)
 
         def heading(*buttons):
@@ -221,7 +223,7 @@ class HomeMixin:
             QWidget#presentationHome[sparkleLightTheme="true"] QFrame#shineAskBox {background:rgb(249,244,252);border-color:rgb(200,176,212);}
             QWidget#presentationHome[sparkleLightTheme="true"] QLineEdit#shineAskInput {color:rgb(67,44,77);}
             QWidget#presentationHome[sparkleLightTheme="true"] QLabel#shineAskMark {color:rgb(133,76,154);}
-            QLineEdit#presentationSearchInput {background:transparent;border:0;padding:0;color:#f7edf9;font-size:15px;selection-background-color:#795191;}
+            QLineEdit#presentationSearchInput {background:transparent;border:0;padding:0;color:#f9efed;font-size:15px;selection-background-color:#795191;}
             QWidget#presentationHome[sparkleLightTheme="true"] QLineEdit#presentationSearchInput {color:rgb(61,38,71);}
             QWidget#homeContent { background:#060607; }
             QWidget#homeRecentGrid, QWidget#presentationHome QLabel { background:transparent; }

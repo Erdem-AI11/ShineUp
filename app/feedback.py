@@ -148,20 +148,20 @@ class FeedbackDialog(QDialog):
         QLabel#feedbackLead {{ font-size: 10.5pt; }}
         QPushButton#feedbackFace {{ background: {face}; color: {ink}; border: 1.5px solid {line}; border-radius: 12px;
             padding: 0; min-height: 90px; max-height: 90px; }}
-        QPushButton#feedbackFace:hover {{ border-color: #9B87FF; }}
+        QPushButton#feedbackFace:hover {{ border-color: #F8A38E; }}
         QLabel#feedbackEmoji {{ font-family: "Segoe UI Emoji"; font-size: 22pt; background: transparent; }}
         QLabel#feedbackFaceText {{ font-size: 9pt; background: transparent; }}
-        QPushButton#feedbackFace:checked {{ border: 2px solid #8B5CF6; background: {"#2C2142" if dark else "#EDE5FF"}; }}
+        QPushButton#feedbackFace:checked {{ border: 2px solid #F2552D; background: {"#2C2142" if dark else "#FDEBE7"}; }}
         QPlainTextEdit#feedbackText {{ background: {field}; color: {ink}; border: 1px solid {line}; border-radius: 10px;
-            padding: 8px; font-size: 10.5pt; selection-background-color: #8B5CF6; }}
-        QPlainTextEdit#feedbackText:focus {{ border-color: #8B5CF6; }}
-        QPushButton#feedbackPrimary {{ background: #7357D9; color: white; border: none; border-radius: 9px;
+            padding: 8px; font-size: 10.5pt; selection-background-color: #F2552D; }}
+        QPlainTextEdit#feedbackText:focus {{ border-color: #F2552D; }}
+        QPushButton#feedbackPrimary {{ background: #EA3D14; color: white; border: none; border-radius: 9px;
             padding: 9px 26px; font-weight: 600; }}
-        QPushButton#feedbackPrimary:hover {{ background: #8467EC; }}
+        QPushButton#feedbackPrimary:hover {{ background: #EC8267; }}
         QPushButton#feedbackPrimary:disabled {{ background: {line}; color: {muted}; }}
         QPushButton#feedbackSecondary {{ background: transparent; color: {ink}; border: 1px solid {line};
             border-radius: 9px; padding: 9px 20px; font-weight: normal; }}
-        QPushButton#feedbackSecondary:hover {{ border-color: #9B87FF; }}
+        QPushButton#feedbackSecondary:hover {{ border-color: #F8A38E; }}
         """
 
     def pick(self, value):

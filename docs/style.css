@@ -171,6 +171,8 @@ h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 700; letter-spacing: -.015e
   transition: border-color .2s, transform .2s, box-shadow .2s;
 }
 .card:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+.pro-tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px;
+  color: #fff; background: linear-gradient(135deg, #f6c443, #d4820a); vertical-align: 1px; }
 .card h3 { font-size: 17px; font-weight: 650; margin: 18px 0 8px; }
 .card p { color: var(--muted); font-size: 14.5px; margin: 0; }
 .ico {
@@ -302,3 +304,56 @@ h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 700; letter-spacing: -.015e
   html { scroll-behavior: auto; }
   * { transition: none !important; }
 }
+
+/* Shine Up's look (the app's own): white, ink, cool grey rules and one red-orange; serif headings; flat, no glass,
+   no glows, no gradients. These rules come last and set the look over the older ones above. */
+:root {
+  --bg: #ffffff;
+  --bg-alt: #f7f8f9;
+  --card: #ffffff;
+  --line: #dfe2e6;
+  --line-strong: #111214;
+  --ink: #111214;
+  --muted: #5d636b;
+  --faint: #80868e;
+  --accent: #ea3d14;
+  --accent-2: #c9330f;
+  --tint: rgba(234, 61, 20, .08);
+  --button: #ea3d14;
+  --button-hover: #d23510;
+  --radius: 4px;
+  --lift: none;
+}
+body { background: var(--bg); }
+h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; letter-spacing: -.01em; }
+h1 { font-weight: 400; letter-spacing: -.02em; }
+h1 em { background: none; -webkit-background-clip: initial; background-clip: initial; color: var(--accent); font-style: normal; }
+h2 { font-weight: 400; }
+h2::before { content: ""; display: block; width: 28px; height: 3px; background: var(--accent); margin-bottom: 18px; }
+.download h2::before, .feedback-inner h2::before { margin-inline: auto; }
+.nav { background: #ffffff; backdrop-filter: none; }
+.brand { font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-size: 21px; }
+.brand.small { font-size: 16px; }
+.hero-glow::after { background: none; }
+.pill { border-radius: 3px; background: var(--tint); color: var(--accent-2); border-color: rgba(234, 61, 20, .3); }
+.pill-muted { background: #f2f3f5; color: var(--muted); border-color: var(--line); }
+.btn { border-radius: 3px; }
+.btn-primary { background: var(--button); box-shadow: none; }
+.btn-primary:hover { background: var(--button-hover); }
+.btn-ghost { background: #ffffff; border-color: var(--line); box-shadow: none; }
+.btn-ghost:hover { border-color: var(--ink); }
+.window { border-radius: 6px; box-shadow: none; border-color: var(--line); }
+.section-alt { background: var(--bg-alt); }
+.card { backdrop-filter: none; box-shadow: none; }
+.card:hover { transform: none; border-color: var(--ink); }
+.download { background: none; }
+.download-inner img { box-shadow: none; border-radius: 22px; }
+.note, .feedback-card { box-shadow: none; }
+.face { border-radius: 4px; }
+.face[aria-pressed="true"] { background: var(--tint); box-shadow: none; }
+.feedback-card textarea { border-radius: 4px; }
+.feedback-fab { border-radius: 3px; box-shadow: none; }
+.feedback-fab:hover { transform: none; }
+.timeline > li:first-child::before { box-shadow: none; }
+.pro-tag { background: #b7791f; border-radius: 3px; }
+.card h3, h3 { font-weight: 400; }

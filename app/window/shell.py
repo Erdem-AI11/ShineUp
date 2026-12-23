@@ -55,7 +55,6 @@ from app.widgets.common import (
     SlideListWidget,
     ToggleSwitch,
 )
-from app.market import MARKET_ENABLED
 from app.widgets.media import OperatorNote, SlideMotion, SlideMusic, StageAudio, VideoTransport
 from app.widgets.canvas import SlideCanvas
 from app.widgets.panels import (
@@ -212,7 +211,7 @@ class ShellMixin:
         lines = toast.fontMetrics().boundingRect(QRect(0, 0, toast.width() - 34, 10000),
                                                  int(Qt.TextFlag.TextWordWrap), str(message))
         toast.setFixedHeight(lines.height() + 22)   # the style sheet's padding and border
-        floor = self.nav_bar.height() if self.nav_bar.isVisible() else 24 - 6
+        floor = self.nav_bar.height() if self.nav_bar.isVisible() and not self.nav_bar.top else 24 - 6
         toast.move((host.width() - toast.width()) // 2, host.height() - floor - toast.height() - 6)
         toast.raise_()
         toast.show()
@@ -226,7 +225,12 @@ class ShellMixin:
         # hidden it hangs from the menu button beside the window's own buttons instead.
         from app.widgets.command_menu import SHADE
         width, wanted = min(300 + 2 * SHADE, host.width()), self.command_panel_height()
-        if self.nav_bar.isVisible():
+        if self.nav_bar.isVisible() and self.nav_bar.top:
+            # Hanging from the logo at the masthead's left.
+            spot = self.nav_bar.logo.mapTo(host, QPoint(0, self.nav_bar.logo.height()))
+            height = max(1, min(wanted, host.height() - spot.y() - 12))
+            self.command_panel.setGeometry(max(0, spot.x() - SHADE - 4), spot.y() + 4, width, height)
+        elif self.nav_bar.isVisible():
             floor = self.nav_bar.mapTo(host, QPoint(0, 0)).y() + 6       # its shade may lie over the swelling
             height = max(1, min(wanted, floor - 8))
             self.command_panel.setGeometry((host.width() - width) // 2, floor - height, width, height)
@@ -370,6 +374,9 @@ class ShellMixin:
             return point.y() < self.TITLE_HEIGHT
         if target is self.home_bar:
             return True
+        if target is self.nav_bar and self.nav_bar.top:
+            spot = self.nav_bar.mapFrom(self, point)
+            return not (getattr(self.nav_bar, "show_mark", False) and self.nav_bar.wordmark_rect().contains(spot))
         if target is self.workspace_tabs:
             return self.workspace_tabs.tabAt(self.workspace_tabs.mapFrom(self, point)) < 0
         top = self.tab_strip.height() if self.tab_strip.isVisible() else self.TITLE_HEIGHT
@@ -458,7 +465,7 @@ class ShellMixin:
         self.workspace_tabs.setDocumentMode(True)
         self.workspace_tabs.setDrawBase(False)
         self.workspace_tabs.setTabsClosable(True)
-        self.workspace_tabs.setAutoHide(True)
+        self.workspace_tabs.setAutoHide(not self.workspace_tabs.flat)     # the home tab always shows in Shine Up's row
         self.workspace_tabs.setExpanding(False)
         self.workspace_tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.home_tab_index = self.workspace_tabs.addTab(msg('Home'))
@@ -467,7 +474,7 @@ class ShellMixin:
         self.workspace_tabs.setTabButton(
             self.home_tab_index, QTabBar.ButtonPosition.RightSide, None
         )
-        self.workspace_tabs.setTabVisible(0,False)
+        self.workspace_tabs.setTabVisible(0, self.workspace_tabs.flat)     # Shine Up's tabs: home is the first, pinned
         self.workspace_tabs.tabBarClicked.connect(lambda _index: self.finish_tab_rename())
         self.workspace_tabs.tabCloseRequested.connect(self.close_workspace_tab)
         self.workspace_tabs.detachRequested.connect(self.detach_workspace_tab)
@@ -609,6 +616,20 @@ class ShellMixin:
             QTabBar#workspaceTabs QToolButton {background:#060607;border:0;color:#d9dce1;}
             QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar QToolButton {background:#eef0f2;color:#353940;}
         """)
+        from app.identity import look, masthead
+        if masthead():
+            # The title row: the tabs on a row a step darker than the masthead their open one joins.
+            day, night = look(True), look(False)
+            shell.setStyleSheet(f'QWidget#workspaceShell {{background:{night["paper"]};}} '
+                                f'QWidget#workspaceShell[sparkleLightTheme="true"] {{background:{day["paper"]};}}')
+            self.tab_strip.setStyleSheet(f"""
+                QWidget#documentTabStrip {{background:{night["strip"]};border:0;}}
+                QWidget#documentTabStrip[sparkleLightTheme="true"] {{background:{day["strip"]};}}
+                QTabBar#workspaceTabs {{background:transparent;border:0;}}
+                QTabBar#workspaceTabs QToolButton {{background:{night["strip"]};border:0;color:{night["ink"]};}}
+                QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar QToolButton {{background:{day["strip"]};color:{day["ink"]};}}
+            """)
+            self.workspace_tabs.newRequested.connect(lambda: self.start_blank_slide())
         self.tab_strip.setFixedHeight(WorkspaceTabBar.HEIGHT)
         tab_row = self.tab_row = QHBoxLayout(self.tab_strip)
         tab_row.setContentsMargins(8, 0, 8, 0)
@@ -635,7 +656,16 @@ class ShellMixin:
         self.nav_bar = self.build_nav_bar()
         self.build_account_button()      # beside the bell, which NotificationLayer puts before it
         self.nav_bar.add_left(("Help", "help", self.help_menu))
-        shell_layout.addWidget(self.nav_bar, 2, 0)
+        if self.nav_bar.top:
+            # The masthead: under the tabs, over every page; the foot of the window is the page's own.
+            shell_layout.setRowStretch(1, 0)
+            shell_layout.setRowStretch(2, 1)
+            shell_layout.removeWidget(self.library_frame)
+            shell_layout.addWidget(self.nav_bar, 1, 0)
+            shell_layout.addWidget(self.library_frame, 2, 0)
+            self.nav_bar.set_search(self.header_search)
+        else:
+            shell_layout.addWidget(self.nav_bar, 2, 0)
         # Outside the editor the open presentations stand over the bar instead of in the top line.
         from app.widgets.open_dock import OpenDock
         self.open_dock = OpenDock(self, shell)
@@ -665,9 +695,9 @@ class ShellMixin:
         self.pages.addWidget(self.help_page)
         self.create_hub_page = self.build_create_hub_page()
         self.pages.addWidget(self.create_hub_page)
-        if MARKET_ENABLED:
-            self.market_page = self.build_market_page()
-            self.pages.addWidget(self.market_page)
+        # The market's place in the bar now holds Shine Up Pro (its code stays for when it opens).
+        self.pro_page = self.build_pro_page()
+        self.pages.addWidget(self.pro_page)
 
         self.create_page = self.build_create_slide_page()
         self.create_page.nav_name = ""
@@ -1074,7 +1104,7 @@ class ShellMixin:
             }
 
             QLabel#sectionTitle {
-                color: #EAF0F8;
+                color: #F8EDEA;
                 font-size: 14px;
                 font-weight: 600;
                 letter-spacing: 1px;
@@ -1098,7 +1128,7 @@ class ShellMixin:
             }
 
             QLabel#screenStatus {
-                color: #A9C5E8;
+                color: #E8B6A9;
                 background: #1A2B40;
                 border: 1px solid #304B6A;
                 border-radius: 6px;
@@ -1136,7 +1166,7 @@ class ShellMixin:
             }
 
             QLabel#nextSlideName {
-                color: #DCE6F3;
+                color: #F3E1DC;
                 font-size: 14px;
                 font-weight: bold;
                 background: transparent;
@@ -1169,21 +1199,21 @@ class ShellMixin:
             }
 
             QPushButton#primary {
-                background: #286BC5;
+                background: #EA3D14;
                 color: #FFFFFF;
             }
 
             QPushButton#primary:hover {
-                background: #347EDC;
+                background: #DC5634;
             }
 
             QPushButton#primary:pressed {
-                background: #1E559B;
+                background: #9B371E;
             }
 
             QPushButton#secondary {
                 background: #202D3E;
-                color: #E4ECF7;
+                color: #F7E8E4;
                 border: 1px solid #3A4C64;
             }
 
@@ -1221,7 +1251,7 @@ class ShellMixin:
             }
 
             QMenu::item:selected {
-                background: #284B72;
+                background: #723728;
             }
         """)
 

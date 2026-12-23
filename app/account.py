@@ -260,7 +260,7 @@ CALLBACK_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Shine
 body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font-family:"Segoe UI",sans-serif;
 background:#f7f8f9;color:#1f2328}
 main{background:#fff;border:1px solid #d9dce0;border-radius:3px;padding:32px 40px;text-align:center;max-width:420px}
-b{color:#6f4f88;font-size:14px}h1{font-size:20px;font-weight:600;margin:12px 0 8px}p{margin:0;color:#656b74}
+b{color:#ea3d14;font-size:14px}h1{font-size:20px;font-weight:600;margin:12px 0 8px}p{margin:0;color:#656b74}
 @media (prefers-color-scheme:dark){body{background:#191a1d;color:#e6e8eb}main{background:#1f2024;border-color:#303236}
 b{color:#a98bc4}p{color:#9298a1}}</style></head>
 <body><main><b>Shine Up</b><h1>{title}</h1><p>{text}</p></main>
