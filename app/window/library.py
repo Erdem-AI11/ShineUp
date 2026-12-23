@@ -555,7 +555,8 @@ class LibraryMixin:
         self.project_list.setSelectionMode(
             QAbstractItemView.SelectionMode.SingleSelection
         )
-        self.project_list.itemDoubleClicked.connect(self.open_project_item)
+        # All presentations is where a presentation is started live: a double click starts it, Edit opens it.
+        self.project_list.itemDoubleClicked.connect(self.open_live_project_item)
         self.project_list.menuRequested.connect(self.project_context_menu)
         self.project_list.removeRequested.connect(self.confirm_project_removal)
         root.addWidget(self.project_list, 1)
@@ -570,6 +571,27 @@ class LibraryMixin:
         self.projects_empty.hide()
         root.addWidget(self.projects_empty,1)
         Backdrop(page.findChild(QWidget,"homeContent"),self.projects_empty,fade_top=90)
+        footer = QHBoxLayout()
+        footer.setSpacing(10)
+        footer.addStretch()
+        self.project_edit_button = design.WorkButton("plain")
+        set_caption(self.project_edit_button,"setText",msg("Edit"))
+        self.project_edit_button.clicked.connect(lambda checked=False: self.open_selected_project())
+        self.project_start_button = design.WorkButton("main")
+        set_caption(self.project_start_button,"setText",msg("Start presentation"))
+        self.project_start_button.clicked.connect(
+            lambda checked=False: self.open_selected_project_from_all_slides_in_live_control())
+        footer.addWidget(self.project_edit_button)
+        footer.addWidget(self.project_start_button)
+        self.project_footer = QWidget()
+        self.project_footer.setLayout(footer)
+        root.addWidget(self.project_footer)
+        def follow_choice(*_):
+            chosen = self.project_list.currentItem() is not None
+            self.project_edit_button.setEnabled(chosen)
+            self.project_start_button.setEnabled(chosen)
+        self.project_list.currentItemChanged.connect(follow_choice)
+        follow_choice()
 
         menu = presentation_menu(more)
         more.setMenu(menu)
@@ -580,8 +602,8 @@ class LibraryMixin:
         return page
 
     def add_project_actions(self, menu):
-        entries = (("Open selected presentation",self.open_selected_project),
-                   ("Open in live control",self.open_selected_project_from_all_slides_in_live_control),
+        entries = (("Start presentation",self.open_selected_project_from_all_slides_in_live_control),
+                   ("Edit",self.open_selected_project),
                    ("Delete",self.confirm_project_removal))
         actions = []
         for title, callback in entries:
@@ -632,13 +654,18 @@ class LibraryMixin:
             item.setData(ProjectCardDelegate.THUMB, self.launch_thumbnail(folder, manifest))
             if folder.name == active_name:
                 item.setData(ProjectCardDelegate.ACTIVE, str(msg("Open now")))
-            item.setToolTip(f"{name}\n{msg('Double-click to open')}")
+            item.setToolTip(str(name))
             item.setSizeHint(ProjectCardDelegate.CARD)
             self.project_list.addItem(item)
             if folder.name == active_name:
                 self.project_list.setCurrentItem(item)
         self.project_list.setVisible(bool(folders))
         self.projects_empty.setVisible(not folders)
+        footer = getattr(self, "project_footer", None)
+        if footer is not None:
+            footer.setVisible(bool(folders))
+            if folders and self.project_list.currentItem() is None:
+                self.project_list.setCurrentRow(0)
         set_caption(self.project_active_label, 'setText', 
             msg("Active project: {0}", active_name) if active_name else msg('No project open')
         )

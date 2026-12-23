@@ -525,12 +525,8 @@ class LiveMixin:
         self.workspace_tabs.blockSignals(blocked)
         self._active_workspace_tab_data = "__home__"
         self._live_tab_state = None
-        self.show_menu_loading("Preparing live control")
-        try:
-            self.refresh_live_project_list()
-            self.pages.setCurrentWidget(self.live_project_picker_page)
-        finally:
-            self.hide_menu_loading()
+        # Presentations are started live from All presentations.
+        self.open_projects()
 
     def launch_live_presentation(self, folder, screens=None):
         self.show_menu_loading("Preparing live control")

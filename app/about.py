@@ -139,7 +139,7 @@ class AboutDialog(_Card):
         inner.addLayout(links)
         inner.addSpacing(14)
 
-        legal = QLabel(str(msg("© {0} {1}. All rights reserved.", 2026, FOUNDER)) + "<br>" +
+        legal = QLabel(str(msg("© {0} {1}. All rights reserved.", 2026, COMPANY)) + "<br>" +
                        str(msg("Shine Up uses Qt for Python (PySide6), available under the GNU LGPL version 3.")))
         legal.setWordWrap(True)
         legal.setStyleSheet(f"color: {c['muted']}; font-size: 8pt;")
