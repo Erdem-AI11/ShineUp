@@ -74,6 +74,24 @@ def install_editor_chrome(window, menus, history, actions, worded):
 
     # The tabs, the middle and the right share the line; the two sides grow alike, so the middle stays
     # in the middle of the window for as long as the tabs leave it room.
+    masthead = getattr(getattr(window, "nav_bar", None), "top", False)
+    if masthead:
+        # With the masthead, the editor's commands stand in its middle while a slide is open; the tabs keep
+        # their own row.
+        host = QWidget()
+        host.setObjectName("editorChromeLine")
+        grid = QGridLayout(host)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(12)
+        grid.addWidget(centre, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        grid.addWidget(right, 0, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        grid.setColumnStretch(0, 1)
+        window.nav_bar.set_editor_row(host)
+        window.editor_chrome = dict(host=host, grid=grid, centre=centre, right=right, divider=divider,
+                                    worded=list(worded), words={}, compact=False, shown=True, masthead=True)
+        _Fit(window, host)
+        show_editor_chrome(window, False)
+        return
     host = QWidget(window.tab_strip)
     host.setObjectName("editorChromeLine")
     grid = QGridLayout(host)
@@ -98,6 +116,11 @@ def show_editor_chrome(window, shown):
     chrome["shown"] = shown
     chrome["centre"].setVisible(shown)
     chrome["right"].setVisible(shown)
+    if chrome.get("masthead"):
+        chrome["host"].setVisible(shown)
+        window.nav_bar.arrange()
+        fit_editor_chrome(window)
+        return
     # Elsewhere the tabs have the whole line.
     chrome["grid"].setColumnStretch(2, 1 if shown else 0)
     fit_editor_chrome(window)
@@ -114,7 +137,7 @@ def fit_editor_chrome(window):
         chrome["full"] = full
     else:
         full = chrome.get("full", chrome["right"].sizeHint().width())
-    need = TABS_ROOM + chrome["centre"].sizeHint().width() + full + 2 * 12
+    need = (0 if chrome.get("masthead") else TABS_ROOM) + chrome["centre"].sizeHint().width() + full + 2 * 12
     compact = chrome["host"].width() < need
     if compact == chrome["compact"]:
         return
@@ -182,7 +205,7 @@ def style_editor_chrome(window):
     for button in (window.preview_button, window.deck_tools_button, window.export_button,
                    window.undo_button, window.redo_button, *window.editor_menu_buttons, window.project_save_button):
         keys.take(button)
-    keys.recolour(light, lit, QColor("#1f86c2"))
+    keys.recolour(light, lit, QColor("#ea3d14"))
     for button in (window.project_save_button, window.export_button):
         button.setProperty("_sparkleAppliedStyleSheet", button.styleSheet())
         button.setProperty("_sparkleBaseStyleSheet", button.styleSheet())
@@ -259,12 +282,12 @@ class KeyShade(QObject):
     def faces(self, main, state):
         """The face's top and foot colours, its lit top edge and its side, for a key in a state."""
         if main:
-            top, foot = QColor("#46b6ee"), QColor("#2190cf")
+            top, foot = QColor("#f2552d"), QColor("#cf4421")
             if state == "over":
                 top, foot = top.lighter(108), foot.lighter(108)
             elif state == "down":
-                top, foot = QColor("#1f86c2"), QColor("#2a95d2")
-            return top, foot, QColor(255, 255, 255, 120), QColor("#176c9e")
+                top, foot = QColor("#ea3d14"), QColor("#d24c2a")
+            return top, foot, QColor(255, 255, 255, 120), QColor("#9e3217")
         if self.light:
             table = {"rest": ("#ffffff", "#e9edf2"), "over": ("#ffffff", "#f0f3f7"), "down": ("#e1e6ec", "#eef1f5")}
             rim, side = QColor(255, 255, 255, 255), QColor("#c7cfda")
@@ -279,6 +302,12 @@ class KeyShade(QObject):
         from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen
         painter = QPainter(self.host)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        from app.identity import look
+        trial = look(self.light)
+        if trial:
+            self.paint_flat(painter, trial)
+            painter.end()
+            return
         for button in self.buttons:
             if not button.isVisible() or not button.isEnabled() or not self.line.isAncestorOf(button):
                 continue          # a key that cannot be used lies flat: no face at all
@@ -321,6 +350,30 @@ class KeyShade(QObject):
                 painter.setPen(QPen(edge, 1))
                 painter.drawRoundedRect(face.adjusted(.5, .5, -.5, -.5), radius - .5, radius - .5)
         painter.end()
+
+    def paint_flat(self, painter, trial):
+        """Shine Up's keys: flat. Save filled in the one colour; the others a hairline box that fills faintly
+        while pointed at and a step more while pressed. A key that cannot be used has no box."""
+        from PySide6.QtCore import QPoint, QRectF
+        from PySide6.QtGui import QPen
+        corner = trial["radius"]
+        accent, rule, ink = QColor(trial["accent"]), QColor(trial["rule"]), QColor(trial["ink"])
+        for button in self.buttons:
+            if not button.isVisible() or not button.isEnabled() or not self.line.isAncestorOf(button):
+                continue
+            key = QRectF(button.rect()).translated(QPointF(button.mapTo(self.line, QPoint()))).adjusted(.5, 1.5, -.5, -1.5)
+            state = "down" if button.isDown() else self.state.get(button, "rest")
+            main = button is getattr(self.window, "project_save_button", None)
+            if main:
+                fill = accent.darker(112) if state == "down" else accent.lighter(106) if state == "over" else accent
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(fill)
+            else:
+                fill = QColor(ink)
+                fill.setAlphaF({"rest": 0.0, "over": .06, "down": .12}[state])
+                painter.setPen(QPen(ink if state != "rest" else rule, 1))
+                painter.setBrush(fill)
+            painter.drawRoundedRect(key, corner, corner)
 
     def eventFilter(self, watched, event):
         kind = event.type()

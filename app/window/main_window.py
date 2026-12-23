@@ -193,7 +193,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
             ("Right", self.next_slide), ("Left", self.previous_slide),
             ("PageDown", self.next_slide), ("PageUp", self.previous_slide),
             ("B", lambda: self.blank_screen(False)), ("H", self.toggle_hold), ("Escape", self.restore_output),
-            ("Ctrl+N", self.open_create_hub), ("Ctrl+Shift+N", self.start_blank_slide),
+            ("Ctrl+N", self.open_create_hub), ("Ctrl+Shift+N", self.start_blank_slide), ("Ctrl+T", self.start_blank_slide),
             ("Ctrl+O", self.open_projects), ("Ctrl+Shift+O", self.import_presentation),
             ("Ctrl+S", self.save_project_from_page), ("Ctrl+F", lambda: self.open_all_text(find=True)),
             ("Ctrl+Shift+S", self.save_created_slide),

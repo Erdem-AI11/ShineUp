@@ -5,8 +5,9 @@ when the mouse leaves; a press blows it up further and letting go does the same.
 its name is never scaled (so it stays sharp) and no neighbour is pushed. Held and carried sideways, a pill takes
 another place and the others glide out of its way; carried out of the window it gets a window of its own."""
 from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QApplication, QTabBar
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QPainterPath
+from PySide6.QtWidgets import QAbstractButton, QApplication, QTabBar, QToolButton
 
 from app import design
 from app.core import LIVE_TAB, UPDATE_TAB, msg, presentation_menu, set_caption
@@ -74,9 +75,16 @@ class TabCloseButton(QAbstractButton):
     def paintEvent(self, _event):
         pass                                        # the bar behind it has just drawn it
 
-    def draw(self, p, c, ink):
+    def draw(self, p, c, ink, quiet=False):
         over, down = self.underMouse() and self.parentWidget().under is self, self.isDown()
-        if over or down:
+        if quiet and (over or down):
+            # Shine Up's tabs: a faint square spot, the cross stays in ink.
+            spot = QColor(ink)
+            spot.setAlphaF(.16 if down else .10)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(spot)
+            p.drawRoundedRect(QRectF(c.x() - 9, c.y() - 9, 18, 18), 3, 3)
+        elif over or down:
             r = self.SPOT / 2 - (1 if down else 0)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor("#c42b3c" if down else "#e0394b"))
@@ -93,6 +101,7 @@ class WorkspaceTabBar(QTabBar):
     NARROW, WIDE, PAD = 108, 220, 14
     SURE = 8                                     # how far past a neighbour's middle the two change places
     detachRequested = Signal(int)
+    newRequested = Signal()
     renameRequested = Signal(int)
     countChanged = Signal()
 
@@ -106,6 +115,48 @@ class WorkspaceTabBar(QTabBar):
         self.clock = QElapsedTimer()
         self.ticker = QTimer(self, interval=15, timerType=Qt.TimerType.PreciseTimer)
         self.ticker.timeout.connect(self.tick)
+        from app.identity import masthead
+        self.flat = masthead()                   # Shine Up's tabs: flat, in the title row, a new-tab key after them
+        self.plus = None
+        if self.flat:
+            self.plus = QToolButton(self)
+            self.plus.setObjectName("workspaceNewTab")
+            self.plus.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.plus.setFixedSize(28, 28)
+            self.plus.setAutoRaise(True)
+            set_caption(self.plus, "setToolTip", msg("New presentation"))
+            set_caption(self.plus, "setAccessibleName", msg("New presentation"))
+            self.plus.clicked.connect(self.newRequested.emit)
+            self.plus.paintEvent = self.paint_plus
+
+    def paint_plus(self, _event):
+        trial = self.trial()
+        p = QPainter(self.plus)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ink = QColor(trial["ink"]) if trial else QColor("#888888")
+        if self.plus.underMouse() or self.plus.isDown():
+            spot = QColor(ink)
+            spot.setAlphaF(.14 if self.plus.isDown() else .08)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(spot)
+            p.drawRoundedRect(QRectF(self.plus.rect()).adjusted(2, 2, -2, -2), 3, 3)
+        p.setPen(QPen(ink, 1.5))
+        m = QRectF(self.plus.rect()).center()
+        p.drawLine(m - QPointF(6, 0), m + QPointF(6, 0))
+        p.drawLine(m - QPointF(0, 6), m + QPointF(0, 6))
+        p.end()
+
+    def trial(self):
+        from app.identity import look
+        return look(bool(getattr(self.window(), "_theme_is_light", False)))
+
+    def place_plus(self):
+        if self.plus is None:
+            return
+        last = self.tabRect(self.count() - 1) if self.count() else self.rect()
+        x = min(last.right() + 6, self.width() - self.plus.width() - 2)
+        self.plus.move(round(x), round((self.height() - self.plus.height()) / 2 + 2))
+        self.plus.raise_()
 
     # ----- the tabs ------------------------------------------------------------------------------
     def addTab(self, title):
@@ -147,11 +198,11 @@ class WorkspaceTabBar(QTabBar):
 
     def tabSizeHint(self, index):
         if index == 0:
-            return QSize(66, self.HEIGHT)
+            return QSize(46 if self.flat else 66, self.HEIGHT)
         # Measured in the fuller weight, so nothing moves when it becomes the open one. Many tabs share the
         # line evenly before it starts to scroll.
-        wish = self.INSET * 2 + self.PAD + round(self.words(index)) + 4 + TabCloseButton.SIDE + 2
-        share = self.width() // max(1, self.count() - 1)
+        wish = self.INSET * 2 + self.PAD + round(self.words(index)) + 4 + TabCloseButton.SIDE + 2 + (30 if self.flat else 0)
+        share = (self.width() - (86 if self.flat else 0)) // max(1, self.count() - 1)
         return QSize(max(self.NARROW, min(self.WIDE, wish, max(share, self.NARROW))), self.HEIGHT)
 
     def minimumTabSizeHint(self, index):
@@ -199,10 +250,12 @@ class WorkspaceTabBar(QTabBar):
         super().tabLayoutChange()
         if hasattr(self, "jellies"):
             self.seat_all()
+            self.place_plus()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.seat_all()
+        self.place_plus()
 
     # ----- the balloon ---------------------------------------------------------------------------
     def lively(self):
@@ -213,7 +266,7 @@ class WorkspaceTabBar(QTabBar):
         """Each pill's goal from what the mouse does now, and the spring that takes it there."""
         lively = self.lively()
         for button, jelly in self.jellies.items():
-            jelly.goal = 0.0 if not lively else 1.7 if button is self.held else 1.0 if button is self.under else 0.0
+            jelly.goal = 0.0 if not lively or self.flat else 1.7 if button is self.held else 1.0 if button is self.under else 0.0
             if not lively:
                 jelly.size = jelly.speed = 0.0
                 if button is not self.held:
@@ -256,6 +309,9 @@ class WorkspaceTabBar(QTabBar):
     # ----- pressing and carrying -----------------------------------------------------------------
     def mousePressEvent(self, event):
         index = self.tab_under(event.position().toPoint())
+        if index > 0 and event.button() == Qt.MouseButton.MiddleButton:
+            self.tabCloseRequested.emit(index)          # as in a browser
+            return
         if index > 0 and event.button() == Qt.MouseButton.LeftButton:
             self.held, self.carried = self.tabButton(index, RIGHT), False
             self.top = self.under = self.held
@@ -353,6 +409,11 @@ class WorkspaceTabBar(QTabBar):
         c, bar = design.tokens(self), bar_colours(self)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        trial = self.trial() if self.flat else None
+        if trial:
+            self.paint_flat(p, trial)
+            p.end()
+            return
         # The one that rises lies over its neighbours, the carried one over all.
         order = [i for i in range(1, self.count()) if self.isTabVisible(i)]
         top = self.above()
@@ -390,3 +451,106 @@ class WorkspaceTabBar(QTabBar):
             if button is not None:
                 button.draw(p, QPointF(pill.right() - 1 - TabCloseButton.SIDE / 2, pill.center().y()), ink)
         p.end()
+
+    def flat_shape(self, box, r=8.0):
+        """A tab of the title row: rounded at its top, and curving out into the row at its foot, so the open
+        one and the masthead under it are one surface."""
+        left, right, top, foot = box.left(), box.right(), box.top(), box.bottom()
+        path = QPainterPath(QPointF(left - r, foot))
+        path.arcTo(QRectF(left - 2 * r, foot - 2 * r, 2 * r, 2 * r), 270, 90)
+        path.lineTo(left, top + r)
+        path.arcTo(QRectF(left, top, 2 * r, 2 * r), 180, -90)
+        path.lineTo(right - r, top)
+        path.arcTo(QRectF(right - 2 * r, top, 2 * r, 2 * r), 90, -90)
+        path.lineTo(right, foot - r)
+        path.arcTo(QRectF(right, foot - 2 * r, 2 * r, 2 * r), 180, 90)
+        path.closeSubpath()
+        return path
+
+    def paint_flat(self, p, trial):
+        """Shine Up's tabs, as a browser's: the open one is the masthead's own surface rising into the row,
+        with a thin line of the one colour along its top; the others lie flat on the row, parted by short
+        rules that step aside next to the open one and the one under the pointer."""
+        from app.identity import text_font
+        from app.widgets.rail_icons import paint_symbol
+        sheet, ink, muted, rule = (QColor(trial[k]) for k in ("sheet", "ink", "muted", "rule"))
+        accent = QColor(trial["accent"])
+        hover_fill = QColor(ink)
+        hover_fill.setAlphaF(.05)
+        strip = QColor(trial["strip"])
+        ratio = self.devicePixelRatioF() or 1.0
+        hair = max(1, round(ratio)) / ratio
+        visible = [i for i in range(self.count()) if self.isTabVisible(i)]
+        current = self.currentIndex()
+        boxes = {}
+        for index in visible:
+            rect = QRectF(self.tabRect(index))
+            jelly = self.jellies.get(self.tabButton(index, RIGHT))
+            if jelly:
+                rect.translate(jelly.shift, 0)
+            boxes[index] = QRectF(rect.left() + 1, 6, rect.width() - 2, self.height() - 6)
+        under = self.index_of(self.under) if self.under else -1
+        # The rules between neighbours, first, under everything.
+        for a, b in zip(visible, visible[1:]):
+            if {a, b} & {current, under}:
+                continue
+            x = round((boxes[a].right() + boxes[b].left()) / 2 * ratio) / ratio
+            p.fillRect(QRectF(x, 14, hair, self.height() - 22), rule)
+        order = sorted(visible, key=lambda i: (i == current, self.tabButton(i, RIGHT) is self.above()))
+        for index in order:
+            box = boxes[index]
+            if box.right() < -8 or box.left() > self.width() + 8:
+                continue
+            button = self.tabButton(index, RIGHT)
+            open_, over = index == current, (index == under or (index == 0 and self.underMouse()
+                                                               and box.contains(QPointF(self.mapFromGlobal(QCursor.pos())))))
+            if open_:
+                shape = self.flat_shape(box)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.fillPath(shape, sheet)
+                p.setPen(QPen(rule, hair))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                edge = QPainterPath(shape)
+                p.save()
+                p.setClipRect(QRectF(-20, 0, self.width() + 40, self.height() - hair))
+                p.drawPath(edge)
+                p.restore()
+                p.save()
+                p.setClipPath(shape)
+                p.fillRect(QRectF(box.left(), box.top(), box.width(), 2), accent)
+                p.restore()
+            elif over:
+                shade = QPainterPath()
+                shade.addRoundedRect(box.adjusted(2, 3, -2, -4), 6, 6)
+                p.fillPath(shade, hover_fill)
+            fill = sheet if open_ else strip
+            if index == 0:
+                paint_symbol(p, "home", box.center().x() - 9, box.center().y() - 9, trial["light"], size=18,
+                             mono=(ink if open_ else muted).name())
+                continue
+            # A small sheet for the presentation, then its name, fading out where it is cut.
+            glyph = QRectF(box.left() + 12, box.center().y() - 5, 14, 10)
+            p.setPen(QPen(accent if open_ else muted, 1.2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(glyph, 1.5, 1.5)
+            font = text_font(13, QFont.Weight.DemiBold if open_ else QFont.Weight.Normal)
+            show_close = open_ or over
+            room = QRectF(glyph.right() + 8, box.top(), box.right() - glyph.right() - 8 - (TabCloseButton.SIDE + 4), box.height())
+            p.setFont(font)
+            p.setPen(ink if open_ or over else muted)
+            p.save()
+            p.setClipRect(room)
+            p.drawText(room, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.tabText(index))
+            p.restore()
+            if QFontMetricsF(font).horizontalAdvance(self.tabText(index)) > room.width():
+                under_colour = fill if open_ else strip
+                fade = QLinearGradient(room.right() - 22, 0, room.right(), 0)
+                gone = QColor(under_colour)
+                gone.setAlpha(0)
+                fade.setColorAt(0, gone)
+                fade.setColorAt(1, under_colour)
+                p.fillRect(QRectF(room.right() - 22, box.top() + 2, 22, box.height() - 4), fade)
+            if button is not None:
+                button.setVisible(show_close)
+                if show_close:
+                    button.draw(p, QPointF(box.right() - 4 - TabCloseButton.SIDE / 2, box.center().y()), ink, quiet=True)

@@ -121,7 +121,7 @@ class TabsMixin:
         light = getattr(self, "_theme_is_light", self.settings.get("theme_mode") == "light")
         editor.setStyleSheet(
             "QLineEdit#tabRenameEditor {background:%s;color:%s;border:1px solid #8f78ad;border-radius:12px;"
-            "padding:0 9px;selection-background-color:#644c88;selection-color:white;font-weight:600;}"
+            "padding:0 9px;selection-background-color:#ea3d14;selection-color:white;font-weight:600;}"
             % (("#ffffff", "#1d2026") if light else ("#15161a", "#f2f3f6")))
         height = min(26, rect.height() - 6)
         editor.setGeometry(rect.left() + 5, (tabs.height() - height) // 2, max(80, right - rect.left() - 5), height)
@@ -458,7 +458,8 @@ class TabsMixin:
             for button in (self.project_save_button, self.export_button):
                 button.setVisible(self.width() >= 1100)
         # View hides the bar for the editor alone, so there is always a way back to it.
-        self.nav_bar.setVisible(not self.live_window and (self.bar_shown_action.isChecked() or not editing))
+        top = self.nav_bar.top
+        self.nav_bar.setVisible(not self.live_window and (top or self.bar_shown_action.isChecked() or not editing))
         self.corner_menu.setVisible(self.nav_bar.isHidden())
         rounded = bool(name is not None and not self.live_window)
         if self.library_viewport.property("libraryCorners") != rounded:
@@ -479,13 +480,13 @@ class TabsMixin:
         # the search in it, stays the same however many are open. "tabs_in_dock": False brings back the tabs
         # in the top line on every page.
         open_tabs = self.workspace_tabs.count() > 1
-        docked = bool(self.settings.get("tabs_in_dock", True)) and not self.live_window and not editing
-        tabs = open_tabs and not docked
+        docked = bool(self.settings.get("tabs_in_dock", True)) and not self.live_window and not editing and not top
+        tabs = (open_tabs or (top and not self.live_window)) and not docked     # with a masthead: always, the home tab first
         dock = getattr(self, "open_dock", None)
         if dock is not None:
             dock.refresh(open_tabs and docked and not self.nav_bar.isHidden())
         corner = self.window_corner.sizeHint().width() if self.window_controls or self.nav_bar.isHidden() else 0
-        beside = not tabs and current is self.home_page and self.width() >= 900
+        beside = not tabs and current is self.home_page and self.width() >= 900 and not top
         self.tab_strip.setVisible(tabs)
         self.tab_row.setContentsMargins(8, 0, corner + 36, 0)     # however many tabs, a place to drag by stays
         self.home_line.setContentsMargins(self.HOME_EDGE, 0, corner if beside else self.HOME_EDGE, 0)
@@ -493,9 +494,11 @@ class TabsMixin:
         foot = dock.room() if dock is not None and current is not self.home_page else 0
         self.library_inset.setContentsMargins(inset, inset + above, inset, inset + foot)
         # The home page runs on under the bar, so round its swelling there is nothing but the page itself.
-        under = current is self.home_page and not self.nav_bar.isHidden()     # before the window is shown too
+        under = current is self.home_page and not self.nav_bar.isHidden() and not top     # before the window is shown too
         grid = self.library_frame.parentWidget().layout()
-        if grid.getItemPosition(grid.indexOf(self.library_frame))[2] != (2 if under else 1):
+        if top:
+            pass                                    # the masthead's rows are fixed (see build_interface)
+        elif grid.getItemPosition(grid.indexOf(self.library_frame))[2] != (2 if under else 1):
             grid.removeWidget(self.library_frame)
             grid.addWidget(self.library_frame, 1, 0, 2 if under else 1, 1)
         self.nav_bar.raise_()

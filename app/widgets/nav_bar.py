@@ -20,6 +20,8 @@ def popup_above(button, menu):
     menu.aboutToShow.emit()         # it takes the theme's style here, which its size depends on
     size = menu.sizeHint()
     spot = button.mapToGlobal(QPoint((button.width() - size.width()) // 2, -size.height() - 8))
+    if getattr(button.parentWidget(), "top", False):
+        spot = button.mapToGlobal(QPoint((button.width() - size.width()) // 2, button.height() + 4))     # the masthead
     area = button.screen().availableGeometry()
     spot.setX(max(area.left() + 4, min(spot.x(), area.right() - size.width() - 4)))
     menu.popup(spot)
@@ -65,6 +67,12 @@ class NavButton(QAbstractButton):
         return 5 if getattr(self.parentWidget(), "tight", False) else self.PAD
 
     def width_for(self, named):
+        bar = self.parentWidget()
+        if getattr(bar, "top", False):
+            if self.movable and named:
+                from app.identity import text_font
+                return round(QFontMetricsF(text_font(14, QFont.Weight.DemiBold)).horizontalAdvance(self.text()) + 28)
+            return 36
         # Measured in the fuller weight, so nothing moves when this becomes the open page.
         text = QFontMetricsF(label_font()).horizontalAdvance(self.text()) if named else 0
         return round(self.pad() * 2 + self.SYMBOL + (self.BETWEEN + text if named else 0))
@@ -186,12 +194,16 @@ class NavButton(QAbstractButton):
         sink = 1 if self.isDown() else 0
         marked = self.active or self.isDown()
         trial = c.get("identity")
+        if trial and getattr(self.parentWidget(), "top", False):
+            self.paint_masthead(p, size, trial, marked)
+            p.end()
+            return
         if trial:
             self.paint_trial(p, size, trial, marked, sink)
             p.end()
             return
         if marked or self.underMouse() or self.hasFocus():
-            line = QColor("#1f9be0" if c["light"] else "#5cc2f2")
+            line = QColor("#1f9be0" if c["light"] else "#ff7a52")
             if not marked:
                 line.setAlpha(110)
             middle = self.pad() + self.SYMBOL / 2
@@ -208,6 +220,33 @@ class NavButton(QAbstractButton):
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
         p.end()
 
+
+    def paint_masthead(self, p, size, trial, marked):
+        """In the masthead: a page by its name alone, the open one in ink with a line of the one colour under
+        it on the masthead's rule; a tool by its line symbol, a faint square under the pointer."""
+        from app.identity import text_font
+        accent, ink, muted = QColor(trial["accent"]), QColor(trial["ink"]), QColor(trial["muted"])
+        over = self.underMouse() or self.hasFocus()
+        box = QRectF(QPointF(0, 0), size)
+        if self.movable and self.named:
+            p.setFont(text_font(14, QFont.Weight.DemiBold))
+            p.setPen(ink if marked or over else muted)
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, self.text())
+            if marked or over:
+                line = QColor(accent if marked else trial["rule"])
+                p.fillRect(QRectF(12, size.height() - 2, size.width() - 24, 2), line)
+            return
+        if over or self.isDown() or (marked and not self.movable):
+            fill = QColor(ink)
+            fill.setAlphaF(.12 if self.isDown() else .06)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(fill)
+            p.drawRoundedRect(QRectF((size.width() - 32) / 2, (size.height() - 32) / 2, 32, 32), 3, 3)
+        side = 20
+        paint_symbol(p, self.symbol, (size.width() - side) / 2, (size.height() - side) / 2, trial["light"], size=side,
+                     mono=(accent if marked and self.movable else ink).name())
+        if marked and self.movable:
+            p.fillRect(QRectF(8, size.height() - 2, size.width() - 16, 2), accent)
 
     def paint_trial(self, p, size, trial, marked, sink):
         """The place in a trial identity: one line for the symbol, the open page marked in the one colour."""
@@ -244,6 +283,7 @@ class NavBar(QWidget):
     HUMP, BODY, FOOT, SIDE = 20, 54, 8, 10      # the swelling, the bar, the room under it and at its ends
     HEIGHT, EDGE, GAP, CORNER = HUMP + BODY + FOOT, 10, 4, design.ROUND
     HUB, SWELL = 62, 108                        # half of the logo's room, half of the swelling's width
+    MAST = 52                                   # the masthead's height
     orderChanged = Signal(list)
 
     def __init__(self, places, right, logo, order=(), parent=None):
@@ -251,6 +291,14 @@ class NavBar(QWidget):
         in the middle. `order`: the names of the places as they were last put."""
         super().__init__(parent)
         self.setObjectName("navBar")
+        from app.identity import masthead
+        self.top = masthead()
+        self.search = self.editor_row = None
+        if self.top:
+            # The masthead: one flat row under the tabs, the logo and the name at its left.
+            self.HUMP, self.BODY, self.FOOT, self.HEIGHT = 0, self.MAST, 0, self.MAST
+            logo.MARK = 30
+            logo.setFixedSize(40, 40)
         self.setFixedHeight(self.HEIGHT)
         self.logo = logo
         logo.setParent(self)
@@ -300,6 +348,13 @@ class NavBar(QWidget):
 
     def slots(self, order):
         """Where the places lie in this order: half of them on each side of the logo."""
+        if self.top:
+            x, found = getattr(self, "places_from", self.width() / 2), {}
+            for button in order:
+                width = button.width_for(button.named)
+                found[button] = QRectF(x, 0, width, self.HEIGHT)
+                x += width + 2
+            return found
         y, middle = self.HUMP + (self.BODY - NavButton.HEIGHT) / 2, self.width() / 2
         half = (len(order) + 1) // 2
         found, hub, gap = {}, self.hub(), getattr(self, "spread", self.GAP)
@@ -338,8 +393,91 @@ class NavBar(QWidget):
             self.orderChanged.emit([b.label for b in self.places])
 
     # ----- laying out ----------------------------------------------------------------------------
+    def set_search(self, widget):
+        """The presentation search, at the masthead's right, where it never moves."""
+        widget.setParent(self)
+        self.search = widget
+        widget.show()
+        self.arrange()
+
+    def set_editor_row(self, widget):
+        """The editor's commands: in the masthead's middle while a slide is open, in place of the pages."""
+        widget.setParent(self)
+        self.editor_row = widget
+        self.arrange()
+
+    def wordmark_rect(self):
+        from app.identity import display_font
+        x = self.logo.geometry().right() + 8
+        width = QFontMetricsF(display_font(21)).horizontalAdvance("Shine Up") + 4
+        return QRectF(x, 0, width, self.HEIGHT)
+
+    def arrange_top(self):
+        left = [w for w in self.left if not w.property("absent")]
+        middle = self.HEIGHT / 2
+        self.logo.move(14, round(middle - self.logo.height() / 2))
+        mark = self.wordmark_rect()
+        show_mark = self.width() >= 720
+        self.show_mark = show_mark
+        start = (mark.right() if show_mark else self.logo.geometry().right()) + 20
+        editing = self.editor_row is not None and not self.editor_row.isHidden()
+        tools = left + self.right
+        tools_wide = 36 * len(tools) + 2 * max(0, len(tools) - 1)
+        search_wide = 0
+        if self.search is not None:
+            self.search.setVisible(not editing)
+            if not editing:
+                search_wide = max(160, min(280, round(self.width() * .2)))
+        right_wide = tools_wide + (search_wide + 12 if search_wide else 0)
+        for button in self.places:
+            button.setVisible(not editing)
+        room = self.width() - 14 - right_wide - start - 16
+        named = sum(b.width_for(True) for b in self.places) + 2 * len(self.places) <= room
+        if not named and self.search is not None and not editing and search_wide:
+            search_wide = 160
+        for button in self.places:
+            button.named = named
+            button.setToolTip("" if named else button.text())
+        across = sum(b.width_for(named) for b in self.places) + 2 * max(0, len(self.places) - 1)
+        x = self.width() - 14 - right_wide
+        if search_wide:
+            self.search.setGeometry(round(x), round(middle - 16), search_wide, 32)
+            x += search_wide + 12
+        shown_tools = tools if room >= across or editing else [self.more]
+        for widget in tools + [self.more]:
+            widget.setVisible(widget in shown_tools)
+        if shown_tools == [self.more]:
+            x = self.width() - 14 - 36 - (search_wide + 12 if search_wide else 0)
+            if search_wide:
+                self.search.move(round(x - search_wide - 12), round(middle - 16))
+        for widget in shown_tools:
+            if isinstance(widget, NavButton):
+                widget.named = False
+                widget.setToolTip(widget.text())
+                widget.go_to(QRectF(x, 0, 36, self.HEIGHT), False)
+            else:
+                widget.move(round(x + (36 - widget.width()) / 2), round(middle - widget.height() / 2))
+            x += 38
+        end = self.width() - 14 - right_wide - 28
+        if editing:
+            self.editor_row.setGeometry(round(start), 0, max(0, round(end - start)), self.HEIGHT)
+            self.editor_row.raise_()
+        self.places_from = max(start, min((self.width() - across) / 2, end - across))
+        for button, slot in self.slots(self.places).items():
+            button.go_to(slot, False)
+        self.update()
+
+    def mousePressEvent(self, event):
+        if self.top and getattr(self, "show_mark", False) and self.wordmark_rect().contains(event.position()):
+            self.logo.click()                   # the name belongs to the logo
+            return
+        super().mousePressEvent(event)
+
     def arrange(self):
         if not getattr(self, "ready", False) or self.carrying is not None:
+            return
+        if self.top:
+            self.arrange_top()
             return
         left = [w for w in self.left if not w.property("absent")]
         self.tight = self.width() < 470
@@ -439,6 +577,19 @@ class NavBar(QWidget):
         c = bar_colours(self)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.top:
+            from app.identity import display_font
+            trial = c.get("identity") or {}
+            p.fillRect(self.rect(), QColor(c["top"]))
+            ratio = self.devicePixelRatioF() or 1.0
+            width = max(1, round(ratio)) / ratio
+            p.fillRect(QRectF(0, self.height() - width, self.width(), width), QColor(c["rim"]))
+            if getattr(self, "show_mark", False):
+                p.setFont(display_font(21))
+                p.setPen(QColor(trial.get("ink", c["ink"])))
+                p.drawText(self.wordmark_rect(), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "Shine Up")
+            p.end()
+            return
         outline = self.outline()
         if c.get("identity"):
             # A trial identity: a flat sheet, one hairline along its top, no shade, no lit edge.
