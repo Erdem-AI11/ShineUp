@@ -31,8 +31,15 @@ QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transpar
 
 
 def tokens(widget):
-    """The colours for the window's theme."""
-    return LIGHT if getattr(widget.window(), "_theme_is_light", False) else DARK
+    """The colours for the window's theme (with a trial identity's one colour, when one is chosen)."""
+    light = bool(getattr(widget.window(), "_theme_is_light", False))
+    from app.identity import look
+    trial = look(light)
+    if trial:
+        made = dict(LIGHT if light else DARK)
+        made.update(accent=trial["accent"], accent_over=trial["accent"], mark=trial["accent"], page=trial["paper"])
+        return made
+    return LIGHT if light else DARK
 
 
 def face(size, strong=False, display=False):
@@ -83,7 +90,9 @@ class WorkButton(QAbstractButton):
         c, p = tokens(self), QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         over, box = self.underMouse() or self.isDown(), QRectF(self.rect())
-        corner = box.height() / 2 if getattr(self, "pill", False) else CORNER
+        from app.identity import look
+        trial = look(c["light"])
+        corner = trial["radius"] if trial else box.height() / 2 if getattr(self, "pill", False) else CORNER
         fill = {"main": c["accent_over" if over else "accent"], "plain": c["field_over" if over else "field"],
                 "bare": c["hover"] if over else None}[self.kind]
         if fill:
@@ -123,7 +132,17 @@ def wash(widget):
 
 
 def paint_shadow(p, box, corner, lift=0.0, light=False):
-    """A soft shadow under a card that floats: wider and fainter the higher it is lifted (0 resting, 1 lifted)."""
+    """A soft shadow under a card that floats: wider and fainter the higher it is lifted (0 resting, 1 lifted).
+    A trial identity has no shadows: a resting card gets a hairline instead, a lifted one a firmer line."""
+    from app.identity import look
+    trial = look(bool(light))
+    if trial:
+        p.save()
+        p.setPen(QPen(QColor(trial["ink"] if lift > .3 else trial["rule"]), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(QRectF(box).adjusted(-.5, -.5, .5, .5), corner, corner)
+        p.restore()
+        return
     p.save()
     p.setPen(Qt.PenStyle.NoPen)
     steps, reach, drop = 7, 7 + 5 * lift, 3 + 4 * lift

@@ -81,6 +81,11 @@ class OpenKey(QAbstractButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         state = "down" if self.isDown() else ("over" if self.underMouse() or self.hasFocus() else "rest")
+        from app.identity import look
+        trial = look(light)
+        if trial:
+            self.paint_trial(p, trial, state)
+            return
         face = paint_key(p, QRectF(0, 0, self.width(), KEY_HEIGHT + SHADE), light, state, False, 11)
         sink = 1 if state == "down" else 0
         ink = QColor("#1f2328" if light else "#eceef2")
@@ -110,6 +115,48 @@ class OpenKey(QAbstractButton):
             p.drawLine(QPointF(c.x() + r, c.y() - r), QPointF(c.x() - r, c.y() + r))
 
 
+    def paint_trial(self, p, trial, state):
+        """In a trial identity an open presentation is a sheet laid on the bar, not a raised key.
+        Print: a paper slip, its top edge turning signal orange when pointed at, like an index tab.
+        Instrument: a flat cell drawn round in a 1 px rule, the accent filling a thin strip at its foot."""
+        from app.widgets.home_list import draw_cover
+        from app.identity import text_font
+        from app import design
+        ink, muted, rule, accent = (QColor(trial[k]) for k in ("ink", "muted", "rule", "accent"))
+        live = state != "rest"
+        box = QRectF(.5, 1.5, self.width() - 1, KEY_HEIGHT - 2)
+        p.setPen(QPen(rule, 1))
+        p.setBrush(QColor(trial["sheet"]))
+        if trial["direction"] == "A":
+            p.drawRoundedRect(box, 3, 3)
+            if live:
+                p.fillRect(QRectF(box.left() + 3, box.top(), box.width() - 6, 2.5), accent)
+        else:
+            p.drawRect(box)
+            if live:
+                p.fillRect(QRectF(box.left() + .5, box.bottom() - 2, box.width() - 1, 2), accent)
+        if self.more:
+            p.setFont(text_font(13, QFont.Weight.DemiBold))
+            p.setPen(ink)
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, f"+{self.more}")
+            return
+        thumb = QRectF(7, (KEY_HEIGHT - THUMB.height()) / 2, THUMB.width(), THUMB.height())
+        draw_cover(p, thumb, self.picture, design.LIGHT if trial["light"] else design.DARK,
+                   corner=2 if trial["direction"] == "A" else 0)
+        p.setFont(text_font(13, QFont.Weight.DemiBold if trial["direction"] == "A" else QFont.Weight.Medium))
+        p.setPen(ink)
+        left = thumb.right() + 9
+        room = self.width() - left - 34
+        name = QFontMetrics(p.font()).elidedText(self.title, Qt.TextElideMode.ElideRight, int(room))
+        p.drawText(QRectF(left, 0, room, KEY_HEIGHT), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
+        if live:
+            c, r = self.close_rect().center(), 4
+            p.setPen(QPen(accent if self._over_close else muted, 1.4, Qt.PenStyle.SolidLine,
+                          Qt.PenCapStyle.FlatCap if trial["direction"] == "B" else Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(c.x() - r, c.y() - r), QPointF(c.x() + r, c.y() + r))
+            p.drawLine(QPointF(c.x() + r, c.y() - r), QPointF(c.x() - r, c.y() + r))
+
+
 class OpenDock(ToolDock):
     """The row of open presentations, standing on the bar as the editor's insert bar does: the bar's colour,
     round at the top, curving out into the bar at its foot. Half the keys stand left of the logo, half right.
@@ -119,6 +166,9 @@ class OpenDock(ToolDock):
     def __init__(self, window, parent):
         super().__init__(parent)
         self.setObjectName("openDock")
+        # The window's sheet would give this row a ground of its own, which showed as a dark sliver in the
+        # curves at its foot: only what paintEvent draws belongs to it.
+        self.setStyleSheet("QWidget#openDock {background: transparent;}")
         self.window_ = window
         self.row = QHBoxLayout(self)
         self.row.setContentsMargins(*ToolDock.margins())

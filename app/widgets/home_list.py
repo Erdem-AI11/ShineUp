@@ -1,7 +1,7 @@
 """The home page's parts: the card of the presentation worked on last, the row of ways to start a new one,
 and the presentations themselves as even cards."""
 from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, QEasingCurve, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QScrollArea, QToolButton, QWidget
 
 from app import design
@@ -346,7 +346,8 @@ class ContinueCard(Pressable):
             self.cover = QRectF(pad, pad, wide, round(wide * 9 / 16))
             x, y = self.cover.right() + 24, pad - 17     # no label above the name: it starts at the top
         else:
-            self.cover, x, y = QRectF(), 28 if width < 700 else 190, 48
+            from app.identity import direction
+            self.cover, x, y = QRectF(), 28 if width < 700 or direction() else 190, 48
         room = max(60, width - x - pad - 4)
         self.lines = [QRectF(x, y, room, 18), QRectF(x, y + 21, room, 32), QRectF(x, y + 56, room, 20)]
         top = round(y + 90)
@@ -367,10 +368,17 @@ class ContinueCard(Pressable):
         if event.size().width() != event.oldSize().width():
             self.arrange()
 
+    def paint_trial(self, p, trial):
+        _paint_trial_hero(self, p, trial)
+
     def paintEvent(self, _event):
         from app.brand import paint_mark
         from app.widgets.backdrop import pattern_layer
         c, bar, p = design.tokens(self), bar_colours(self), begin(self)
+        if bar.get("identity"):
+            self.paint_trial(p, bar["identity"])
+            p.end()
+            return
         shape = QPainterPath()
         shape.addRoundedRect(QRectF(self.rect()), ROUND, ROUND)
         ground = QLinearGradient(0, 0, self.width(), self.height())      # the blue of the bar below
@@ -397,6 +405,38 @@ class ContinueCard(Pressable):
                                                    (muted, bar["ink"], muted)):
             line_of(p, box, text, size, strong, colour, size == 24)
         p.end()
+
+
+def _paint_trial_hero(self, p, trial):
+    """The home page's head in a trial identity: no card, no pattern; type does the work.
+    Print: a big serif line on the paper, a short orange rule over it, the cover on a hairline sheet.
+    Instrument: the grotesk, a 1 px rule under the whole head, square corners everywhere."""
+    from app.identity import display_font, text_font
+    ink, muted, rule, accent = (QColor(trial[k]) for k in ("ink", "muted", "rule", "accent"))
+    print_look = trial["direction"] == "A"
+    if self.paths:
+        p.setPen(QPen(rule, 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        draw_cover(p, self.cover, self.picture, design.tokens(self), self.hasFocus(), 3 if print_look else 0)
+        p.drawRect(self.cover.adjusted(-.5, -.5, .5, .5))
+        name, details = self.name, self.details
+    else:
+        name, details = str(msg("No presentations yet")), ""
+    head = self.lines[1]
+    if print_look:
+        p.fillRect(QRectF(head.left(), head.top() - 10, 28, 3), accent)
+    p.setFont(display_font(34 if print_look else 30, QFont.Weight.Normal if print_look else QFont.Weight.DemiBold))
+    p.setPen(ink)
+    metrics = QFontMetrics(p.font())
+    p.drawText(QRectF(head.left(), head.top() - 4, head.width(), metrics.height() + 6),
+               Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+               metrics.elidedText(name, Qt.TextElideMode.ElideRight, int(head.width())))
+    if details:
+        p.setFont(text_font(13))
+        p.setPen(muted)
+        p.drawText(self.lines[2].translated(0, 8), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, details)
+    if not print_look:
+        p.fillRect(QRectF(0, self.height() - 1, self.width(), 1), rule)
 
 
 class Swelling:

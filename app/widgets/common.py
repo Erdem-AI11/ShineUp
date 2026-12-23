@@ -195,10 +195,88 @@ class StartupSplash(QWidget):
                 p.drawEllipse(QPointF(x, y), 2.6, 2.6)
         p.restore()
 
+    def paint_trial(self, trial):
+        """The start-up card in a trial identity: made of type and rules, no glow, no glass.
+        Print: a paper card, the name large in a serif, a small stack of sheets at the right being ruled one line
+        at a time, and an orange rule that grows along the foot.
+        Instrument: a square dark-edged card, the name in the grotesk, a ruler of ticks that fill in the one
+        colour, and the progress as a number."""
+        from app.identity import display_font, text_font
+        from app.about import release_label
+        ink, muted, rule, accent, sheet = (QColor(trial[k]) for k in ("ink", "muted", "rule", "accent", "sheet"))
+        print_look = trial["direction"] == "A"
+        t = (time.monotonic() - self.born) / self.GATHER
+        done = self.percent / 100 if self.percent is not None else max(0, min(4, self.step)) / 4
+        done = max(.04, min(1.0, done))
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.scale(self.zoom, self.zoom)
+        card = self.CARD
+        p.setPen(QPen(rule, 1))
+        p.setBrush(sheet)
+        if print_look:
+            p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 3, 3)
+        else:
+            p.drawRect(card.adjusted(.5, .5, -.5, -.5))
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        x = card.left() + 40
+        self.paint_mark_gathering(p, QRectF(x, card.top() + 38, 40, 31), t)
+        p.setFont(display_font(52 if print_look else 46, QFont.Weight.Normal if print_look else QFont.Weight.DemiBold))
+        p.setPen(ink)
+        p.drawText(QRectF(x - 2, card.top() + 96, 330, 70), left, "Shine Up")
+        p.setFont(text_font(12, QFont.Weight.DemiBold))
+        p.setPen(muted)
+        version = release_label(RELEASE)
+        p.drawText(QRectF(x, card.top() + 164, 260, 18), left, version if not print_look else str(msg("Version {0}", version)))
+        text = self.status or str(msg("Preparing your workspace"))
+        p.setFont(text_font(13, QFont.Weight.Medium))
+        p.setPen(ink)
+        p.drawText(QRectF(x, card.bottom() - 74, 380, 20), left, text)
+        track = QRectF(x, card.bottom() - 44, card.width() - 80, 2)
+        if print_look:
+            # The sheets: three ruled pages, the top one being written as start-up goes on.
+            for i in (2, 1, 0):
+                page = QRectF(card.right() - 210 + i * 10, card.top() + 44 + i * 10, 150, 190)
+                p.setPen(QPen(rule if i else ink, 1))
+                p.setBrush(sheet)
+                p.drawRect(page)
+            page = QRectF(card.right() - 210, card.top() + 44, 150, 190)
+            p.fillRect(QRectF(page.left() + 14, page.top() + 18, 26, 3), accent)
+            lines = int(9 * done)
+            for row in range(lines):
+                width = 122 if row % 4 != 3 else 70
+                p.fillRect(QRectF(page.left() + 14, page.top() + 36 + row * 16, width, 1.4), muted)
+            p.fillRect(QRectF(track.left(), track.top(), track.width(), 1), rule)
+            p.fillRect(QRectF(track.left(), track.top() - .5, track.width() * done, 2), accent)
+        else:
+            ticks = 48
+            step = track.width() / ticks
+            lit = int(ticks * done)
+            for i in range(ticks + 1):
+                tall = 10 if i % 8 == 0 else 5
+                colour = accent if i <= lit else rule
+                p.fillRect(QRectF(track.left() + i * step, track.bottom() - tall, 1, tall), colour)
+            p.setFont(display_font(13, QFont.Weight.DemiBold))
+            p.setPen(ink)
+            p.drawText(QRectF(card.right() - 120, card.bottom() - 74, 80, 20),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{int(done * 100):02d}%")
+            p.setFont(display_font(11, QFont.Weight.Normal))
+            p.setPen(muted)
+            p.drawText(QRectF(card.right() - 200, card.top() + 38, 160, 16),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "SHINE UP / " + version)
+        p.setFont(text_font(10))
+        p.setPen(muted)
+        p.drawText(QRectF(x, card.bottom() - 30, 300, 14), left, "© 2026 Erdem Corporation")
+        p.end()
+
     def paintEvent(self, event):
         light = self._theme_is_light
         ink, muted = (QColor("#1c2128"), QColor("#5d6672")) if light else (QColor("#e9ebef"), QColor("#8f97a3"))
         accent = self.accent()
+        from app.identity import look
+        if look(light):
+            self.paint_trial(look(light))
+            return
         t = (time.monotonic() - self.born) / self.GATHER
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -668,9 +746,18 @@ def city_ground(size, ratio, light, accent):
     """The editor's ground, quiet and airy: pearl and sky by day, graphite glass by night, a soft light
     from above in the bar's colour and a few long, thin, sweeping lines like the edges of curved white
     buildings. Drawn once for each size and kept."""
-    key = (size.width(), size.height(), round(ratio * 100), light, QColor(accent).rgba())
+    from app.identity import look
+    trial = look(light)
+    key = (size.width(), size.height(), round(ratio * 100), light, QColor(accent).rgba(), trial and trial["direction"])
     if key in _grounds:
         return _grounds[key]
+    if trial:
+        # A trial identity: the page is plain paper, nothing drawn on it.
+        plain = QPixmap(QSize(round(max(1, size.width()) * ratio), round(max(1, size.height()) * ratio)))
+        plain.setDevicePixelRatio(ratio)
+        plain.fill(QColor(trial["paper"]))
+        _grounds[key] = plain
+        return plain
     if len(_grounds) > 6:
         _grounds.clear()
     w, h = max(1, size.width()), max(1, size.height())
@@ -781,6 +868,11 @@ def _paint_below_page(self, painter, page):
     top = page.mapTo(self, QPoint())
     below = QRectF(0, top.y() + page.height(), self.width(), self.height())
     if below.height() <= 0:
+        return
+    from app.identity import look
+    if look(bool(getattr(self.window(), "_theme_is_light", False))):
+        from app import design
+        painter.fillRect(below, design.wash(page)[1])     # a trial identity: the page's own foot, known at once
         return
     key = (id(page), getattr(self.window(), "_theme_is_light", None), page.width(), page.height())
     cache = self.__dict__.setdefault("_feet", {})

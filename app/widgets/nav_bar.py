@@ -185,6 +185,11 @@ class NavButton(QAbstractButton):
         # under its symbol, a place pointed at a fainter one, and a pressed one sinks by a pixel.
         sink = 1 if self.isDown() else 0
         marked = self.active or self.isDown()
+        trial = c.get("identity")
+        if trial:
+            self.paint_trial(p, size, trial, marked, sink)
+            p.end()
+            return
         if marked or self.underMouse() or self.hasFocus():
             line = QColor("#1f9be0" if c["light"] else "#5cc2f2")
             if not marked:
@@ -202,6 +207,37 @@ class NavButton(QAbstractButton):
             p.drawText(box.adjusted(self.pad() + self.SYMBOL + self.BETWEEN, 0, 8, 0),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
         p.end()
+
+
+    def paint_trial(self, p, size, trial, marked, sink):
+        """The place in a trial identity: one line for the symbol, the open page marked in the one colour."""
+        from app.identity import text_font
+        accent, ink, muted = QColor(trial["accent"]), QColor(trial["ink"]), QColor(trial["muted"])
+        x = self.pad()
+        top = (size.height() - self.SYMBOL) / 2 - 1 + sink
+        if trial["direction"] == "A":
+            # Print: a small square of signal orange beside the symbol, like a mark in the margin.
+            if marked or self.underMouse() or self.hasFocus():
+                spot = QColor(accent)
+                if not marked:
+                    spot.setAlpha(90)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(spot)
+                p.drawRect(QRectF(x + self.SYMBOL / 2 - 2.5, size.height() - 6, 5, 5))
+        else:
+            # Instrument: a straight 2 px line along the whole place, like a selected channel.
+            if marked or self.underMouse() or self.hasFocus():
+                line = QColor(accent if marked else ink)
+                if not marked:
+                    line.setAlpha(60)
+                p.fillRect(QRectF(x - 2, size.height() - 2, size.width() - 2 * x + 4, 2), line)
+        paint_symbol(p, self.symbol, x + 2, top + 2, trial["light"], size=self.SYMBOL - 4,
+                     mono=(accent if marked else ink).name())
+        if self.named:
+            p.setFont(text_font(13, QFont.Weight.DemiBold if trial["direction"] == "A" else QFont.Weight.Medium))
+            p.setPen(ink if marked else muted)
+            p.drawText(QRectF(QPointF(0, 0), size).adjusted(x + self.SYMBOL + self.BETWEEN, 0, 8, 0),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
 
 
 class NavBar(QWidget):
@@ -404,6 +440,15 @@ class NavBar(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         outline = self.outline()
+        if c.get("identity"):
+            # A trial identity: a flat sheet, one hairline along its top, no shade, no lit edge.
+            p.fillPath(outline, QColor(c["top"]))
+            ratio = self.devicePixelRatioF() or 1.0
+            p.setPen(QPen(QColor(c["rim"]), max(1, round(ratio)) / ratio))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(outline.translated(0, .5))
+            p.end()
+            return
         height = self.HUMP + self.BODY
         # A raised key, as the keys of the top line: a soft shade under it (day only: a dark shade on the
         # night's dark page would read as a black rim), a thin darker side at its foot for its thickness,

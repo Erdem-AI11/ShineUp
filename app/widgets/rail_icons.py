@@ -36,11 +36,14 @@ WASH = .26          # how strong the wash inside a shape is
 
 
 _night = [False]    # set while a symbol is drawn for the dark bar
+_mono = [None]      # one ink colour: every symbol as a single line, no wash (the trial identities)
 
 
 def _tint(colour, alpha=WASH):
     """A colour, or the first of a pair, as a see-through wash. On the dark bar a plain wash of a colour
     sinks into a muddy dark; there it is lifted towards white and laid a little thicker."""
+    if _mono[0] is not None:
+        return QColor(0, 0, 0, 0)
     tint = QColor(colour if isinstance(colour, str) else colour[0])
     if _night[0]:
         lift = .56
@@ -52,6 +55,8 @@ def _tint(colour, alpha=WASH):
 
 
 def _ink(colour, box=QRectF(3, 3, 18, 18)):
+    if _mono[0] is not None:
+        return QColor(_mono[0])
     return QColor(colour) if isinstance(colour, str) else _blend(colour, box)
 
 
@@ -63,6 +68,12 @@ def _duo(p, path, colour, wash=WASH):
 
 
 def _solid(p, path, colour):
+    if _mono[0] is not None:
+        # In one line, a solid detail is drawn round, so nothing sits on it unseen.
+        p.setPen(_pen(_ink(colour), LINE * .8))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        return
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(_ink(colour))
     p.drawPath(path)
@@ -268,7 +279,7 @@ SYMBOLS = {"bell": _bell, "person": _person, "help": _help, "project": _project,
 SIZE = 26           # shown a little larger than the 24-unit grid it is drawn on
 
 
-def paint_symbol(p, kind, x, y, light, colours=None, size=SIZE, **extra):
+def paint_symbol(p, kind, x, y, light, colours=None, size=SIZE, mono=None, **extra):
     """One symbol with its top left corner at (x, y), `size` pixels square, in the colours for the theme or in
     the given ones."""
     p.save()
@@ -276,5 +287,13 @@ def paint_symbol(p, kind, x, y, light, colours=None, size=SIZE, **extra):
     p.translate(x, y)
     p.scale(size / 24, size / 24)
     _night[0] = not light
-    SYMBOLS[kind](p, colours or (LIGHT if light else DARK), light, **extra)
+    if mono is None:
+        from app.identity import look
+        trial = look(bool(light))
+        mono = trial["ink"] if trial else None       # a trial identity draws every symbol in one line
+    _mono[0] = mono
+    try:
+        SYMBOLS[kind](p, colours or (LIGHT if light else DARK), light, **extra)
+    finally:
+        _mono[0] = None
     p.restore()
