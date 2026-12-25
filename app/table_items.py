@@ -282,7 +282,9 @@ def text_color(item, row, col):
     fill = cell_fill(item, row, col)
     own = (item.get("cell_fills") or {}).get(key)
     if (item.get("header") and row == 0) or own:
-        return QColor("#ffffff") if fill.lightnessF() < .55 else QColor("#1f2328")
+        # As bright as the eye finds it: yellow is light and blue is dark at the same "lightness".
+        seen = .299 * fill.redF() + .587 * fill.greenF() + .114 * fill.blueF()
+        return QColor("#ffffff") if seen < .6 else QColor("#1f2328")
     return QColor(item.get("color", QColor("#1f2328")))
 
 

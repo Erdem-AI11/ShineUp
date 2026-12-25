@@ -152,7 +152,8 @@ class DockLift(QObject):
         QTimer.singleShot(0, self.place)
 
     def here(self):
-        return self.window.pages.currentWidget() is self.page and self.page.isVisible()
+        view = getattr(self.window, "all_text_view", None)       # it covers the slide these are for
+        return self.window.pages.currentWidget() is self.page and self.page.isVisible() and not (view and view.active)
 
     def arrive(self):
         here = self.here()

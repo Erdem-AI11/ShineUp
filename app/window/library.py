@@ -34,7 +34,8 @@ from app.core import (
     set_caption,
 )
 from app.graphics import ui_icon_pixmap
-from app.themes import TEMPLATES, THEMES, build_template
+from app.templates import TEMPLATES, build_template
+from app.themes import THEMES
 from app.widgets.panels import ChoiceGrid, CreateChoiceCard, ProjectRows, TemplateCard
 
 
@@ -219,7 +220,7 @@ class LibraryMixin:
         gallery.setVerticalSpacing(18)
         self.template_cards = []
         for number, (template_id, spec) in enumerate(TEMPLATES.items()):
-            detail = msg("{0} slides · {1}", len(spec["slides"]), msg(THEMES[spec["theme"]]["name"]))
+            detail = msg("{0} slides · {1}", spec["slides"], msg(THEMES[spec["theme"]]["name"]))
             card = TemplateCard(template_id, msg(spec["name"]), msg(spec["description"]), detail)
             card.clicked.connect(lambda checked=False, choice=template_id: self.start_from_template(choice))
             gallery.addWidget(card, number // 3, number % 3)
@@ -269,6 +270,20 @@ class LibraryMixin:
                      canvas_background_image=first.get("background_image", ""), slides=[])
         key = self.create_scratch_tab(state, title=msg(TEMPLATES[template_id]["name"]))
         self._named_drafts.add(key)
+        self.saved_signatures[key] = None
+        return key
+
+    def open_whiteboard(self):
+        from app.widgets.board_view import open_board
+        return open_board(self)
+
+    def board_to_slides(self, pages):
+        """What was written on the whiteboard, as a new, unsaved presentation."""
+        first = pages[0]
+        state = dict(design_pages=pages, canvas_items=[dict(item) for item in first["items"]],
+                     canvas_background=QColor(first["background"]),
+                     canvas_background_image=first["background_image"], slides=[])
+        key = self.create_scratch_tab(state, title=msg("Whiteboard"))
         self.saved_signatures[key] = None
         return key
 

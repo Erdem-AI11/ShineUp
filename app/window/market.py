@@ -50,6 +50,7 @@ class MarketMixin:
         from app.widgets.pro_page import ProPage
         page = ProPage()
         page.nav_name = "Shine Up Pro"
+        self.mark_pro(False)
         return page
 
     def pro_status(self):
@@ -71,8 +72,15 @@ class MarketMixin:
             return
         run_async(self, me.plan, lambda plan: self.set_pro_state(pro_state(plan)), lambda _text: None)
 
+    def mark_pro(self, owned):
+        """Until an account has Pro, the bar's item says that it is still to come."""
+        for button in self.nav_bar.places:
+            if button.label == "Shine Up Pro":
+                button.set_note("" if owned else "Coming soon")
+
     def set_pro_state(self, state):
         self.pro_state = state
+        self.mark_pro(state["is_pro"])
         page = getattr(self, "pro_page", None)
         if page is not None:
             page.show_state(state)

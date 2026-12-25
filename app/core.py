@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator, Qt
-from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtWidgets import QApplication
 
 from updater import VERSION
 
@@ -134,25 +134,9 @@ def menu_caption(menu, method, value, *args):
 
 
 def presentation_menu(parent):
-    """A menu in the logo menu's look: a rounded card, a soft sky tint under the pointed item. Its corners are
-    see-through and it asks for no shadow of its own (Windows draws that as a square box round a round card)."""
-    menu = QMenu(parent)
-    menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
-    def match_surface():
-        light = getattr(parent.window(), "_theme_is_light", False)
-        surface, ink, edge, hover, muted, rule, face = (
-            ("#ffffff","#1f2329","#d4dae2","rgba(31,155,224,28)","#8a919b","rgba(28,48,80,24)","#1f2329") if light else
-            ("#1d2026","#eceef2","#3a3f48","rgba(92,194,242,34)","#858c96","rgba(255,255,255,20)","#eceef2")
-        )
-        menu.setStyleSheet(f"QMenu {{background:{surface};color:{ink};border:1px solid {edge};border-radius:12px;padding:6px;"
-                           "font-family:'Segoe UI Variable Text','Segoe UI';font-size:13px;}"
-                           "QMenu::item {padding:7px 24px 7px 14px;border-radius:7px;background:transparent;}"
-                           f"QMenu::item:selected {{background:{hover};color:{face};}} QMenu::item:disabled {{color:{muted};}}"
-                           f"QMenu::separator {{height:1px;background:{rule};margin:5px 10px;}}"
-                           "QMenu::icon {padding-left:8px;} QMenu::right-arrow {width:10px;height:10px;margin-right:8px;}")
-    menu.aboutToShow.connect(match_surface)
-    return menu
+    """A menu in the app's own look (see app/widgets/slide_menu.py)."""
+    from app.widgets.slide_menu import styled_menu
+    return styled_menu(parent)
 
 
 def add_choice(combo, key, value):

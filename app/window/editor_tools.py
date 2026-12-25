@@ -199,28 +199,28 @@ class EditorToolsMixin:
     def import_presentation(self, filenames=None):
         if not filenames:
             filenames, _ = QFileDialog.getOpenFileNames(self, msg("Import presentation"), "",
-                                                         "PowerPoint / Google Slides / PDF (*.pptx *.pdf);;"
-                                                         "PowerPoint / Google Slides (*.pptx);;PDF (*.pdf);;MP4 (*.mp4);;"
-                                                         "PowerPoint / Google Slides / PDF / MP4 (*.pptx *.pdf *.mp4)")
+                                                        "PowerPoint, Google Slides, PDF, MP4 (*.pptx *.pdf *.mp4)")
         if not filenames:
             return
         paths = [Path(name) for name in filenames]
+        films = [path for path in paths if path.suffix.lower() == ".mp4"]
+        if len(paths) > 1 and len(films) < len(paths):
+            for path in paths:                     # each file a presentation of its own; the films make one together
+                if path not in films:
+                    self.import_presentation([str(path)])
+            if films:
+                self.import_presentation([str(path) for path in films])
+            return
         warnings = []
         try:
             if len(paths) == 1 and paths[0].suffix.lower() == ".pdf":
                 pages, pictured, split = self.read_pdf_pages(paths[0])
                 if pages is None:
                     return
-                lines = []
-                if split:
-                    lines.append(str(msg("These pages are only pictures in the PDF. Their boxes and parts were "
-                                         "cut apart so you can move or delete them; their writing stays a picture "
-                                         "and cannot be retyped:")) + " " + ", ".join(split))
-                if pictured:
-                    lines.append(str(msg("These pages came in as pictures because they could not be taken apart:"))
-                                 + " " + ", ".join(pictured))
-                if lines:
-                    QMessageBox.information(self, msg("Import PDF"), "\n\n".join(lines))
+                flat = sorted({*split, *pictured}, key=lambda number: (len(number), number))
+                if flat:
+                    QMessageBox.information(self, msg("Import PDF"),
+                                            str(msg("These pages came in as pictures:")) + " " + ", ".join(flat))
             elif len(paths) == 1 and paths[0].suffix.lower() == ".pptx":
                 from shine_import import read_presentation
                 from app.import_dialogs import run_with_progress
@@ -343,6 +343,13 @@ class EditorToolsMixin:
         menu.exec(self.arrange_button.mapToGlobal(QPoint(0,self.arrange_button.height())))
         menu.deleteLater()
 
+    def cut_out_picture(self):
+        canvas = self.slide_canvas
+        if canvas.croppable(canvas.selected):
+            from app.widgets.cutout_window import remove_background
+            canvas.finish_crop()
+            remove_background(canvas, canvas.selected)
+
     def show_crop_menu(self):
         canvas = self.slide_canvas
         if not canvas.croppable(canvas.selected):
@@ -353,7 +360,7 @@ class EditorToolsMixin:
         menu.deleteLater()
 
     def update_artwork_swatches(self,item):
-        is_image = item is not None and item.get("type")=="image" and not motion_item(item)
+        is_image = item is not None and item.get("type")=="image" and not motion_item(item) and not item.get("model")
         self.artwork_swatches.setVisible(is_image)
         if not is_image:
             return
@@ -456,18 +463,20 @@ class EditorToolsMixin:
         pen = canvas.draw_tool
         self.crop_row.setVisible(not canvas.selection_group and item is not None and item.get("type")=="image"
                                  and not motion_item(item) and canvas.croppable(canvas.selected))
+        from app.widgets.cutout_window import available
+        self.cutout_button.setVisible(not self.crop_row.isHidden() and available())
         self.swap_button.setVisible(len(canvas.selection_group)==2 and all(canvas.items[i].get("type")=="image" for i in canvas.selection_group))
         for name,button in self.pen_buttons.items():
             button.setChecked(name==pen)
         self.draw_menu_button.setChecked(bool(pen))
         kind = item.get("type") if item else None
         target = self.tool_target()
-        name = pen or ("countdown" if item and item.get("countdown") else
+        name = pen or ("countdown" if item and item.get("countdown") else "3D model" if item and item.get("model") else
                        item.get("shape") or item.get("tool") or kind if item else "slide")
         if canvas.selection_group and item is None and not pen:
             set_caption(self.context_title,"setText",msg("Group"))
         else:
-            set_caption(self.context_title,"setText",msg(name.title()))
+            set_caption(self.context_title,"setText",msg(name if name == "3D model" else name.title()))
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
         self.shape_effect_button.setEnabled(not pen)
@@ -491,6 +500,7 @@ class EditorToolsMixin:
         self.poll_button.setEnabled(bool(item and not item.get("locked")))
         self.refresh_table_panel()
         self.refresh_countdown_panel()
+        self.refresh_model_panel(item)
         self.chart_data_button.setEnabled(bool(item and not item.get("locked")))
         if ink and not pen:
             from app.widgets.inspector_controls import swatch_icon
@@ -595,8 +605,7 @@ class EditorToolsMixin:
             layers.scrollToItem(row)
 
     def layer_row_text(self, index, label):
-        lock = "🔒 " if self.slide_canvas.layer_locked(index) else ""
-        return f"{lock}{label}"
+        return str(label)
 
     def layer_thumbnail_key(self, index):
         """What the layer preview depends on: the objects, relative to their own box, and the slide."""
@@ -733,6 +742,14 @@ class EditorToolsMixin:
         painter.setPen(QPen(QColor("#d9dce0" if light else "#3a3d42"), 1 / ratio))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(thumb)
+        if self.slide_canvas.layer_locked(index):
+            # A small lock in the preview's corner.
+            from app.widgets.slide_menu import menu_colours, menu_icon
+            c = menu_colours(self)
+            corner = QRectF(thumb.right() - 15, thumb.bottom() - 15, 15, 15)
+            painter.fillRect(corner, QColor(c["surface"]))
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            menu_icon("lock", c["ink"]).paint(painter, corner.adjusted(1.5, 1.5, -1.5, -1.5).toRect())
         painter.end()
         return QIcon(pixmap)
 
@@ -754,6 +771,8 @@ class EditorToolsMixin:
                 yield "◔", f"{msg('Countdown')} {item.get('text', '')}"
             elif kind == "text":
                 yield "T", item.get("text", "").replace("\n", " ")
+            elif item.get("model"):
+                yield "▧", item["model"].get("name") or str(msg("3D model"))
             elif kind == "image":
                 yield "▧", Path(item.get("path", "Image")).name
             elif kind == "table":
@@ -818,25 +837,27 @@ class EditorToolsMixin:
         if layer is None:
             return
         idx = layer.data(Qt.ItemDataRole.UserRole)
+        from app.widgets.slide_menu import menu_colours, menu_icon
+        ink = menu_colours(self)["ink"]
         if self.slide_canvas.layer_locked(idx):
             menu = presentation_menu(self.layer_list)
-            menu.addAction("🔓 "+str(msg("Unlock position")),lambda:self.slide_canvas.toggle_item_lock(idx))
+            menu.addAction(menu_icon("unlock", ink), msg("Unlock position"),lambda:self.slide_canvas.toggle_item_lock(idx))
             menu.exec(self.layer_list.viewport().mapToGlobal(point))
             menu.deleteLater()
             return
         self.layer_list.setCurrentItem(layer)
         self.slide_canvas.set_selection(self.slide_canvas.layer_members(idx))
         menu = presentation_menu(self.layer_list)
-        menu.addAction(msg("Copy"),self.slide_canvas.copy_selected)
+        menu.addAction(menu_icon("copy", ink), str(msg("Copy")) + "\tCtrl+C", self.slide_canvas.copy_selected)
         if self.slide_canvas.items[idx].get("group"):
-            menu.addAction(msg("Ungroup"),lambda:self.slide_canvas.group_selection(True))
+            menu.addAction(menu_icon("ungroup", ink), msg("Ungroup"),lambda:self.slide_canvas.group_selection(True))
         locked = self.slide_canvas.layer_locked(idx)
-        menu.addAction(("🔓 " if locked else "🔒 ")+str(msg("Unlock position" if locked else "Lock position")),
+        menu.addAction(menu_icon("unlock" if locked else "lock", ink), msg("Unlock position" if locked else "Lock position"),
                        lambda: self.slide_canvas.toggle_item_lock(idx))
         if len(self.slide_canvas.items)>1:
             self.slide_canvas.add_layer_actions(menu,idx)
             menu.addSeparator()
-        menu.addAction(str(msg("Delete"))+"\tDel",lambda:self.slide_canvas.delete_selected())
+        menu.addAction(menu_icon("delete", ink), str(msg("Delete"))+"\tDel",lambda:self.slide_canvas.delete_selected())
         menu.exec(self.layer_list.viewport().mapToGlobal(point))
         if 0<=self.slide_canvas.selected<len(self.slide_canvas.items) and self.slide_canvas.items[self.slide_canvas.selected].get("hidden"):
             self.slide_canvas.release_selection()

@@ -269,7 +269,6 @@ Opening presentation	Sunum açılıyor	Präsentation wird geöffnet	Ouverture de
 Preparing live control	Canlı kontrol hazırlanıyor	Live-Steuerung wird vorbereitet	Préparation du contrôle en direct	Preparando el control en vivo	Preparazione del controllo live	Preparando o controle ao vivo	Livebediening voorbereiden
 Opening home	Ana ekran açılıyor	Startseite wird geöffnet	Ouverture de l’accueil	Abriendo inicio	Apertura della schermata iniziale	Abrindo a tela inicial	Startscherm openen
 Preparing presentation output	Sunum ekranı hazırlanıyor	Präsentationsanzeige wird vorbereitet	Préparation de l’écran de présentation	Preparando la pantalla de presentación	Preparazione dello schermo di presentazione	Preparando a tela de apresentação	Presentatiescherm voorbereiden
-Master layout	Ana düzen	Masterlayout	Masque	Diseño maestro	Schema diapositiva	Layout mestre	Diamodel
 Compare slides	Karşılaştır	Folien vergleichen	Comparer	Comparar	Confronta	Comparar	Vergelijken
 Slide versions	Sürümler	Versionen	Versions	Versiones	Versioni	Versões	Versies
 Find and replace	Bul ve değiştir	Suchen und ersetzen	Rechercher et remplacer	Buscar y reemplazar	Trova e sostituisci	Localizar e substituir	Zoeken en vervangen
@@ -277,10 +276,8 @@ Inspect presentation	Sunumu denetle	Präsentation prüfen	Vérifier la présenta
 Swap images	Görselleri değiş tokuş et	Bilder tauschen	Intervertir les images	Intercambiar imágenes	Scambia immagini	Trocar imagens	Afbeeldingen wisselen
 Apply	Uygula	Anwenden	Appliquer	Aplicar	Applica	Aplicar	Toepassen
 Pin as reference	Referans olarak sabitle	Als Referenz anheften	Épingler comme référence	Fijar como referencia	Fissa come riferimento	Fixar como referência	Als referentie vastzetten
-Link slides to this layout. Matching object types follow their position and size.	Bu düzene bağlanacak slaytları seç. Aynı türdeki öğeler katman sırasına göre eşleşir ve ana düzendeki konumu ve boyutu izler.	Folien verknüpfen. Gleichartige Objekte übernehmen Position und Größe in Ebenenreihenfolge.	Liez les diapositives. Les objets de même type suivent la position et la taille selon leur ordre.	Vincula diapositivas. Los objetos del mismo tipo siguen posición y tamaño por orden de capa.	Collega le diapositive. Oggetti dello stesso tipo seguono posizione e dimensione in ordine di livello.	Vincule slides. Objetos do mesmo tipo seguem posição e tamanho na ordem das camadas.	Koppel dia’s. Gelijksoortige objecten volgen positie en grootte in laagvolgorde.
 Restore version	Sürümü geri yükle	Version wiederherstellen	Restaurer la version	Restaurar versión	Ripristina versione	Restaurar versão	Versie herstellen
 Create version	Sürüm oluştur	Version erstellen	Créer une version	Crear versión	Crea versione	Criar versão	Versie maken
-Add another slide to compare.	Karşılaştırmak için ikinci bir slayt ekle.	Zum Vergleich eine zweite Folie hinzufügen.	Ajoutez une autre diapositive à comparer.	Añade otra diapositiva para comparar.	Aggiungi una diapositiva da confrontare.	Adicione outro slide para comparar.	Voeg een dia toe om te vergelijken.
 Match horizontal position	Yatay hizayı al	X-Position übernehmen	Aligner horizontalement	Igualar posición horizontal	Allinea orizzontalmente	Igualar posição horizontal	Horizontale positie overnemen
 Match vertical position	Dikey hizayı al	Y-Position übernehmen	Aligner verticalement	Igualar posición vertical	Allinea verticalmente	Igualar posição vertical	Verticale positie overnemen
 Match size	Boyutu al	Größe übernehmen	Reprendre la taille	Igualar tamaño	Copia dimensioni	Igualar tamanho	Grootte overnemen
@@ -292,7 +289,6 @@ Text overflow	Metin kutuya sığmıyor	Textüberlauf	Texte débordant	Texto desb
 Low contrast	Düşük kontrast	Geringer Kontrast	Contraste faible	Contraste bajo	Contrasto basso	Baixo contraste	Laag contrast
 No issues found.	Sorun bulunmadı.	Keine Probleme gefunden.	Aucun problème détecté.	Sin problemas.	Nessun problema rilevato.	Nenhum problema encontrado.	Geen problemen gevonden.
 Current slide	Açık slayt	Aktuelle Folie	Diapositive actuelle	Diapositiva actual	Diapositiva corrente	Slide atual	Huidige dia
-Reference slide	Referans slayt	Referenzfolie	Diapositive de référence	Diapositiva de referencia	Diapositiva di riferimento	Slide de referência	Referentiedia
 Image colors	Görsel renkleri	Bildfarben	Couleurs de l’image	Colores de imagen	Colori immagine	Cores da imagem	Afbeeldingskleuren
 Pick a color from the image	Görselden renk seç	Farbe im Bild wählen	Choisir une couleur dans l’image	Elegir un color de la imagen	Scegli un colore dall’immagine	Escolher uma cor da imagem	Kies een kleur uit de afbeelding
 Move “{0}” to the Recycle Bin?	“{0}” projesi Geri Dönüşüm Kutusu’na taşınsın mı?	„{0}“ in den Papierkorb verschieben?	Déplacer « {0} » vers la corbeille ?	¿Mover «{0}» a la papelera?	Spostare «{0}» nel cestino?	Mover “{0}” para a Lixeira?	‘{0}’ naar de prullenbak verplaatsen?
@@ -498,7 +494,6 @@ Add a memorable quote here.	Buraya akılda kalan bir alıntı ekle.	Füge hier e
 — Name Surname	— Ad Soyad	— Vorname Nachname	— Prénom Nom	— Nombre Apellido	— Nome Cognome	— Nome Sobrenome	— Voornaam Achternaam
 Highlight one important number	Önemli bir sayıyı öne çıkar	Hebe eine wichtige Zahl hervor	Mettez en avant un chiffre clé	Destaca un número importante	Metti in risalto un numero importante	Destaque um número importante	Licht één belangrijk getal uit
 Explain what it means in one sentence.	Ne anlama geldiğini tek cümleyle açıkla.	Erkläre in einem Satz, was sie bedeutet.	Expliquez ce qu’il signifie en une phrase.	Explica lo que significa en una frase.	Spiega cosa significa in una frase.	Explique o que significa em uma frase.	Leg in één zin uit wat het betekent.
-Question {0}	Soru {0}	Frage {0}	Question {0}	Pregunta {0}	Domanda {0}	Pergunta {0}	Vraag {0}
 Write your question here	Sorunu buraya yaz	Schreibe hier deine Frage	Écrivez votre question ici	Escribe aquí tu pregunta	Scrivi qui la tua domanda	Escreva sua pergunta aqui	Schrijf hier je vraag
 Answer {0}	Cevap {0}	Antwort {0}	Réponse {0}	Respuesta {0}	Risposta {0}	Resposta {0}	Antwoord {0}
 Thank you	Teşekkürler	Vielen Dank	Merci	Gracias	Grazie	Obrigado	Bedankt
@@ -518,7 +513,6 @@ A bold photo cover and space to show your work.	Etkileyici bir fotoğraflı kapa
 Problem	Sorun	Problem	Problème	Problema	Problema	Problema	Probleem
 Solution	Çözüm	Lösung	Solution	Solución	Soluzione	Solução	Oplossing
 Learning goals	Öğrenme hedefleri	Lernziele	Objectifs d’apprentissage	Objetivos de aprendizaje	Obiettivi di apprendimento	Objetivos de aprendizagem	Leerdoelen
-And the winner is…	Ve kazanan…	Und der Gewinner ist …	Et le gagnant est…	Y el ganador es…	E il vincitore è…	E o vencedor é…	En de winnaar is…
 Programme	Program	Programm	Programme	Programa	Programma	Programação	Programma
 Start from a template	Şablonla başla	Mit einer Vorlage beginnen	Partir d’un modèle	Empezar con una plantilla	Inizia da un modello	Começar com um modelo	Beginnen met een sjabloon
 Presentation theme	Sunum teması	Präsentationsdesign	Thème de la présentation	Tema de la presentación	Tema della presentazione	Tema da apresentação	Presentatiethema
@@ -680,9 +674,7 @@ Editable layers	Düzenlenebilir katmanlar	Bearbeitbare Ebenen	Calques modifiable
 Pages as pictures	Sayfalar resim olarak	Seiten als Bilder	Pages en images	Páginas como imágenes	Pagine come immagini	Páginas como imagens	Pagina's als afbeeldingen
 Reading {0}…	{0} okunuyor…	{0} wird gelesen…	Lecture de {0}…	Leyendo {0}…	Lettura di {0}…	Lendo {0}…	{0} wordt gelezen…
 Page {0} of {1}	Sayfa {0} / {1}	Seite {0} von {1}	Page {0} sur {1}	Página {0} de {1}	Pagina {0} di {1}	Página {0} de {1}	Pagina {0} van {1}
-These pages came in as pictures because they could not be taken apart:	Şu sayfalar katmanlarına ayrılamadığı için resim olarak geldi:	Diese Seiten kamen als Bilder, weil sie nicht zerlegt werden konnten:	Ces pages sont importées en images car elles n'ont pas pu être décomposées :	Estas páginas llegaron como imágenes porque no se pudieron separar:	Queste pagine sono arrivate come immagini perché non è stato possibile scomporle:	Estas páginas vieram como imagens porque não puderam ser separadas:	Deze pagina's kwamen binnen als afbeeldingen omdat ze niet konden worden opgesplitst:
 Choose one PPTX or PDF, or one or more MP4 files.	Bir PPTX veya PDF ya da bir veya daha fazla MP4 dosyası seçin.	Wähle eine PPTX- oder PDF-Datei oder eine oder mehrere MP4-Dateien.	Choisissez un PPTX ou un PDF, ou un ou plusieurs fichiers MP4.	Elige un PPTX o PDF, o uno o más archivos MP4.	Scegli un PPTX o PDF, oppure uno o più file MP4.	Escolha um PPTX ou PDF, ou um ou mais arquivos MP4.	Kies één PPTX of PDF, of een of meer MP4-bestanden.
-These pages are only pictures in the PDF. Their boxes and parts were cut apart so you can move or delete them; their writing stays a picture and cannot be retyped:	Bu sayfalar PDF'te yalnızca resim. Kutuları ve parçaları ayrıldı, taşıyıp silebilirsiniz; üzerlerindeki yazılar resim olarak kalır, yeniden yazılamaz:	Diese Seiten sind im PDF nur Bilder. Ihre Kästen und Teile wurden getrennt, damit Sie sie verschieben oder löschen können; die Schrift bleibt ein Bild und kann nicht neu getippt werden:	Ces pages ne sont que des images dans le PDF. Leurs cadres et éléments ont été séparés pour être déplacés ou supprimés ; leur texte reste une image et ne peut pas être retapé :	Estas páginas son solo imágenes en el PDF. Sus cuadros y partes se separaron para que pueda moverlos o eliminarlos; su texto sigue siendo una imagen y no se puede reescribir:	Queste pagine sono solo immagini nel PDF. Riquadri e parti sono stati separati per poterli spostare o eliminare; il testo resta un'immagine e non si può riscrivere:	Estas páginas são apenas imagens no PDF. As caixas e partes foram separadas para que possa movê-las ou apagá-las; o texto continua a ser uma imagem e não pode ser reescrito:	Deze pagina's zijn in de pdf alleen afbeeldingen. Hun vakken en onderdelen zijn losgemaakt zodat u ze kunt verplaatsen of verwijderen; de tekst blijft een afbeelding en kan niet opnieuw worden getypt:
 Soft edges	Yumuşak kenarlar	Weiche Kanten	Bords adoucis	Bordes suaves	Bordi sfumati	Margens suaves	Zachte randen
 Text Highlight	Metin vurgulama	Textmarker	Surligneur de texte	Resaltar texto	Evidenzia testo	Realçar texto	Tekst markeren
 Highlight	Bu	Markiere	Surlignez	Resalta	Evidenzia	Realce	Markeer
@@ -730,9 +722,6 @@ Could not send. Check your internet connection and try again.	Gönderilemedi. İ
 Recommended	Önerilen	Empfohlen	Recommandé	Recomendado	Consigliato	Recomendado	Aanbevolen
 Importing presentation	Sunum içe aktarılıyor	Präsentation wird importiert	Importation de la présentation	Importando la presentación	Importazione della presentazione	Importando a apresentação	Presentatie importeren
 Cancelling…	İptal ediliyor…	Wird abgebrochen…	Annulation…	Cancelando…	Annullamento…	Cancelando…	Annuleren…
-How should the pages come in?	Sayfalar nasıl aktarılsın?	Wie sollen die Seiten übernommen werden?	Comment importer les pages ?	¿Cómo deben importarse las páginas?	Come importare le pagine?	Como as páginas devem ser importadas?	Hoe moeten de pagina's binnenkomen?
-Text, boxes and pictures become separate layers you can move and change.	Metinler, kutular ve resimler taşıyıp değiştirebileceğin ayrı katmanlara dönüşür.	Texte, Felder und Bilder werden zu eigenen Ebenen, die du verschieben und ändern kannst.	Le texte, les cadres et les images deviennent des calques séparés que vous pouvez déplacer et modifier.	Los textos, cuadros e imágenes se convierten en capas separadas que puedes mover y cambiar.	Testi, riquadri e immagini diventano livelli separati da spostare e modificare.	Textos, caixas e imagens viram camadas separadas que você pode mover e alterar.	Tekst, vakken en afbeeldingen worden losse lagen die je kunt verplaatsen en wijzigen.
-Every page stays exactly as printed, as one picture.	Her sayfa tek bir resim olarak, basıldığı gibi kalır.	Jede Seite bleibt genau wie gedruckt, als ein Bild.	Chaque page reste exactement comme imprimée, en une seule image.	Cada página queda exactamente como impresa, en una sola imagen.	Ogni pagina resta esattamente come stampata, come un'unica immagine.	Cada página fica exatamente como impressa, em uma única imagem.	Elke pagina blijft precies zoals gedrukt, als één afbeelding.
 About Shine Up	Shine Up hakkında	Über Shine Up	À propos de Shine Up	Acerca de Shine Up	Informazioni su Shine Up	Sobre o Shine Up	Over Shine Up
 Developed by	Geliştiren	Entwickelt von	Développé par	Desarrollado por	Sviluppato da	Desenvolvido por	Ontwikkeld door
 Founder and lead developer: {0}	Kurucu ve baş geliştirici: {0}	Gründer und leitender Entwickler: {0}	Fondateur et développeur principal : {0}	Fundador y desarrollador principal: {0}	Fondatore e sviluppatore principale: {0}	Fundador e desenvolvedor principal: {0}	Oprichter en hoofdontwikkelaar: {0}
@@ -923,22 +912,15 @@ Slide master	Asıl şablon	Folienmaster	Masque des diapositives	Patrón de diapo
 Slide number	Slayt numarası	Foliennummer	Numéro de diapositive	Número de diapositiva	Numero diapositiva	Número do diapositivo	Dianummer
 Date	Tarih	Datum	Date	Fecha	Data	Data	Datum
 Footer	Alt bilgi	Fußzeile	Pied de page	Pie de página	Piè di pagina	Rodapé	Voettekst
-Add to every slide	Her slayta ekle	Zu jeder Folie hinzufügen	Ajouter à chaque diapositive	Añadir a cada diapositiva	Aggiungi a ogni diapositiva	Adicionar a cada diapositivo	Aan elke dia toevoegen
-Close master	Şablonu kapat	Master schließen	Fermer le masque	Cerrar patrón	Chiudi schema	Fechar modelo	Model sluiten
 Show slide master	Asıl şablonu göster	Folienmaster anzeigen	Afficher le masque	Mostrar patrón	Mostra schema	Mostrar modelo global	Diamodel tonen
 From the slide master	Asıl şablondan	Aus dem Folienmaster	Du masque des diapositives	Del patrón de diapositivas	Dallo schema diapositiva	Do modelo global	Uit het diamodel
 Remove from every slide	Tüm slaytlardan kaldır	Von allen Folien entfernen	Retirer de toutes les diapositives	Quitar de todas las diapositivas	Rimuovi da tutte le diapositive	Remover de todos os diapositivos	Van alle dia's verwijderen
 Edit slide master	Asıl şablonu düzenle	Folienmaster bearbeiten	Modifier le masque	Editar patrón	Modifica schema	Editar modelo global	Diamodel bewerken
 Hide slide master on this slide	Bu slaytta şablonu gizle	Folienmaster auf dieser Folie ausblenden	Masquer le masque sur cette diapositive	Ocultar el patrón en esta diapositiva	Nascondi lo schema in questa diapositiva	Ocultar o modelo neste diapositivo	Diamodel op deze dia verbergen
 Remove selected	Seçileni kaldır	Auswahl entfernen	Retirer la sélection	Quitar selección	Rimuovi selezione	Remover seleção	Selectie verwijderen
-Remove slide master	Şablonu kaldır	Folienmaster entfernen	Supprimer le masque	Quitar patrón	Rimuovi schema	Remover modelo global	Diamodel verwijderen
-Remove the slide master and its objects from every slide?	Asıl şablon ve nesneleri tüm slaytlardan kaldırılsın mı?	Folienmaster und seine Objekte von allen Folien entfernen?	Supprimer le masque et ses objets de toutes les diapositives ?	¿Quitar el patrón y sus objetos de todas las diapositivas?	Rimuovere lo schema e i suoi oggetti da tutte le diapositive?	Remover o modelo global e os seus objetos de todos os diapositivos?	Diamodel en zijn objecten van alle dia's verwijderen?
 Show settings	Gösterim ayarları	Bildschirmpräsentation	Paramètres du diaporama	Configuración de la presentación	Impostazioni presentazione	Definições da apresentação	Diavoorstellingsinstellingen
 Repeat the presentation	Sunumu tekrarla	Präsentation wiederholen	Répéter la présentation	Repetir la presentación	Ripeti la presentazione	Repetir a apresentação	Presentatie herhalen
 After the last slide the show starts again from the first, until you press Esc.	Son slayttan sonra sunum baştan başlar; Esc'ye basana kadar sürer.	Nach der letzten Folie beginnt die Präsentation von vorn, bis du Esc drückst.	Après la dernière diapositive, la présentation recommence jusqu’à ce que vous appuyiez sur Échap.	Tras la última diapositiva vuelve a empezar desde la primera, hasta que pulses Esc.	Dopo l’ultima diapositiva ricomincia dalla prima, finché non premi Esc.	Depois do último diapositivo recomeça do primeiro, até premir Esc.	Na de laatste dia begint de presentatie opnieuw, tot je op Esc drukt.
-Kiosk mode	Kiosk modu	Kioskmodus	Mode kiosque	Modo quiosco	Modalità chiosco	Modo quiosque	Kioskmodus
-For a screen nobody is standing at: slides move on by themselves and start again at the end. Clicks and keys do not turn pages; links still work. Esc ends the show.	Başında kimsenin durmadığı ekranlar için: slaytlar kendiliğinden ilerler, sonunda baştan başlar. Tıklama ve tuşlar sayfa çevirmez; bağlantılar çalışır. Esc sunumu bitirir.	Für Bildschirme ohne Vortragende: Folien wechseln von selbst und beginnen am Ende von vorn. Klicks und Tasten blättern nicht; Links funktionieren. Esc beendet die Präsentation.	Pour un écran sans présentateur : les diapositives avancent seules et recommencent à la fin. Clics et touches ne changent pas de page ; les liens fonctionnent. Échap termine.	Para una pantalla sin presentador: las diapositivas avanzan solas y vuelven a empezar al final. Clics y teclas no pasan página; los vínculos funcionan. Esc termina.	Per uno schermo senza relatore: le diapositive avanzano da sole e ricominciano alla fine. Clic e tasti non cambiano pagina; i collegamenti funzionano. Esc termina.	Para um ecrã sem apresentador: os diapositivos avançam sozinhos e recomeçam no fim. Cliques e teclas não mudam de página; as ligações funcionam. Esc termina.	Voor een scherm zonder presentator: dia's gaan vanzelf verder en beginnen aan het eind opnieuw. Klikken en toetsen bladeren niet; koppelingen werken. Esc stopt.
-Each slide stays	Her slayt kalır	Jede Folie bleibt	Chaque diapositive reste	Cada diapositiva dura	Ogni diapositiva resta	Cada diapositivo fica	Elke dia blijft
 s	sn	s	s	s	s	s	s
 Slides with their own time in Slide settings keep it.	Slayt ayarlarında kendi süresi olan slaytlar o süreyi kullanır.	Folien mit eigener Zeit in den Folieneinstellungen behalten sie.	Les diapositives avec leur propre durée la gardent.	Las diapositivas con su propio tiempo lo conservan.	Le diapositive con un tempo proprio lo mantengono.	Os diapositivos com tempo próprio mantêm-no.	Dia's met een eigen tijd houden die.
 Move to the next slide	Sonraki slayta geç	Zur nächsten Folie	Passer à la diapositive suivante	Pasar a la siguiente diapositiva	Passa alla diapositiva successiva	Passar ao diapositivo seguinte	Naar de volgende dia
@@ -968,12 +950,10 @@ Shift+click another cell to choose several. Drag a line between cells to change 
 Poll	Anket	Umfrage	Sondage	Encuesta	Sondaggio	Enquete	Peiling
 Live poll	Canlı anket	Live-Umfrage	Sondage en direct	Encuesta en vivo	Sondaggio dal vivo	Enquete ao vivo	Live peiling
 Edit poll…	Anketi düzenle…	Umfrage bearbeiten…	Modifier le sondage…	Editar encuesta…	Modifica sondaggio…	Editar enquete…	Peiling bewerken…
-During the show a QR code appears: phones open it and vote, and the bars fill in live.	Gösteride bir QR kod çıkar: telefonlar onu açıp oy verir, çubuklar canlı dolar.	In der Präsentation erscheint ein QR-Code: Handys öffnen ihn und stimmen ab, die Balken füllen sich live.	Pendant la présentation, un QR code apparaît : les téléphones l'ouvrent pour voter et les barres se remplissent en direct.	Durante la presentación aparece un código QR: los móviles lo abren y votan, y las barras se llenan en vivo.	Durante la presentazione compare un codice QR: i telefoni lo aprono e votano, e le barre si riempiono dal vivo.	Durante a apresentação aparece um código QR: os telemóveis abrem-no e votam, e as barras enchem-se ao vivo.	Tijdens de presentatie verschijnt een QR-code: telefoons openen hem en stemmen, de balken vullen zich live.
 Your question	Sorunuz	Ihre Frage	Votre question	Tu pregunta	La tua domanda	A sua pergunta	Uw vraag
 Add a choice	Seçenek ekle	Antwort hinzufügen	Ajouter un choix	Añadir opción	Aggiungi opzione	Adicionar opção	Keuze toevoegen
 Choice {0}	Seçenek {0}	Antwort {0}	Choix {0}	Opción {0}	Opzione {0}	Opção {0}	Keuze {0}
 Remove this choice	Bu seçeneği kaldır	Diese Antwort entfernen	Retirer ce choix	Quitar esta opción	Rimuovi questa opzione	Remover esta opção	Deze keuze verwijderen
-Quiz: show the right answer when voting closes	Quiz: oylama kapanınca doğru cevabı göster	Quiz: richtige Antwort zeigen, wenn die Abstimmung endet	Quiz : montrer la bonne réponse à la fin du vote	Quiz: mostrar la respuesta correcta al cerrar la votación	Quiz: mostra la risposta giusta alla chiusura del voto	Quiz: mostrar a resposta certa quando a votação fechar	Quiz: toon het juiste antwoord als het stemmen sluit
 Type the question	Soruyu yaz	Frage eingeben	Saisissez la question	Escribe la pregunta	Scrivi la domanda	Escreva a pergunta	Typ de vraag
 Type at least two choices	En az iki seçenek yaz	Mindestens zwei Antworten eingeben	Saisissez au moins deux choix	Escribe al menos dos opciones	Scrivi almeno due opzioni	Escreva pelo menos duas opções	Typ minstens twee keuzes
 No internet connection	İnternet bağlantısı yok	Keine Internetverbindung	Pas de connexion Internet	Sin conexión a Internet	Nessuna connessione a Internet	Sem ligação à Internet	Geen internetverbinding
@@ -1115,15 +1095,12 @@ Next match	Sonraki sonuç	Nächster Treffer	Résultat suivant	Resultado siguient
 Match case	Büyük/küçük harfe dikkat et	Groß-/Kleinschreibung beachten	Respecter la casse	Distinguir mayúsculas	Maiuscole/minuscole	Diferenciar maiúsculas	Hoofdlettergevoelig
 No matches	Sonuç yok	Keine Treffer	Aucun résultat	Sin resultados	Nessun risultato	Sem resultados	Geen resultaten
 {0} replaced	{0} değiştirildi	{0} ersetzt	{0} remplacés	{0} reemplazados	{0} sostituiti	{0} substituídos	{0} vervangen
-{0} slides · {1} words	{0} slayt · {1} kelime	{0} Folien · {1} Wörter	{0} diapos · {1} mots	{0} diapositivas · {1} palabras	{0} diapositive · {1} parole	{0} diapositivos · {1} palavras	{0} dia's · {1} woorden
 Open this slide in the editor	Bu slaytı düzenleyicide aç	Diese Folie im Editor öffnen	Ouvrir cette diapo dans l’éditeur	Abrir esta diapositiva en el editor	Apri questa diapositiva nell'editor	Abrir este diapositivo no editor	Deze dia in de editor openen
 There is no text to edit on this slide.	Bu slaytta düzenlenecek yazı yok.	Auf dieser Folie gibt es keinen Text zum Bearbeiten.	Il n’y a pas de texte à modifier sur cette diapo.	No hay texto para editar en esta diapositiva.	In questa diapositiva non c'è testo da modificare.	Não há texto para editar neste diapositivo.	Op deze dia staat geen tekst om te bewerken.
 Add speaker notes	Konuşmacı notu ekle	Notizen hinzufügen	Ajouter des notes	Añadir notas	Aggiungi note	Adicionar notas	Notities toevoegen
 This text runs off the slide.	Bu yazı slaytın dışına taşıyor.	Dieser Text ragt über die Folie hinaus.	Ce texte dépasse de la diapo.	Este texto se sale de la diapositiva.	Questo testo esce dalla diapositiva.	Este texto sai do diapositivo.	Deze tekst loopt van de dia af.
 Make it fit	Sığdır	Einpassen	Ajuster	Ajustar	Adatta	Ajustar	Passend maken
-Next text	Sonraki yazı	Nächster Text	Texte suivant	Texto siguiente	Testo successivo	Próximo texto	Volgende tekst
 Split into a new slide	Yeni slayta böl	Auf neue Folie teilen	Scinder en une nouvelle diapositive	Dividir en otra diapositiva	Dividi in una nuova diapositiva	Dividir em novo slide	Splitsen naar nieuwe dia
-Back to the slide	Slayta dön	Zurück zur Folie	Retour à la diapositive	Volver a la diapositiva	Torna alla diapositiva	Voltar ao slide	Terug naar de dia
 Skipped	Atlanıyor	Übersprungen	Ignorée	Omitida	Saltata	Ignorado	Overgeslagen
 Countdown	Geri sayım	Countdown	Compte à rebours	Cuenta atrás	Conto alla rovescia	Contagem regressiva	Aftelklok
 How long?	Ne kadar sürsün?	Wie lange?	Combien de temps ?	¿Cuánto tiempo?	Quanto tempo?	Quanto tempo?	Hoe lang?
@@ -1412,3 +1389,288 @@ Cube, page turn, shatter, light burst, gallery, zoom and map between your slides
 Move through your show from your phone: next, back, notes and music.	Sunumunu telefonundan yönet: ileri, geri, notlar ve müzik.	Steuere deine Präsentation vom Handy: weiter, zurück, Notizen und Musik.	Pilotez votre présentation depuis votre téléphone : suivant, retour, notes et musique.	Maneja tu presentación desde el teléfono: siguiente, atrás, notas y música.	Guida la presentazione dal telefono: avanti, indietro, note e musica.	Controle a apresentação pelo celular: avançar, voltar, notas e música.	Bedien je presentatie met je telefoon: volgende, terug, notities en muziek.
 The update could not be downloaded.	Güncelleme indirilemedi.	Das Update konnte nicht heruntergeladen werden.	La mise à jour n’a pas pu être téléchargée.	No se pudo descargar la actualización.	Impossibile scaricare l’aggiornamento.	Não foi possível baixar a atualização.	De update kon niet worden gedownload.
 Presentation name	Sunum adı	Präsentationsname	Nom de la présentation	Nombre de la presentación	Nome della presentazione	Nome da apresentação	Presentatienaam
+Rotate	Döndür	Drehen	Faire pivoter	Girar	Ruota	Girar	Draaien
+Right 90°	Sağa 90°	90° nach rechts	90° à droite	90° a la derecha	90° a destra	90° à direita	90° naar rechts
+Left 90°	Sola 90°	90° nach links	90° à gauche	90° a la izquierda	90° a sinistra	90° à esquerda	90° naar links
+Set upright	Düz konuma getir	Gerade ausrichten	Remettre droit	Poner recto	Raddrizza	Endireitar	Rechtzetten
+Company or team	Şirket veya ekip	Unternehmen oder Team	Entreprise ou équipe	Empresa o equipo	Azienda o team	Empresa ou equipe	Bedrijf of team
+Say in one sentence what is not working for your customers today.	Bugün müşterin için neyin yolunda gitmediğini tek cümleyle söyle.	Sag in einem Satz, was für deine Kunden heute nicht funktioniert.	Dites en une phrase ce qui ne va pas aujourd’hui pour vos clients.	Di en una frase qué no les funciona hoy a tus clientes.	Di’ in una frase cosa oggi non funziona per i tuoi clienti.	Diga em uma frase o que não funciona hoje para seus clientes.	Zeg in één zin wat vandaag niet werkt voor je klanten.
+Add the number or the story that proves it.	Bunu kanıtlayan sayıyı ya da hikâyeyi ekle.	Ergänze die Zahl oder die Geschichte, die es belegt.	Ajoutez le chiffre ou l’histoire qui le prouve.	Añade la cifra o la historia que lo demuestra.	Aggiungi il numero o la storia che lo dimostra.	Adicione o número ou a história que comprova isso.	Voeg het cijfer of het verhaal toe dat dit bewijst.
+Our solution	Çözümümüz	Unsere Lösung	Notre solution	Nuestra solución	La nostra soluzione	Nossa solução	Onze oplossing
+The market	Pazar	Der Markt	Le marché	El mercado	Il mercato	O mercado	De markt
+of the people in our market look for a better way every year.	Pazarımızdaki insanların bu kadarı her yıl daha iyi bir yol arıyor.	der Menschen in unserem Markt suchen jedes Jahr einen besseren Weg.	des personnes de notre marché cherchent chaque année une meilleure solution.	de las personas de nuestro mercado buscan cada año algo mejor.	delle persone nel nostro mercato cerca ogni anno un modo migliore.	das pessoas do nosso mercado procuram algo melhor todo ano.	van de mensen in onze markt zoekt elk jaar een betere manier.
+Growth so far	Bugüne kadarki büyüme	Wachstum bis heute	La croissance à ce jour	Crecimiento hasta hoy	La crescita fino a oggi	Crescimento até agora	Groei tot nu toe
+The road ahead	Önümüzdeki yol	Der Weg nach vorn	La suite du chemin	El camino por delante	La strada davanti a noi	O caminho à frente	De weg vooruit
+What we need	Neye ihtiyacımız var?	Was wir brauchen	Ce qu’il nous faut	Lo que necesitamos	Di cosa abbiamo bisogno	Do que precisamos	Wat we nodig hebben
+Lesson title	Dersin başlığı	Titel der Stunde	Titre du cours	Título de la clase	Titolo della lezione	Título da aula	Titel van de les
+Class and subject	Sınıf ve ders	Klasse und Fach	Classe et matière	Curso y asignatura	Classe e materia	Turma e disciplina	Klas en vak
+What will we learn today?	Bugün ne öğreneceğiz?	Was lernen wir heute?	Qu’allons-nous apprendre ?	¿Qué aprenderemos hoy?	Che cosa impariamo oggi?	O que vamos aprender hoje?	Wat leren we vandaag?
+What question will we answer today?	Bugün hangi soruyu yanıtlayacağız?	Welche Frage beantworten wir heute?	À quelle question allons-nous répondre ?	¿Qué pregunta responderemos hoy?	A quale domanda risponderemo oggi?	Que pergunta vamos responder hoje?	Welke vraag beantwoorden we vandaag?
+Let the class guess first.	Önce sınıf tahmin etsin.	Lass zuerst die Klasse raten.	Laissez d’abord la classe deviner.	Deja que la clase lo adivine primero.	Prima lascia indovinare la classe.	Deixe a turma adivinhar primeiro.	Laat eerst de klas raden.
+Two ideas, one connection	İki fikir, bir bağ	Zwei Ideen, eine Verbindung	Deux idées, un lien	Dos ideas, una conexión	Due idee, un legame	Duas ideias, uma ligação	Twee ideeën, één verband
+Explain the first idea, then the second. The middle is what they share, and what students should remember.	Önce birinci fikri, sonra ikincisini anlat. Ortadaki, ikisinin ortak yanı ve akılda kalması gereken kısım.	Erkläre die erste Idee, dann die zweite. In der Mitte steht, was sie gemeinsam haben und was hängen bleiben soll.	Expliquez la première idée, puis la seconde. Au centre, leur point commun : ce qu’il faut retenir.	Explica la primera idea y luego la segunda. En el centro está lo que comparten y lo que hay que recordar.	Spiega la prima idea, poi la seconda. Al centro c’è ciò che hanno in comune e che va ricordato.	Explique a primeira ideia e depois a segunda. No meio está o que elas têm em comum e o que deve ser lembrado.	Leg het eerste idee uit, dan het tweede. In het midden staat wat ze delen en wat leerlingen moeten onthouden.
+First idea	Birinci fikir	Erste Idee	Première idée	Primera idea	Prima idea	Primeira ideia	Eerste idee
+Shared	Ortak	Gemeinsam	En commun	En común	In comune	Em comum	Gedeeld
+Second idea	İkinci fikir	Zweite Idee	Seconde idée	Segunda idea	Seconda idea	Segunda ideia	Tweede idee
+Solve it step by step	Adım adım çözelim	Schritt für Schritt lösen	Résoudre pas à pas	Resuélvelo paso a paso	Risolvere passo per passo	Resolver passo a passo	Stap voor stap oplossen
+Your turn	Sıra sizde	Ihr seid dran	À vous de jouer	Ahora vosotros	Tocca a voi	Sua vez	Jullie beurt
+Work in pairs. Solve the exercise on the sheet and compare your answers.	İkişerli çalışın. Kâğıttaki alıştırmayı çözüp cevaplarınızı karşılaştırın.	Arbeitet zu zweit. Löst die Aufgabe auf dem Blatt und vergleicht eure Antworten.	Travaillez à deux. Faites l’exercice de la feuille et comparez vos réponses.	Trabajad en parejas. Resolved el ejercicio de la hoja y comparad las respuestas.	Lavorate in coppia. Svolgete l’esercizio sul foglio e confrontate le risposte.	Trabalhem em duplas. Resolvam o exercício da folha e comparem as respostas.	Werk in tweetallen. Maak de oefening op het blad en vergelijk jullie antwoorden.
+Quick check	Kısa kontrol	Kurzer Check	Vérification rapide	Comprobación rápida	Verifica veloce	Verificação rápida	Snelle controle
+What did we learn?	Ne öğrendik?	Was haben wir gelernt?	Qu’avons-nous appris ?	¿Qué hemos aprendido?	Che cosa abbiamo imparato?	O que aprendemos?	Wat hebben we geleerd?
+Homework	Ödev	Hausaufgabe	Devoirs	Deberes	Compiti	Lição de casa	Huiswerk
+Pages, exercises and the day it is due.	Sayfalar, alıştırmalar ve teslim günü.	Seiten, Aufgaben und der Abgabetag.	Pages, exercices et date de remise.	Páginas, ejercicios y día de entrega.	Pagine, esercizi e giorno di consegna.	Páginas, exercícios e dia de entrega.	Bladzijden, oefeningen en de inleverdag.
+How we play	Nasıl oynanır?	So wird gespielt	Comment on joue	Cómo se juega	Come si gioca	Como se joga	Zo spelen we
+What do you see in the picture?	Resimde ne görüyorsun?	Was siehst du auf dem Bild?	Que voyez-vous sur la photo ?	¿Qué ves en la imagen?	Che cosa vedi nella foto?	O que você vê na imagem?	Wat zie je op de foto?
+Write a sentence: is it true or false?	Bir cümle yaz: doğru mu, yanlış mı?	Schreibe einen Satz: richtig oder falsch?	Écrivez une phrase : vrai ou faux ?	Escribe una frase: ¿verdadera o falsa?	Scrivi una frase: vera o falsa?	Escreva uma frase: verdadeira ou falsa?	Schrijf een zin: waar of niet waar?
+Report title	Raporun başlığı	Titel des Berichts	Titre du rapport	Título del informe	Titolo del report	Título do relatório	Titel van het rapport
+Prepared by	Hazırlayan	Erstellt von	Préparé par	Preparado por	Preparato da	Preparado por	Opgesteld door
+The year in three figures	Üç sayıyla bu yıl	Das Jahr in drei Zahlen	L’année en trois chiffres	El año en tres cifras	L’anno in tre numeri	O ano em três números	Het jaar in drie cijfers
+Revenue by month	Aylara göre gelir	Umsatz nach Monat	Chiffre d’affaires par mois	Ingresos por mes	Ricavi per mese	Receita por mês	Omzet per maand
+The best month so far	Şimdiye kadarki en iyi ay	Der bisher beste Monat	Le meilleur mois à ce jour	El mejor mes hasta ahora	Il mese migliore finora	O melhor mês até agora	De beste maand tot nu toe
+Explain what changed and why it is likely to last.	Neyin değiştiğini ve neden kalıcı olacağını anlat.	Erkläre, was sich geändert hat und warum es wohl so bleibt.	Expliquez ce qui a changé et pourquoi cela devrait durer.	Explica qué ha cambiado y por qué es probable que dure.	Spiega cosa è cambiato e perché dovrebbe durare.	Explique o que mudou e por que deve durar.	Leg uit wat er veranderde en waarom dat zo blijft.
+Where the revenue comes from	Gelir nereden geliyor?	Woher der Umsatz kommt	D’où vient le chiffre d’affaires	De dónde vienen los ingresos	Da dove arrivano i ricavi	De onde vem a receita	Waar de omzet vandaan komt
+Targets and results	Hedefler ve sonuçlar	Ziele und Ergebnisse	Objectifs et résultats	Objetivos y resultados	Obiettivi e risultati	Metas e resultados	Doelen en resultaten
+What went well, what did not	Ne iyi gitti, ne gitmedi?	Was gut lief und was nicht	Ce qui a marché, et le reste	Qué fue bien y qué no	Cosa è andato bene e cosa no	O que deu certo e o que não deu	Wat goed ging en wat niet
+Event name	Etkinliğin adı	Name des Events	Nom de l’événement	Nombre del evento	Nome dell’evento	Nome do evento	Naam van het event
+24 May, 19:00	24 Mayıs, 19.00	24. Mai, 19:00	24 mai, 19 h	24 de mayo, 19:00	24 maggio, 19:00	24 de maio, 19h	24 mei, 19:00
+Venue, city	Mekân, şehir	Ort, Stadt	Lieu, ville	Lugar, ciudad	Luogo, città	Local, cidade	Locatie, stad
+One evening, one big idea.	Bir akşam, büyük bir fikir.	Ein Abend, eine große Idee.	Un soir, une grande idée.	Una noche, una gran idea.	Una sera, una grande idea.	Uma noite, uma grande ideia.	Eén avond, één groot idee.
+Tell in two sentences what guests will see, hear and take home.	Konukların ne göreceğini, ne duyacağını ve yanlarında ne götüreceğini iki cümleyle anlat.	Erzähle in zwei Sätzen, was die Gäste sehen, hören und mitnehmen.	Dites en deux phrases ce que les invités vont voir, entendre et retenir.	Cuenta en dos frases qué verán, oirán y se llevarán los invitados.	Racconta in due frasi cosa vedranno, sentiranno e porteranno a casa gli ospiti.	Conte em duas frases o que os convidados vão ver, ouvir e levar para casa.	Vertel in twee zinnen wat gasten zien, horen en meenemen.
+Speakers	Konuşmacılar	Vortragende	Intervenants	Ponentes	Relatori	Palestrantes	Sprekers
+How to get there	Nasıl gelinir?	So kommst du hin	Comment venir	Cómo llegar	Come arrivare	Como chegar	Hoe kom je er
+Good to know	Bilmen gerekenler	Gut zu wissen	Bon à savoir	Conviene saber	Buono a sapersi	Bom saber	Goed om te weten
+We start in	Başlamamıza kalan	Es beginnt in	Début dans	Empezamos en	Si comincia tra	Começamos em	We beginnen over
+See you next year.	Seneye görüşmek üzere.	Bis nächstes Jahr.	À l’année prochaine.	Hasta el año que viene.	Ci vediamo l’anno prossimo.	Até o ano que vem.	Tot volgend jaar.
+Photography and design	Fotoğraf ve tasarım	Fotografie und Design	Photographie et design	Fotografía y diseño	Fotografia e design	Fotografia e design	Fotografie en ontwerp
+I look for quiet places and show how large they are.	Sessiz yerleri arar, ne kadar büyük olduklarını gösteririm.	Ich suche stille Orte und zeige, wie groß sie sind.	Je cherche des lieux calmes et je montre leur grandeur.	Busco lugares tranquilos y muestro lo grandes que son.	Cerco luoghi silenziosi e mostro quanto sono grandi.	Procuro lugares quietos e mostro como são grandes.	Ik zoek stille plekken en laat zien hoe groot ze zijn.
+Selected work	Seçilmiş işler	Ausgewählte Arbeiten	Travaux choisis	Trabajos seleccionados	Lavori scelti	Trabalhos selecionados	Geselecteerd werk
+“They saw in one morning what we had missed for years.”	“Yıllardır kaçırdığımızı bir sabahta gördüler.”	„An einem Morgen sahen sie, was uns jahrelang entgangen war.“	« En une matinée, ils ont vu ce qui nous échappait depuis des années. »	«En una mañana vieron lo que llevábamos años sin ver».	«In una mattina hanno visto ciò che ci sfuggiva da anni.»	“Em uma manhã viram o que não víamos há anos.”	“In één ochtend zagen ze wat wij jaren hadden gemist.”
+Client name	Müşterinin adı	Name des Kunden	Nom du client	Nombre del cliente	Nome del cliente	Nome do cliente	Naam van de klant
+Company	Şirket	Unternehmen	Entreprise	Empresa	Azienda	Empresa	Bedrijf
+Let’s work together	Birlikte çalışalım	Lass uns zusammenarbeiten	Travaillons ensemble	Trabajemos juntos	Lavoriamo insieme	Vamos trabalhar juntos	Laten we samenwerken
+Our customers	Müşterilerimiz	Unsere Kunden	Nos clients	Nuestros clientes	I nostri clienti	Nossos clientes	Onze klanten
+Reachable	Ulaşabileceklerimiz	Erreichbar	À notre portée	A nuestro alcance	Raggiungibili	Ao nosso alcance	Bereikbaar
+The rest	Geri kalanı	Der Rest	Le reste	El resto	Il resto	O restante	De rest
+Quarter {0}	{0}. çeyrek	Quartal {0}	Trimestre {0}	Trimestre {0}	Trimestre {0}	Trimestre {0}	Kwartaal {0}
+Finish the product	Ürünü tamamla	Das Produkt fertigstellen	Finir le produit	Terminar el producto	Finire il prodotto	Concluir o produto	Het product afmaken
+First 1,000 customers	İlk 1.000 müşteri	Die ersten 1.000 Kunden	Les 1 000 premiers clients	Los primeros 1000 clientes	I primi 1.000 clienti	Os primeiros 1.000 clientes	De eerste 1.000 klanten
+Open a second market	İkinci pazara gir	Einen zweiten Markt öffnen	Ouvrir un deuxième marché	Abrir un segundo mercado	Aprire un secondo mercato	Abrir um segundo mercado	Een tweede markt openen
+Turn a profit	Kâra geç	Gewinn machen	Devenir rentable	Obtener beneficios	Andare in utile	Ter lucro	Winst maken
+Explain the topic in our own words	Konuyu kendi sözlerimizle anlatmak	Das Thema in eigenen Worten erklären	Expliquer le sujet avec nos propres mots	Explicar el tema con nuestras palabras	Spiegare il tema con parole nostre	Explicar o tema com nossas palavras	Het onderwerp in eigen woorden uitleggen
+Solve one example together	Bir örneği birlikte çözmek	Ein Beispiel gemeinsam lösen	Résoudre un exemple ensemble	Resolver un ejemplo juntos	Risolvere insieme un esempio	Resolver um exemplo juntos	Samen één voorbeeld oplossen
+Try it alone and check the result	Tek başına deneyip sonucu kontrol etmek	Allein versuchen und das Ergebnis prüfen	Essayer seul et vérifier le résultat	Intentarlo solo y comprobar el resultado	Provare da soli e controllare il risultato	Tentar sozinho e conferir o resultado	Het zelf proberen en het antwoord controleren
+True	Doğru	Richtig	Vrai	Verdadero	Vero	Verdadeiro	Waar
+False	Yanlış	Falsch	Faux	Falso	Falso	Falso	Niet waar
+Products	Ürünler	Produkte	Produits	Productos	Prodotti	Produtos	Producten
+Services	Hizmetler	Leistungen	Services	Servicios	Servizi	Serviços	Diensten
+Support	Destek	Support	Assistance	Soporte	Assistenza	Suporte	Support
+Keep doing	Devam edelim	Weiter so	À poursuivre	Seguir haciendo	Da continuare	Continuar fazendo	Blijven doen
+Change	Değiştirelim	Ändern	À changer	Cambiar	Da cambiare	Mudar	Veranderen
+Difference	Fark	Abweichung	Écart	Diferencia	Differenza	Diferença	Verschil
+Speaker name	Konuşmacının adı	Name	Nom	Nombre	Nome	Nome	Naam
+What the talk is about	Konuşmanın konusu	Worum es im Vortrag geht	Le sujet de l’intervention	De qué trata la charla	Di cosa parla l’intervento	O tema da palestra	Waar de lezing over gaat
+Above the clouds	Bulutların üstünde	Über den Wolken	Au-dessus des nuages	Sobre las nubes	Sopra le nuvole	Acima das nuvens	Boven de wolken
+Travel magazine	Gezi dergisi	Reisemagazin	Magazine de voyage	Revista de viajes	Rivista di viaggi	Revista de viagens	Reismagazine
+Glass and light	Cam ve ışık	Glas und Licht	Verre et lumière	Vidrio y luz	Vetro e luce	Vidro e luz	Glas en licht
+Architecture office	Mimarlık ofisi	Architekturbüro	Cabinet d’architecture	Estudio de arquitectura	Studio di architettura	Escritório de arquitetura	Architectenbureau
+Say what the client wanted, what you did and what came of it.	Müşterinin ne istediğini, senin ne yaptığını ve sonucunu anlat.	Sag, was der Kunde wollte, was du getan hast und was daraus wurde.	Dites ce que voulait le client, ce que vous avez fait et le résultat.	Di qué quería el cliente, qué hiciste y qué se consiguió.	Racconta cosa voleva il cliente, cosa hai fatto e il risultato.	Diga o que o cliente queria, o que você fez e o resultado.	Vertel wat de klant wilde, wat je deed en wat het opleverde.
+Simple	Basit	Einfach	Simple	Sencillo	Semplice	Simples	Eenvoudig
+What becomes easier from the first day.	İlk günden itibaren neyin kolaylaştığı.	Was vom ersten Tag an leichter wird.	Ce qui devient plus facile dès le premier jour.	Lo que resulta más fácil desde el primer día.	Cosa diventa più facile dal primo giorno.	O que fica mais fácil desde o primeiro dia.	Wat vanaf de eerste dag makkelijker wordt.
+Fast	Hızlı	Schnell	Rapide	Rápido	Veloce	Rápido	Snel
+How much time your customers win back.	Müşterinin ne kadar zaman kazandığı.	Wie viel Zeit deine Kunden gewinnen.	Le temps que gagnent vos clients.	Cuánto tiempo ganan tus clientes.	Quanto tempo guadagnano i tuoi clienti.	Quanto tempo seus clientes ganham.	Hoeveel tijd je klanten terugwinnen.
+Proven	Kanıtlanmış	Bewährt	Éprouvé	Probado	Collaudato	Comprovado	Bewezen
+Who already uses it, and with what result.	Şimdiden kimlerin kullandığı ve ne sonuç aldığı.	Wer es schon nutzt und mit welchem Ergebnis.	Qui l’utilise déjà, et avec quel résultat.	Quién lo usa ya y con qué resultado.	Chi lo usa già e con quale risultato.	Quem já usa e com que resultado.	Wie het al gebruikt, en met welk resultaat.
+Customers	Müşteriler	Kunden	Clients	Clientes	Clienti	Clientes	Klanten
+customers	müşteri	Kunden	clients	clientes	clienti	clientes	klanten
+growth in one year	bir yılda büyüme	Wachstum in einem Jahr	en un an	en un año	in un anno	em um ano	groei in één jaar
+stay with us	bizimle kalıyor	bleiben bei uns	restent avec nous	se quedan con nosotros	restano con noi	ficam conosco	blijft bij ons
+Product	Ürün	Produkt	Produit	Producto	Prodotto	Produto	Product
+Sales and marketing	Satış ve pazarlama	Vertrieb und Marketing	Ventes et marketing	Ventas y marketing	Vendite e marketing	Vendas e marketing	Verkoop en marketing
+Team	Ekip	Team	Équipe	Equipo	Team	Equipe	Team
+Read	Oku	Lesen	Lire	Lee	Leggi	Leia	Lees
+Write down what is given and what is asked.	Verileni ve isteneni yaz.	Schreibe auf, was gegeben und was gesucht ist.	Notez ce qui est donné et ce qui est demandé.	Anota lo que te dan y lo que te piden.	Scrivi i dati e che cosa si chiede.	Anote o que é dado e o que é pedido.	Schrijf op wat gegeven is en wat gevraagd wordt.
+Plan	Planla	Planen	Planifier	Planifica	Pianifica	Planeje	Plan
+Choose the rule or formula that fits.	Uygun kuralı ya da formülü seç.	Wähle die passende Regel oder Formel.	Choisissez la règle ou la formule adaptée.	Elige la regla o fórmula adecuada.	Scegli la regola o la formula adatta.	Escolha a regra ou fórmula certa.	Kies de regel of formule die past.
+Check	Kontrol et	Prüfen	Vérifier	Comprueba	Verifica	Confira	Controleer
+Put the result back and see if it holds.	Sonucu yerine koy, doğru çıkıyor mu bak.	Setze das Ergebnis ein und sieh, ob es stimmt.	Remettez le résultat en place et voyez s’il tient.	Sustituye el resultado y mira si se cumple.	Sostituisci il risultato e vedi se torna.	Substitua o resultado e veja se dá certo.	Vul het antwoord in en kijk of het klopt.
+The question stays on the screen.	Soru ekranda kalır.	Die Frage bleibt auf dem Bildschirm.	La question reste à l’écran.	La pregunta sigue en pantalla.	La domanda resta sullo schermo.	A pergunta fica na tela.	De vraag blijft op het scherm.
+Choose	Seç	Wählen	Choisir	Elige	Scegli	Escolha	Kies
+You have 20 seconds to answer.	Cevap için 20 saniyen var.	Du hast 20 Sekunden für die Antwort.	Vous avez 20 secondes pour répondre.	Tienes 20 segundos para responder.	Hai 20 secondi per rispondere.	Você tem 20 segundos para responder.	Je hebt 20 seconden om te antwoorden.
+Score	Kazan	Punkten	Marquer	Puntúa	Fai punti	Pontue	Scoor
+Points	Puan	Punkte	Points	Puntos	Punti	Pontos	Punten
+Revenue	Gelir	Umsatz	Chiffre d’affaires	Ingresos	Ricavi	Receita	Omzet
+Above the target of 12%.	%12’lik hedefin üzerinde.	Über dem Ziel von 12 %.	Au-dessus de l’objectif de 12 %.	Por encima del objetivo del 12 %.	Sopra l’obiettivo del 12%.	Acima da meta de 12%.	Boven het doel van 12%.
+New customers	Yeni müşteri	Neue Kunden	Nouveaux clients	Clientes nuevos	Nuovi clienti	Novos clientes	Nieuwe klanten
+Most came in the last quarter.	Çoğu son çeyrekte geldi.	Die meisten kamen im letzten Quartal.	La plupart au dernier trimestre.	La mayoría llegó en el último trimestre.	La maggior parte nell’ultimo trimestre.	A maioria veio no último trimestre.	De meeste kwamen in het laatste kwartaal.
+Satisfaction	Memnuniyet	Zufriedenheit	Satisfaction	Satisfacción	Soddisfazione	Satisfação	Tevredenheid
+Two points higher than last year.	Geçen yıldan iki puan yüksek.	Zwei Punkte mehr als im Vorjahr.	Deux points de plus que l’an dernier.	Dos puntos más que el año pasado.	Due punti in più dell’anno scorso.	Dois pontos a mais que no ano passado.	Twee punten hoger dan vorig jaar.
+Steady, with a strong end of the year.	Düzenli, yıl sonu güçlü.	Stabil, mit starkem Jahresende.	Stable, avec une fin d’année forte.	Estable, con un buen fin de año.	Stabili, con un finale d’anno forte.	Estável, com um fim de ano forte.	Stabiel, met een sterk jaareinde.
+The fastest growing part.	En hızlı büyüyen kısım.	Der am schnellsten wachsende Teil.	La part qui croît le plus vite.	La parte que más crece.	La parte che cresce di più.	A parte que mais cresce.	Het snelst groeiende deel.
+Small, but it keeps customers with us.	Küçük ama müşteriyi bizde tutuyor.	Klein, hält aber die Kunden bei uns.	Petite, mais elle fidélise les clients.	Pequeña, pero mantiene a los clientes.	Piccola, ma fa restare i clienti.	Pequena, mas mantém os clientes.	Klein, maar het houdt klanten bij ons.
+Department	Bölüm	Abteilung	Service	Departamento	Reparto	Departamento	Afdeling
+Target	Hedef	Ziel	Objectif	Objetivo	Obiettivo	Meta	Doel
+Result	Sonuç	Ergebnis	Résultat	Resultado	Risultato	Resultado	Resultaat
+Sales	Satış	Vertrieb	Ventes	Ventas	Vendite	Vendas	Verkoop
+Marketing	Pazarlama	Marketing	Marketing	Marketing	Marketing	Marketing	Marketing
+Task	Görev	Aufgabe	Tâche	Tarea	Attività	Tarefa	Taak
+Who	Kim	Wer	Qui	Quién	Chi	Quem	Wie
+By when	Ne zamana	Bis wann	Pour quand	Para cuándo	Entro quando	Até quando	Wanneer klaar
+Describe the first task	Birinci görevi yaz	Erste Aufgabe beschreiben	Décrivez la première tâche	Describe la primera tarea	Descrivi la prima attività	Descreva a primeira tarefa	Beschrijf de eerste taak
+Describe the second task	İkinci görevi yaz	Zweite Aufgabe beschreiben	Décrivez la deuxième tâche	Describe la segunda tarea	Descrivi la seconda attività	Descreva a segunda tarefa	Beschrijf de tweede taak
+Describe the third task	Üçüncü görevi yaz	Dritte Aufgabe beschreiben	Décrivez la troisième tâche	Describe la tercera tarea	Descrivi la terza attività	Descreva a terceira tarefa	Beschrijf de derde taak
+Doors open	Kapılar açılıyor	Einlass	Ouverture des portes	Apertura de puertas	Apertura porte	Abertura das portas	Deuren open
+Welcome drinks	Karşılama ikramı	Begrüßungsgetränk	Verre de bienvenue	Copa de bienvenida	Drink di benvenuto	Drinque de boas-vindas	Welkomstdrankje
+Opening talk	Açılış konuşması	Eröffnungsvortrag	Discours d’ouverture	Charla inaugural	Discorso di apertura	Palestra de abertura	Openingslezing
+Panel	Panel	Podium	Table ronde	Mesa redonda	Tavola rotonda	Painel	Paneldiscussie
+Three guests, one question	Üç konuk, bir soru	Drei Gäste, eine Frage	Trois invités, une question	Tres invitados, una pregunta	Tre ospiti, una domanda	Três convidados, uma pergunta	Drie gasten, één vraag
+Until midnight	Gece yarısına kadar	Bis Mitternacht	Jusqu’à minuit	Hasta medianoche	Fino a mezzanotte	Até meia-noite	Tot middernacht
+Address	Adres	Adresse	Adresse	Dirección	Indirizzo	Endereço	Adres
+Street, number, city	Sokak, numara, şehir	Straße, Nummer, Stadt	Rue, numéro, ville	Calle, número, ciudad	Via, numero, città	Rua, número, cidade	Straat, nummer, stad
+Public transport	Toplu taşıma	Bus und Bahn	Transports en commun	Transporte público	Mezzi pubblici	Transporte público	Openbaar vervoer
+Line and stop	Hat ve durak	Linie und Haltestelle	Ligne et arrêt	Línea y parada	Linea e fermata	Linha e parada	Lijn en halte
+Parking	Otopark	Parken	Stationnement	Aparcamiento	Parcheggio	Estacionamento	Parkeren
+Where to park, and until when	Nereye ve saat kaça kadar park edilir	Wo und bis wann geparkt werden kann	Où se garer, et jusqu’à quelle heure	Dónde aparcar y hasta qué hora	Dove parcheggiare e fino a che ora	Onde estacionar e até que horas	Waar je parkeert, en tot hoe laat
+Tickets	Biletler	Tickets	Billets	Entradas	Biglietti	Ingressos	Tickets
+Price, and where to buy them.	Fiyatı ve nereden alınacağı.	Preis und Verkaufsstelle.	Le prix et où les acheter.	Precio y dónde comprarlas.	Prezzo e dove acquistarli.	Preço e onde comprar.	De prijs en waar je ze koopt.
+Food and drinks	Yiyecek ve içecek	Essen und Trinken	Repas et boissons	Comida y bebida	Cibo e bevande	Comida e bebida	Eten en drinken
+What is served, and when.	Ne, ne zaman ikram ediliyor.	Was es gibt und wann.	Ce qui est servi, et quand.	Qué se sirve y cuándo.	Cosa si serve e quando.	O que é servido e quando.	Wat er is, en wanneer.
+Contact	İletişim	Kontakt	Contact	Contacto	Contatti	Contato	Contact
+Who to call on the day.	O gün kimin aranacağı.	Wen man am Tag selbst anruft.	Qui appeler le jour même.	A quién llamar ese día.	Chi chiamare quel giorno.	Para quem ligar no dia.	Wie je op de dag zelf belt.
+My path	Geçmişim	Mein Weg	Mon parcours	Mi trayectoria	Il mio percorso	Minha trajetória	Mijn achtergrond
+Where you studied and who you worked with.	Nerede okuduğun ve kimlerle çalıştığın.	Wo du studiert und mit wem du gearbeitet hast.	Où vous avez étudié et avec qui vous avez travaillé.	Dónde estudiaste y con quién has trabajado.	Dove hai studiato e con chi hai lavorato.	Onde você estudou e com quem trabalhou.	Waar je studeerde en met wie je werkte.
+What people hire you for.	İnsanların seninle ne için çalıştığı.	Wofür man dich beauftragt.	Ce pour quoi on fait appel à vous.	Para qué te contratan.	Per cosa ti scelgono.	Para que contratam você.	Waarvoor mensen je inhuren.
+Awards	Ödüller	Auszeichnungen	Distinctions	Premios	Premi	Prêmios	Prijzen
+Prizes, exhibitions and press.	Ödüller, sergiler ve basın.	Preise, Ausstellungen und Presse.	Prix, expositions et presse.	Premios, exposiciones y prensa.	Premi, mostre e stampa.	Prêmios, exposições e imprensa.	Prijzen, tentoonstellingen en pers.
+City in fog	Sisli şehir	Stadt im Nebel	Ville dans la brume	Ciudad en la niebla	Città nella nebbia	Cidade na névoa	Stad in de mist
+Client	Müşteri	Kunde	Client	Cliente	Cliente	Cliente	Klant
+Role	Rolüm	Rolle	Rôle	Función	Ruolo	Função	Rol
+Photographer	Fotoğrafçı	Fotografie	Photographe	Fotografía	Fotografia	Fotografia	Fotograaf
+Year	Yıl	Jahr	Année	Año	Anno	Ano	Jaar
+Cobalt	Kobalt	Kobalt	Cobalt	Cobalto	Cobalto	Cobalto	Kobalt
+Chalk	Tebeşir	Kreide	Craie	Tiza	Gesso	Giz	Krijt
+Arcade	Oyun salonu	Arcade	Arcade	Arcade	Arcade	Fliperama	Arcade
+Ledger	Defter	Hauptbuch	Registre	Registro	Registro	Registro	Grootboek
+Marquee	Afiş	Plakat	Affiche	Cartel	Locandina	Cartaz	Affiche
+Granite	Granit	Granit	Granit	Granito	Granito	Granito	Graniet
+Match layouts	Düzeni eşitle	Layout angleichen	Harmoniser la disposition	Igualar diseño	Uniforma layout	Igualar layout	Indeling gelijkmaken
+Add another slide first.	Önce bir slayt daha ekle.	Füge zuerst eine weitere Folie hinzu.	Ajoutez d’abord une autre diapositive.	Añade primero otra diapositiva.	Aggiungi prima un’altra diapositiva.	Adicione primeiro outro slide.	Voeg eerst nog een dia toe.
+Now	Şimdi	Jetzt	Maintenant	Ahora	Adesso	Agora	Nu
+Fix	Düzelt	Beheben	Corriger	Corregir	Correggi	Corrigir	Herstellen
+Fix all	Tümünü düzelt	Alle beheben	Tout corriger	Corregir todo	Correggi tutto	Corrigir tudo	Alles herstellen
+Show	Göster	Zeigen	Afficher	Mostrar	Mostra	Mostrar	Tonen
+Play by itself	Kendi kendine ilerlesin	Von selbst weiter	Avancer tout seul	Avanzar solo	Avanza da sola	Avançar sozinha	Vanzelf doorgaan
+Time per slide	Slayt başına süre	Zeit pro Folie	Durée par diapositive	Tiempo por diapositiva	Tempo per diapositiva	Tempo por slide	Tijd per dia
+Clicks and keys do not turn pages; Esc ends the show.	Tıklama ve tuşlar sayfa çevirmez; Esc gösterimi bitirir.	Klicks und Tasten blättern nicht um; Esc beendet die Präsentation.	Les clics et les touches ne changent pas de page ; Échap termine le diaporama.	Los clics y las teclas no pasan de página; Esc termina la presentación.	Clic e tasti non cambiano pagina; Esc termina la presentazione.	Cliques e teclas não mudam de página; Esc encerra a apresentação.	Klikken en toetsen slaan geen pagina om; Esc beëindigt de voorstelling.
+Remove all	Tümünü kaldır	Alle entfernen	Tout retirer	Quitar todo	Rimuovi tutto	Remover tudo	Alles verwijderen
+{0} words	{0} kelime	{0} Wörter	{0} mots	{0} palabras	{0} parole	{0} palavras	{0} woorden
+These pages came in as pictures:	Resim olarak gelen sayfalar:	Als Bilder importierte Seiten:	Pages importées en images :	Páginas importadas como imágenes:	Pagine importate come immagini:	Páginas importadas como imagens:	Als afbeelding geïmporteerde pagina's:
+Quiz	Bilgi sorusu	Quiz	Quiz	Quiz	Quiz	Quiz	Quiz
+Contest	Yarışma	Wettbewerb	Concours	Concurso	Gara	Competição	Wedstrijd
+Right answer	Doğru cevap	Richtige Antwort	Bonne réponse	Respuesta correcta	Risposta giusta	Resposta certa	Juiste antwoord
+Time to answer	Cevap süresi	Antwortzeit	Temps de réponse	Tiempo para responder	Tempo per rispondere	Tempo para responder	Tijd om te antwoorden
+{0} s	{0} sn	{0} s	{0} s	{0} s	{0} s	{0} s	{0} s
+No limit	Süresiz	Ohne Limit	Sans limite	Sin límite	Senza limite	Sem limite	Geen limiet
+Mark the right answer	Doğru cevabı işaretle	Markiere die richtige Antwort	Marquez la bonne réponse	Marca la respuesta correcta	Segna la risposta giusta	Marque a resposta certa	Markeer het juiste antwoord
+Join the contest	Yarışmaya katıl	Mach mit	Rejoignez le concours	Únete al concurso	Partecipa alla gara	Entre na competição	Doe mee
+Scan the code and type a nickname	Kodu okut, takma adını yaz	Code scannen und Spitznamen eingeben	Scannez le code et choisissez un pseudo	Escanea el código y escribe un apodo	Scansiona il codice e scrivi un soprannome	Leia o código e digite um apelido	Scan de code en typ een bijnaam
+Scoreboard	Puan tablosu	Punktestand	Classement	Clasificación	Classifica	Placar	Scorebord
+{0} players	{0} yarışmacı	{0} Spieler	{0} joueurs	{0} jugadores	{0} giocatori	{0} jogadores	{0} spelers
+{0} in a row	{0} kez üst üste	{0} in Folge	{0} d’affilée	{0} seguidas	{0} di fila	{0} seguidas	{0} op rij
+Get ready	Hazır ol	Bereit machen	Préparez-vous	Prepárate	Preparati	Prepare-se	Maak je klaar
+{0} of {1} answered	{0} / {1} cevapladı	{0} von {1} haben geantwortet	{0} sur {1} ont répondu	{0} de {1} han respondido	{0} su {1} hanno risposto	{0} de {1} responderam	{0} van {1} hebben geantwoord
+{0} of {1} got it right	{0} / {1} doğru bildi	{0} von {1} lagen richtig	{0} sur {1} ont trouvé	{0} de {1} acertaron	{0} su {1} hanno indovinato	{0} de {1} acertaram	{0} van {1} hadden het goed
+Pick your nickname and get ready.	Takma adını seç ve hazırlan.	Wähle deinen Spitznamen und mach dich bereit.	Choisissez un pseudo et préparez-vous.	Elige tu apodo y prepárate.	Scegli il tuo soprannome e preparati.	Escolha seu apelido e prepare-se.	Kies je bijnaam en maak je klaar.
+Quicker answers earn more points.	Hızlı cevap daha çok puan kazandırır.	Schnellere Antworten bringen mehr Punkte.	Les réponses rapides rapportent plus.	Las respuestas rápidas valen más puntos.	Le risposte veloci valgono più punti.	Respostas rápidas valem mais pontos.	Snellere antwoorden leveren meer punten op.
+Previous question	Önceki soru	Vorherige Frage	Question précédente	Pregunta anterior	Domanda precedente	Pergunta anterior	Vorige vraag
+Next question	Sonraki soru	Nächste Frage	Question suivante	Próxima pregunta	Prossima domanda	Próxima pergunta	Volgende vraag
+Take out of the contest	Yarışmadan çıkar	Aus dem Wettbewerb nehmen	Retirer du concours	Sacar del concurso	Togli dalla gara	Tirar da competição	Uit de wedstrijd halen
+The contest is not over. End it?	Yarışma bitmedi. Bitirilsin mi?	Der Wettbewerb ist noch nicht vorbei. Beenden?	Le concours n’est pas terminé. L’arrêter ?	El concurso no ha terminado. ¿Finalizarlo?	La gara non è finita. Terminarla?	A competição não terminou. Encerrar?	De wedstrijd is nog niet voorbij. Beëindigen?
+Contest results	Yarışma sonuçları	Wettbewerbsergebnisse	Résultats du concours	Resultados del concurso	Risultati della gara	Resultados da competição	Wedstrijdresultaten
+Players	Yarışmacılar	Spieler	Joueurs	Jugadores	Giocatori	Jogadores	Spelers
+Questions	Sorular	Fragen	Questions	Preguntas	Domande	Perguntas	Vragen
+Correct	Doğru	Richtig	Justes	Aciertos	Giuste	Certas	Goed
+No answer	Cevap yok	Keine Antwort	Pas de réponse	Sin respuesta	Nessuna risposta	Sem resposta	Geen antwoord
+Save as Excel	Excel olarak kaydet	Als Excel speichern	Enregistrer en Excel	Guardar como Excel	Salva come Excel	Salvar como Excel	Opslaan als Excel
+Saved: {0}	Kaydedildi: {0}	Gespeichert: {0}	Enregistré : {0}	Guardado: {0}	Salvato: {0}	Salvo: {0}	Opgeslagen: {0}
+Not saved. If the file is open in Excel, close it and try again.	Kaydedilemedi. Dosya Excel'de açıksa kapatıp tekrar dene.	Nicht gespeichert. Falls die Datei in Excel geöffnet ist, schließen Sie sie und versuchen Sie es erneut.	Non enregistré. Si le fichier est ouvert dans Excel, fermez-le et réessayez.	No se guardó. Si el archivo está abierto en Excel, ciérralo e inténtalo de nuevo.	Non salvato. Se il file è aperto in Excel, chiudilo e riprova.	Não foi salvo. Se o arquivo estiver aberto no Excel, feche-o e tente de novo.	Niet opgeslagen. Als het bestand in Excel open is, sluit het en probeer het opnieuw.
+Delete these results?	Bu sonuçlar silinsin mi?	Diese Ergebnisse löschen?	Supprimer ces résultats ?	¿Eliminar estos resultados?	Eliminare questi risultati?	Excluir estes resultados?	Deze resultaten verwijderen?
+Could not delete the file.	Dosya silinemedi.	Die Datei konnte nicht gelöscht werden.	Impossible de supprimer le fichier.	No se pudo eliminar el archivo.	Impossibile eliminare il file.	Não foi possível excluir o arquivo.	Het bestand kon niet worden verwijderd.
+No contest has been played yet.	Henüz yarışma yapılmadı.	Es wurde noch kein Wettbewerb gespielt.	Aucun concours n’a encore été joué.	Aún no se ha jugado ningún concurso.	Non è ancora stata giocata nessuna gara.	Nenhuma competição foi jogada ainda.	Er is nog geen wedstrijd gespeeld.
+Teams	Takımlar	Teams	Équipes	Equipos	Squadre	Equipes	Teams
+Off	Kapalı	Aus	Non	No	No	Não	Uit
+Red	Kırmızı	Rot	Rouge	Rojo	Rosso	Vermelho	Rood
+Green	Yeşil	Grün	Vert	Verde	Verde	Verde	Groen
+Yellow	Sarı	Gelb	Jaune	Amarillo	Giallo	Amarelo	Geel
+Best players	En iyi yarışmacılar	Beste Spieler	Meilleurs joueurs	Mejores jugadores	Migliori giocatori	Melhores jogadores	Beste spelers
+Shuffle teams	Takımları karıştır	Teams mischen	Mélanger les équipes	Mezclar equipos	Mescola le squadre	Embaralhar equipes	Teams husselen
+Lock teams	Takımları kilitle	Teams sperren	Verrouiller les équipes	Bloquear equipos	Blocca le squadre	Travar equipes	Teams vergrendelen
+One right answer	Tek doğru	Eine richtige	Une bonne réponse	Una correcta	Una giusta	Uma certa	Eén juist
+Several right answers	Birden çok doğru	Mehrere richtige	Plusieurs bonnes	Varias correctas	Più giuste	Várias certas	Meer juist
+Typed answer	Yazarak	Eintippen	À écrire	Escrita	Da scrivere	Escrita	Typen
+Shuffle the choices on each phone	Seçenekleri her telefonda karıştır	Antworten auf jedem Handy mischen	Mélanger les choix sur chaque téléphone	Mezclar las opciones en cada teléfono	Mescola le opzioni su ogni telefono	Embaralhar as opções em cada celular	Keuzes op elke telefoon husselen
+Also accepted	Bu da kabul	Gilt auch	Accepté aussi	También vale	Vale anche	Também vale	Ook goed
+Add another accepted answer	Kabul edilecek başka cevap ekle	Weitere gültige Antwort hinzufügen	Ajouter une autre réponse acceptée	Añadir otra respuesta válida	Aggiungi un'altra risposta valida	Adicionar outra resposta aceita	Nog een goed antwoord toevoegen
+Type the right answer	Doğru cevabı yaz	Gib die richtige Antwort ein	Saisissez la bonne réponse	Escribe la respuesta correcta	Scrivi la risposta giusta	Digite a resposta certa	Typ het juiste antwoord
+Mark at least two right answers	En az iki doğru cevap işaretle	Markiere mindestens zwei richtige Antworten	Cochez au moins deux bonnes réponses	Marca al menos dos respuestas correctas	Segna almeno due risposte giuste	Marque pelo menos duas respostas certas	Markeer minstens twee juiste antwoorden
+More than one answer is right	Birden çok doğru cevap var	Mehrere Antworten sind richtig	Plusieurs réponses sont bonnes	Hay más de una respuesta correcta	Più risposte sono giuste	Mais de uma resposta está certa	Meer dan één antwoord is juist
+Type the answer on your phone	Cevabı telefonuna yaz	Tippe die Antwort auf dem Handy ein	Écrivez la réponse sur votre téléphone	Escribe la respuesta en tu teléfono	Scrivi la risposta sul telefono	Escreva a resposta no celular	Typ het antwoord op je telefoon
+Live captions	Canlı altyazı	Live-Untertitel	Sous-titres en direct	Subtítulos en directo	Sottotitoli in tempo reale	Legendas ao vivo	Live ondertiteling
+Turn off captions	Altyazıyı kapat	Untertitel ausschalten	Désactiver les sous-titres	Desactivar subtítulos	Disattiva sottotitoli	Desativar legendas	Ondertiteling uitzetten
+Turn on captions	Altyazıyı aç	Untertitel einschalten	Activer les sous-titres	Activar subtítulos	Attiva sottotitoli	Ativar legendas	Ondertiteling aanzetten
+Caption settings	Altyazı ayarları	Untertitel-Einstellungen	Réglages des sous-titres	Ajustes de subtítulos	Impostazioni sottotitoli	Configurações das legendas	Instellingen ondertiteling
+Getting ready…	Hazırlanıyor…	Wird vorbereitet…	Préparation…	Preparando…	Preparazione…	Preparando…	Voorbereiden…
+Listening…	Dinliyor…	Hört zu…	À l'écoute…	Escuchando…	In ascolto…	Ouvindo…	Luistert…
+No sound from the microphone	Mikrofondan ses gelmiyor	Kein Ton vom Mikrofon	Aucun son du micro	No llega sonido del micrófono	Nessun suono dal microfono	Sem som do microfone	Geen geluid van de microfoon
+The captions stopped working	Altyazı çalışmayı durdurdu	Die Untertitel funktionieren nicht mehr	Les sous-titres ne fonctionnent plus	Los subtítulos han dejado de funcionar	I sottotitoli non funzionano più	As legendas pararam de funcionar	De ondertiteling werkt niet meer
+Microphone	Mikrofon	Mikrofon	Micro	Micrófono	Microfono	Microfone	Microfoon
+Spoken language	Konuşulan dil	Gesprochene Sprache	Langue parlée	Idioma hablado	Lingua parlata	Idioma falado	Gesproken taal
+Translate to	Çeviri dili	Übersetzen in	Traduire en	Traducir a	Traduci in	Traduzir para	Vertalen naar
+No translation	Çeviri yok	Keine Übersetzung	Pas de traduction	Sin traducción	Nessuna traduzione	Sem tradução	Geen vertaling
+Show the spoken language as well	Konuşulan dili de göster	Gesprochene Sprache auch anzeigen	Afficher aussi la langue parlée	Mostrar también el idioma hablado	Mostra anche la lingua parlata	Mostrar também o idioma falado	Ook de gesproken taal tonen
+Place	Yeri	Position	Position	Posición	Posizione	Posição	Plaats
+At the bottom	Altta	Unten	En bas	Abajo	In basso	Embaixo	Onderaan
+At the top	Üstte	Oben	En haut	Arriba	In alto	Em cima	Bovenaan
+Small	Küçük	Klein	Petit	Pequeño	Piccolo	Pequeno	Klein
+Medium	Orta	Mittel	Moyen	Mediano	Medio	Médio	Middel
+Large	Büyük	Groß	Grand	Grande	Grande	Grande	Groot
+Change folder	Klasörü değiştir	Ordner ändern	Changer de dossier	Cambiar carpeta	Cambia cartella	Mudar pasta	Map wijzigen
+Needs a one-time download of {0}. Captions then work without the internet.	Bir kez {0} indirmek gerekiyor. Sonra altyazı internetsiz çalışır.	Einmaliger Download von {0} nötig. Danach funktionieren die Untertitel ohne Internet.	Un téléchargement unique de {0} est nécessaire. Les sous-titres fonctionnent ensuite sans Internet.	Requiere una única descarga de {0}. Después los subtítulos funcionan sin internet.	Serve un solo download di {0}. Poi i sottotitoli funzionano senza internet.	Requer um único download de {0}. Depois as legendas funcionam sem internet.	Eenmalige download van {0} nodig. Daarna werkt de ondertiteling zonder internet.
+There is not enough space for the files, or they could not be saved.	Dosyalar için yeterli yer yok ya da kaydedilemediler.	Es ist nicht genug Platz für die Dateien, oder sie konnten nicht gespeichert werden.	Il n'y a pas assez d'espace pour les fichiers, ou ils n'ont pas pu être enregistrés.	No hay espacio suficiente para los archivos o no se pudieron guardar.	Non c'è spazio sufficiente per i file, o non è stato possibile salvarli.	Não há espaço suficiente para os arquivos ou não foi possível salvá-los.	Er is niet genoeg ruimte voor de bestanden, of ze konden niet worden opgeslagen.
+The connection was lost. The download goes on from where it stopped.	Bağlantı koptu. İndirme kaldığı yerden devam eder.	Die Verbindung wurde unterbrochen. Der Download geht dort weiter, wo er aufgehört hat.	La connexion a été perdue. Le téléchargement reprendra là où il s'est arrêté.	Se perdió la conexión. La descarga continuará donde se detuvo.	Connessione persa. Il download riprenderà da dove si è fermato.	A conexão caiu. O download continua de onde parou.	De verbinding is verbroken. De download gaat verder waar hij stopte.
+A file arrived damaged. Try again.	Bir dosya bozuk geldi. Yeniden dene.	Eine Datei ist beschädigt angekommen. Versuche es erneut.	Un fichier est arrivé endommagé. Réessaie.	Un archivo llegó dañado. Inténtalo de nuevo.	Un file è arrivato danneggiato. Riprova.	Um arquivo chegou danificado. Tente novamente.	Een bestand is beschadigd aangekomen. Probeer het opnieuw.
+Remove background	Arka planı sil	Hintergrund entfernen	Supprimer l'arrière-plan	Quitar fondo	Rimuovi sfondo	Remover fundo	Achtergrond verwijderen
+Restore background	Arka planı geri getir	Hintergrund wiederherstellen	Rétablir l'arrière-plan	Restaurar fondo	Ripristina sfondo	Restaurar fundo	Achtergrond herstellen
+Erase	Sil	Radieren	Effacer	Borrar	Cancella	Apagar	Wissen
+Bring back	Geri getir	Zurückholen	Rétablir	Recuperar	Recupera	Recuperar	Terughalen
+Brush size	Fırça boyutu	Pinselgröße	Taille du pinceau	Tamaño del pincel	Dimensione pennello	Tamanho do pincel	Penseelgrootte
+Removing the background…	Arka plan siliniyor…	Hintergrund wird entfernt…	Suppression de l'arrière-plan…	Quitando el fondo…	Rimozione dello sfondo…	Removendo o fundo…	Achtergrond wordt verwijderd…
+Needs a one-time download of {0}. Your pictures never leave this computer.	Bir kez {0} indirmesi gerekir. Resimlerin bu bilgisayardan çıkmaz.	Einmaliger Download von {0} nötig. Deine Bilder verlassen diesen Computer nie.	Un téléchargement unique de {0} est nécessaire. Tes images ne quittent jamais cet ordinateur.	Requiere una única descarga de {0}. Tus imágenes nunca salen de este ordenador.	Serve un unico download di {0}. Le tue immagini non lasciano mai questo computer.	Requer um único download de {0}. Suas imagens nunca saem deste computador.	Eenmalige download van {0} nodig. Je afbeeldingen verlaten deze computer nooit.
+The background could not be removed. You can still erase it with the brush.	Arka plan silinemedi. Fırçayla kendin silebilirsin.	Der Hintergrund konnte nicht entfernt werden. Du kannst ihn mit dem Pinsel wegradieren.	L'arrière-plan n'a pas pu être supprimé. Tu peux l'effacer avec le pinceau.	No se pudo quitar el fondo. Puedes borrarlo con el pincel.	Impossibile rimuovere lo sfondo. Puoi cancellarlo con il pennello.	Não foi possível remover o fundo. Você pode apagá-lo com o pincel.	De achtergrond kon niet worden verwijderd. Je kunt hem met het penseel wissen.
+3D model	3B model	3D-Modell	Modèle 3D	Modelo 3D	Modello 3D	Modelo 3D	3D-model
+From the front	Önden	Von vorne	De face	De frente	Da davanti	De frente	Van voren
+From behind	Arkadan	Von hinten	De derrière	Desde atrás	Da dietro	De trás	Van achteren
+From the left	Soldan	Von links	De gauche	Desde la izquierda	Da sinistra	Da esquerda	Van links
+From the right	Sağdan	Von rechts	De droite	Desde la derecha	Da destra	Da direita	Van rechts
+From above	Üstten	Von oben	D’en haut	Desde arriba	Dall’alto	De cima	Van boven
+From a corner	Köşeden	Von einer Ecke	Depuis un angle	Desde una esquina	Da un angolo	De um canto	Vanuit een hoek
+Turns in the show	Sunumda dönsün	Dreht sich in der Präsentation	Tourne pendant la présentation	Gira en la presentación	Ruota nella presentazione	Gira na apresentação	Draait in de presentatie
+This computer has no graphics card that can draw 3D models.	Bu bilgisayarda 3B model çizebilen bir ekran kartı yok.	Dieser Computer hat keine Grafikkarte, die 3D-Modelle darstellen kann.	Cet ordinateur n’a pas de carte graphique capable d’afficher des modèles 3D.	Este equipo no tiene una tarjeta gráfica que pueda mostrar modelos 3D.	Questo computer non ha una scheda grafica in grado di mostrare modelli 3D.	Este computador não tem uma placa de vídeo capaz de exibir modelos 3D.	Deze computer heeft geen grafische kaart die 3D-modellen kan tonen.
+This computer does not have enough memory for 3D models.	Bu bilgisayarın belleği 3B modeller için yetmiyor.	Dieser Computer hat nicht genug Arbeitsspeicher für 3D-Modelle.	Cet ordinateur n’a pas assez de mémoire pour les modèles 3D.	Este equipo no tiene suficiente memoria para modelos 3D.	Questo computer non ha abbastanza memoria per i modelli 3D.	Este computador não tem memória suficiente para modelos 3D.	Deze computer heeft niet genoeg geheugen voor 3D-modellen.
+This computer is too slow for 3D models.	Bu bilgisayar 3B modeller için yavaş kalıyor.	Dieser Computer ist zu langsam für 3D-Modelle.	Cet ordinateur est trop lent pour les modèles 3D.	Este equipo es demasiado lento para modelos 3D.	Questo computer è troppo lento per i modelli 3D.	Este computador é lento demais para modelos 3D.	Deze computer is te traag voor 3D-modellen.
+This 3D model is too large.	Bu 3B model çok büyük.	Dieses 3D-Modell ist zu groß.	Ce modèle 3D est trop volumineux.	Este modelo 3D es demasiado grande.	Questo modello 3D è troppo grande.	Este modelo 3D é grande demais.	Dit 3D-model is te groot.
+This 3D model is too detailed for this computer.	Bu 3B model bu bilgisayar için fazla ayrıntılı.	Dieses 3D-Modell ist zu detailliert für diesen Computer.	Ce modèle 3D est trop détaillé pour cet ordinateur.	Este modelo 3D es demasiado detallado para este equipo.	Questo modello 3D è troppo dettagliato per questo computer.	Este modelo 3D é detalhado demais para este computador.	Dit 3D-model is te gedetailleerd voor deze computer.
+This 3D model is compressed in a way Shine Up cannot open. Save it as a plain GLB file.	Bu 3B model Shine Up'ın açamadığı bir biçimde sıkıştırılmış. Onu sıkıştırmasız GLB olarak kaydet.	Dieses 3D-Modell ist so komprimiert, dass Shine Up es nicht öffnen kann. Speichere es als unkomprimierte GLB-Datei.	Ce modèle 3D est compressé d’une façon que Shine Up ne peut pas ouvrir. Enregistre-le en GLB non compressé.	Este modelo 3D está comprimido de una forma que Shine Up no puede abrir. Guárdalo como GLB sin comprimir.	Questo modello 3D è compresso in un modo che Shine Up non può aprire. Salvalo come GLB non compresso.	Este modelo 3D está compactado de uma forma que o Shine Up não consegue abrir. Salve-o como GLB sem compactação.	Dit 3D-model is gecomprimeerd op een manier die Shine Up niet kan openen. Sla het op als gewone GLB.
+There is nothing to show in this 3D model.	Bu 3B modelin içinde gösterilecek bir şey yok.	In diesem 3D-Modell gibt es nichts anzuzeigen.	Il n’y a rien à afficher dans ce modèle 3D.	No hay nada que mostrar en este modelo 3D.	Non c’è nulla da mostrare in questo modello 3D.	Não há nada para mostrar neste modelo 3D.	Er is niets te tonen in dit 3D-model.
+This 3D model could not be opened.	Bu 3B model açılamadı.	Dieses 3D-Modell konnte nicht geöffnet werden.	Ce modèle 3D n’a pas pu être ouvert.	No se pudo abrir este modelo 3D.	Impossibile aprire questo modello 3D.	Não foi possível abrir este modelo 3D.	Dit 3D-model kon niet worden geopend.
+Whiteboard	Boş tahta	Whiteboard	Tableau blanc	Pizarra	Lavagna	Quadro branco	Whiteboard
+Thin	İnce	Dünn	Fin	Fino	Sottile	Fino	Dun
+Thick	Kalın	Dick	Épais	Grueso	Spesso	Grosso	Dik
+Clear page	Sayfayı temizle	Seite leeren	Effacer la page	Borrar página	Cancella pagina	Limpar página	Pagina wissen
+Page	Sayfa	Seite	Page	Página	Pagina	Página	Pagina
+Previous page	Önceki sayfa	Vorherige Seite	Page précédente	Página anterior	Pagina precedente	Página anterior	Vorige pagina
+Next page	Sonraki sayfa	Nächste Seite	Page suivante	Página siguiente	Pagina successiva	Próxima página	Volgende pagina
+New page	Yeni sayfa	Neue Seite	Nouvelle page	Página nueva	Nuova pagina	Nova página	Nieuwe pagina
+Turn into slides	Slaytlara dönüştür	In Folien umwandeln	Convertir en diapositives	Convertir en diapositivas	Converti in diapositive	Transformar em slides	Omzetten naar dia's
+Squared	Kareli	Kariert	Quadrillé	Cuadriculado	A quadretti	Quadriculado	Geruit
+Lined	Çizgili	Liniert	Ligné	Rayado	A righe	Pautado	Gelinieerd
+Open-source software	Açık kaynak yazılımlar	Open-Source-Software	Logiciels libres	Software de código abierto	Software open source	Software de código aberto	Opensourcesoftware

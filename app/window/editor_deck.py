@@ -1,21 +1,16 @@
-"""Slide deck operations: pages, music, masters, versions, previews."""
-import uuid
+"""Slide deck operations: pages, music, the slide master, previews. The "⋯" tools are in deck_tools.py."""
 from copy import deepcopy
-from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, QTimer, Qt
-from PySide6.QtGui import QGuiApplication, QColor, QCursor, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtCore import QSize, QTimer, Qt
+from PySide6.QtGui import QGuiApplication, QColor, QCursor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QGridLayout,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
-    QLineEdit,
-    QListWidget,
     QListWidgetItem,
     QMessageBox,
     QTextEdit,
@@ -24,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import APP_DIR, add_choice, localized_widget, menu_caption, msg, presentation_menu, set_caption
-from app.graphics import TRANSITIONS, motion_item
+from app.graphics import TRANSITIONS
 from app.slide_size import is_portrait, refit_items, slide_size
 from app.themes import LAYOUT_NAMES, LAYOUTS, THEMES, build_layout, derived_theme, restyle_page
 from app.widgets.media import SlidePlaylist
@@ -125,41 +120,6 @@ class EditorDeckMixin:
         self.slide_music_button.setProperty("hasMusic",bool(track))
         self.slide_music_button.setToolTip(str(msg("Slide music")) + (f" · {track['name']}" if track and track.get("name") else ""))
 
-    def tool_dialog(self,title):
-        self.slide_canvas.finish_inline_edit()
-        self.capture_design_page()
-        dialog = QDialog(self)
-        dialog.setWindowTitle(msg(title))
-        dialog.setMinimumWidth(475)
-        light = self._theme_is_light
-        bg,card,ink,edge,hover = (("#f6f7f8","#ffffff","#2b3036","#d7dade","#ebecee") if light else
-                                  ("#131316","#24262a","#e2e8f0","#414449","#303236"))
-        dialog.setStyleSheet(self.borderless_buttons(f"""
-            QDialog {{background:{bg};color:{ink};}}
-            QLabel,QCheckBox {{background:transparent;color:{ink};}}
-            QListWidget,QComboBox,QLineEdit,QComboBox QAbstractItemView {{background:{card};color:{ink};border:1px solid {edge};border-radius:8px;padding:6px;selection-background-color:#5c5d5f;selection-color:white;}}
-            QListWidget::item {{padding:5px;}}
-            QPushButton {{background:{card};color:{ink};border:1px solid {edge};border-radius:9px;padding:5px 12px;}}
-            QPushButton:hover {{background:{hover};border-color:#8e8f91;}}
-            QPushButton#primary {{background:#555658;color:white;border-color:#696a6c;}}
-            QPushButton:disabled {{background:{bg};color:{edge};}}
-            QSlider::groove:horizontal {{background:{edge};height:4px;border-radius:2px;}}
-            QSlider::sub-page:horizontal {{background:#83878e;}}
-            QSlider::handle:horizontal {{background:#8c9199;border-radius:7px;width:14px;margin:-5px 0;}}
-        """))
-        dialog.finished.connect(dialog.deleteLater)
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(20,18,20,18)
-        layout.setSpacing(10)
-        return dialog,layout
-
-    def page_preview(self,label,page):
-        label.setPixmap(QPixmap.fromImage(self.render_design_page(page,320,180)))
-
-    def page_tool_done(self):
-        self.show_design_page(self.design_index)
-        self.rebuild_slide_strip()
-
     @staticmethod
     def record_page_edit(page):
         history = list(page.get("undo",[]))
@@ -177,6 +137,12 @@ class EditorDeckMixin:
             canvas.push_history()
             a["path"],b["path"] = b["path"],a["path"]
             a["image_colors"],b["image_colors"] = b.get("image_colors",{}),a.get("image_colors",{})
+            for key in ("poster","uncut"):      # the pixels of a cut-out or imported picture
+                held = a.pop(key,None), b.pop(key,None)
+                if held[1] is not None:
+                    a[key] = held[1]
+                if held[0] is not None:
+                    b[key] = held[0]
             # A crop is part of the picture: it goes with it.
             crops = a.pop("crop",None), b.pop("crop",None)
             if crops[1] is not None:
@@ -208,234 +174,6 @@ class EditorDeckMixin:
                     item.update(geometry)
                     item.pop("_auto_base_x",None)
                     item.pop("_auto_base_w",None)
-
-    def edit_master_layout(self):
-        dialog,layout = self.tool_dialog("Master layout")
-        source = self.design_pages[self.design_index]
-        layout.addWidget(QLabel(msg("Link slides to this layout. Matching object types follow their position and size.")))
-        rows = QListWidget()
-        layout.addWidget(rows)
-        for i,page in enumerate(self.design_pages):
-            if page is source:
-                continue
-            row = QListWidgetItem(f"{msg('Slide')} {i+1}",rows)
-            row.setData(Qt.UserRole,i)
-            row.setCheckState(Qt.Checked if source.get("master_id") and page.get("follows")==source["master_id"] else Qt.Unchecked)
-            if page.get("master_id"):
-                row.setFlags(row.flags() & ~Qt.ItemFlag.ItemIsEnabled)
-        layout.addWidget(self.make_button(msg("Apply"),"primary",dialog.accept))
-        if not dialog.exec():
-            return
-        master = source.setdefault("master_id",uuid.uuid4().hex)
-        source.pop("follows",None)
-        slots = {}
-        for item in source["items"]:
-            slots.setdefault(item.get("type","text"),[]).append(item.setdefault("layout_slot",uuid.uuid4().hex))
-        for j in range(rows.count()):
-            row = rows.item(j)
-            page = self.design_pages[row.data(Qt.UserRole)]
-            if row.checkState()==Qt.Checked:
-                if page.get("master_id"):
-                    continue
-                if page.get("follows")!=master:
-                    used = {}
-                    for item in page["items"]:
-                        kind = item.get("type","text")
-                        idx = used.get(kind,0)
-                        used[kind] = idx+1
-                        if idx<len(slots.get(kind,[])):
-                            item["layout_slot"] = slots[kind][idx]
-                        else:
-                            item.pop("layout_slot",None)
-                page["follows"] = master
-            elif page.get("follows")==master:
-                page.pop("follows",None)
-        self.sync_master_layout(source)
-        self.page_tool_done()
-
-    def slide_versions(self):
-        dialog,layout = self.tool_dialog("Slide versions")
-        page = self.design_pages[self.design_index]
-        versions = page.setdefault("versions",[])
-        rows = QListWidget()
-        layout.addWidget(rows)
-        pair = QHBoxLayout()
-        layout.addLayout(pair)
-        current,saved = QLabel(),QLabel()
-        pair.addWidget(current)
-        pair.addWidget(saved)
-        self.page_preview(current,page)
-        for version in versions:
-            rows.addItem(version["name"])
-        restore = self.make_button(msg("Restore version"),"secondary",dialog.accept)
-        def selected(index):
-            restore.setEnabled(index>=0)
-            if index>=0:
-                self.page_preview(saved,self.unpack_page(versions[index]["page"]))
-        rows.currentRowChanged.connect(selected)
-        def create():
-            name,ok = QInputDialog.getText(dialog,msg("Slide versions"),msg("Name"),text=datetime.now().strftime("%d.%m.%Y %H:%M:%S"))
-            if ok and name.strip():
-                versions.append({"name":name.strip(),"page":self.snapshot_page(page)})
-                rows.addItem(name.strip())
-                rows.setCurrentRow(len(versions)-1)
-        layout.addWidget(self.make_button(msg("Create version"),"primary",create))
-        layout.addWidget(restore)
-        rows.setCurrentRow(len(versions)-1)
-        selected(rows.currentRow())
-        if dialog.exec() and rows.currentRow()>=0:
-            self.record_page_edit(page)
-            page.update(self.unpack_page(versions[rows.currentRow()]["page"]),selection=-1)
-            self.sync_master_layout(page)
-            self.page_tool_done()
-
-    def object_label(self,item,index):
-        return f"{index+1} · "+str(item.get("text") or (Path(item["path"]).name if item.get("path") else msg((item.get("shape") or item.get("type","text")).title())))[:55]
-
-    def compare_slides(self):
-        dialog,layout = self.tool_dialog("Compare slides")
-        source = self.design_pages[self.design_index]
-        pages = QComboBox()
-        for i,page in enumerate(self.design_pages):
-            if page is not source:
-                pages.addItem(f"{msg('Slide')} {i+1}",i)
-                if page.get("reference"):
-                    pages.setCurrentIndex(pages.count()-1)
-        layout.addWidget(pages)
-        grid = QGridLayout()
-        layout.addLayout(grid)
-        left,right = QLabel(),QLabel()
-        dest,ref = QComboBox(),QComboBox()
-        for col,(label,combo) in enumerate(((left,dest),(right,ref))):
-            grid.addWidget(QLabel(msg("Current slide" if col==0 else "Reference slide")),0,col)
-            grid.addWidget(label,1,col)
-            grid.addWidget(combo,2,col)
-        for i,o in enumerate(source["items"]):
-            dest.addItem(self.object_label(o,i),i)
-        def update_reference():
-            ref.clear()
-            if pages.currentIndex()>=0:
-                page = self.design_pages[pages.currentData()]
-                self.page_preview(right,page)
-                for i,o in enumerate(page["items"]):
-                    ref.addItem(self.object_label(o,i),i)
-            else:
-                right.setText(msg("Add another slide to compare."))
-        pages.currentIndexChanged.connect(update_reference)
-        update_reference()
-        self.page_preview(left,source)
-        def match(keys):
-            if dest.currentIndex()<0 or ref.currentIndex()<0:
-                return
-            item = source["items"][dest.currentData()]
-            if item.get("locked"):
-                QMessageBox.information(dialog,msg("Compare slides"),msg("Unlock position"))
-                return
-            other = self.design_pages[pages.currentData()]["items"][ref.currentData()]
-            self.record_page_edit(source)
-            item.update({k:other[k] for k in keys})
-            for k in ("_auto_base_x","_auto_base_w"):
-                item.pop(k,None)
-            self.sync_master_layout(source)
-            self.page_preview(left,source)
-            self.page_tool_done()
-        for caption,keys in (("Match horizontal position",("x",)),("Match vertical position",("y",)),("Match size",("w","h"))):
-            button = self.make_button(msg(caption),"secondary",lambda checked=False,k=keys:match(k))
-            button.setEnabled(bool(dest.count() and pages.count()))
-            layout.addWidget(button)
-        dialog.exec()
-
-    def deck_replace(self):
-        dialog,layout = self.tool_dialog("Find and replace")
-        mode = QComboBox()
-        mode.addItems([msg("Text"),msg("Font")])
-        layout.addWidget(mode)
-        find,replacement = QLineEdit(),QLineEdit()
-        for field,caption in ((find,"Find"),(replacement,"Replace with")):
-            field.setPlaceholderText(msg(caption))
-            layout.addWidget(field)
-        rows = QListWidget()
-        layout.addWidget(rows)
-        def hits():
-            rows.clear()
-            term = find.text()
-            if not term:
-                return
-            for i,page in enumerate(self.design_pages):
-                for j,item in enumerate(page["items"]):
-                    if item.get("type","text") not in ("text","shape") or item.get("countdown") and not mode.currentIndex():
-                        continue
-                    value = item.get("font_family","Segoe UI") if mode.currentIndex() else item.get("text","")
-                    if (value.casefold()==term.casefold() if mode.currentIndex() else term in value):
-                        row = QListWidgetItem(f"{msg('Slide')} {i+1} · {self.object_label(item,j)}",rows)
-                        row.setData(Qt.UserRole,(i,j))
-                        row.setCheckState(Qt.Checked)
-        find.textChanged.connect(hits)
-        mode.currentIndexChanged.connect(hits)
-        layout.addWidget(self.make_button(msg("Apply"),"primary",dialog.accept))
-        if not dialog.exec() or (mode.currentIndex() and not replacement.text().strip()):
-            return
-        edited = set()
-        for k in range(rows.count()):
-            row = rows.item(k)
-            if row.checkState()!=Qt.Checked:
-                continue
-            i,j = row.data(Qt.UserRole)
-            page = self.design_pages[i]
-            if i not in edited:
-                self.record_page_edit(page)
-                edited.add(i)
-            item = page["items"][j]
-            if mode.currentIndex():
-                item["font_family"] = replacement.text().strip()
-                if item.get("countdown"):
-                    from app.countdown import fit_box
-                    fit_box(self.slide_canvas,item)
-            else:
-                from app.all_text import write
-                write(page["items"],(j,"text"),item["text"].replace(find.text(),replacement.text()))
-        self.page_tool_done()
-
-    def inspect_deck(self):
-        dialog,layout = self.tool_dialog("Inspect presentation")
-        rows = QListWidget()
-        layout.addWidget(rows)
-        def luminance(color):
-            rgb = [v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in color.getRgbF()[:3]]
-            return sum(v*w for v,w in zip(rgb,(.2126,.7152,.0722)))
-        for i,page in enumerate(self.design_pages):
-            for j,item in enumerate(page["items"]):
-                if item.get("hidden"):
-                    continue
-                issues = []
-                box = QRectF(item["x"],item["y"],item["w"],item["h"]).normalized()
-                if not QRectF(0,0,*slide_size(page)).contains(box):
-                    issues.append("Outside slide")
-                if item.get("type")=="image" and (not Path(item.get("path","")).is_file() or (not motion_item(item) and QImage(str(item.get("path",""))).isNull())):
-                    issues.append("Missing image")
-                if item.get("type","text")=="text" and item.get("text","").strip():
-                    if self.slide_canvas.text_layout(item).boundingRect().height()>box.height()+1:
-                        issues.append("Text overflow")
-                    behind = self.render_design_page({**page,"items":page["items"][:j]},240,135)
-                    center = box.center()
-                    bg = behind.pixelColor(max(0,min(239,int(center.x()/4))),max(0,min(134,int(center.y()/4))))
-                    fg = QColor(item["color"])
-                    alpha = fg.alphaF()*item.get("opacity",100)/100
-                    ink = QColor.fromRgbF(*(alpha*a+(1-alpha)*b for a,b in zip(fg.getRgbF()[:3],bg.getRgbF()[:3])))
-                    hi,lo = sorted((luminance(ink),luminance(bg)),reverse=True)
-                    if (hi+.05)/(lo+.05)<(3 if item.get("font",36)>=24 else 4.5):
-                        issues.append("Low contrast")
-                for issue in issues:
-                    row = QListWidgetItem(f"{msg('Slide')} {i+1} · {msg(issue)} · {self.object_label(item,j)}",rows)
-                    row.setData(Qt.UserRole,(i,j))
-        if not rows.count():
-            layout.addWidget(QLabel(msg("No issues found.")))
-        rows.itemClicked.connect(lambda _:dialog.accept())
-        if dialog.exec() and rows.currentItem():
-            i,j = rows.currentItem().data(Qt.UserRole)
-            self.switch_design_page(i)
-            self.slide_strip.setCurrentRow(i)
-            self.slide_canvas.set_selection(self.slide_canvas.members(j))
 
     def blank_design_page(self):
         theme_id = self.current_theme_id()
@@ -472,8 +210,10 @@ class EditorDeckMixin:
     def choose_slide_size(self):
         menu = presentation_menu(self)
         portrait = self.deck_is_portrait()
-        wide = menu.addAction(("✓ " if not portrait else "    ") + str(msg("Landscape (16:9)")))
-        tall = menu.addAction(("✓ " if portrait else "    ") + str(msg("Portrait (9:16)")))
+        wide, tall = menu.addAction(str(msg("Landscape (16:9)"))), menu.addAction(str(msg("Portrait (9:16)")))
+        for action, on in ((wide, not portrait), (tall, portrait)):
+            action.setCheckable(True)
+            action.setChecked(on)
         chosen = menu.exec(QCursor.pos())
         if chosen is wide:
             self.set_deck_portrait(False)
@@ -539,28 +279,55 @@ class EditorDeckMixin:
             self.refresh_master_bar()
 
     def remove_whole_master(self):
-        """The master's own objects leave every slide; slide backgrounds stay."""
-        answer = QMessageBox.question(self, msg("Remove slide master"),
-                                      msg("Remove the slide master and its objects from every slide?"))
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        from app.slide_master import remove_master
+        """Everything off the open master, as one step that can be undone."""
         c = self.slide_canvas
-        c.items = []
-        self.master_editing = False
-        remove_master(self.design_pages)
-        self.slide_strip.setEnabled(True)
-        self.show_master_bar(False)
-        self.show_design_page(self.design_index)
-        self.rebuild_slide_strip()
+        if c.items:
+            c.finish_inline_edit()
+            c.push_history()
+            c.release_selection()
+            c.items = []
+            c.selected = -1
+            c.selectionChanged.emit(-1)
+            c.previewChanged.emit()
+            c.update()
+            self.refresh_layer_list()
 
     def refresh_master_bar(self):
-        bar = getattr(self, "master_bar", None)
-        if bar is None or not getattr(self, "master_editing", False):
+        """What can be done now: fields on the master are ticked, and the bins show only with something to bin."""
+        if getattr(self, "master_bar", None) is None or not getattr(self, "master_editing", False):
             return
         c = self.slide_canvas
-        chosen = bool(c.selection_group) or 0 <= c.selected < len(c.items)
-        self.master_remove_button.setEnabled(chosen)
+        for kind, button in self.master_fields.items():
+            button.setChecked(bool(self.master_field_items(kind)))
+        self.master_remove_button.setVisible(bool(c.selection_group) or 0 <= c.selected < len(c.items))
+        self.master_clear_button.setVisible(bool(c.items))
+        self.master_bar.layout().activate()
+        self.master_bar.adjustSize()
+
+    def master_field_items(self, kind):
+        """The open master's slide number, date or footer."""
+        token = {"number": "{slide}", "date": "{date}"}.get(kind)
+        return [n for n, item in enumerate(self.slide_canvas.items)
+                if (token in str(item.get("text", "")) if token else item.get("master_field") == kind
+                    or item.get("text") == str(msg("Footer")))]
+
+    def switch_master_field(self, kind):
+        """Its button puts it on every slide, and takes it off again."""
+        c = self.slide_canvas
+        c.finish_inline_edit()
+        there = self.master_field_items(kind)
+        if there:
+            c.push_history()
+            c.release_selection()
+            c.items = [item for n, item in enumerate(c.items) if n not in there]
+            c.selected = -1
+            c.selectionChanged.emit(-1)
+            c.previewChanged.emit()
+            c.update()
+            self.refresh_layer_list()
+        else:
+            self.add_master_field(kind)
+        self.refresh_master_bar()
 
     def open_slide_master(self, select_ref=None):
         """Edit what every slide shares: logo, footer, slide number, date, background."""
@@ -616,13 +383,14 @@ class EditorDeckMixin:
         c.push_history()
         item = c.text_item(text, int(x), int(y), width, 30, 14, align)
         item["color"] = QColor("#8A8F98")
+        item["master_field"] = kind
         c.items.append(item)
         c.set_selection([len(c.items) - 1])
         c.previewChanged.emit()
         self.refresh_layer_list()
 
     def show_master_bar(self, shown):
-        """The strip over the canvas that says the master is open, with its fields and Close."""
+        """The strip over the canvas while the master is open: its fields, the bins and Done."""
         bar = getattr(self, "master_bar", None)
         if bar is None:
             if not shown:
@@ -631,70 +399,60 @@ class EditorDeckMixin:
             bar = QFrame(self.preview_panel)
             bar.setObjectName("masterBar")
             row = QHBoxLayout(bar)
-            row.setContentsMargins(12, 4, 6, 4)
+            row.setContentsMargins(14, 6, 6, 6)
             row.setSpacing(6)
             title = localized_widget(QLabel, msg("Slide master"))
             title.setObjectName("masterTitle")
             row.addWidget(title)
-            row.addSpacing(8)
+            row.addSpacing(10)
+
+            def button(name, caption, call, tip=None):
+                made = localized_widget(QPushButton, msg(caption)) if tip is None else QPushButton()
+                made.setObjectName(name)
+                made.setCursor(Qt.CursorShape.PointingHandCursor)
+                if tip is not None:
+                    set_caption(made, "setToolTip", msg(tip))
+                    set_caption(made, "setAccessibleName", msg(tip))
+                made.clicked.connect(lambda _=False: call())
+                row.addWidget(made)
+                return made
+            self.master_fields = {}
             for kind, caption in (("number", "Slide number"), ("date", "Date"), ("footer", "Footer")):
-                button = localized_widget(QPushButton, msg(caption))
-                button.setObjectName("masterField")
-                button.setCursor(Qt.CursorShape.PointingHandCursor)
-                set_caption(button, "setToolTip", msg("Add to every slide"))
-                button.clicked.connect(lambda _=False, name=kind: self.add_master_field(name))
-                row.addWidget(button)
-            row.addSpacing(8)
-            # Taking things off the master is as easy to find as putting them on.
-            remove = localized_widget(QPushButton, "✕  " + str(msg("Remove selected")))
-            remove.setObjectName("masterRemove")
-            remove.setCursor(Qt.CursorShape.PointingHandCursor)
-            set_caption(remove, "setToolTip", msg("Remove from every slide"))
-            remove.clicked.connect(self.remove_selected_from_master)
-            row.addWidget(remove)
-            self.master_remove_button = remove
-            drop = localized_widget(QPushButton, msg("Remove slide master"))
-            drop.setObjectName("masterRemove")
-            drop.setCursor(Qt.CursorShape.PointingHandCursor)
-            drop.clicked.connect(self.remove_whole_master)
-            row.addWidget(drop)
+                field = button("masterField", caption, lambda name=kind: self.switch_master_field(name))
+                field.setCheckable(True)
+                self.master_fields[kind] = field
+            self.master_remove_button = button("masterIcon", "", self.remove_selected_from_master, "Remove selected")
+            self.master_clear_button = button("masterField", "Remove all", self.remove_whole_master)
+            row.addSpacing(10)
+            button("masterClose", "Done", self.close_slide_master)
             self.slide_canvas.selectionChanged.connect(lambda _=None: self.refresh_master_bar())
-            row.addSpacing(8)
-            close = localized_widget(QPushButton, msg("Close master"))
-            close.setObjectName("masterClose")
-            close.setCursor(Qt.CursorShape.PointingHandCursor)
-            close.clicked.connect(self.close_slide_master)
-            row.addWidget(close)
+            self.slide_canvas.previewChanged.connect(self.refresh_master_bar)
             self.master_bar = bar
         if shown:
-            light = bool(getattr(self, "_theme_is_light", False))
-            back, line, ink, muted, pick = (("#ffffff", "#d9dce0", "#1f2328", "#656b74", "#eceef1") if light
-                                            else ("#1f2024", "#303236", "#e6e8eb", "#9298a1", "#26282c"))
-            accent = "#ea3d14"
-            danger, danger_line, danger_back = (("#b42318", "#e8b4ae", "#fbeceb") if light
-                                                else ("#f08a80", "#6b3a36", "#3a2423"))
+            from app.design import CORNER, tokens
+            from app.widgets.slide_menu import menu_icon
+            c = tokens(self)
+            self.master_remove_button.setIcon(menu_icon("delete", c["ink"]))
+            self.master_remove_button.setIconSize(QSize(18, 18))
             bar.setStyleSheet(f"""
-                QFrame#masterBar {{ background: {back}; border: 1px solid {line}; border-left: 2px solid {accent};
-                    border-radius: 0; }}
-                QLabel#masterTitle {{ color: {ink}; font-weight: 600; font-size: 12px; background: transparent; }}
-                QPushButton#masterField {{ background: transparent; color: {ink}; border: 1px solid {line};
-                    border-radius: 3px; padding: 0 10px; min-height: 26px; max-height: 26px; font-size: 12px;
-                    font-weight: 400; }}
-                QPushButton#masterField:hover {{ background: {pick}; }}
-                QPushButton#masterRemove {{ background: transparent; color: {danger}; border: 1px solid {danger_line};
-                    border-radius: 3px; padding: 0 10px; min-height: 26px; max-height: 26px; font-size: 12px;
-                    font-weight: 400; }}
-                QPushButton#masterRemove:hover {{ background: {danger_back}; }}
-                QPushButton#masterRemove:disabled {{ color: {muted}; border-color: {line}; }}
-                QPushButton#masterClose {{ background: {accent}; color: white; border: 1px solid {accent};
-                    border-radius: 3px; padding: 0 12px; min-height: 26px; max-height: 26px; font-size: 12px;
+                QFrame#masterBar {{ background: {c['panel']}; border: 1px solid {c['rule']}; border-radius: {CORNER}px; }}
+                QLabel#masterTitle {{ color: {c['ink']}; font-weight: 600; font-size: 13px; background: transparent; }}
+                QPushButton {{ background: {c['field']}; color: {c['ink']}; border: 1px solid {c['field']};
+                    border-radius: {CORNER}px; padding: 0 12px; min-height: 30px; max-height: 30px; font-size: 13px;
                     font-weight: 500; }}
-                QPushButton#masterClose:hover {{ background: #f2552d; }}
+                QPushButton:hover {{ background: {c['field_over']}; }}
+                QPushButton#masterField:checked {{ border-color: {c['accent']}; color: {c['accent']}; }}
+                QPushButton#masterIcon {{ padding: 0; min-width: 30px; max-width: 30px; }}
+                QPushButton#masterClose {{ background: {c['accent']}; color: white; border-color: {c['accent']};
+                    padding: 0 18px; font-weight: 600; }}
+                QPushButton#masterClose:hover {{ background: {c['accent_over']}; border-color: {c['accent_over']}; }}
             """)
             bar.adjustSize()
             bar.move(16, 12)
             bar.raise_()
         bar.setVisible(shown)
+        self.preview_panel.head_room = bar.y() + bar.height() if shown else 0
+        self.preview_panel.fit_slide()
 
     def toggle_master_on_slide(self, row):
         self.capture_design_page()
@@ -803,6 +561,8 @@ class EditorDeckMixin:
         clone = deepcopy(self.design_pages[row])
         clone.pop("cue_id",None)
         clone.update(undo=[],redo=[],selection=-1)
+        from app.contest import fresh_poll_ids
+        fresh_poll_ids(clone["items"], [i.get("poll_id") for i in clone["items"]])
         for key in ("master_id","reference","versions","deck_master","deck_show"):
             clone.pop(key,None)
         self.design_pages.insert(row+1,clone)
@@ -861,51 +621,6 @@ class EditorDeckMixin:
                 else:
                     other.pop("advance_after", None)
             self.save_recovery_copy()
-
-    def show_settings(self):
-        """How the whole presentation runs: start again at the end, or as a kiosk."""
-        from PySide6.QtWidgets import QSpinBox
-        from app.show_timing import set_options, show_options
-        self.capture_design_page()
-        options = show_options(self.design_pages)
-        dialog, layout = self.tool_dialog("Show settings")
-        loop = QCheckBox(msg("Repeat the presentation"))
-        loop.setChecked(bool(options["loop"]))
-        layout.addWidget(loop)
-        kiosk = QCheckBox(msg("Kiosk mode"))
-        kiosk.setChecked(bool(options["kiosk"]))
-        layout.addWidget(kiosk)
-        kiosk_note = localized_widget(QLabel, msg("For a screen nobody is standing at: slides move on by themselves and start again at the end. Clicks and keys do not turn pages; links still work. Esc ends the show."))
-        kiosk_note.setWordWrap(True)
-        kiosk_note.setObjectName("hint")
-        layout.addWidget(kiosk_note)
-        row = QHBoxLayout()
-        row.addWidget(localized_widget(QLabel, msg("Each slide stays")))
-        seconds = QSpinBox()
-        seconds.setRange(1, 3600)
-        seconds.setSuffix(" " + str(msg("s")))
-        seconds.setValue(int(options["seconds"]))
-        row.addWidget(seconds)
-        row.addStretch()
-        layout.addLayout(row)
-        seconds_note = localized_widget(QLabel, msg("Slides with their own time in Slide settings keep it."))
-        seconds_note.setWordWrap(True)
-        seconds_note.setObjectName("hint")
-        layout.addWidget(seconds_note)
-
-        def follow():
-            loop.setEnabled(not kiosk.isChecked())
-            if kiosk.isChecked():
-                loop.setChecked(True)
-            seconds.setEnabled(kiosk.isChecked())
-        kiosk.toggled.connect(lambda _: follow())
-        follow()
-        layout.addWidget(self.make_button(msg("Apply"), "primary", dialog.accept), 0, Qt.AlignRight)
-        if not dialog.exec():
-            return
-        set_options(self.design_pages, {"loop": loop.isChecked() or kiosk.isChecked(), "kiosk": kiosk.isChecked(),
-                                        "seconds": seconds.value()})
-        self.save_recovery_copy()
 
     def current_theme_id(self):
         pages = getattr(self, "design_pages", None) or []
@@ -990,7 +705,7 @@ class EditorDeckMixin:
             # The tile's own sheet wins over the window's button rules (which drop borders).
             tile.setStyleSheet(f"""
                 QToolButton {{background:{card};color:{ink};border:2px solid {accent if theme_id == current else "transparent"};
-                    border-radius:12px;padding:8px 8px 6px 8px;font-size:12px;font-weight:600;}}
+                    border-radius:3px;padding:8px 8px 6px 8px;font-size:12px;font-weight:600;}}
                 QToolButton:hover {{background:{card};border-color:{accent if theme_id == current else edge};}}
             """)
             tile.setCheckable(True)
@@ -1060,12 +775,21 @@ class EditorDeckMixin:
             self._solo_show = None
             for shortcut in enabled:
                 shortcut.setEnabled(True)
-            show.deleteLater()
+            show.deleteLater()                      # once the events run again
             restore_display()
             if editing:
                 self.slide_canvas.media_suspended = False
                 self.slide_canvas.update()
                 self.slide_canvas.setFocus()
+        polls = show.__dict__.get("_polls")
+        if polls is not None:
+            from app.widgets.contest_results import keep_results, show_results
+            tab = self.workspace_tabs.currentIndex()
+            name = (self._project_manifest(Path(folder)).get("name") if folder
+                    else self.workspace_tabs.tabText(tab) if tab > 0 else "")
+            results = keep_results(polls, name)
+            if results:
+                show_results(self, results)
 
     def project_show_pages(self, folder):
         """The slides of a saved presentation, ready to show (skipped ones left out)."""

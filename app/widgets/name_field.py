@@ -28,7 +28,7 @@ class PresentationNameField(QLineEdit):
             t = design.tokens(self)
             rule = t.get("rule", "#dfe2e6" if light else "#33363b")
             self.setStyleSheet(f"QLineEdit#presentationName {{background:transparent;color:{t['ink']};border:1px solid {rule};"
-                               f"border-radius:3px;padding:6px 8px;margin:0 8px;}}"
+                               f"border-radius:3px;padding:8px 9px;margin:0 8px;font-size:14px;}}"
                                f"QLineEdit#presentationName:focus {{border-color:{t['accent']};}}")
         super().paintEvent(event)
 

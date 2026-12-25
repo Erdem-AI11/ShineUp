@@ -100,7 +100,7 @@ class EditorTableMixin:
                              ("border", "Border color"), ("text", "Text color")):
             button = self.make_button(msg(caption), "secondary", lambda _=False, name=key: self.table_pick_color(name))
             button.setObjectName("inspectorAction")
-            button.setFixedHeight(32)
+            button.setFixedHeight(40)
             column.addWidget(button)
             self.table_color_buttons[key] = button
         return panel

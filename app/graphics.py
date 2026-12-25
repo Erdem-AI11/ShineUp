@@ -24,6 +24,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QLabel, QWidget
 
 from app.core import LINES, MOTION_SUFFIXES, PENS, SHAPE_EFFECTS, SQUARE_SHAPES, msg, set_caption
+from app.ink_shape import SHAPED, ink_pressure, saved_outline, spline_controls  # noqa: F401 (ink_pressure: used by the canvas)
 
 
 def animated_shape(item):
@@ -98,24 +99,10 @@ def append_ink_segment(path, previous, current):
 def spline_segment(path, p0, p1, p2, p3):
     """One centripetal Catmull–Rom span p1 → p2 as a cubic Bézier: the curve passes through every
     point and, unlike the plain kind, neither kinks nor loops where points are unevenly spaced."""
-    d1 = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) ** .5
-    d2 = math.hypot(p2[0] - p1[0], p2[1] - p1[1]) ** .5
-    d3 = math.hypot(p3[0] - p2[0], p3[1] - p2[1]) ** .5
-    if d2 < 1e-6:
+    if math.hypot(p2[0] - p1[0], p2[1] - p1[1]) < 1e-12:
         path.lineTo(p2[0], p2[1])
         return
-    if d1 < 1e-6:
-        c1 = (p1[0] + (p2[0] - p1[0]) / 3, p1[1] + (p2[1] - p1[1]) / 3)
-    else:
-        a, b, c = d1 * d1, d2 * d2, 2 * d1 * d1 + 3 * d1 * d2 + d2 * d2
-        n = 3 * d1 * (d1 + d2)
-        c1 = tuple((a * p2[k] - b * p0[k] + c * p1[k]) / n for k in (0, 1))
-    if d3 < 1e-6:
-        c2 = (p2[0] + (p1[0] - p2[0]) / 3, p2[1] + (p1[1] - p2[1]) / 3)
-    else:
-        a, b, c = d3 * d3, d2 * d2, 2 * d3 * d3 + 3 * d3 * d2 + d2 * d2
-        n = 3 * d3 * (d3 + d2)
-        c2 = tuple((a * p1[k] - b * p3[k] + c * p2[k]) / n for k in (0, 1))
+    c1, c2 = spline_controls(p0, p1, p2, p3)
     path.cubicTo(c1[0], c1[1], c2[0], c2[1], p2[0], p2[1])
 
 
@@ -1006,135 +993,21 @@ def paint_shape(painter, item, backdrop=None):
 
 
 # ----- pens ---------------------------------------------------------------------------------
-NIB_ANGLE = math.radians(-35)
-
-
-def stroke_parts(item):
-    """Each pen line of a stroke in slide coordinates (a saved signature has several)."""
-    left, top, width, height = float(item["x"]), float(item["y"]), float(item["w"]), float(item["h"])
-    parts = item.get("parts") or [item.get("points", [])]
-    return [[(left + px * width, top + py * height) for px, py in part] for part in parts if part]
-
-
-def ink_pressure(points):
-    """Pen pressure from drawing speed: slow lines come out full, quick flicks thin. 0.45 – 1.3."""
-    if len(points) < 2:
-        return [1.0] * len(points)
-    pressure, level = [], 1.0
-    for index, point in enumerate(points):
-        previous = points[index - 1] if index else points[min(1, len(points) - 1)]
-        speed = math.hypot(point[0] - previous[0], point[1] - previous[1])
-        level = level * .6 + max(.45, min(1.3, 1.3 - speed / 28)) * .4
-        pressure.append(level)
-    # Tapered start and finish, the way ink leaves a nib.
-    count = len(pressure)
-    for index in range(min(4, count)):
-        pressure[index] *= .45 + .55 * index / 4
-        pressure[count - 1 - index] *= .35 + .65 * index / 4
-    return [round(value, 3) for value in pressure]
-
-
-def _smooth(points, values, steps=4):
-    """Catmull–Rom curve through the points, carrying a value (pressure) along."""
-    if len(points) < 3:
-        return list(points), list(values)
-    out, carried = [], []
-    padded = [points[0], *points, points[-1]]
-    for index in range(len(points) - 1):
-        p0, p1, p2, p3 = padded[index:index + 4]
-        for step in range(steps):
-            t = step / steps
-            t2, t3 = t * t, t * t * t
-            out.append(tuple(.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2
-                                   + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3) for k in (0, 1)))
-            carried.append(values[index] + (values[index + 1] - values[index]) * t)
-    out.append(points[-1])
-    carried.append(values[-1])
-    return out, carried
-
-
-def _positive(polygon):
-    area = sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(polygon, polygon[1:] + polygon[:1]))
-    return polygon if area >= 0 else polygon[::-1]
-
-
-def _add_polygon(path, polygon):
-    polygon = _positive(polygon)
-    path.moveTo(polygon[0])
-    for point in polygon[1:]:
-        path.lineTo(point)
-    path.closeSubpath()
-
-
-def _dot(centre, radius, sides=14):
-    return [QPointF(centre.x() + radius * math.cos(i * 2 * math.pi / sides),
-                    centre.y() + radius * math.sin(i * 2 * math.pi / sides)) for i in range(sides)]
-
-
-def variable_ink(points, widths):
-    """One filled outline for a line whose width changes along it (overlaps merge, never darken)."""
-    path = QPainterPath()
-    path.setFillRule(Qt.FillRule.WindingFill)
-    centres = [QPointF(*point) for point in points]
-    for index, centre in enumerate(centres):
-        radius = max(.25, widths[index] / 2)
-        _add_polygon(path, _dot(centre, radius))
-        if index:
-            previous, before = centres[index - 1], max(.25, widths[index - 1] / 2)
-            dx, dy = centre.x() - previous.x(), centre.y() - previous.y()
-            length = math.hypot(dx, dy)
-            if length < 1e-6:
-                continue
-            nx, ny = -dy / length, dx / length
-            _add_polygon(path, [QPointF(previous.x() + nx * before, previous.y() + ny * before),
-                                QPointF(centre.x() + nx * radius, centre.y() + ny * radius),
-                                QPointF(centre.x() - nx * radius, centre.y() - ny * radius),
-                                QPointF(previous.x() - nx * before, previous.y() - ny * before)])
-    return path
-
-
-def nib_ink(points, width):
-    """A broad, slanted nib dragged along the line: thick one way, hairline the other."""
-    path = QPainterPath()
-    path.setFillRule(Qt.FillRule.WindingFill)
-    nx, ny = math.cos(NIB_ANGLE) * width / 2, math.sin(NIB_ANGLE) * width / 2
-    centres = [QPointF(*point) for point in points]
-    for previous, centre in zip(centres, centres[1:]):
-        polygon = [QPointF(previous.x() + nx, previous.y() + ny), QPointF(centre.x() + nx, centre.y() + ny),
-                   QPointF(centre.x() - nx, centre.y() - ny), QPointF(previous.x() - nx, previous.y() - ny)]
-        area = sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(polygon, polygon[1:] + polygon[:1]))
-        if abs(area) > 1e-6:
-            _add_polygon(path, polygon)
-    if len(centres) == 1:
-        _add_polygon(path, _dot(centres[0], width / 2))
-    return path
-
-
-def paint_stroke(painter, item):
-    """A pen line, drawn the way its pen draws."""
+def paint_stroke(painter, item, path=None):
+    """A pen line, drawn the way its pen draws. `path`: its line, when that is already made."""
     tool = item.get("tool", "pen")
     color = QColor(item.get("color", "#334155"))
     thickness = max(.5, float(item.get("thickness", 3)))
     round_pen = QPen(color, thickness, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-    if tool == "signature":
-        pressures = item.get("pressure")
-        for number, part in enumerate(stroke_parts(item)):
-            stored = pressures[number] if pressures and number < len(pressures) else None
-            pressure = stored if stored and len(stored) == len(part) else ink_pressure(part)
-            line, carried = _smooth(part, pressure)
-            painter.fillPath(variable_ink(line, [value * thickness for value in carried]), color)
+    if tool in SHAPED:
+        painter.save()
+        painter.translate(item["x"], item["y"])
+        outline, size = saved_outline(item, thickness)
+        painter.scale(size, size)
+        painter.fillPath(outline, color)
+        painter.restore()
         return
-    if tool == "calligraphy":
-        for part in stroke_parts(item):
-            line, _ = _smooth(part, [0] * len(part))
-            painter.fillPath(nib_ink(line, thickness), color)
-            hairline = QPainterPath(QPointF(*line[0]))
-            for point in line[1:]:
-                hairline.lineTo(*point)
-            painter.strokePath(hairline, QPen(color, max(.6, thickness * .12), Qt.PenStyle.SolidLine,
-                                              Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        return
-    path = vector_path(item)
+    path = vector_path(item) if path is None else path
     if tool == "pencil":
         soft = QColor(color)
         soft.setAlphaF(soft.alphaF() * .6)
@@ -1422,6 +1295,25 @@ def _paint_epic(painter, style, t, old, new, rect, draw):
         _draw_on(painter, new, draw, _quad(((left, top), (left + sw, top), (left + sw, top + sh), (left, top + sh))))
 
 
+def _bare(widget):
+    """What the widget shows, without the live captions: they stay in front of the change."""
+    from PySide6.QtWidgets import QWidget
+    captions = widget.findChild(QWidget, "captionBar")
+    if captions is None or captions.isHidden():
+        return widget.grab()
+    captions.hide()
+    picture = widget.grab()
+    captions.show()
+    return picture
+
+
+def _captions_first(widget):
+    from PySide6.QtWidgets import QWidget
+    captions = widget.findChild(QWidget, "captionBar")
+    if captions is not None:
+        captions.raise_()
+
+
 def transition_overlay(widget, style, atlas=None):
     """Animate from what the widget shows now to what it shows after this call returns.
 
@@ -1443,16 +1335,17 @@ def transition_overlay(widget, style, atlas=None):
             style, flying = "hold", atlas       # until the flight is ready the old picture stays put
         else:
             style = "zoom"
-    layer = _TransitionLayer(widget, style, widget.grab())
+    layer = _TransitionLayer(widget, style, _bare(widget))
     widget._transition_layer = layer
     layer.show()
     layer.raise_()
+    _captions_first(widget)
 
     def begin():
         if getattr(widget, "_transition_layer", None) is not layer:
             return
         layer.hide()
-        layer.new = widget.grab()
+        layer.new = _bare(widget)
         layer.setGeometry(widget.rect())
         duration, curve = transition_timing(style)
         if flying:
@@ -1466,6 +1359,7 @@ def transition_overlay(widget, style, atlas=None):
                 layer.style = "zoom"
         layer.show()
         layer.raise_()
+        _captions_first(widget)
         animation = QVariantAnimation(layer)
         animation.setStartValue(0.0)
         animation.setEndValue(1.0)

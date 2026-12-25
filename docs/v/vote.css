@@ -124,6 +124,15 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .tile:nth-child(4) { background: #08776c; }
 .tile:nth-child(5) { background: #7446bd; }
 .tile:nth-child(6) { background: #b92d6b; }
+.plain .letter { display: none; }
+.tile svg { flex: none; width: 34px; height: 34px; margin-left: auto; padding: 5px; border-radius: 3px; fill: none; stroke: transparent; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .7); }
+.tile.picked svg { background: #fff; stroke: #1f2328; }
+#askForm { flex: 1; }
+#askForm:has(.tiles[hidden]) { flex: none; }
+.hint { font-weight: 600; color: var(--muted); }
+#typed { height: 66px; }
+button:disabled { cursor: default; }
+button.primary:disabled { opacity: .4; }
 .tiles.locked .tile { opacity: .28; }
 .tiles.locked .tile.picked { opacity: 1; }
 .tiles.locked .tile.picked .letter { background: #fff; color: #1f2328; }
@@ -143,6 +152,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .mark svg { width: 76px; height: 76px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .mark.right { background: var(--right); }
 .mark.wrong { background: var(--wrong); }
+.mark.part { background: #f0b429; color: #15171a; }
 .mark.p1 { background: #e0a11b; color: #15171a; }
 .mark.p2 { background: #8b97a6; color: #15171a; }
 .mark.p3 { background: #b26a3c; color: #15171a; }

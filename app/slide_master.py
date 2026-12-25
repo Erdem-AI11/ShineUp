@@ -119,10 +119,3 @@ def remove_master_object(pages, ref):
     master["items"] = kept
     apply_master(pages)
     return True
-
-
-def remove_master(pages):
-    """No master any more: its objects leave every slide (backgrounds stay as they are)."""
-    for page in pages:
-        page.pop(MASTER_KEY, None)
-    apply_master(pages)

@@ -1,2 +1,7 @@
-PySide6>=6.8,<7
+PySide6>=6.12,<7
 python-pptx>=1.0,<2
+# 3D models, background removal, captions
+numpy==2.4.6
+# translation of the live captions
+ctranslate2==4.9.4
+sentencepiece==0.2.3

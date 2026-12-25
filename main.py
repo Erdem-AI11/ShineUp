@@ -25,6 +25,8 @@ if __name__ == "__main__":
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ShineUp.Desktop")
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_CompressHighFrequencyEvents, False)
     app = QApplication(sys.argv)
+    from app.tidy import Tidy
+    tidy = Tidy()                               # kept until the app ends  # noqa: F841
     from app.file_types import opened_files, register_open_with
 
     from app.jump_list import parse_arguments

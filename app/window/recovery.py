@@ -11,6 +11,55 @@ from app.core import msg
 from app.widgets.media import music_path
 
 
+LONG = 4096        # texts longer than this are pictures kept inside the presentation
+
+
+def _short(value, replace):
+    """The same data with every long text put through replace(text)."""
+    if isinstance(value, str):
+        return replace(value) if len(value) > LONG else value
+    if isinstance(value, dict):
+        return {key: _short(entry, replace) for key, entry in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_short(entry, replace) for entry in value]
+    return value
+
+
+def _mark(text):
+    # Python works a text's hash out once and keeps it, so an unchanged picture costs nothing.
+    return f"#{len(text)}:{hash(text)}"
+
+
+_seen_plain = {}
+
+
+def _plain(mark, text):
+    """Whether JSON writes the text just as it is; looked through once for each picture."""
+    if mark not in _seen_plain:
+        if len(_seen_plain) > 500:
+            _seen_plain.clear()
+        _seen_plain[mark] = text.isascii() and '"' not in text and "\\" not in text and text.isprintable()
+    return _seen_plain[mark]
+
+
+def json_pieces(value, default):
+    """The data as JSON, in pieces of bytes. Pictures go in as they are: looking through many
+    megabytes of them for letters to escape held up the whole window."""
+    token, texts = uuid.uuid4().hex, []
+
+    def keep(text):
+        if not _plain(_mark(text), text):
+            return text
+        texts.append(text)
+        return token
+    # Lists and dictionaries are written in the order they are walked, so the texts come back in order.
+    parts = json.dumps(_short(value, keep), ensure_ascii=False, default=default).split(token)
+    pieces = [parts[0].encode("utf-8")]
+    for text, part in zip(texts, parts[1:]):
+        pieces += [text.encode("ascii"), part.encode("utf-8")]
+    return pieces
+
+
 class RecoveryMixin:
     def prepare_update_install(self):
         from PySide6.QtCore import QSaveFile, QIODevice
@@ -40,8 +89,9 @@ class RecoveryMixin:
 
     def _pages_signature(self, pages, playlist):
         # Content only: navigation, selection and undo history do not make a document unsaved.
-        return json.dumps({"pages": [self.page_metadata(p) | self.snapshot_page(p) for p in pages],
-                           "playlist": playlist}, sort_keys=True, ensure_ascii=False, default=self._json_value)
+        return json.dumps(_short({"pages": [self.page_metadata(p) | self.snapshot_page(p) for p in pages],
+                                  "playlist": playlist}, _mark), sort_keys=True, ensure_ascii=False,
+                          default=self._json_value)
 
     def _record_saved_signature(self, key, force=False):
         key = str(key)
@@ -110,25 +160,27 @@ class RecoveryMixin:
             return
         key = str(self._active_workspace_tab_data)
         pages = self.capture_design_page()
-        if key in self.saved_signatures and self._pages_signature(pages, self.project_playlist) == self.saved_signatures[key]:
+        signature = self._pages_signature(pages, self.project_playlist)
+        if key in self.saved_signatures and signature == self.saved_signatures[key]:
             self.discard_recovery_copy(key)
             return
-        path = self.recovery_paths.setdefault(key, self.recovery_dir / (uuid.uuid4().hex + ".json"))
-        pages = [self.page_metadata(p) | self.snapshot_page(p) for p in pages]
-        data = json.dumps({"title":self.workspace_tabs.tabText(self.workspace_tabs.currentIndex()),
-                           "index":self.design_index, "pages":pages,
-                           "presentation_playlist":self.project_playlist,
-                           "folder":str(self.active_project_path or "")}, ensure_ascii=False,
-                          default=lambda value: value.name(QColor.HexArgb) if isinstance(value,QColor) else str(value)).encode()
-        if self.recovery_last.get(key) == data:
+        title = self.workspace_tabs.tabText(self.workspace_tabs.currentIndex())
+        folder = str(self.active_project_path or "")
+        written = (signature, title, self.design_index, folder)
+        if self.recovery_last.get(key) == written:
             return
+        path = self.recovery_paths.setdefault(key, self.recovery_dir / (uuid.uuid4().hex + ".json"))
+        pieces = json_pieces({"title": title, "index": self.design_index,
+                              "pages": [self.page_metadata(p) | self.snapshot_page(p) for p in pages],
+                              "presentation_playlist": self.project_playlist, "folder": folder}, self._json_value)
         from PySide6.QtCore import QSaveFile, QIODevice
         try:
             self.recovery_dir.mkdir(parents=True, exist_ok=True)
             out = QSaveFile(str(path))
-            if not out.open(QIODevice.WriteOnly) or out.write(data)!=len(data) or not out.commit():
+            if not out.open(QIODevice.WriteOnly) or any(out.write(piece)!=len(piece) for piece in pieces) \
+                    or not out.commit():
                 raise OSError(out.errorString())
-            self.recovery_last[key] = data
+            self.recovery_last[key] = written
         except OSError as error:
             self.show_status(str(error), 5000)
 

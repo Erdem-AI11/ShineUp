@@ -12,7 +12,7 @@ from copy import deepcopy
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPixmap, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
-    QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QTextEdit,
+    QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
@@ -20,8 +20,9 @@ from app.all_text import NOTES, cut_text, find_all, read, replaced, slide_fields
 from app.core import localized_widget, msg, set_caption
 from app.graphics import ui_icon_pixmap
 from app.slide_size import slide_size
-from app.widgets.all_text_parts import SlideCard, view_colors, view_style
+from app.widgets.all_text_parts import SlideCard, TextField, view_colors, view_style
 from app.widgets.common import ToggleSwitch
+from app.widgets.panels import FontPicker
 
 STEPS = 100            # how far the view's undo goes back
 SMALLEST = 12          # "Make it fit" stops at this letter size
@@ -107,6 +108,10 @@ class AllTextView(QWidget):
         row.addWidget(title)
         row.addWidget(self.facts)
         row.addStretch()
+        self.split_button = self._button(None, "allTextIcon", self.split_here, msg("Split into a new slide"))
+        self.split_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)       # the cursor stays where the slide is cut
+        self.split_button.setEnabled(False)
+        row.addWidget(self.split_button)
         row.addWidget(self.undo_button)
         row.addWidget(self.redo_button)
         row.addSpacing(10)
@@ -184,26 +189,32 @@ class AllTextView(QWidget):
         notes.addWidget(words)
         notes.addStretch()
         notes.addWidget(self.notes_box)
-        upper, keys = self._line(), QWidget()
+        fonts = QWidget()
+        fonts.setObjectName("allTextPlain")
+        column = QVBoxLayout(fonts)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(6)
+        face = localized_widget(QLabel, msg("Font"))
+        face.setObjectName("allTextHeading")
+        column.addWidget(face)
+        self.old_font, self.new_font = FontPicker(), FontPicker()
+        for picker, caption in ((self.old_font, msg("Find")), (self.new_font, msg("Replace with"))):
+            picker.setObjectName("allTextFont")
+            picker.setFixedHeight(34)
+            picker.setMinimumWidth(80)
+            set_caption(picker, "setToolTip", caption)
+            set_caption(picker, "setAccessibleName", caption)
+            picker.currentIndexChanged.connect(lambda _index: self._font_ready())
+            column.addWidget(picker)
+        self.change_font = self._button(msg("Replace"), "allTextButton", self.replace_font)
+        column.addWidget(self.change_font, 0, Qt.AlignmentFlag.AlignLeft)
+        upper, lower = self._line(), self._line()
         self.side_box.addWidget(upper)
+        self.side_box.addWidget(fonts)
+        self.side_box.addWidget(lower)
         self.side_box.addLayout(notes)
-        keys.setObjectName("allTextPlain")
-        table = QGridLayout(keys)
-        table.setContentsMargins(0, 0, 0, 0)
-        table.setHorizontalSpacing(12)
-        table.setVerticalSpacing(9)
-        table.setColumnStretch(1, 1)
-        for row, (key, does) in enumerate((("Tab", msg("Next text")), ("Ctrl+Enter", msg("Split into a new slide")),
-                                           ("Esc", msg("Back to the slide")))):
-            cap, meaning = QLabel(key), localized_widget(QLabel, does)
-            cap.setObjectName("allTextKey")
-            meaning.setObjectName("allTextMuted")
-            meaning.setWordWrap(True)
-            table.addWidget(cap, row, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-            table.addWidget(meaning, row, 1)
         self.side_box.addStretch(1)
-        self.side_box.addWidget(keys)
-        self.wide_only = (heading, upper, keys)
+        self.wide_only = (heading, upper, fonts, lower)
         return self.side
 
     @staticmethod
@@ -234,6 +245,7 @@ class AllTextView(QWidget):
             self.pages, self.placed = list(host.design_pages), list(self.entries)
             self.current = self.entries[host.design_index]
             self.active = True
+            host.dock_lift.arrive()
             self.cover()
             self.restyle()
             self._sync_cards()
@@ -243,6 +255,7 @@ class AllTextView(QWidget):
             self._count()
             self._show_count()
             self._refresh_history()
+            self._show_fonts()
             self._show_card(here)
             field = next((f for f in here.fields if f[0] == host.slide_canvas.selected), None) or next(iter(here.fields))
             if not find and (field != NOTES or self.notes_shown):
@@ -273,6 +286,7 @@ class AllTextView(QWidget):
             self.active = False
             self.hide()
             self._clear()
+            self.host.dock_lift.arrive()
             self.host.refresh_history_buttons()
 
     def leave(self, entry=None):
@@ -287,6 +301,7 @@ class AllTextView(QWidget):
         index = self.entries.index(entry) if entry in self.entries else host.design_index
         self.active = False
         self.hide()
+        host.dock_lift.arrive()
         host.show_design_page(index)
         host.rebuild_slide_strip(icons)
         self._clear()
@@ -538,6 +553,17 @@ class AllTextView(QWidget):
         self.flush()
         self.picture_timer.start()
 
+    def cursor_moved(self, edit):
+        """The slide can be cut where the cursor stands: inside a text of its own box."""
+        place = edit.textCursor().position()
+        self.split_button.setEnabled(edit.hasFocus() and edit.field[1] == "text"
+                                     and 0 < place < edit.document().characterCount() - 1)
+
+    def split_here(self):
+        edit = self.window().focusWidget()
+        if isinstance(edit, TextField):
+            edit.cut_here()
+
     def split(self, entry, field, place):
         """The text after the cursor goes to a new slide that otherwise looks the same."""
         from app.limits import room_for_slides
@@ -601,6 +627,7 @@ class AllTextView(QWidget):
         self.flush()
         self._count()
         self._refresh_history()
+        self._show_fonts()
         if shown:
             card, view = self.cards[shown.id], self.scroll.viewport()
             top = card.mapTo(view, QPoint(0, 0)).y()
@@ -620,7 +647,7 @@ class AllTextView(QWidget):
 
     def _count(self):
         words = sum(len(read(e.items, e.notes, field).split()) for e in self.entries for field in slide_fields(e.items))
-        set_caption(self.facts, "setText", msg("{0} slides · {1} words", len(self.entries), words))
+        set_caption(self.facts, "setText", msg("{0} words", words))
 
     # ----- find and replace ----------------------------------------------------------------------------
     def _places(self, entry):
@@ -737,6 +764,51 @@ class AllTextView(QWidget):
         set_caption(self.count, "setText", msg("{0} replaced", done))
         self.picture_timer.start()
 
+    # ----- the typeface -----------------------------------------------------------------------------------
+    @staticmethod
+    def _face_of(item):
+        """The typeface an object's words are in; None for one without words."""
+        if item.get("from_master") or not ("font_family" in item or item.get("type", "text") == "text"):
+            return None
+        return item.get("font_family") or "Segoe UI"
+
+    def _show_fonts(self, new=None):
+        used = sorted({face for entry in self.entries for item in entry.items if (face := self._face_of(item))})
+        before = self.old_font.currentText()
+        self.old_font.blockSignals(True)
+        self.old_font.clear()
+        self.old_font.addItems(used)
+        self.old_font.setCurrentIndex(max(0, self.old_font.findText(new or before)))
+        self.old_font.blockSignals(False)
+        self._font_ready()
+
+    def _font_ready(self):
+        old, new = self.old_font.currentText(), self.new_font.currentText()
+        self.change_font.setEnabled(bool(old and new) and old != new)
+
+    def replace_font(self):
+        """One typeface for another, on every slide."""
+        old, new = self.old_font.currentText(), self.new_font.currentText()
+        if not old or not new or old == new:
+            return
+        self.remember()
+        for entry in self.entries:
+            for index, item in enumerate(entry.items):
+                if self._face_of(item) != old:
+                    continue
+                item = entry.items[index] = {**item, "font_family": new}
+                if item.get("countdown"):
+                    from app.countdown import fit_box
+                    fit_box(self.host.slide_canvas, item)
+                elif item.get("type", "text") == "text":
+                    self._fit_box(entry, (index, "text"))
+                entry.changed = True
+            if entry.changed:
+                self.cards[entry.id].reload()
+        self.flush()
+        self._show_fonts(new)
+        self.picture_timer.start()
+
     # ----- keys, size and colours ----------------------------------------------------------------------
     def keyPressEvent(self, event):
         control = event.modifiers() & Qt.KeyboardModifier.ControlModifier
@@ -762,6 +834,8 @@ class AllTextView(QWidget):
             if event.type() == QEvent.Type.Resize and self.active:
                 QTimer.singleShot(0, self.cover)       # once the window has laid itself out
             return False
+        if event.type() == QEvent.Type.FocusIn:
+            self.split_button.setEnabled(False)
         if event.type() == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Escape:
             event.accept()
             return True
@@ -820,6 +894,12 @@ class AllTextView(QWidget):
             self.setStyleSheet(style)
         for button, kind in ((self.back, "chevron-left"), (self.forward, "chevron-right")):
             button.setIcon(QIcon(ui_icon_pixmap(kind, self.colors["ink"], 16, self.devicePixelRatioF())))
+        icon = QIcon()
+        from app.widgets.slide_menu import menu_icon
+        for mode, colour in ((QIcon.Mode.Normal, "ink"), (QIcon.Mode.Disabled, "faint")):
+            icon.addPixmap(menu_icon("split", self.colors[colour]).pixmap(36, 36), mode)
+        self.split_button.setIcon(icon)
+        self.split_button.setIconSize(QSize(18, 18))
         for button, forward in ((self.undo_button, False), (self.redo_button, True)):
             icon = QIcon()
             icon.addPixmap(self.host.history_icon(self.colors["ink"], forward).pixmap(48, 48), QIcon.Mode.Normal)

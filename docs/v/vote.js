@@ -17,6 +17,7 @@
       right: "Right!", wrong: "Wrong", none: "No answer", answer: "Right answer: {0}", place: "{0} of {1}", row: "{0} in a row",
       points: "{0} points", over: "The contest is over",
       rename: "Change name", removed: "That name was removed. Type another one.", hits: "{0} of {1} right",
+      send: "Send", several: "More than one is right", part: "Partly right",
       team: "Your team", teamPlace: "Your team: {0} of {1}", teamNames: ["Red", "Blue", "Green", "Yellow", "Purple", "Pink"],
     },
     tr: {
@@ -28,6 +29,7 @@
       right: "Doğru!", wrong: "Yanlış", none: "Cevap yok", answer: "Doğru cevap: {0}", place: "Sıran: {0} / {1}", row: "{0} kez üst üste",
       points: "{0} puan", over: "Yarışma bitti",
       rename: "Adını değiştir", removed: "Bu ad kaldırıldı. Başka bir ad yaz.", hits: "{1} soruda {0} doğru",
+      send: "Gönder", several: "Birden çok doğru var", part: "Kısmen doğru",
       team: "Takımın", teamPlace: "Takımın: {0} / {1}", teamNames: ["Kırmızı", "Mavi", "Yeşil", "Sarı", "Mor", "Pembe"],
     },
     de: {
@@ -39,6 +41,7 @@
       right: "Richtig!", wrong: "Falsch", none: "Keine Antwort", answer: "Richtige Antwort: {0}", place: "Platz {0} von {1}", row: "{0} in Folge",
       points: "{0} Punkte", over: "Der Wettbewerb ist vorbei",
       rename: "Name ändern", removed: "Dieser Name wurde entfernt. Gib einen anderen ein.", hits: "{0} von {1} richtig",
+      send: "Senden", several: "Mehrere sind richtig", part: "Teilweise richtig",
       team: "Dein Team", teamPlace: "Dein Team: Platz {0} von {1}", teamNames: ["Rot", "Blau", "Grün", "Gelb", "Lila", "Rosa"],
     },
     fr: {
@@ -50,6 +53,7 @@
       right: "Bonne réponse !", wrong: "Mauvaise réponse", none: "Pas de réponse", answer: "Bonne réponse : {0}", place: "Place : {0} sur {1}", row: "{0} d’affilée",
       points: "{0} points", over: "Le concours est terminé",
       rename: "Changer de pseudo", removed: "Ce pseudo a été retiré. Saisissez-en un autre.", hits: "{0} bonnes réponses sur {1}",
+      send: "Envoyer", several: "Plusieurs réponses sont bonnes", part: "En partie juste",
       team: "Votre équipe", teamPlace: "Votre équipe : {0} sur {1}", teamNames: ["Rouge", "Bleu", "Vert", "Jaune", "Violet", "Rose"],
     },
     es: {
@@ -61,6 +65,7 @@
       right: "¡Correcto!", wrong: "Incorrecto", none: "Sin respuesta", answer: "Respuesta correcta: {0}", place: "Puesto {0} de {1}", row: "{0} seguidas",
       points: "{0} puntos", over: "El concurso ha terminado",
       rename: "Cambiar apodo", removed: "Ese apodo fue eliminado. Escribe otro.", hits: "{0} de {1} correctas",
+      send: "Enviar", several: "Hay más de una correcta", part: "Correcto en parte",
       team: "Tu equipo", teamPlace: "Tu equipo: puesto {0} de {1}", teamNames: ["Rojo", "Azul", "Verde", "Amarillo", "Morado", "Rosa"],
     },
     it: {
@@ -72,6 +77,7 @@
       right: "Giusto!", wrong: "Sbagliato", none: "Nessuna risposta", answer: "Risposta giusta: {0}", place: "Posto {0} di {1}", row: "{0} di fila",
       points: "{0} punti", over: "La gara è finita",
       rename: "Cambia nome", removed: "Questo nome è stato rimosso. Scrivine un altro.", hits: "{0} giuste su {1}",
+      send: "Invia", several: "Più di una è giusta", part: "Giusto in parte",
       team: "La tua squadra", teamPlace: "La tua squadra: posto {0} di {1}", teamNames: ["Rosso", "Blu", "Verde", "Giallo", "Viola", "Rosa"],
     },
     pt: {
@@ -83,6 +89,7 @@
       right: "Certo!", wrong: "Errado", none: "Sem resposta", answer: "Resposta certa: {0}", place: "Lugar {0} de {1}", row: "{0} seguidas",
       points: "{0} pontos", over: "A competição terminou",
       rename: "Mudar apelido", removed: "Esse apelido foi removido. Digite outro.", hits: "{0} de {1} certas",
+      send: "Enviar", several: "Mais de uma está certa", part: "Certo em parte",
       team: "Sua equipe", teamPlace: "Sua equipe: lugar {0} de {1}", teamNames: ["Vermelho", "Azul", "Verde", "Amarelo", "Roxo", "Rosa"],
     },
     nl: {
@@ -94,6 +101,7 @@
       right: "Goed!", wrong: "Fout", none: "Geen antwoord", answer: "Juiste antwoord: {0}", place: "Plaats {0} van {1}", row: "{0} op rij",
       points: "{0} punten", over: "De wedstrijd is afgelopen",
       rename: "Naam wijzigen", removed: "Die naam is verwijderd. Typ een andere.", hits: "{0} van {1} goed",
+      send: "Versturen", several: "Er is meer dan één juist", part: "Deels goed",
       team: "Jouw team", teamPlace: "Jouw team: plaats {0} van {1}", teamNames: ["Rood", "Blauw", "Groen", "Geel", "Paars", "Roze"],
     },
   };
@@ -241,7 +249,8 @@
   let me = null;                              // what the server last said
   let starts = 0;                             // when the question's answers open, on this phone's clock
   let ends = Infinity;
-  let picked = null;                          // {q, choice, sent}
+  let picked = null;                          // {q, choice, sent}: a number, several, or the words typed
+  let marked = [];                            // tapped so far where several are right; sent by the button or when the time is up
   let built = 0;                              // the question whose tiles are on the page
   let next = 0;
   let missed = 0;
@@ -393,18 +402,68 @@
 
   function drawResult() {
     const answered = me.picked !== null;
+    const partly = !me.right && me.share > 0;
     const lines = [];
-    if (me.right) lines.push(`+${figure(me.gain)}`);
-    else if (me.answer) lines.push(say("answer", me.answer));
+    if (me.right || partly) lines.push(`+${figure(me.gain)}`);
+    if (!me.right && me.answer) lines.push(say("answer", me.answer));
     if (me.right && me.streak >= 3) lines.push(say("row", me.streak));
     const team = Number.isInteger(me.team);
     if (me.phase === "board" && told(BOARD_MS)) {
       lines.push(say("place", me.place, me.total));
       if (team) lines.push(say("teamPlace", me.team_place, me.team_total));
     } else if (team && me.q > 0) lines.push(`${say("team")}: +${figure(me.team_gain)}`);
-    if (celebrated !== me.q) { celebrated = me.q; buzz(me.right ? [40, 60, 40] : 120); }
-    big({ mark: line(me.right ? TICK : CROSS), kind: me.right ? "right" : "wrong",
-          title: say(me.right ? "right" : answered ? "wrong" : "none"), text: lines.join("\n") });
+    if (celebrated !== me.q) { celebrated = me.q; buzz(me.right || partly ? [40, 60, 40] : 120); }
+    big({ mark: line(me.right || partly ? TICK : CROSS), kind: me.right ? "right" : partly ? "part" : "wrong",
+          title: say(me.right ? "right" : partly ? "part" : answered ? "wrong" : "none"), text: lines.join("\n") });
+  }
+
+  // An order of its own for this phone and this question, the same when the page is opened again.
+  function order(count) {
+    const places = Array.from({ length: count }, (_, index) => index);
+    if (!me.shuffled) return places;
+    let seed = 2166136261;
+    for (const sign of `${myself}${code}${me.q}`) seed = Math.imul(seed ^ sign.charCodeAt(0), 16777619);
+    for (let last = count - 1; last > 0; last -= 1) {
+      seed = Math.imul(seed ^ (seed >>> 15), 2246822507) + 0x9e3779b9 | 0;
+      const other = ((seed ^ (seed >>> 13)) >>> 0) % (last + 1);
+      [places[last], places[other]] = [places[other], places[last]];
+    }
+    return places;
+  }
+
+  function buildQuestion() {
+    built = me.q;
+    marked = [];
+    const typed = me.kind === "typed";
+    $("askQuestion").textContent = me.question;
+    $("ask").classList.toggle("many", me.options.length > 4 || me.question.length + me.options.join("").length > 200);
+    $("askHint").textContent = me.kind === "many" ? say("several") : "";
+    $("askHint").hidden = me.kind !== "many";
+    $("tiles").hidden = typed;
+    $("tiles").classList.toggle("plain", !!me.shuffled);
+    $("tiles").replaceChildren(...order(me.options.length).map((index) => {
+      const tile = choice("tile", me.options[index], index, me.kind === "many" ? mark : answer);
+      tile.dataset.index = index;
+      if (me.shuffled) tile.lastChild.textContent = me.options[index];
+      if (me.kind === "many") tile.append(line(TICK));
+      return tile;
+    }));
+    $("typed").hidden = !typed;
+    $("typed").value = "";
+    $("sendAnswer").hidden = !typed && me.kind !== "many";
+    buzz(20);
+  }
+
+  function mark(index) {
+    if (performance.now() >= ends) return;
+    marked = marked.includes(index) ? marked.filter((one) => one !== index) : [...marked, index].sort();
+    draw();
+  }
+
+  // What is ready to be sent where a button sends it; null when there is nothing yet.
+  function prepared() {
+    if (me.kind === "many") return marked.length ? marked : null;
+    return $("typed").value.replace(/\s+/g, " ").trim() || null;
   }
 
   function drawQuestion() {
@@ -414,19 +473,24 @@
       big({ mark: left <= 3 ? String(left) : null, title: say("ready"), text: me.question });
       return;
     }
-    if (built !== me.q) {
-      built = me.q;
-      $("askQuestion").textContent = me.question;
-      $("ask").classList.toggle("many", me.options.length > 4 || me.question.length + me.options.join("").length > 200);
-      $("tiles").replaceChildren(...me.options.map((label, index) => choice("tile", label, index, answer)));
-      buzz(20);
-    }
+    const fresh = built !== me.q;
+    if (fresh) buildQuestion();
     const over = now >= ends;
+    const byButton = me.kind === "many" || me.kind === "typed";
+    if (over && byButton && now < ends + 900 && !(picked && picked.q === me.q) && prepared() !== null) { answer(prepared()); return; }
     const mine = picked && picked.q === me.q ? picked : null;
-    [...$("tiles").children].forEach((tile, index) => {
+    const taken = mine ? [].concat(mine.choice) : marked;
+    [...$("tiles").children].forEach((tile) => {
+      const on = taken.includes(Number(tile.dataset.index));
       tile.disabled = over || !!mine;
-      tile.classList.toggle("picked", !!mine && mine.choice === index);
+      tile.classList.toggle("picked", on);
+      if (me.kind === "many") tile.setAttribute("aria-pressed", String(on));
     });
+    if (me.kind === "typed") {
+      if (mine) $("typed").value = mine.choice;
+      $("typed").disabled = over || !!mine;
+    }
+    $("sendAnswer").disabled = over || !!mine || !byButton || prepared() === null;
     $("tiles").classList.toggle("locked", over || !!mine);
     $("time").hidden = !me.seconds;
     if (me.seconds) {
@@ -438,16 +502,18 @@
     else if (over) note("askNote", say("late"));
     else if ($("ask").hidden) note("askNote", "");
     show("ask");
+    if (fresh && me.kind === "typed" && !mine) $("typed").focus();
   }
 
-  async function answer(index) {
-    if (!me || picked && picked.q === me.q || performance.now() >= ends) return;
-    const mine = picked = { q: me.q, choice: index, sent: false };
+  async function answer(given) {
+    // What was marked or typed when the time ran out is still taken for a moment.
+    if (!me || picked && picked.q === me.q || performance.now() >= ends + (typeof given === "number" ? 0 : 900)) return;
+    const mine = picked = { q: me.q, choice: given, sent: false };
     draw();
     let result = null;
     for (let attempt = 0; attempt < 3 && result === null; attempt += 1) {
       try {
-        result = await call("contest_answer", { p_code: code, p_token: myself, p_q: mine.q, p_choice: index });
+        result = await call("contest_answer", { p_code: code, p_token: myself, p_q: mine.q, p_choice: given });
       } catch (_) { /* once more */ }
     }
     if (picked !== mine) return;
@@ -456,6 +522,12 @@
     if (result === null) note("askNote", say("failed"), "bad");
     else if (result === "late") note("askNote", say("late"));
   }
+
+  $("askForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (me && prepared() !== null) { $("typed").blur(); answer(prepared()); }
+  });
+  $("typed").addEventListener("input", () => { if (me && me.phase === "question") draw(); });
 
   // The countdown and the time bar move between two answers of the server.
   setInterval(() => { if (me && me.joined && me.phase === "question" && !document.hidden) draw(); }, 100);

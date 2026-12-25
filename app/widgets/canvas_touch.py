@@ -1,7 +1,7 @@
 """Fingers on the slide editor: a touch screen or smart board, and a laptop touchpad.
 
 One finger works exactly like the mouse (tap, drag, draw, double tap to edit text, hold for the
-menu). Two fingers on a selected object resize it (and turn a shape); anywhere else they zoom the
+menu). Two fingers on a selected object resize and turn it; anywhere else they zoom the
 slide. A touchpad pinch over the selected object resizes it too."""
 import math
 import time
@@ -9,6 +9,8 @@ import time
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QEventPoint, QMouseEvent
 from PySide6.QtWidgets import QApplication
+
+from app.widgets.canvas_turn import line_angle, settled, turn_item
 
 HOLD_MS = 600
 HOLD_SLOP = 12
@@ -159,8 +161,7 @@ class CanvasTouchMixin:
         box = self.members_box(members)
         self.pinch = {
             "members": members,
-            "items": {index: {key: self.items[index].get(key) for key in ("x", "y", "w", "h", "font", "rotation")}
-                      for index in members},
+            "items": {index: dict(self.items[index]) for index in members},
             "centre": box.center(),
             "distance": max(1.0, math.dist(a, b)),
             "angle": math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])),
@@ -196,7 +197,12 @@ class CanvasTouchMixin:
         scale = max(MIN_SIDE / max(.01, smallest), min(scale, 2400 / max(1.0, max(
             max(values["w"], values["h"]) for values in start.values()))))
         centre = pinch["centre"] + shift
-        single = len(start) == 1
+        if turn:
+            # One object is caught by its own quarter turns, several by those of the turn itself.
+            alone = next(iter(start.values())) if len(start) == 1 else None
+            first = 0 if alone is None else line_angle(alone) if alone.get("type") == "line" \
+                else float(alone.get("rotation") or 0)
+            turn = settled(first + turn) - first
         for index, values in start.items():
             if index >= len(self.items):
                 continue
@@ -208,12 +214,10 @@ class CanvasTouchMixin:
             item["_auto_base_w"], item["_auto_base_x"] = item["w"], item["x"]
             if item.get("type", "text") == "text" and values.get("font"):
                 item["font"] = max(6, round(values["font"] * scale, 1))
-            if single and turn and item.get("type") == "shape":
-                angle = float(values.get("rotation") or 0) + turn
-                nearest = round(angle / 90) * 90
-                angle = nearest if abs(angle - nearest) < 4 else angle
-                angle = (angle + 180) % 360 - 180
-                item["rotation"] = 0 if abs(angle) < .05 else round(angle, 1)
+            if item.get("type") == "stroke" and values.get("thickness"):
+                item["thickness"] = values["thickness"] * scale      # a drawing grows as a whole
+            turned = dict(values, x=item["x"], y=item["y"], w=item["w"], h=item["h"])
+            turn_item(item, turned, centre, turn)
         self.update()
         self.selectionChanged.emit(self.selected)
 

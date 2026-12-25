@@ -1368,9 +1368,11 @@ class CanvasSurface(QFrame):
         self.fit_slide()
         self.zoomChanged.emit(self.zoom)
 
+    head_room = 0          # kept free above the slide for a strip that floats there
+
     def fitted_size(self):
         w = max(1, self.width() - 48)
-        h = max(1, self.height() - 48)
+        h = max(1, self.height() - 48 - self.head_room)
         canvas = getattr(self, "canvas", None)
         shape = QSize(getattr(canvas, "slide_w", 960), getattr(canvas, "slide_h", 540))
         return shape.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio)
@@ -1389,6 +1391,8 @@ class CanvasSurface(QFrame):
         center = self.rect().center()
         box = QRect(QPoint(), self.fitted_size()*self.zoom)
         box.moveCenter(center)
+        if self.head_room and self.zoom == 1:
+            box.moveTop(max(box.top(), self.head_room + 24))
         # While the slide is bigger than the view it can be panned, but never past its own edges.
         pan_x = pan_y = 0.
         if box.width() > self.width():
@@ -1554,6 +1558,11 @@ class LiveIconButton(QPushButton):
         elif self.kind in ("hold","playback"):
             painter.drawLine(-3,-6,-3,6)
             painter.drawLine(3,-6,3,6)
+        elif self.kind=="captions":
+            painter.setPen(QPen(ink,1.9,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+            painter.drawRoundedRect(QRectF(-8.5,-6.5,17,13),2,2)
+            for left,right,y in ((-5,-.5,-.5),(2.5,5,-.5),(-5,-3,3),(-.5,5,3)):
+                painter.drawLine(QPointF(left,y),QPointF(right,y))
         else:
             painter.drawRoundedRect(QRectF(-8,-6,16,11),2,2)
             painter.drawLine(-3,8,3,8)

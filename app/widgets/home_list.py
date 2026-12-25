@@ -551,6 +551,8 @@ class StartTile(Swelling, Pressable):
             if self.kind == "blank":
                 p.drawLine(middle - QPointF(13, 0), middle + QPointF(13, 0))
                 p.drawLine(middle - QPointF(0, 13), middle + QPointF(0, 13))
+            elif self.kind == "board":
+                self.draw_board(p, middle)
             else:
                 p.drawLine(middle - QPointF(0, 15), middle + QPointF(0, 5))
                 p.drawPolyline([middle + QPointF(-8, -3), middle + QPointF(0, 5), middle + QPointF(8, -3)])
@@ -559,6 +561,13 @@ class StartTile(Swelling, Pressable):
                 design.SMALL, True, c["ink"])
         p.end()
 
+
+    @staticmethod
+    def draw_board(p, middle):
+        p.drawRoundedRect(QRectF(middle.x() - 17, middle.y() - 15, 34, 24), 2, 2)
+        p.drawLine(middle + QPointF(-6, 9), middle + QPointF(-9, 16))
+        p.drawLine(middle + QPointF(6, 9), middle + QPointF(9, 16))
+        p.drawPolyline([middle + QPointF(-9, 1), middle + QPointF(-3, -7), middle + QPointF(2, 0), middle + QPointF(9, -8)])
 
     def paint_trial(self, p, box, trial, c):
         """The two ways that are not templates in a trial identity: a hairline sheet with a line symbol in ink;
@@ -585,6 +594,8 @@ class StartTile(Swelling, Pressable):
         if self.kind == "blank":
             p.drawLine(middle - QPointF(size, 0), middle + QPointF(size, 0))
             p.drawLine(middle - QPointF(0, size), middle + QPointF(0, size))
+        elif self.kind == "board":
+            self.draw_board(p, middle)
         else:
             p.drawLine(middle - QPointF(0, 15), middle + QPointF(0, 5))
             p.drawPolyline([middle + QPointF(-8, -3), middle + QPointF(0, 5), middle + QPointF(8, -3)])

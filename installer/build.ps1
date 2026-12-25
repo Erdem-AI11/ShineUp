@@ -63,6 +63,9 @@ Invoke-Step "app" {
     --hidden-import PySide6.QtMultimedia `
     --hidden-import PySide6.QtMultimediaWidgets `
     --hidden-import PySide6.QtPdf `
+    --collect-binaries ctranslate2 `
+    --additional-hooks-dir installer/hooks `
+    --exclude-module sherpa_onnx `
     main.py
 }
 

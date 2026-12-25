@@ -187,12 +187,12 @@ class ProPage(QWidget):
         gold = GOLD[light]
         pro = bool(self.chip.property("pro"))
         chip = (f"color:{'#ffffff' if light else '#1a1406'};background:{gold};border:1px solid {gold};" if pro
-                else f"color:{gold};background:transparent;border:1px solid {gold};")
+                else f"color:{gold};background:rgba({'178,107,0,30' if light else '245,196,81,34'});border:0;")
         self.backdrop.setStyleSheet(f"""
             QWidget#proPage QLabel, QWidget#proHolder, QWidget#proColumn, QScrollArea#proScroll,
             QScrollArea#proScroll > QWidget, QScrollArea#proScroll > QWidget > QWidget {{background:transparent;}}
             QLabel#proTitle {{color:{ink};font:700 30px 'Segoe UI';letter-spacing:-.4px;}}
-            QWidget#proPage QLabel#proChip {{{chip}font:700 12px 'Segoe UI';padding:4px 12px;border-radius:12px;letter-spacing:.6px;}}
+            QWidget#proPage QLabel#proChip {{{chip}font:700 15px 'Segoe UI';padding:6px 16px;border-radius:4px;}}
             QLabel#proDetail {{color:{muted};font:14px 'Segoe UI';}}
             QLabel#proFeatureName {{color:{ink};font:700 15px 'Segoe UI';}}
             QLabel#proFeatureAbout {{color:{muted};font:13px 'Segoe UI';}}

@@ -123,7 +123,7 @@ class HomeMixin:
         shortcut.activated.connect(self.home_search.setFocus)
         from app.widgets.home_list import ArrowButton, ContinueCard, Ground, RecentList, StartRow, StartTile, Words
         from app.widgets.backdrop import EmptyState
-        from app.themes import TEMPLATES
+        from app.templates import TEMPLATES
         # First line: the search, nothing telling you what to do. Its empty places also move the window, whose buttons lie at its end.
         bar = self.home_bar = Ground(None)
         bar.setFixedHeight(design.BAR)
@@ -156,9 +156,11 @@ class HomeMixin:
         self.home_continue.create.connect(self.start_blank_slide)
         self.home_continue.menuAsked.connect(lambda spot: self.home_project_menu(self.continue_folder, spot))
 
-        tiles = [StartTile("Blank presentation", "blank", "Ctrl+Shift+N"), StartTile("Import PowerPoint or PDF", "import", "Ctrl+Shift+O")]
+        tiles = [StartTile("Blank presentation", "blank", "Ctrl+Shift+N"), StartTile("Import PowerPoint or PDF", "import", "Ctrl+Shift+O"),
+                 StartTile("Whiteboard", "board")]
         tiles[0].opened.connect(self.start_blank_slide)
         tiles[1].opened.connect(self.import_presentation)
+        tiles[2].opened.connect(self.open_whiteboard)
         for template_id, spec in TEMPLATES.items():
             tile = StartTile(spec["name"], "template")
             tile.template_id = template_id
@@ -496,7 +498,9 @@ class HomeMixin:
             return
         self.refresh_template_previews()
         covers = {card.template_id: card.preview for card in self.template_cards}
-        for tile in self.home_tiles[2:]:
+        for tile in self.home_tiles:
+            if tile.kind != "template":
+                continue
             tile.picture = covers.get(tile.template_id)
             tile.update()
 

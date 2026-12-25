@@ -32,7 +32,7 @@ class CropModeMixin:
 
     def croppable(self, index):
         return (0 <= index < len(self.items) and self.items[index].get("type") == "image"
-                and not self.layer_locked(index) and not self.items[index].get("locked"))
+                and not self.items[index].get("model") and not self.layer_locked(index) and not self.items[index].get("locked"))
 
     def start_crop(self, index=None):
         index = self.selected if index is None else index
@@ -180,6 +180,7 @@ class CropModeMixin:
     # ----- the Crop menu: PowerPoint's ---------------------------------------------------------------------
     def fill_crop_menu(self, menu, index):
         from app.core import msg
+        from app.widgets.slide_menu import add_submenu
         item = self.items[index]
 
         def act(change):
@@ -194,14 +195,14 @@ class CropModeMixin:
             return run
 
         menu.addAction(msg("Crop"), lambda: self.start_crop(index))
-        shapes = menu.addMenu(msg("Crop to Shape"))
+        shapes = add_submenu(menu, self, None, msg("Crop to Shape"))
         for name in cropping.SHAPES:
             action = shapes.addAction(msg(name.title()))
             action.setCheckable(True)
             action.setChecked((item.get("crop_shape") or "rectangle") == name)
             action.triggered.connect(act(lambda one, name=name: one.pop("crop_shape", None) if name == "rectangle"
                                          else one.__setitem__("crop_shape", name)))
-        ratios = menu.addMenu(msg("Aspect Ratio"))
+        ratios = add_submenu(menu, self, None, msg("Aspect Ratio"))
         for label, across, down in cropping.RATIOS:
             ratios.addAction(label).triggered.connect(act(lambda one, a=across, d=down: cropping.aspect(one, a, d)))
         menu.addAction(msg("Crop|Fill")).triggered.connect(act(lambda one: cropping.fill(one, self.picture_size(one))))

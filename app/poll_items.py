@@ -4,6 +4,8 @@ A poll is one slide object:
     {"type": "poll", "poll_id": "<hex>", "x", "y", "w", "h",
      "question": "...", "options": ["...", ...] (2-6), "correct": None or the right option's index,
      "bar": "#ea3d14", "color": QColor (text), "font_family": "Segoe UI", "opacity": 100}
+With "contest": True and "seconds" beside the right answer it is a contest question, played for points
+under nicknames; it can also have several right answers or a typed one: see app/contest.py.
 
 During a show the slide's polls go live: each gets a 6-digit code on the server and a QR code that
 opens the voting page on a phone. Votes come back every 1.5 seconds and the bars grow. The next
@@ -38,6 +40,11 @@ def new_poll(x, y, w, h, question="", options=None):
             "bar": "#ea3d14", "color": QColor("#1f2328"), "font_family": "Segoe UI", "opacity": 100, "font": 24}
 
 
+def dress_poll(item, t):
+    """The question in a theme's colours and typeface."""
+    item.update(color=QColor(t["title"]), bar=QColor(t["accent"]).name(), font_family=t["body_font"])
+
+
 def option_labels(item):
     """The poll's choices as they are shown: 2 to 6, an empty one named by its letter."""
     options = [str(o).strip() for o in (item.get("options") or [])][:MAX_OPTIONS]
@@ -64,10 +71,16 @@ def _font(family, size, bold=False):
     return font
 
 
-def paint_poll(painter, item, rect=None, live=False):
+def paint_poll(painter, item, rect=None, live=False, contest=None):
     """The question, one bar per choice and, on the right, the card with the QR code.
     Only a show passes `live`: the editor, thumbnails and saved slide pictures never carry
     a show's code, so no stale QR code ends up on a picture of the slide."""
+    from app.contest import is_contest
+    if is_contest(item):
+        from app.contest_paint import paint_question
+        paint_question(painter, item, contest if live else None)
+        return
+    from app.contest_paint import on
     from app.qr import paint_qr
     x, y, w, h = float(item["x"]), float(item["y"]), float(item["w"]), float(item["h"])
     live = (LIVE.get(item.get("poll_id")) or {}) if live else {}
@@ -155,7 +168,7 @@ def paint_poll(painter, item, rect=None, live=False):
             tone = QColor(ink)
             tone.setAlphaF(.35)
         painter.fillRect(badge, tone)
-        painter.setPen(QColor("#ffffff"))
+        painter.setPen(on(tone) if tone.alpha() == 255 else QColor("#ffffff"))
         painter.setFont(letter_font)
         painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, LETTERS[i])
         track = QRectF(badge.right() + unit * .2, box.y(), box.right() - badge.right() - unit * .2, box.height())
@@ -222,7 +235,8 @@ def _call(name, body, timeout=8):
 
 
 class PollHub(QObject):
-    """The polls of one show. `redraw()` is called whenever a poll's code or votes change.
+    """The polls of one show. `redraw()` is called whenever a poll's code or votes change. `renderer` is
+    the slide it draws and `order()` gives the show's contest questions; the contest has a hub of its own.
 
     A poll on screen is open. Leaving its slide pauses it (it opens again on coming back);
     "next" on its slide closes it, and "previous" right after opens it again. When the show
@@ -230,8 +244,9 @@ class PollHub(QObject):
     answered = Signal(str, str, object)          # poll id, request, result (an Exception on failure)
     TICK_MS = 1500
 
-    def __init__(self, redraw, parent=None, call=None):
+    def __init__(self, redraw, parent=None, call=None, renderer=None, order=None):
         super().__init__(parent)
+        self.renderer, self.order, self.contest = renderer, order, None
         self.redraw = redraw
         self.call = call or (lambda name, body: _call(name, body))
         self.sessions = {}                         # poll id -> {"code", "secret", "busy", "want", ...}
@@ -246,7 +261,14 @@ class PollHub(QObject):
     # -- what the show tells the hub
     def enter(self, items):
         """The slide now shown: its polls are open; the polls of the slide before pause."""
-        polls = [i for i in items or [] if i.get("type") == "poll" and not i.get("hidden")]
+        from app.contest import ContestHub, is_contest
+        if self.contest is None and any(is_contest(i) for i in items or []):
+            self.contest = ContestHub(self.redraw, self.order, parent=self)
+            if self.renderer is not None:
+                self.renderer.contest = self.contest
+        if self.contest is not None:
+            self.contest.enter(items)
+        polls = [i for i in items or [] if i.get("type") == "poll" and not i.get("hidden") and not is_contest(i)]
         ids = [p["poll_id"] for p in polls if p.get("poll_id")]
         for gone in [p for p in self.active if p not in ids]:
             self.want(gone, "paused")
@@ -271,9 +293,20 @@ class PollHub(QObject):
     def leave(self):
         self.enter([])
 
+    def can_advance(self):
+        """Whether "next" still has something to do on this slide."""
+        return bool(self.contest is not None and self.contest.can_advance()
+                    or any(LIVE.get(p, {}).get("state") == "open" for p in self.active))
+
+    def can_go_back(self):
+        return bool(self.contest is not None and self.contest.can_go_back()
+                    or any(LIVE.get(p, {}).get("state") == "closed" for p in self.active))
+
     def advance(self):
         """The presenter asked for the next slide: closes the open polls on this slide first.
         True when that happened (the slide stays)."""
+        if self.contest is not None and self.contest.advance():
+            return True
         open_ids = [p for p in self.active if LIVE.get(p, {}).get("state") == "open"]
         for poll_id in open_ids:
             self.want(poll_id, "closed")
@@ -282,6 +315,8 @@ class PollHub(QObject):
     def back(self):
         """The presenter asked for the slide before: opens again a poll closed on this slide.
         True when that happened (the slide stays)."""
+        if self.contest is not None and self.contest.back():
+            return True
         closed = [p for p in self.active if LIVE.get(p, {}).get("state") == "closed"]
         for poll_id in closed:
             self.want(poll_id, "open")
@@ -291,6 +326,10 @@ class PollHub(QObject):
         """The show is over: the server keeps the counts and deletes the votes."""
         if self.closed_down:
             return
+        if self.contest is not None:
+            self.contest.shutdown()
+            if self.renderer is not None:
+                self.renderer.contest = None
         self.timer.stop()
         for poll_id, session in self.sessions.items():
             if session.get("code"):

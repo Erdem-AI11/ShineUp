@@ -1,5 +1,23 @@
 # Version history
 
+## 2512.26
+
+### New
+- Contest: questions with a scoreboard. Players join with their phones, alone or in teams, and the results are kept after the show.
+- Whiteboard: opens from Home, or in a show with D or its button. Pens, highlighter, eraser, a thickness bar, white, black or green ground, squared or lined, as many pages as you need. Pages are kept, and a board opened from Home can be turned into slides.
+- 3D models on slides: GLB, glTF, OBJ and STL. Turn a model with the handle in its middle, by hand in the show, or let it turn by itself. Computers that are not strong enough show it as a picture.
+- Remove background: takes the background out of a picture, with brushes to correct the result.
+- Live captions in a show (C), from English, German or Spanish speech, translated into the app's eight languages. The others are coming soon.
+- Every kind of object can be turned.
+
+### Changed
+- The slide's right-click menu and the "⋯" menu are simpler and follow the new look.
+- While an object is moved, its position stands at its upper right corner.
+
+### Fixed
+- The signature and calligraphy pens draw evenly and keep up with the hand.
+- Shine Up opens with a plain animation from the taskbar.
+
 ## 2312.1
 
 ### New
