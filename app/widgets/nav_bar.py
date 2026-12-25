@@ -42,6 +42,8 @@ class NavButton(QAbstractButton):
         super().__init__(parent)
         self.label, self.symbol, self.named, self.active, self.movable = label, symbol, True, False, movable
         self.menu = None
+        self.note = ""                      # a small word after the name in the masthead: "Coming soon"
+        self.noted = True                   # there is room for it
         self.lift = 0.0                     # 0 lying in the bar, 1 risen
         self.slot = QRectF()                # where it lies, or is carried to
         self.grip = None                    # the press that may become a drag
@@ -63,6 +65,20 @@ class NavButton(QAbstractButton):
         if isinstance(self.parentWidget(), NavBar):
             self.parentWidget().arrange()
 
+    def set_note(self, note):
+        """Shown after the name, and read out and shown as a tip with it."""
+        if note == self.note:
+            return
+        self.note = note
+        name = str(msg(self.label))
+        self.setAccessibleName(f"{name}, {msg(note)}" if note else name)
+        self.parentWidget().arrange()
+        self.update()
+
+    def note_width(self):
+        from app.identity import text_font
+        return QFontMetricsF(text_font(11, QFont.Weight.DemiBold)).horizontalAdvance(str(msg(self.note))) + 12 if self.note and self.noted else 0
+
     def pad(self):
         return 5 if getattr(self.parentWidget(), "tight", False) else self.PAD
 
@@ -71,7 +87,8 @@ class NavButton(QAbstractButton):
         if getattr(bar, "top", False):
             if self.movable and named:
                 from app.identity import text_font
-                return round(QFontMetricsF(text_font(14, QFont.Weight.DemiBold)).horizontalAdvance(self.text()) + 28)
+                return round(QFontMetricsF(text_font(14, QFont.Weight.DemiBold)).horizontalAdvance(self.text()) + 28
+                             + (self.note_width() + 7 if self.note and self.noted else 0))
             return 36
         # Measured in the fuller weight, so nothing moves when this becomes the open page.
         text = QFontMetricsF(label_font()).horizontalAdvance(self.text()) if named else 0
@@ -231,7 +248,20 @@ class NavButton(QAbstractButton):
         if self.movable and self.named:
             p.setFont(text_font(14, QFont.Weight.DemiBold))
             p.setPen(ink if marked or over else muted)
-            p.drawText(box, Qt.AlignmentFlag.AlignCenter, self.text())
+            if self.note and self.noted:
+                wide = self.note_width()
+                p.drawText(box.adjusted(14, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
+                chip = QRectF(size.width() - 14 - wide, size.height() / 2 - 8.5, wide, 18)
+                ground = QColor(accent)
+                ground.setAlphaF(.12 if trial["light"] else .2)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(ground)
+                p.drawRoundedRect(chip, design.CORNER, design.CORNER)
+                p.setFont(text_font(11, QFont.Weight.DemiBold))
+                p.setPen(QColor("#b52d0c") if trial["light"] else QColor("#ff9d80"))
+                p.drawText(chip, Qt.AlignmentFlag.AlignCenter, str(msg(self.note)))
+            else:
+                p.drawText(box, Qt.AlignmentFlag.AlignCenter, self.text())
             if marked or over:
                 line = QColor(accent if marked else trial["rule"])
                 p.fillRect(QRectF(12, size.height() - 2, size.width() - 24, 2), line)
@@ -432,7 +462,12 @@ class NavBar(QWidget):
         for button in self.places:
             button.setVisible(not editing)
         room = self.width() - 14 - right_wide - start - 16
-        named = sum(b.width_for(True) for b in self.places) + 2 * len(self.places) <= room
+        for noted in (True, False):             # in a narrower window the small word leaves before the names do
+            for button in self.places:
+                button.noted = noted
+            named = sum(b.width_for(True) for b in self.places) + 2 * len(self.places) <= room
+            if named:
+                break
         if not named and self.search is not None and not editing and search_wide:
             search_wide = 160
         for button in self.places:
