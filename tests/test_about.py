@@ -29,7 +29,7 @@ def test_the_setup_brings_the_libraries():
     build = (ROOT / "installer" / "build.ps1").read_text(encoding="utf-8")
     for name in ("numpy", "ctranslate2", "sentencepiece"):
         assert name in needed, name
-    assert "--collect-binaries ctranslate2" in build and "--exclude-module sherpa_onnx" in build
+    assert "--collect-binaries ctranslate2" in build and "--additional-hooks-dir installer/hooks" in build and "--exclude-module sherpa_onnx" in build
 
 
 if __name__ == "__main__":
