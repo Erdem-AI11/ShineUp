@@ -455,7 +455,8 @@ class DesignPreview(QDialog):
         # Drawn at the screen's real resolution, so a 4K smart board shows a sharp slide. Only
         # while shapes move in (half a second) is it drawn smaller, so every frame keeps up.
         moving = self.renderer.shape_animation.state() == self.renderer.shape_animation.State.Running
-        limit = 2560 if moving else 7680
+        contest = getattr(self.renderer, "contest", None)
+        limit = 1920 if contest is not None and contest.moving() else 2560 if moving or self.renderer.motion.models_move() else 7680
         size = real_size(self)
         width, height = min(limit, size.width()), min(limit, size.height())
         image = self.editor.create_slide_image(width, height, self.renderer)

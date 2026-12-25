@@ -18,7 +18,7 @@ def python_index(text, index):
 def text_ranks(items):
     """How each text box is set: the slide's heading, a strong line, a small label or plain text."""
     boxes = {index: item.get("font", 36) for index, item in enumerate(items)
-             if item.get("type", "text") == "text" and not item.get("countdown") and str(item.get("text", "")).strip()}
+             if item.get("type", "text") == "text" and not item.get("countdown") and not item.get("from_master") and str(item.get("text", "")).strip()}
     sizes = sorted(set(boxes.values()), reverse=True)
     ranks = {}
     for index, size in boxes.items():
@@ -138,6 +138,10 @@ class TextField(QTextEdit):
                 return True
         return super().event(event)
 
+    def cut_here(self):
+        if self.field[1] == "text":
+            self.split.emit(python_index(self.words(), self.textCursor().position()))
+
     def keyPressEvent(self, event):
         key, modifiers = event.key(), event.modifiers()
         control = modifiers & Qt.KeyboardModifier.ControlModifier
@@ -146,8 +150,7 @@ class TextField(QTextEdit):
             back = key == Qt.Key.Key_Backtab or modifiers & Qt.KeyboardModifier.ShiftModifier
             self.step.emit(-1 if back else 1)
         elif enter and control:
-            if self.field[1] == "text":
-                self.split.emit(python_index(self.words(), self.textCursor().position()))
+            self.cut_here()
         elif enter and self.one_line:
             self.step.emit(1)
         elif key == Qt.Key.Key_Escape or (control and key in (Qt.Key.Key_Z, Qt.Key.Key_Y, Qt.Key.Key_F)):
@@ -193,9 +196,11 @@ class SlidePicture(QAbstractButton):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(self.view.colors["back"]))
-        painter.drawPixmap(0, 0, self.pixmap)
-        painter.setPen(QColor(self.view.colors["accent" if self.underMouse() else "edge"]))
-        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        if not self.pixmap.isNull():
+            painter.drawPixmap(self.rect(), self.pixmap)
+        edge, w, h = QColor(self.view.colors["accent" if self.underMouse() else "edge"]), self.width(), self.height()
+        for side in ((0, 0, w, 1), (0, h - 1, w, 1), (0, 0, 1, h), (w - 1, 0, 1, h)):    # filled: no gap between pixels
+            painter.fillRect(*side, edge)
         painter.end()
 
 
@@ -368,6 +373,8 @@ class SlideCard(QFrame):
         edit.split.connect(lambda place: self.view.split(self.entry, field, place))
         edit.step.connect(lambda way: self.view.step_from(self, field, way))
         edit.entered.connect(lambda: self.view.entered(self.entry))
+        for moved in (edit.entered, edit.cursorPositionChanged):
+            moved.connect(lambda: self.view.cursor_moved(edit))
         self.fields[field] = edit
         return edit
 
@@ -422,11 +429,11 @@ def view_colors(light):
     if light:
         return {"back": "#ffffff", "side": "#f7f8f9", "field": "#ffffff", "ink": "#1d1f23", "text": "#33363c",
                 "muted": "#6b6f76", "edge": "#d5d8dd", "line": "#e6e8eb", "hover": "#eceef1", "accent": "#ea3d14",
-                "faint": "#b3b8bf", "warn": "#a3540a", "key": "#ffffff", "button": "#e9ebee",
+                "faint": "#b3b8bf", "warn": "#a3540a", "main": "#ea3d14", "button": "#e9ebee",
                 "found": "#fde9a9", "found_ink": "#26200c", "now": "#f7b733", "now_ink": "#26200c"}
     return {"back": "#141518", "side": "#1b1d20", "field": "#141518", "ink": "#f2f2f3", "text": "#cfd1d5",
             "muted": "#8f939a", "edge": "#36393f", "line": "#26282c", "hover": "#282b2f", "accent": "#ff7a52",
-            "faint": "#5d626a", "warn": "#f0b35c", "key": "#26282c", "button": "#2b2d31",
+            "faint": "#5d626a", "warn": "#f0b35c", "main": "#ea3d14", "button": "#2b2d31",
             "found": "#5f4f1e", "found_ink": "#fff3cf", "now": "#f2b632", "now_ink": "#1f1a08"}
 
 
@@ -444,8 +451,6 @@ def view_style(c):
         QLabel#allTextOption {{font-size:13px;}}
         QLabel#allTextMuted {{color:{c['muted']};font-family:{SMALL};font-size:12px;}}
         QLabel#allTextEmpty {{color:{c['muted']};font-size:14px;padding-left:13px;}}
-        QLabel#allTextKey {{background:{c['key']};color:{c['text']};border:1px solid {c['edge']};border-radius:4px;
-            font-family:{SMALL};font-size:11px;padding:1px 6px 2px 6px;}}
         QLabel#allTextNumber {{color:{c['muted']};font-size:13px;}}
         QLabel#allTextNumber[current="true"] {{color:{c['ink']};font-family:{STRONG};}}
         QLabel#allTextLetter {{color:{c['muted']};font-family:{STRONG};font-size:13px;padding:5px 0 0 13px;}}
@@ -465,19 +470,25 @@ def view_style(c):
         QTextEdit#allTextField[rank="cell"][heading="true"] {{color:{c['ink']};font-family:{STRONG};font-weight:400;}}
         QTextEdit#allTextField[rank="notes"] {{font-size:14px;color:{c['muted']};}}
         QTextEdit#allTextField[rank="notes"]:focus,QTextEdit#allTextField[rank="small"]:focus {{color:{c['ink']};}}
-        QLineEdit#allTextSearch {{background:{c['field']};color:{c['ink']};border:1px solid {c['edge']};border-radius:4px;
+        QLineEdit#allTextSearch {{background:{c['field']};color:{c['ink']};border:1px solid {c['edge']};border-radius:3px;
             padding:0 9px;font-family:{PLAIN};font-size:13px;selection-background-color:{c['accent']};selection-color:#ffffff;}}
         QLineEdit#allTextSearch:focus {{border-color:{c['accent']};}}
-        QPushButton#allTextButton,QPushButton#allTextDone {{background:{c['button']};color:{c['ink']};border:0;border-radius:4px;
+        QPushButton#allTextButton,QPushButton#allTextDone {{background:{c['button']};color:{c['ink']};border:0;border-radius:3px;
             padding:0 12px;min-height:32px;max-height:32px;font-family:{PLAIN};font-size:13px;font-weight:400;}}
-        QPushButton#allTextDone {{font-family:{STRONG};padding:0 20px;}}
-        QPushButton#allTextIcon {{background:transparent;color:{c['ink']};border:0;border-radius:4px;padding:0;
+        QComboBox#allTextFont {{background:{c['field']};color:{c['ink']};border:1px solid {c['edge']};border-radius:3px;
+            padding:0 9px;min-height:32px;max-height:32px;font-family:{PLAIN};font-size:13px;font-weight:400;}}
+        QComboBox#allTextFont::drop-down {{border:0;width:22px;}}
+        QComboBox#allTextFont::down-arrow {{image:none;}}
+        QComboBox#allTextFont QAbstractItemView {{background:{c['back']};color:{c['ink']};border:1px solid {c['edge']};outline:0;
+            selection-background-color:{c['button']};selection-color:{c['ink']};}}
+        QPushButton#allTextIcon {{background:transparent;color:{c['ink']};border:0;border-radius:3px;padding:0;
             min-width:30px;max-width:30px;min-height:30px;max-height:30px;font-family:{STRONG};font-size:13px;font-weight:400;}}
-        QPushButton#allTextButton:hover,QPushButton#allTextDone:hover {{background:{c['edge']};}}
+        QPushButton#allTextButton:hover {{background:{c['edge']};}}
+        QPushButton#allTextDone,QPushButton#allTextDone:hover {{background:{c['main']};color:#ffffff;font-family:{STRONG};padding:0 20px;}}
         QPushButton#allTextIcon:hover {{background:{c['hover']};}}
         QPushButton#allTextButton:disabled,QPushButton#allTextIcon:disabled {{color:{c['faint']};}}
         QPushButton#allTextIcon:checked {{background:{c['button']};color:{c['accent']};}}
-        QPushButton#allTextLink {{background:transparent;color:{c['ink']};border:0;border-radius:4px;padding:1px 6px;
+        QPushButton#allTextLink {{background:transparent;color:{c['ink']};border:0;border-radius:3px;padding:1px 6px;
             font-family:{PLAIN};font-size:12px;font-weight:400;text-decoration:underline;min-height:20px;}}
         QPushButton#allTextLink:hover {{background:{c['hover']};}}
         QScrollBar:vertical {{background:transparent;width:10px;margin:2px;}}

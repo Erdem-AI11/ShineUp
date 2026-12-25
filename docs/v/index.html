@@ -1,27 +1,42 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://fiykzrspqpibppsijkvk.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f7f9fc">
-  <title>Shine Up · Oy ver</title>
+  <meta name="theme-color" content="#f7f8f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191a1d" media="(prefers-color-scheme: dark)">
+  <title>Shine Up</title>
   <link rel="icon" type="image/png" href="../favicon.png">
-  <link rel="stylesheet" href="vote.css?v=1">
-  <script src="vote.js?v=1" defer></script>
+  <link rel="stylesheet" href="vote.css?v=2">
+  <script src="vote.js?v=2" defer></script>
 </head>
 <body>
-  <main class="vote">
-    <header class="brand"><img src="../favicon.png" alt="" width="28" height="28"><span>Shine Up</span></header>
+  <main>
+    <header>
+      <img src="../favicon.png" alt="Shine Up" width="26" height="26">
+      <span id="who" class="who" hidden></span>
+      <span id="team" class="team" hidden></span>
+      <span id="points" class="points" hidden></span>
+    </header>
 
-    <section id="enter" hidden>
-      <h1 data-text="enterTitle">Kodu gir</h1>
-      <p class="muted" data-text="enterHint">Ekrandaki 6 haneli kodu yaz.</p>
+    <section id="enter" class="middle" hidden>
       <form id="codeForm" autocomplete="off">
-        <input id="codeInput" inputmode="numeric" pattern="[0-9]*" maxlength="7" placeholder="123 456" aria-label="Kod">
-        <button type="submit" class="primary" data-text="join">Katıl</button>
+        <label for="codeInput" data-text="enterTitle"></label>
+        <input id="codeInput" inputmode="numeric" pattern="[0-9 ]*" maxlength="7">
+        <p id="codeNote" class="note bad" role="status" aria-live="polite"></p>
+        <button type="submit" class="primary" data-text="join"></button>
+      </form>
+    </section>
+
+    <section id="name" class="middle" hidden>
+      <form id="nameForm" autocomplete="off">
+        <label for="nameInput" data-text="nameTitle"></label>
+        <input id="nameInput" maxlength="18" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <p id="nameNote" class="note bad" role="status" aria-live="polite"></p>
+        <button id="nameJoin" type="submit" class="primary" data-text="join"></button>
       </form>
     </section>
 
@@ -31,13 +46,30 @@
       <p id="note" class="note" role="status" aria-live="polite"></p>
     </section>
 
-    <section id="message" hidden>
-      <h1 id="messageTitle"></h1>
-      <p id="messageText" class="muted"></p>
-      <button id="retry" class="secondary" hidden data-text="retry">Tekrar dene</button>
+    <section id="ask" hidden>
+      <div class="time" id="time"><i id="timeLeft"></i></div>
+      <h1 id="askQuestion"></h1>
+      <p id="askHint" class="hint" hidden></p>
+      <form id="askForm" autocomplete="off">
+        <div id="tiles" class="tiles"></div>
+        <input id="typed" maxlength="60" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-labelledby="askQuestion" hidden>
+        <button id="sendAnswer" type="submit" class="primary" data-text="send" hidden></button>
+      </form>
+      <p id="askNote" class="note" role="status" aria-live="polite"></p>
     </section>
 
-    <footer class="foot muted"><span data-text="privacy">Oyun isimsizdir: adın ya da hesabın istenmez.</span> <a href="../privacy.html" data-text="privacyLink">Gizlilik</a></footer>
+    <section id="big" class="middle" hidden>
+      <div id="mark" class="mark" hidden></div>
+      <h1 id="bigTitle" role="status" aria-live="polite"></h1>
+      <p id="bigText"></p>
+      <div id="teams" class="pick" hidden>
+        <p id="teamLabel" data-text="team"></p>
+        <div id="teamRow" role="group" aria-labelledby="teamLabel"></div>
+      </div>
+      <button id="retry" hidden data-text="retry"></button>
+    </section>
+
+    <footer><span data-text="privacy"></span> <a href="../privacy.html" data-text="privacyLink"></a></footer>
   </main>
 </body>
 </html>

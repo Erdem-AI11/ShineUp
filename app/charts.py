@@ -295,6 +295,7 @@ def _draw_axes_chart(painter, item, rect, labels, series, colors, ink, kind):
                 bar = QRectF(start + gap / 2, min(zero, end), thickness - gap, abs(end - zero))
             corner = min(4.0, bar.width() / 3 if not horizontal else bar.height() / 3)
             path = QPainterPath()
+            path.setFillRule(Qt.FillRule.WindingFill)       # the two parts overlap; both are filled
             path.addRoundedRect(bar, corner, corner)
             # Square off the end that sits on the axis.
             if horizontal:

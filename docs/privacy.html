@@ -37,7 +37,9 @@
         <li>With an optional Shine Up account, only what you choose goes to the cloud: your email and name, the presentations you back up and the settings you carry. You can delete the account and all of it at any time.</li>
         <li>Shine Up does not sell or share data, and shows no ads.</li>
         <li>Live polls send only the question, the choices and the votes. Voters stay anonymous; their votes are deleted when the presentation ends.</li>
+        <li>Contests also send the nicknames people choose, their team and their answers. The server deletes both when the presentation ends; the results stay only on the presenter's computer.</li>
         <li>The phone remote passes the slide number, a small picture of the slide, your notes and the names of the presentation's music straight to your own phone; none of it is stored.</li>
+        <li>Live captions and their translation are made on your computer. What the microphone hears is neither stored nor sent.</li>
         <li>Feedback you choose to send is stored without your name. Internet addresses are never stored as such: only a one-way code made from them, deleted within a day.</li>
         <li>This website uses no cookies and no analytics.</li>
       </ul>
@@ -72,14 +74,18 @@
         <li>a random <b>secret</b>, kept only as a one-way code, so that only your show can see the results and close the voting.</li>
       </ul>
       <p>The server gives the poll a 6-digit code. Nothing is sent for a presentation without polls, or before a poll is shown.</p>
+      <p>A question in a <b>contest</b> is sent the same way, with its right answer and time limit, under a 5-digit code. The server also keeps each player's nickname, answers and points while the contest runs, and your show receives them for the scoreboard. You can remove a player from the joining page.</p>
       <h3>Phone remote</h3>
       <p>Only when you choose <b>Control with your phone</b>, Shine Up shows a QR code holding a random key. The phone that opens it first becomes the remote; another phone that opens it is refused. While it is connected, Shine Up sends that phone the slide number, a small picture of the current slide, its speaker notes and, when the presentation has music, the names of the tracks and what is playing, never the sound itself. The phone sends back next, previous, black screen, white screen and the music buttons you press. These messages pass through a live channel at Supabase named after the key and are not stored. The key is part of the address after <code>#</code>, which the browser sends to no server, and it stops working when the presentation ends or you turn the remote off.</p>
       <p>Without internet, Shine Up offers to use your phone's hotspot or the Wi-Fi you share, and serves the remote page itself from your computer. The phone then talks straight to your computer on that local network, and nothing goes to Supabase or anywhere else. Only phones that hold the key from the QR code receive anything, and Shine Up stops serving the page when the presentation ends.</p>
 
+      <h3>Live captions</h3>
+      <p>When you turn on <b>Live captions</b>, the microphone is heard by a program on your own computer. The sound, the captions and the translation are not stored and are sent nowhere. The first time, Shine Up downloads the files this needs from GitHub, Hugging Face, Moonshine and the Python Package Index, which see your internet address as with any download.</p>
+
       <h2>This website</h2>
       <ul>
         <li><b>Feedback form:</b> the rating and comment you send, and your browser's language.</li>
-        <li><b>Voting page</b> (<code>/v</code>): people voting in a live poll send only their choice and a random code that their browser makes and keeps, so they can change their vote. No name, account or email is asked for, and nothing about the phone is stored. The code stays in the phone's browser; clearing its site data removes it.</li>
+        <li><b>Voting page</b> (<code>/v</code>): people voting in a live poll send only their choice and a random code that their browser makes and keeps, so they can change their vote. No name, account or email is asked for, and nothing about the phone is stored. In a contest they also send the nickname they type, which everyone in the room can see on the board; it need not be a real name. The code and the last nickname stay in the phone's browser; clearing its site data removes them.</li>
         <li><b>Remote page</b> (<code>/r</code>): the phone keeps a random code for that one presentation so it can reconnect after its screen locks, and asks the screen to stay on while it is the remote. No name or account is asked for.</li>
         <li><b>"Online now":</b> while the page is open it tells the server every 20 seconds that a visitor is here. The server counts visitors by a one-way code made from the internet address and deletes it after 5 minutes.</li>
         <li><b>Download count:</b> a click on a Download button adds one to the total shown on the page, with the version downloaded. Nothing about you or your computer is sent.</li>
@@ -90,6 +96,7 @@
       <h2>Where it is stored, and for how long</h2>
       <p>Accounts, backed-up presentations, synced settings, feedback and the visitor count are stored with <a href="https://supabase.com/privacy">Supabase</a> in its data centre in Frankfurt, Germany (EU). Feedback is kept until it has been read and is no longer needed to improve Shine Up, and is deleted on request. To stop the same place sending hundreds of messages, the one-way code of the sender's internet address is kept for at most one day. No one outside the developer can read the feedback. Account data is kept until you delete the account; presentations you remove from the cloud are deleted at once.</p>
       <p>Live polls are stored there too. The votes are deleted when the presentation ends; only the number of votes for each choice is kept. A poll cannot be opened or voted in after one day, and it is then deleted with its counts the next time anyone starts a poll.</p>
+      <p>A contest is deleted with its nicknames, answers and points when the presentation ends. If the computer goes offline before that, it closes after one day and is deleted the next time anyone starts a contest. The results (nicknames, answers and points) are kept on the presenter's own computer until the presenter deletes them there; Shine Up does not send them anywhere.</p>
 
       <h2>Your choices and rights</h2>
       <p>You can use every feature of Shine Up without sending anything: the account, feedback and live polls are optional, and the update check only asks GitHub whether a newer version exists. To have feedback you sent deleted, or to ask anything about your data, write to <a href="mailto:shineupapp@outlook.com">shineupapp@outlook.com</a> with roughly when you sent it and what it said. You have the rights given by the data protection law where you live, including the EU's GDPR and Turkey's KVKK.</p>

@@ -16,10 +16,12 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import localized_widget, msg, set_caption
-from app.graphics import ink_pressure, paint_stroke
+from app.graphics import paint_stroke, steady_ink
+from app.ink_shape import LiveInk, SteadyLine, even_points, ink_pressure
 
 INK_COLORS = (("Black", "#111827"), ("Navy", "#1b2f5e"), ("Blue", "#1d4ed8"))
 PAD_THICKNESS = 3.4
+PAD_SPACING = .9        # closer pointer places are only jitter
 
 
 def normalized_signature(parts, color, thickness=PAD_THICKNESS):
@@ -33,6 +35,7 @@ def normalized_signature(parts, color, thickness=PAD_THICKNESS):
     width, height = max(1.0, max(xs) - left), max(1.0, max(ys) - top)
     return {
         "id": uuid.uuid4().hex[:12],
+        "steady": True,
         "color": QColor(color).name(),
         # Line weight as a share of the signature's width, so it scales with it.
         "weight": thickness / width,
@@ -45,6 +48,10 @@ def normalized_signature(parts, color, thickness=PAD_THICKNESS):
 def signature_item(signature, width=260.0, centre=(480.0, 300.0)):
     """A slide stroke item for a saved signature."""
     aspect = max(.2, float(signature.get("aspect", 3)))
+    parts = [list(map(tuple, part)) for part in signature["parts"]]
+    if not signature.get("steady"):
+        # Signed before the pad evened out its lines: they still carry the pointer's pixel steps.
+        parts = [even_points(even_points(even_points(part))) for part in parts]
     width = float(width)
     height = max(8.0, width / aspect)
     return {
@@ -52,8 +59,8 @@ def signature_item(signature, width=260.0, centre=(480.0, 300.0)):
         "x": centre[0] - width / 2, "y": centre[1] - height / 2, "w": width, "h": max(1.0, height),
         "color": QColor(signature.get("color", "#1b2f5e")),
         "thickness": round(max(1.2, float(signature.get("weight", .013)) * width), 2),
-        "parts": [list(map(tuple, part)) for part in signature["parts"]],
-        "points": list(map(tuple, signature["parts"][0])),
+        "parts": parts,
+        "points": list(parts[0]),
         "pressure": signature.get("pressure"),
     }
 
@@ -83,12 +90,15 @@ class SignaturePad(QWidget):
         super().__init__(parent)
         self.setMinimumSize(480, 190)
         self.setCursor(Qt.CursorShape.CrossCursor)
-        self.parts = []
+        self.parts = []           # the finished lines, evened out
+        self.outlines = []        # and their ink
+        self.line = self.ink = None        # the line being drawn
         self.color = INK_COLORS[1][1]
         self.on_change = None
 
     def clear(self):
-        self.parts = []
+        self.parts, self.outlines = [], []
+        self.line = self.ink = None
         self.update()
         if self.on_change:
             self.on_change()
@@ -96,26 +106,40 @@ class SignaturePad(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             point = event.position()
-            self.parts.append([(point.x(), point.y())])
-            self.update()
+            self.line = SteadyLine(point.x(), point.y(), PAD_SPACING)
+            self.ink = LiveInk("signature", PAD_THICKNESS)
+            self.follow_pen()
 
     def mouseMoveEvent(self, event):
-        if event.buttons() & Qt.MouseButton.LeftButton and self.parts:
+        if event.buttons() & Qt.MouseButton.LeftButton and self.line is not None:
             point = event.position()
-            last = self.parts[-1][-1]
-            if abs(point.x() - last[0]) + abs(point.y() - last[1]) >= 1:
-                self.parts[-1].append((point.x(), point.y()))
-                self.update()
+            self.line.add(point.x(), point.y())
+            self.follow_pen()
+
+    def follow_pen(self):
+        """Only the end of the line changes with a move, so only that is painted again."""
+        before = self.ink.tip_bounds()
+        self.ink.grow(self.line.points, self.line.settled)
+        self.update(before.united(self.ink.tip_bounds()).toAlignedRect())
 
     def mouseReleaseEvent(self, event):
-        if self.parts and len(self.parts[-1]) == 1:
-            x, y = self.parts[-1][0]
-            self.parts[-1].append((x + .6, y + .6))  # a dot, e.g. over an i
+        if event.button() != Qt.MouseButton.LeftButton or self.line is None:
+            return
+        point = event.position()
+        points = steady_ink([*self.line.raw, (point.x(), point.y())], PAD_SPACING)
+        self.line = self.ink = None
+        if all(spot == points[0] for spot in points):
+            x, y = points[0]
+            points = [(x, y), (x + .6, y + .6)]  # a dot, e.g. over an i
+        finished = LiveInk("signature", PAD_THICKNESS)
+        finished.grow(points, len(points))
+        self.parts.append(points)
+        self.outlines.append(finished.outline())
         self.update()
         if self.on_change:
             self.on_change()
 
-    def paintEvent(self, _event):
+    def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         card = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
@@ -127,13 +151,14 @@ class SignaturePad(QWidget):
         painter.drawLine(QPointF(card.left() + 34, baseline), QPointF(card.right() - 34, baseline))
         painter.setPen(QColor("#a0a5ae"))
         painter.drawText(QRectF(card.left() + 14, baseline - 22, 20, 22), Qt.AlignmentFlag.AlignCenter, "✕")
-        if not self.parts:
+        if not self.parts and self.line is None:
             painter.drawText(card.adjusted(0, 0, 0, -60), Qt.AlignmentFlag.AlignCenter, str(msg("Sign here")))
-        else:
-            item = {"type": "stroke", "tool": "signature", "smooth": True, "x": 0, "y": 0, "w": 1, "h": 1,
-                    "parts": self.parts, "points": self.parts[0], "color": QColor(self.color),
-                    "thickness": PAD_THICKNESS}
-            paint_stroke(painter, item)
+        color, seen = QColor(self.color), QRectF(event.rect()).adjusted(-2, -2, 2, 2)
+        for outline in self.outlines:
+            if outline.boundingRect().intersects(seen):
+                painter.fillPath(outline, color)
+        if self.ink is not None:
+            painter.fillPath(self.ink.outline(seen), color)
         painter.end()
 
 

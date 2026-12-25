@@ -123,7 +123,7 @@ class EditorChartsMixin:
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         table.setMinimumSize(QSize(360, 260))
         table.setStyleSheet(f"""
-            QTableWidget {{background:{card};color:{ink};border:1px solid {edge};border-radius:8px;
+            QTableWidget {{background:{card};color:{ink};border:1px solid {edge};border-radius:3px;
                 gridline-color:{edge};selection-background-color:#6f777e;selection-color:white;}}
             QTableWidget::item {{padding:4px 6px;}}
         """)

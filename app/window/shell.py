@@ -348,6 +348,10 @@ class ShellMixin:
         self.resize(1450, 850)
         self.center_window()
 
+    def minimize_window(self):
+        from app.widgets.window_edge import minimize
+        minimize(self)
+
     def toggle_maximized(self):
         if self.isFullScreen():
             self.toggle_window_fullscreen()
@@ -388,7 +392,10 @@ class ShellMixin:
         if sys.platform == "win32" and hasattr(self, "home_bar"):
             import ctypes
             from ctypes import wintypes
+            from app.widgets.window_edge import frame_message
             packet = wintypes.MSG.from_address(int(message))
+            if frame_message(packet):
+                return True, 0
             if packet.message == 0x0084:  # WM_NCHITTEST, physical screen coordinates.
                 x = ctypes.c_short(packet.lParam & 0xffff).value
                 y = ctypes.c_short((packet.lParam >> 16) & 0xffff).value
@@ -413,6 +420,10 @@ class ShellMixin:
         return super().nativeEvent(event_type, message)
 
     def closeEvent(self, event):
+        from app.contest import may_end
+        if not may_end(self, self.__dict__.get("_live_polls")):
+            event.ignore()
+            return
         # During an update install, the backups written by prepare_update_install must survive.
         if not QApplication.instance().property("shineup_installing"):
             self._save_active_project_tab_state()
@@ -431,8 +442,11 @@ class ShellMixin:
         self.projector.close()
         from app.sharp_display import restore_display
         restore_display(self)
-        self.end_live_session()
+        results = self.end_live_session()
         self.live_music.clear()
+        if results and not QApplication.instance().isSavingSession():
+            from app.widgets.contest_results import show_results
+            show_results(self, results)
         super().closeEvent(event)
 
     def toggle_window_fullscreen(self):
@@ -583,7 +597,7 @@ class ShellMixin:
         self.window_controls = []
         if sys.platform == "win32":
             for caption, glyph, callback in (
-                ("Minimize", 0xe921, self.showMinimized),
+                ("Minimize", 0xe921, self.minimize_window),
                 ("Maximize", 0xe922, self.toggle_maximized),
                 ("Close", 0xe8bb, self.close),
             ):
@@ -732,6 +746,8 @@ class ShellMixin:
         self.hold_button = LiveIconButton("hold",msg("Hold: off"),self.toggle_hold)
         self.black_button = LiveIconButton("blackout",msg("Blackout: off"),self.toggle_blackout)
 
+        self.caption_button = LiveIconButton("captions",msg("Live captions"),lambda: self.toggle_live_captions())
+
         from app.widgets.live_keys import skin
         self.clock_summary = QPushButton()
         self.clock_summary.setObjectName("clockSummary")
@@ -751,6 +767,10 @@ class ShellMixin:
         self.blackout_status = localized_widget(QLabel, msg("Blackout: active"))
         self.blackout_status.hide()
         header_layout.addWidget(self.blackout_status)
+        from app.widgets.caption_window import available
+        header_layout.addWidget(self.caption_button)
+        if not available():
+            self.caption_button.hide()
         header_layout.addWidget(self.hold_button)
         header_layout.addWidget(self.black_button)
         self.playlist_launcher = QToolButton()

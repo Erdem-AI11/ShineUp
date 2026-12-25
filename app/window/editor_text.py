@@ -305,7 +305,8 @@ class EditorTextMixin:
             if color.isValid():
                 self._apply_list(lambda value: {**value, "color": color.name()} if value else value)
         menu.addAction(msg("Color")).triggered.connect(recolour)
-        sizes = menu.addMenu(msg("Size"))
+        from app.widgets.slide_menu import add_submenu
+        sizes = add_submenu(menu, self, None, msg("Size"))
         for percent in (50, 75, 100, 125, 150, 200):
             sizes.addAction(f"{percent}%").triggered.connect(
                 lambda _=False, p=percent: self._apply_list(lambda value: {**value, "size": p} if value else value))

@@ -4,7 +4,8 @@ import time
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPolygonF
-from PySide6.QtWidgets import QMenu
+
+from PySide6.QtWidgets import QWidget
 
 from app.core import msg
 from app.widgets.common import real_size
@@ -94,9 +95,101 @@ class SoloShow(DesignPreview):
         hub = self.__dict__.get("_polls")
         if hub is None:
             from app.poll_items import PollHub
-            hub = self._polls = PollHub(self.render_frame, self)
+            from app.contest import contest_order
+            hub = self._polls = PollHub(self.render_frame, self, renderer=self.renderer,
+                                        order=lambda: contest_order(self.pages))
             self.finished.connect(lambda _: hub.shutdown())
         return hub
+
+    # ----- live captions -----------------------------------------------------------------------
+    @property
+    def captions(self):
+        made = self.__dict__.get("_captions")
+        if made is None:
+            from app.widgets.caption_bar import ShowCaptions
+            made = self._captions = ShowCaptions(
+                self.editor, [(self, self.slide_rect)], lambda: 84 if self.countdown_shown() or self.board_shown() else 0, self)
+            made.turned.connect(self.update)
+            self.finished.connect(lambda _: made.stop())
+        return made
+
+    def caption_button_rect(self):
+        """The captions' own button, over the slide number."""
+        from app.widgets.caption_window import available
+        if self.kiosk or self.at_end or not available():
+            return None
+        return QRectF(self.width() - 22 - 52, self.height() - 34 - 60, 52, 36)
+
+    # ----- whiteboard --------------------------------------------------------------------------
+    _board = None
+
+    def board_shown(self):
+        return self._board is not None and not self._board.isHidden()
+
+    def open_board(self):
+        """The whiteboard over the slide; opened again in the same show, it is as it was left."""
+        if self.kiosk:
+            return None
+        board = self._board
+        if board is None:
+            from app.widgets.board_view import Board
+            board = self._board = Board(self)
+            board.closed.connect(self.board_closed)
+            self.finished.connect(lambda _: board.save())
+        self.hold_timer.stop()
+        board.setGeometry(self.rect())
+        board.show()
+        board.raise_()
+        for bar in self.findChildren(QWidget, "captionBar"):
+            bar.raise_()                    # the captions stay readable over the board
+        board.setFocus()
+        self.schedule_advance()
+        return board
+
+    def board_closed(self):
+        self.setFocus()
+        self.update()
+        self.schedule_advance()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._board is not None:
+            self._board.setGeometry(self.rect())
+
+    def board_button_rect(self):
+        """Beside the captions' button, or in its place where there are no captions."""
+        if self.kiosk or self.at_end:
+            return None
+        beside = self.caption_button_rect()
+        return QRectF(self.width() - 22 - 52 - (60 if beside is not None else 0), self.height() - 34 - 60, 52, 36)
+
+    def paint_board_button(self, painter):
+        box, level = self.board_button_rect(), self.hint_level
+        if box is None or level <= .01:
+            return
+        from app.widgets.slide_menu import menu_icon
+        painter.setOpacity(level)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(16, 17, 22, 150))
+        painter.drawRoundedRect(box, box.height() / 2, box.height() / 2)
+        menu_icon("board", "#ffffff", 22).paint(
+            painter, QRectF(box.center().x() - 11, box.center().y() - 11, 22, 22).toRect())
+        painter.setOpacity(1)
+
+    def paint_caption_button(self, painter):
+        box, level = self.caption_button_rect(), self.hint_level
+        if box is None or level <= .01:
+            return
+        from app.widgets.live_keys import ACCENT
+        from app.widgets.slide_menu import menu_icon
+        on = self.captions.running()
+        painter.setOpacity(level)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(ACCENT) if on else QColor(16, 17, 22, 150))
+        painter.drawRoundedRect(box, box.height() / 2, box.height() / 2)
+        menu_icon("captions", "#ffffff", 22).paint(
+            painter, QRectF(box.center().x() - 11, box.center().y() - 11, 22, 22).toRect())
+        painter.setOpacity(1)
 
     # ----- countdowns ------------------------------------------------------------------------
     @property
@@ -114,7 +207,7 @@ class SoloShow(DesignPreview):
 
     def countdown_over(self):
         """A countdown that ends with the next slide; never over a black screen, nor off the last slide."""
-        if not self.screen_mode and not self.at_end and (self.loop or self.index < len(self.pages) - 1):
+        if not self.screen_mode and not self.board_shown() and not self.at_end and (self.loop or self.index < len(self.pages) - 1):
             self.go(1)
 
     def countdown_keys(self):
@@ -165,6 +258,9 @@ class SoloShow(DesignPreview):
             for item in (self.renderer.items[number] for number in hub.here if number < len(self.renderer.items)))
 
     def go(self, step):
+        if self.board_shown():
+            self._board.leave()         # like a blanked screen: the first step only brings the slide back
+            return
         hub = self.__dict__.get("_polls")
         if hub is not None and not self.screen_mode and not self.at_end and (
                 hub.advance() if step > 0 else hub.back()):
@@ -209,12 +305,16 @@ class SoloShow(DesignPreview):
             self.show_page(built=step < 0)
 
     def go_to(self, index):
+        if self.board_shown():
+            self._board.leave()
         self.screen_mode = ""
         self.at_end = False
         self.index = max(0, min(index, len(self.pages) - 1))
         self.show_page()
 
     def set_screen_mode(self, mode):
+        if self.board_shown():
+            self._board.leave()
         self.screen_mode = "" if self.screen_mode == mode else mode
         self.update()
         self.schedule_advance()
@@ -228,7 +328,7 @@ class SoloShow(DesignPreview):
             self.advance_timer.setSingleShot(True)
             self.advance_timer.timeout.connect(self.auto_advance)
         self.advance_timer.stop()
-        if self.screen_mode or self.at_end or not self.pages:
+        if self.screen_mode or self.at_end or not self.pages or self.board_shown():
             return
         seconds = advance_seconds(self.pages[self.index], self.options)
         if seconds > 0:
@@ -295,6 +395,8 @@ class SoloShow(DesignPreview):
             bottom = rect.height() - 34
             pill(str(msg("Hold or right-click for the menu")), QPointF(22, bottom), "left", 10, QFont.Weight.Normal)
             pill(f"{self.index + 1} / {len(self.pages)}", QPointF(rect.width() - 22, bottom), "right", 10, QFont.Weight.Normal)
+        self.paint_board_button(painter)
+        self.paint_caption_button(painter)
         self.paint_music_button(painter)
         self.paint_countdown_keys(painter)
         painter.end()
@@ -410,6 +512,7 @@ class SoloShow(DesignPreview):
             return
         self._press = event.position()
         self._held = False
+        self._model = self.model_at(event.position())
         self.hold_timer.start()
 
     def mouseMoveEvent(self, event):
@@ -419,6 +522,8 @@ class SoloShow(DesignPreview):
             return
         if self._press is not None and (event.position() - self._press).manhattanLength() > TAP_SLOP:
             self.hold_timer.stop()
+        if self._model is not None and not self._held:
+            self.turn_model(event.position())
 
     def mouseReleaseEvent(self, event):
         self.hold_timer.stop()
@@ -428,6 +533,8 @@ class SoloShow(DesignPreview):
             return
         start, self._press = self._press, None
         held, self._held = self._held, False
+        if self.let_go_model():
+            return      # a model was turned, not the page
         if event.button() != Qt.MouseButton.LeftButton or start is None or held:
             return
         if time.monotonic() - self._menu_closed < .35:
@@ -446,11 +553,64 @@ class SoloShow(DesignPreview):
                     self.toggle_slide_music()    # the other half plays or pauses
                 self.wake_hint()
                 return
+            board = self.board_button_rect()
+            if board is not None and self.hint_level > .3 and board.adjusted(-6, -8, 0, 4).contains(event.position()):
+                self.open_board()
+                return
+            captions = self.caption_button_rect()
+            if captions is not None and self.hint_level > .3 and captions.adjusted(-8, -8, 8, 4).contains(event.position()):
+                self.captions.toggle()
+                return
+            if self.tap_contest(event.position()):
+                return
             if self.follow_link(event.position()) or self.tap_countdown(event.position()):
                 return
             if self.kiosk:
                 return     # a kiosk turns its pages by itself
             self.turn(1 if event.position().x() >= self.width() / 2 else -1, event.position())
+
+    # A 3D model on the slide is turned with a finger, the pen or the mouse.
+    _model = None
+    _model_from = None      # where the hand was last, once it really pulls
+
+    def model_at(self, point):
+        turning = self.renderer.motion.turning
+        if turning is None or not turning.moved or self.screen_mode or self.at_end or self.pixmap.isNull():
+            return None
+        from app.models import models
+        from app.slide_links import slide_point
+        spot = slide_point(self.slide_rect(), self.renderer.slide_w, self.renderer.slide_h, point)
+        for item in reversed(self.renderer.items) if spot is not None else ():
+            if not item.get("hidden") and QRectF(item["x"], item["y"], item["w"], item["h"]).contains(QPointF(*spot)):
+                return item if item.get("model") and str(item["model"]["path"]) in models().loaded else None
+        return None
+
+    def turn_model(self, point):
+        turning = self.renderer.motion.turning
+        if self._model_from is None:
+            if (point - self._press).manhattanLength() <= TAP_SLOP:
+                return
+            turning.grab(self._model)
+            self._model_from = self._press
+        moved, self._model_from = point - self._model_from, point
+        turning.pull(self._model, moved.x(), moved.y())
+
+    def let_go_model(self):
+        item, self._model = self._model, None
+        pulled, self._model_from = self._model_from is not None, None
+        if pulled:
+            self.renderer.motion.turning.drop(item)
+            self.render_frame()         # full sharpness again
+        return pulled
+
+    def tap_contest(self, point):
+        """A tap on a name on the contest's joining page."""
+        contest = getattr(self.renderer, "contest", None)
+        if contest is None or not contest.scene or self.screen_mode or self.at_end or self.pixmap.isNull():
+            return False
+        from app.slide_links import slide_point
+        spot = slide_point(self.slide_rect(), self.renderer.slide_w, self.renderer.slide_h, point)
+        return spot is not None and contest.tap(*spot)
 
     def follow_link(self, point):
         """A tap on a linked object goes where it links to, instead of turning the page."""
@@ -499,27 +659,12 @@ class SoloShow(DesignPreview):
 
     # ----- menu ----------------------------------------------------------------------------------
     def build_menu(self):
-        menu = QMenu(self)
-        menu.setObjectName("soloMenu")
-        # Rounded corners need a see-through window, and no square Windows shadow round it.
-        menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
-        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        menu.setStyleSheet("""
-            QMenu#soloMenu {background:#1d1e23;color:#eceef2;border:1px solid #3a3c44;border-radius:12px;padding:6px;}
-            QMenu#soloMenu::item {padding:8px 30px 8px 14px;border-radius:7px;font:500 14px "Segoe UI";}
-            QMenu#soloMenu::item:selected {background:#ea3d14;color:#ffffff;}
-            QMenu#soloMenu::item:disabled {color:#6b7079;}
-            QMenu#soloMenu::separator {height:1px;background:#33353d;margin:5px 10px;}
-            QMenu#soloMenu::right-arrow {width:8px;height:8px;margin-right:10px;}
-        """)
+        # The show's window has no light theme, so this is the app's menu in its dark greys, a little larger.
+        from app.widgets.slide_menu import add_submenu, styled_menu
+        menu = styled_menu(self, 14)
 
         def submenu(title):
-            sub = menu.addMenu(str(msg(title)))
-            sub.setObjectName("soloMenu")
-            sub.setWindowFlags(sub.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
-            sub.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-            sub.setStyleSheet(menu.styleSheet())
-            return sub
+            return add_submenu(menu, self, "", msg(title), 14)
 
         def mark(action, on):
             action.setCheckable(True)
@@ -537,6 +682,7 @@ class SoloShow(DesignPreview):
             mark(jump.addAction(f"{msg('Slide')} {number + 1}", lambda n=number: self.go_to(n)),
                  number == self.index and not end)
         menu.addSeparator()
+        menu.addAction(str(msg("Whiteboard")) + "\tD", self.open_board)
         mark(menu.addAction(str(msg("Black screen")) + "\tB", lambda: self.set_screen_mode("black")),
              self.screen_mode == "black")
         mark(menu.addAction(str(msg("White screen")) + "\tW", lambda: self.set_screen_mode("white")),
@@ -548,11 +694,30 @@ class SoloShow(DesignPreview):
             count.addAction(str(msg("Pause" if hub.running() else "Start")) + "\tT", hub.toggle)
             count.addAction(str(msg("+{0} min", 1)) + "\t+", hub.add)
             count.addAction(str(msg("Start again")) + "\tR", hub.restart)
+        contest = getattr(self.__dict__.get("_polls"), "contest", None)
+        if contest is not None and contest.scene == "lobby":
+            from app.contest import TEAM_COUNTS
+            teams = submenu("Teams")
+            for number in TEAM_COUNTS:
+                mark(teams.addAction(str(number or msg("Off")), lambda n=number: contest.set_teams(n)), number == contest.team_count)
+            if contest.team_count:
+                teams.addSeparator()
+                teams.addAction(str(msg("Shuffle teams")), contest.shuffle_teams)
+                mark(teams.addAction(str(msg("Lock teams")), contest.lock_teams), contest.team_lock)
+        if contest is not None and contest.players:
+            names = submenu("Take out of the contest")
+            for player in sorted(contest.players, key=lambda one: one["name"].casefold()):
+                names.addAction(player["name"].replace("&", "&&"), lambda one=player["id"]: contest.remove(one))
         tools = getattr(self, "tools", None)
         if tools is not None and tools.is_open():
             menu.addAction(str(msg("Close toolbox")), self.close_toolbox)
         else:
             menu.addAction(str(msg("Open toolbox")), self.open_toolbox)
+        from app.widgets.caption_window import available
+        if available():
+            menu.addAction(str(msg("Turn off captions" if self.captions.running() else "Live captions")) + "\tC",
+                           self.captions.toggle)
+            menu.addAction(str(msg("Caption settings")), self.captions.settings)
         from app.phone_remote import phone_remote
         remote = phone_remote(self)
         if remote is not None and remote.status == "paired":
@@ -572,11 +737,7 @@ class SoloShow(DesignPreview):
         if not sound.isEmpty():
             sound.addSeparator()
         from app.audio_route import fill_audio_menu
-        output = sound.addMenu(str(msg("Sound output")))
-        output.setObjectName("soloMenu")
-        output.setWindowFlags(output.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
-        output.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        output.setStyleSheet(menu.styleSheet())
+        output = add_submenu(sound, self, "", msg("Sound output"), 14)
         fill_audio_menu(output)
         menu.addSeparator()
         # What the screen gets, to see at once whether it runs at its full resolution.
@@ -676,7 +837,12 @@ class SoloShow(DesignPreview):
         elif action in ("black", "white"):
             self.set_screen_mode(action)
         elif action == "start":
-            self.reject()
+            super().reject()                   # from the phone: nobody is at the computer to answer a question
+
+    def reject(self):
+        from app.contest import may_end
+        if self.at_end or may_end(self, self.__dict__.get("_polls")):
+            super().reject()
 
     def keyPressEvent(self, event):
         key = event.key()
@@ -697,6 +863,15 @@ class SoloShow(DesignPreview):
             self.set_screen_mode("white")
         elif self.countdown_shown() and key in (Qt.Key.Key_T, Qt.Key.Key_R, Qt.Key.Key_Plus):
             self.countdown_command({Qt.Key.Key_T: "toggle", Qt.Key.Key_R: "again"}.get(key, "more"))
+        elif key == Qt.Key.Key_D and not event.modifiers() and not event.isAutoRepeat():
+            if self.board_shown():
+                self._board.leave()
+            else:
+                self.open_board()
+        elif key == Qt.Key.Key_C and not event.modifiers() and not event.isAutoRepeat():
+            from app.widgets.caption_window import available
+            if available():
+                self.captions.toggle()
         elif key == Qt.Key.Key_Menu:
             self.open_menu(self.mapToGlobal(self.rect().center()))
         else:

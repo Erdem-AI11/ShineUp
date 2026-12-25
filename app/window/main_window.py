@@ -28,11 +28,13 @@ from app.window.settings import SettingsMixin
 from app.window.editor_page import EditorPageMixin
 from app.window.editor_text import EditorTextMixin
 from app.window.editor_deck import EditorDeckMixin
+from app.window.deck_tools import DeckToolsMixin
 from app.window.editor_alltext import AllTextMixin
 from app.window.editor_charts import EditorChartsMixin
 from app.window.editor_table import EditorTableMixin
 from app.window.editor_poll import EditorPollMixin
 from app.window.editor_countdown import EditorCountdownMixin
+from app.window.editor_models import EditorModelsMixin
 from app.window.editor_tools import EditorToolsMixin
 from app.window.shape_effects import ShapeEffectsMixin
 from app.window.slide_look import SlideLookMixin
@@ -49,7 +51,7 @@ from app.window.account_link import AccountMixin
 from app.window.notify_link import NotificationsMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, EditorCountdownMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, DeckToolsMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, EditorCountdownMixin, EditorModelsMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):

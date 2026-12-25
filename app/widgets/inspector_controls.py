@@ -164,6 +164,18 @@ def inspector_icon(kind, color, size=18):
         p.drawLine(QPointF(11, 3), QPointF(14, 6))
         p.drawLine(QPointF(15, 12), QPointF(4, 12))
         p.drawLine(QPointF(7, 15), QPointF(4, 12))
+    elif kind == "model":
+        p.drawPolygon([QPointF(9, 1.8), QPointF(15.2, 5.2), QPointF(15.2, 12.6), QPointF(9, 16.2), QPointF(2.8, 12.6), QPointF(2.8, 5.2)])
+        p.drawPolyline([QPointF(2.8, 5.2), QPointF(9, 8.8), QPointF(15.2, 5.2)])
+        p.drawLine(QPointF(9, 8.8), QPointF(9, 16.2))
+    elif kind == "cutout":
+        p.drawEllipse(QPointF(9, 6.6), 2.7, 2.7)
+        body = QPainterPath(QPointF(4.2, 15.5))
+        body.cubicTo(QPointF(4.2, 9.6), QPointF(13.8, 9.6), QPointF(13.8, 15.5))
+        p.drawPath(body)
+        for x, dx in ((2, 2.8), (16, -2.8)):
+            p.drawLine(QPointF(x, 2), QPointF(x + dx, 2))
+            p.drawLine(QPointF(x, 2), QPointF(x, 4.8))
     elif kind == "crop":
         p.drawLine(QPointF(5, 1.5), QPointF(5, 13))
         p.drawLine(QPointF(5, 13), QPointF(16.5, 13))

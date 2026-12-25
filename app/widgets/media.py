@@ -86,9 +86,11 @@ class SlideMotion(QObject):
     changed = Signal()
     tracksChanged = Signal()
     failed = Signal(str)
-    def __init__(self,parent):
+    def __init__(self,parent,alive=True):
+        """alive: 3D models turn by themselves (in the show, not while the slide is being made)."""
         super().__init__(parent)
         self.clips = {}
+        self.alive,self.turning = alive,None
         self.redraw = QTimer(self)
         self.redraw.setSingleShot(True)
         self.redraw.setInterval(33)
@@ -98,7 +100,20 @@ class SlideMotion(QObject):
         if not self.redraw.isActive():
             self.redraw.start()
 
+    def sync_models(self,items):
+        if self.turning is None:
+            if not any(i.get("model") for i in items):
+                return
+            from app.models import Turning,models
+            self.turning = Turning(self.changed.emit)
+            models().ready.connect(self.request_frame)
+        self.turning.sync(items,self.alive)
+
+    def models_move(self):
+        return self.turning is not None and (self.turning.clock.isActive() or self.turning.held is not None)
+
     def sync(self,items):
+        self.sync_models(items)
         paths = {i["path"]:i for i in items if motion_item(i) and not i.get("hidden")}
         if paths.keys()==self.clips.keys():
             return

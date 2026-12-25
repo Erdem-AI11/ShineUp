@@ -1,5 +1,23 @@
 # Sürüm geçmişi
 
+## 2512.26
+
+### Yeni
+- Yarışma: puan tablolu sorular. Oyuncular telefonlarıyla tek başına ya da takım halinde katılıyor, sonuçlar sunumdan sonra saklanıyor.
+- Boş tahta: ana ekrandan, sunumda ise D tuşu ya da düğmesiyle açılıyor. Kalem, fosforlu kalem, silgi, kalınlık çubuğu; beyaz, siyah ya da yeşil zemin, kareli ya da çizgili, istediğin kadar sayfa. Sayfalar saklanıyor, ana ekrandan açılan tahta slaytlara dönüştürülebiliyor.
+- Slaytlarda 3B modeller: GLB, glTF, OBJ ve STL. Modeli ortasındaki tutamaçla, sunumda elinle çevir ya da kendi kendine dönsün. Gücü yetmeyen bilgisayarlarda resim olarak görünüyor.
+- Arka planı sil: resmin arka planını kaldırıyor, sonucu fırçayla düzeltebiliyorsun.
+- Sunumda canlı altyazı (C): İngilizce, Almanca ya da İspanyolca konuşmadan, uygulamanın sekiz diline çevirerek. Diğer konuşma dilleri yakında.
+- Her türlü nesne döndürülebiliyor.
+
+### Değişenler
+- Slaytın sağ tık menüsü ve "⋯" menüsü daha sade ve yeni görünüme uyuyor.
+- Bir nesne taşınırken konumu sağ üst köşesinde yazıyor.
+
+### Düzeltilenler
+- İmza ve kaligrafi kalemleri düzgün çiziyor ve ele yetişiyor.
+- Shine Up görev çubuğundan sade bir animasyonla açılıyor.
+
 ## 2312.1
 
 ### Yeni

@@ -202,8 +202,8 @@ class ShapeEffectsMixin:
         button = self.effects_button = QPushButton()
         button.setObjectName("effectsButton")
         button.setCheckable(True)
-        button.setFixedHeight(32)
-        button.setIconSize(QSize(16, 16))
+        button.setFixedHeight(40)
+        button.setIconSize(QSize(20, 20))
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(self.toggle_effects_drawer)
         set_caption(button, "setAccessibleName", msg("Effects"))
@@ -490,11 +490,11 @@ class ShapeEffectsMixin:
             self._fx_dial.update()
         # A plain row of the Properties list, like Align and Colour above it.
         from app.widgets.inspector_controls import inspector_icon
-        self.effects_button.setIcon(inspector_icon("effects", ink))
+        self.effects_button.setIcon(inspector_icon("effects", ink, 20))
         hover = '#eceef1' if light else '#26282c'
         self.effects_button.setStyleSheet(f"""
             QPushButton#effectsButton {{background:transparent;color:{ink};border:0;
-                border-radius:3px;padding:0 8px;text-align:left;font:400 12px "Segoe UI";min-height:32px;max-height:32px;}}
+                border-radius:3px;padding:0 8px;text-align:left;font:400 14px "Segoe UI";min-height:40px;max-height:40px;}}
             QPushButton#effectsButton:hover {{background:{hover};}}
             QPushButton#effectsButton:checked {{background:{hover};color:{'#53595e' if light else '#f6b6a6'};}}
         """)

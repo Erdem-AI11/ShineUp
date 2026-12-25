@@ -57,6 +57,7 @@ class EditorPageMixin:
         """Files dropped on the slide: pictures and videos where they land, music for the slide."""
         from pathlib import Path
         from app.core import IMAGE_EXTENSIONS, MOTION_SUFFIXES, VIDEO_SUFFIXES
+        from app.models import SUFFIXES as MODEL_SUFFIXES
         from app.widgets.media import SlidePlaylist
         x, y = self.slide_canvas.scene_position(position)
         audio_extensions = SlidePlaylist.extensions - VIDEO_SUFFIXES - MOTION_SUFFIXES
@@ -68,6 +69,8 @@ class EditorPageMixin:
                 self.design_pages[self.design_index]["slide_audio"] = {"name": path.name, "path": str(path)}
                 self.refresh_music_badge()
                 self.save_recovery_copy()
+            elif path.suffix.lower() in MODEL_SUFFIXES:
+                self.add_model(str(path), (x, y))
             elif path.suffix.lower() in IMAGE_EXTENSIONS | MOTION_SUFFIXES:
                 if self.slide_canvas.add_image(str(path)):
                     item = self.slide_canvas.items[self.slide_canvas.selected]
@@ -140,8 +143,8 @@ class EditorPageMixin:
 
         def action_row(button, icon_kind):
             button.setObjectName("inspectorAction")
-            button.setFixedHeight(32)
-            button.setIconSize(QSize(16,16))
+            button.setFixedHeight(40)
+            button.setIconSize(QSize(20,20))
             if icon_kind:
                 self._inspector_icons.append((button, icon_kind))
             return button
@@ -160,7 +163,7 @@ class EditorPageMixin:
         action_row(self.crop_button, "crop")
         self.crop_more = QPushButton("▾")
         self.crop_more.setObjectName("inspectorAction")
-        self.crop_more.setFixedSize(32,32)
+        self.crop_more.setFixedSize(40,40)
         self.crop_more.setCursor(Qt.CursorShape.PointingHandCursor)
         set_caption(self.crop_more,"setToolTip",msg("Crop"))
         self.crop_more.clicked.connect(self.show_crop_menu)
@@ -168,6 +171,10 @@ class EditorPageMixin:
         crop_line.addWidget(self.crop_more)
         header.addWidget(self.crop_row)
         self.crop_row.hide()
+        self.cutout_button = self.make_button(msg("Remove background"),"secondary",self.cut_out_picture)
+        action_row(self.cutout_button, "cutout")
+        header.addWidget(self.cutout_button)
+        self.cutout_button.hide()
         self.context_color = self.make_button(msg("Color"),"secondary",self.pick_tool_color)
         action_row(self.context_color, None)
         header.addWidget(self.context_color)
@@ -190,6 +197,7 @@ class EditorPageMixin:
         self.table_panel.hide()
         header.addWidget(self.build_countdown_panel())
         self.countdown_panel.hide()
+        header.addWidget(self.build_model_panel(action_row))
         self.context_controls = {}
         for field,caption in (("opacity","Opacity"),("soft_edge","Soft edges"),("thickness","Thickness"),("dash","Line style")):
             group = QWidget()
@@ -429,6 +437,7 @@ class EditorPageMixin:
         tool_menu(insert_button("line","Lines"),LINES)
         self.import_image_button = insert_button("media","Media",self.add_canvas_image)
         set_caption(self.import_image_button,"setToolTip",msg("Import media"))
+        insert_button("model","3D model",self.choose_model)
         divider()
         chart_button = insert_button("chart","Chart")
         chart_button.setMenu(self.chart_menu(chart_button))
@@ -474,7 +483,7 @@ class EditorPageMixin:
             tab = localized_widget(PanelTab, msg(caption))
             tab.setObjectName("inspectorTab")
             tab.setCheckable(True)
-            tab.setFixedHeight(32)
+            tab.setFixedHeight(36)
             tab.setCursor(Qt.CursorShape.PointingHandCursor)
             self.inspector_tabs.addButton(tab, number)
             tab_row.addWidget(tab)
@@ -546,7 +555,7 @@ class EditorPageMixin:
         self.slide_canvas.layerLocked.connect(self.show_locked_layer)
         self.slide_canvas.setParent(preview_panel)
         preview_panel.canvas = self.slide_canvas
-        self.slide_canvas.motion = SlideMotion(self.slide_canvas)
+        self.slide_canvas.motion = SlideMotion(self.slide_canvas,alive=False)
         self.slide_canvas.motion.changed.connect(self.slide_canvas.editor_media_frame)
         self.slide_canvas.motion.failed.connect(lambda message:self.show_status(message,8000))
         self.editor_transport = VideoTransport(self.slide_canvas.motion,self.slide_canvas)
@@ -1705,6 +1714,12 @@ class EditorPageMixin:
             p.drawPath(path)
             p.drawEllipse(QRectF(14.5, 7.5, 3, 3))
 
+        def model(p):
+            # A cube seen from a corner.
+            p.drawPolygon([QPointF(12, 2.8), QPointF(20, 7.2), QPointF(20, 16.6), QPointF(12, 21.2), QPointF(4, 16.6), QPointF(4, 7.2)])
+            p.drawPolyline([QPointF(4, 7.2), QPointF(12, 11.8), QPointF(20, 7.2)])
+            p.drawLine(QPointF(12, 11.8), QPointF(12, 21.2))
+
         def animation(p):
             # A shape coming in from the left, with motion lines behind it.
             p.drawRoundedRect(QRectF(11, 6, 10, 12), 2.5, 2.5)
@@ -1739,17 +1754,27 @@ class EditorPageMixin:
             p.drawRoundedRect(QRectF(-1, -3.5, 10, 7), 3.5, 3.5)
 
         return {"text": draw(text), "shape": draw(shape), "draw": draw(draw_tool), "line": draw(line),
-                "chart": draw(chart), "media": draw(media), "music": music_action_icon("slide", ink),
+                "chart": draw(chart), "media": draw(media), "model": draw(model), "music": music_action_icon("slide", ink),
                 "animation": draw(animation), "link": draw(link), "table": draw(table), "poll": draw(poll),
                 "countdown": draw(countdown)}
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""
+        from app.widgets.caption_window import available
         return [("Slide master", self.open_slide_master), ("Show settings", self.show_settings),
-                ("Master layout", self.edit_master_layout), ("Slide versions", self.slide_versions),
+                ("Match layouts", self.edit_master_layout), ("Slide versions", self.slide_versions),
                 ("Compare slides", self.compare_slides), (None, None),
-                ("All text", self.open_all_text), ("Find and replace", self.deck_replace), ("Inspect presentation", self.inspect_deck), (None, None),
+                ("All text", self.open_all_text), ("Find and replace", self.deck_replace), ("Inspect presentation", self.inspect_deck),
+                ("Contest results", self.contest_results), (None, None),
+                *((("Live captions", self.caption_settings),) if available() else ()),
                 ("Import presentation", self.import_presentation)]
+
+    def caption_settings(self):
+        """Set up, and the files fetched, before anyone is waiting for the show."""
+        from app.widgets.caption_window import CaptionWindow
+        dialog = CaptionWindow(self, self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def refresh_zoom_label(self, zoom=None):
         zoom = self.preview_panel.zoom if zoom is None else zoom
@@ -1775,7 +1800,7 @@ class EditorPageMixin:
         for tab in self.inspector_tabs.buttons():
             tab.setStyleSheet(f"""
                 QPushButton {{background:transparent;color:{muted};border:0;border-radius:0;
-                              font-size:12px;font-weight:600;padding:0 2px;}}
+                              font-size:14px;font-weight:600;padding:0 2px;}}
                 QPushButton:hover {{color:{ink};}}
                 QPushButton:checked {{color:{ink};}}
             """)
@@ -1787,13 +1812,14 @@ class EditorPageMixin:
             QFrame#inspectorSection, QWidget#contextField {{background:transparent;border:0;}}
             QWidget {{color:{ink};}}
             QLabel {{background:transparent;color:{ink};border:0;}}
-            QLabel#inspectorTitle {{color:{muted};font-size:11px;font-weight:600;padding:6px 0 0 8px;}}
-            QLabel#sectionTitle {{color:{muted};font-size:11px;font-weight:500;padding:0;letter-spacing:0px;}}
-            QLabel#toolbarValuePill,QLabel#fieldValue {{color:{ink};font-size:11px;font-weight:600;}}
-            QLabel#inspectorHint {{color:{muted};font-size:11px;background:transparent;border:0;border-left:2px solid {edge};
+            QLabel#inspectorTitle {{color:{muted};font-size:13px;font-weight:600;padding:6px 0 0 8px;}}
+            QLabel#presentationNameCaption {{font-size:13px;}}
+            QLabel#sectionTitle {{color:{muted};font-size:12px;font-weight:500;padding:0;letter-spacing:0px;}}
+            QLabel#toolbarValuePill,QLabel#fieldValue {{color:{ink};font-size:12px;font-weight:600;}}
+            QLabel#inspectorHint {{color:{muted};font-size:12px;background:transparent;border:0;border-left:2px solid {edge};
                                    border-radius:0;padding:4px 10px;}}
             QPushButton,QToolButton,QComboBox,QSpinBox {{color:{ink};background:transparent;border:1px solid {edge};
-                                                         border-radius:3px;padding:2px 6px;font-size:12px;}}
+                                                         border-radius:3px;padding:2px 6px;font-size:13px;}}
             QPushButton:hover,QToolButton:hover,QComboBox:hover,QSpinBox:hover {{background:{hover};border-color:{muted};}}
             QComboBox:focus,QSpinBox:focus {{border-color:{accent};}}
             QPushButton#secondary {{color:{ink};background:transparent;border:1px solid {edge};border-radius:3px;}}
@@ -1803,14 +1829,14 @@ class EditorPageMixin:
             QPushButton#textEmphasisToggle:hover,QPushButton#alignmentButton:hover {{background:{hover};}}
             QPushButton:checked,QPushButton#textEmphasisToggle:checked {{background:{hover};color:{accent_ink};border:0;}}
             QPushButton:disabled,QToolButton:disabled,QComboBox:disabled,QSpinBox:disabled {{color:{muted};}}
-            QPushButton#shapeAnimationButton {{text-align:left;padding:0 8px;font-weight:400;font-size:12px;
+            QPushButton#shapeAnimationButton {{text-align:left;padding:0 8px;font-weight:400;font-size:14px;
                                                background:transparent;border:0;border-radius:3px;
-                                               min-height:32px;max-height:32px;}}
+                                               min-height:40px;max-height:40px;}}
             QPushButton#shapeAnimationButton:hover {{background:{hover};}}
             /* Actions read as a plain list: no boxes, a light row on hover. */
-            QPushButton#inspectorAction {{text-align:left;padding:0 8px;font-weight:400;font-size:12px;
+            QPushButton#inspectorAction {{text-align:left;padding:0 8px;font-weight:400;font-size:14px;
                                           background:transparent;border:0;border-radius:3px;
-                                          min-height:32px;max-height:32px;}}
+                                          min-height:40px;max-height:40px;}}
             QPushButton#inspectorAction:hover {{background:{hover};border:0;}}
             QPushButton#inspectorAction:pressed {{background:{edge};}}
             QComboBox {{min-height:28px;max-height:28px;border-radius:3px;padding:0 8px;}}
@@ -1830,7 +1856,7 @@ class EditorPageMixin:
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{height:0;background:transparent;}}
         """
         for button, kind in self._inspector_icons:
-            button.setIcon(inspector_icon(kind, ink))
+            button.setIcon(inspector_icon(kind, ink, 20))
         self.inspector_stack.setStyleSheet("QStackedWidget#inspectorStack {background:transparent;border:0;}")
         self.inspector_stack.widget(0).setStyleSheet(sheet)
         self.countdown_panel.restyle()

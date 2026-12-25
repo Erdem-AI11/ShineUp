@@ -29,40 +29,55 @@ class ProjectsMixin:
                     path = Path(item["path"])
                     if len(path.parts)==2 and path.parts[0]=="media":
                         item["path"] = str(folder/path)
+                elif item.get("model"):
+                    path = Path(item["model"]["path"])
+                    if len(path.parts)==2 and path.parts[0]=="media":
+                        item["model"] = {**item["model"],"path":str(folder/path)}
 
     @staticmethod
     def store_motion_paths(design,folder,stored):
-        import tempfile
         for page in [design,*[v["page"] for v in design.get("versions",[])]]:
             for item in page.get("items",[]):
-                if not motion_item(item):
-                    continue
-                source = Path(item["path"])
-                media = folder/"media"
-                if source.parent==media and source.is_file():
-                    item["path"] = "media/"+source.name
-                    continue
-                key = ("media",source)
-                if key not in stored:
-                    media.mkdir(exist_ok=True)
-                    with tempfile.NamedTemporaryFile(dir=media,delete=False) as output:
-                        temp = Path(output.name)
-                        try:
-                            digest = hashlib.sha256()
-                            with source.open("rb") as stream:
-                                while chunk:=stream.read(1024*1024):
-                                    digest.update(chunk)
-                                    output.write(chunk)
-                            output.close()
-                            target = media/(digest.hexdigest()+source.suffix.lower())
-                            if not target.exists():
-                                temp.replace(target)
-                            stored[key] = "media/"+target.name
-                        finally:
-                            output.close()
-                            temp.unlink(missing_ok=True)
-                item["media_name"] = item.get("media_name",source.stem)
-                item["path"] = stored[key]
+                if item.get("model"):
+                    # A copy of the 3D model goes with the presentation; its picture is in the item already.
+                    if not Path(item["model"]["path"]).is_file():
+                        continue
+                    copy = {"type":"image","path":item["model"]["path"]}
+                    ProjectsMixin.store_media(copy,folder,stored)
+                    item["model"] = {**item["model"],"path":copy["path"]}
+                elif motion_item(item):
+                    ProjectsMixin.store_media(item,folder,stored)
+
+    @staticmethod
+    def store_media(item,folder,stored):
+        """Copy the file of one item into the presentation's folder, under a name made of its content."""
+        import tempfile
+        source = Path(item["path"])
+        media = folder/"media"
+        if source.parent==media and source.is_file():
+            item["path"] = "media/"+source.name
+            return
+        key = ("media",source)
+        if key not in stored:
+            media.mkdir(exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=media,delete=False) as output:
+                temp = Path(output.name)
+                try:
+                    digest = hashlib.sha256()
+                    with source.open("rb") as stream:
+                        while chunk:=stream.read(1024*1024):
+                            digest.update(chunk)
+                            output.write(chunk)
+                    output.close()
+                    target = media/(digest.hexdigest()+source.suffix.lower())
+                    if not target.exists():
+                        temp.replace(target)
+                    stored[key] = "media/"+target.name
+                finally:
+                    output.close()
+                    temp.unlink(missing_ok=True)
+        item["media_name"] = item.get("media_name",source.stem)
+        item["path"] = stored[key]
 
     def store_page_music(self,design,folder,stored):
         import tempfile

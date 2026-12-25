@@ -177,13 +177,12 @@ class _Card(QDialog):
 
 
 class ModeCard(QWidget):
-    """One choice of the PDF dialog: a picture of the result, a title and a sentence."""
+    """One choice of the PDF dialog: a picture of the result and its name."""
     clicked = Signal()
-    chosen = Signal()
 
-    def __init__(self, kind, title, text, badge, colors, parent=None):
+    def __init__(self, kind, title, colors, parent=None):
         super().__init__(parent)
-        self.kind, self.colors, self.selected, self.badge = kind, colors, False, badge
+        self.kind, self.colors = kind, colors
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -196,31 +195,17 @@ class ModeCard(QWidget):
         name.setStyleSheet("font-size: 11pt; font-weight: 600;")
         head.addWidget(name)
         head.addStretch()
-        head.addSpacing(28)   # room for the selection mark
         layout.addLayout(head)
-        about = QLabel(text)
-        about.setWordWrap(True)
-        about.setStyleSheet(f"color: {colors['muted']}; font-size: 9.5pt;")
-        layout.addWidget(about)
         layout.addStretch()
-        self.setMinimumHeight(228)
+        self.setMinimumHeight(156)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)   # both cards equally wide
-
-    def set_selected(self, on):
-        self.selected = on
-        self.update()
 
     def mousePressEvent(self, event):
         self.clicked.emit()
 
-    def mouseDoubleClickEvent(self, event):
-        self.chosen.emit()
-
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.clicked.emit()
-            if event.key() != Qt.Key.Key_Space:
-                self.chosen.emit()
             return
         super().keyPressEvent(event)
 
@@ -230,8 +215,8 @@ class ModeCard(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         hot = self.underMouse() or self.hasFocus()
-        p.setBrush(QColor(c["pick"] if self.selected else c["card"]))
-        p.setPen(QPen(QColor(c["accent_hi"] if self.selected else c["muted"] if hot else c["line"]), 2 if self.selected else 1))
+        p.setBrush(QColor(c["card"]))
+        p.setPen(QPen(QColor(c["accent_hi"] if hot else c["line"]), 1))
         p.drawRoundedRect(r, 3, 3)
         # A small slide showing what the pages become.
         slide = QRectF(16, 16, r.width() - 30, 82)
@@ -272,27 +257,6 @@ class ModeCard(QWidget):
             hill.closeSubpath()
             p.setBrush(QColor(255, 255, 255, 90))
             p.drawPath(hill)
-        if self.badge:
-            font = QFont(self.font())
-            font.setPixelSize(11)
-            font.setWeight(QFont.Weight.DemiBold)
-            p.setFont(font)
-            width = p.fontMetrics().horizontalAdvance(self.badge) + 18
-            pill = QRectF(slide.right() - 8 - width, slide.y() + 8, width, 20)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(c["accent"]))
-            p.drawRoundedRect(pill, 3, 3)
-            p.setPen(QColor("white"))
-            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, self.badge)
-        # Selection mark.
-        mark = QRectF(r.right() - 32, 113, 20, 20)   # beside the title
-        p.setPen(QPen(QColor(c["accent_hi"] if self.selected else c["line"]), 1.6))
-        p.setBrush(QColor(c["accent_hi"]) if self.selected else Qt.BrushStyle.NoBrush)
-        p.drawEllipse(mark)
-        if self.selected:
-            p.setPen(QPen(QColor("white"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            p.drawPolyline([QPointF(mark.x() + 5.5, mark.y() + 10.5), QPointF(mark.x() + 8.8, mark.y() + 13.6),
-                            QPointF(mark.x() + 14.5, mark.y() + 7)])
 
 
 class PdfModeDialog(_Card):
@@ -318,23 +282,14 @@ class PdfModeDialog(_Card):
         head.addLayout(text, 1)
         layout.addLayout(head)
         layout.addSpacing(18)
-        question = QLabel(str(msg("How should the pages come in?")))
-        question.setWordWrap(True)
-        question.setStyleSheet("font-size: 10.5pt;")
-        layout.addWidget(question)
-        layout.addSpacing(12)
         cards = QHBoxLayout()
         cards.setSpacing(12)
         self.cards = {
-            "layers": ModeCard("layers", str(msg("Editable layers")),
-                               str(msg("Text, boxes and pictures become separate layers you can move and change.")),
-                               str(msg("Recommended")), self.colors),
-            "pictures": ModeCard("pictures", str(msg("Pages as pictures")),
-                                 str(msg("Every page stays exactly as printed, as one picture.")), "", self.colors),
+            "layers": ModeCard("layers", str(msg("Editable layers")), self.colors),
+            "pictures": ModeCard("pictures", str(msg("Pages as pictures")), self.colors),
         }
         for key, card in self.cards.items():
             card.clicked.connect(lambda k=key: self.pick(k))
-            card.chosen.connect(lambda k=key: (self.pick(k), self.accept()))
             card.setFixedWidth(246)   # (560 - 2 * 28 margins - 12 gap) / 2: both cards equally wide
             cards.addWidget(card)
         layout.addLayout(cards)
@@ -344,21 +299,14 @@ class PdfModeDialog(_Card):
         cancel = QPushButton(str(msg("Cancel")))
         cancel.setObjectName("cardSecondary")
         cancel.clicked.connect(self.reject)
-        go = QPushButton(str(msg("Import")))
-        go.setObjectName("cardPrimary")
-        go.setDefault(True)
-        go.clicked.connect(self.accept)
-        for button in (cancel, go):
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            buttons.addWidget(button)
-        buttons.setSpacing(8)
+        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        buttons.addWidget(cancel)
         layout.addLayout(buttons)
-        self.pick("layers")
+        self.cards["layers"].setFocus()
 
     def pick(self, mode):
         self.mode = mode
-        for key, card in self.cards.items():
-            card.set_selected(key == mode)
+        self.accept()
 
     def choose(self):
         return self.mode if self.exec() == QDialog.DialogCode.Accepted else None
