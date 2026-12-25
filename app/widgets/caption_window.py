@@ -21,8 +21,9 @@ PROBLEMS = {"disk": "There is not enough space for the files, or they could not 
 
 
 def available():
-    """Whether this Shine Up came with what the captions run on."""
-    return all(importlib.util.find_spec(name) for name in ("sherpa_onnx", "ctranslate2", "sentencepiece"))
+    """Whether this Shine Up came with what the captions run on. Sherpa is only for spoken languages that are not
+    offered yet, so the setup leaves it out."""
+    return all(importlib.util.find_spec(name) for name in ("numpy", "ctranslate2", "sentencepiece"))
 
 
 def choices(window):

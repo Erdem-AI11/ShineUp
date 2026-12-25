@@ -3,10 +3,11 @@ import platform
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout,
+                               QWidget)
 
 from app.brand import paint_mark
-from app.core import msg
+from app.core import APP_DIR, msg
 from app.import_dialogs import _Card
 
 COMPANY = "Erdem Corporation"
@@ -55,6 +56,36 @@ class AboutMark(QWidget):
 
     def paintEvent(self, event):
         paint_mark(QPainter(self), self.rect())
+
+
+class PartsDialog(_Card):
+    """The names and licences of what Shine Up is built with (assets/licences.txt)."""
+
+    def __init__(self, parent):
+        super().__init__(parent, 620)
+        c = self.colors
+        layout = self.body_layout((24, 20, 24, 14))
+        title = QLabel(str(msg("Open-source software")))
+        title.setObjectName("cardTitle")
+        layout.addWidget(title)
+        layout.addSpacing(12)
+        self.text = QPlainTextEdit((APP_DIR / "assets" / "licences.txt").read_text(encoding="utf-8"))
+        self.text.setReadOnly(True)
+        self.text.setFixedHeight(380)
+        self.text.setAccessibleName(str(msg("Open-source software")))
+        self.text.setStyleSheet(f"QPlainTextEdit {{ color: {c['ink']}; background: transparent; border: 1px solid {c['line']}; "
+                                f"border-radius: 3px; padding: 8px; font-size: 9pt; }}")
+        layout.addWidget(self.text)
+        layout.addSpacing(12)
+        row = QHBoxLayout()
+        row.addStretch()
+        close = QPushButton(str(msg("Close")))
+        close.setObjectName("cardPrimary")
+        close.setDefault(True)
+        close.setCursor(Qt.CursorShape.PointingHandCursor)
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        layout.addLayout(row)
 
 
 class AboutDialog(_Card):
@@ -136,6 +167,12 @@ class AboutDialog(_Card):
             link.setToolTip(url)
             link.setStyleSheet("font-size: 9pt;")
             links.addWidget(link)
+        parts = QLabel(f'<a href="parts" style="color:{"#ea3d14" if c["light"] else "#ff7a52"}; '
+                       f'text-decoration:none;">{msg("Open-source software")}</a>')
+        parts.setCursor(Qt.CursorShape.PointingHandCursor)
+        parts.setStyleSheet("font-size: 9pt;")
+        parts.linkActivated.connect(lambda _link: PartsDialog(self).exec())
+        links.addWidget(parts)
         links.addStretch()
         inner.addLayout(links)
         inner.addSpacing(14)

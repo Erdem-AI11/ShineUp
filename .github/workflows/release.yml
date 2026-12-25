@@ -1,0 +1,85 @@
+name: Build and publish Shine Up release
+
+on:
+  push:
+    tags:
+      - "build-*"
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and update
+        required: true
+        default: v0.2.5-beta.1
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Verify release version
+        shell: pwsh
+        env:
+          BUILD_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.2.5-beta.1') || github.ref_name }}
+        run: |
+          $version = [regex]::Match((Get-Content updater.py -Raw), '(?m)^VERSION = "([^"]+)"').Groups[1].Value
+          if ($env:BUILD_TAG -ne "v$version") { throw "Release tag ($env:BUILD_TAG) and updater version ($version) must match" }
+      - name: Build the app, the setup window and the installer
+        shell: pwsh
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+        run: ./installer/build.ps1
+      - name: Check the installer installs
+        shell: pwsh
+        run: ./installer/check_setup.ps1 "dist/ShineUp-Setup-$env:APP_RELEASE-x64.exe"
+      - name: Pack the Microsoft Store package
+        # The Store package must never hold back the regular release.
+        continue-on-error: true
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
+        run: ./installer/build_msix.ps1
+      - name: Keep the Store package for upload to Partner Center
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-package
+          path: dist/*.msix
+          if-no-files-found: error
+      - name: Keep the setup check screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-check
+          path: dist/check
+          if-no-files-found: ignore
+      - name: Create or update GitHub release and upload installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref_name, 'build-') && 'v0.2.5-beta.1') || github.ref_name }}
+        shell: pwsh
+        run: |
+          gh release view "$env:RELEASE_TAG" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:RELEASE_TAG" --title "Shine Up $env:RELEASE_TAG" --notes-file RELEASE_NOTES.md --draft
+          }
+          gh release upload "$env:RELEASE_TAG" "dist/ShineUp-Setup-$env:APP_RELEASE-x64.exe" --clobber
+          # Every published build, alpha ones included, becomes the "Latest" release on GitHub.
+          gh release edit "$env:RELEASE_TAG" --draft=false --prerelease=false --latest
