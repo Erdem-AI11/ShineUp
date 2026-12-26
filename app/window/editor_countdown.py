@@ -39,7 +39,7 @@ class EditorCountdownMixin:
         canvas.finish_inline_edit()
         canvas.push_history()
         item = canvas.text_item("0:00", canvas.slide_w / 2 - 200, canvas.slide_h / 2 - 80, 400, 160,
-                                max(24, round(min(canvas.slide_w, canvas.slide_h) * .26)))
+                                max(24, round(min(canvas.slide_w, canvas.slide_h) * .13)))
         item["countdown"] = new_countdown(seconds)
         apply_settings(canvas, item, look="plain")
         canvas.items.append(item)

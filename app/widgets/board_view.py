@@ -14,6 +14,7 @@ from app.core import USER_DATA_DIR, msg, set_caption
 from app.graphics import ink_path, paint_stroke, spline_segment
 from app.ink_erase import cut_stroke, near_segment
 from app.ink_shape import SteadyLine
+from app.widgets.board_kit import FINGER, Arc, EdgeLine, Kit
 
 FOLDER = USER_DATA_DIR / "board"
 # The thinnest and the thickest, in slide units, and what is in hand at first.
@@ -296,6 +297,9 @@ class Board(QWidget):
         self.tool, self.ink, self.mark, self.size_at = "pen", 0, 0, {name: first for name, (_, _, first) in THICK.items()}
         self.lines = {}             # what is being drawn, by finger, pen or mouse
         self.rubs = {}              # where each eraser was last
+        self.kit = Kit()            # the ruler, the protractor and the compass
+        self.held = {}              # who moves which of them
+        self.over = None            # what the mouse is over: its cursor
         self.hover = None
         self.paper = None
         self.rest = QTimer(self)
@@ -320,6 +324,7 @@ class Board(QWidget):
 
         self.tools = {name: key(icon, caption, lambda name=name: self.take(name), checkable=True) for name, icon, caption in
                       (("pen", "edit", "Pen"), ("highlighter", "marker", "Highlighter"), ("eraser", "eraser", "Eraser"))}
+        self.kit_key = key("geometry", "Geometry", self.open_kit, checkable=True)
         bar.gap()
         self.dyes = [key("dye", "Color", lambda n=n: self.dye(n), 30, True) for n in range(6)]
         bar.gap()
@@ -350,6 +355,7 @@ class Board(QWidget):
         self.bar.colours = design.LIGHT if light else design.DARK
         for name, button in self.tools.items():
             button.setChecked(name == self.tool)
+        self.kit_key.setChecked(bool(self.kit.out))
         for number, button in enumerate(self.dyes):
             button.colour = MARKS[number] if self.tool == "highlighter" else INKS[light][number]
             button.setChecked(self.tool != "eraser" and number == (self.mark if self.tool == "highlighter" else self.ink))
@@ -368,7 +374,12 @@ class Board(QWidget):
         self.next_key.setEnabled(not last or bool(page.items))      # no pile of empty pages
         self.count.words = f"{self.book.at + 1} / {len(self.book)}"
         self.slides_key.setEnabled(any(self.book.page(n).items for n in range(len(self.book))) if self.alone else False)
-        self.setCursor(Qt.CursorShape.BlankCursor if self.tool == "eraser" else Qt.CursorShape.CrossCursor)
+        self.over = None
+        self.show_cursor(None)
+        compass = self.kit.find("compass")
+        if compass is not None and compass.colour != self.pencil():
+            compass.colour = self.pencil()
+            self.show_soon(compass.bounds())
         self.bar.update()
         for button in self.bar.findChildren(Key):
             button.update()
@@ -379,6 +390,10 @@ class Board(QWidget):
         if self.tool == "eraser":
             return None
         return MARKS[self.mark] if self.tool == "highlighter" else INKS[is_light(self.book.now.ground)][self.ink]
+
+    def pencil(self):
+        """The colour the compass draws in; with the eraser in hand, the pen's."""
+        return self.ink_colour() or INKS[is_light(self.book.now.ground)][self.ink]
 
     def set_thickness(self, at):
         """Each step along the bar grows the line by the same share, so the thin ones can be told apart too."""
@@ -410,22 +425,44 @@ class Board(QWidget):
             self.ink = number
 
     def open_looks(self):
+        page = self.book.now
+
+        def fill(menu):
+            for name, caption in zip(LINES, ("Plain", "Squared", "Lined")):
+                self.choice(menu, caption, page.lines == name, lambda name=name: self.look(lines=name))
+            menu.addSeparator()
+            for name, caption in zip(GROUNDS, ("White", "Black", "Green")):
+                self.choice(menu, caption, page.ground == name, lambda name=name: self.look(ground=name))
+        self.pop_up(self.look_key, fill)
+
+    def pop_up(self, button, fill):
+        """A menu standing on a button of the bar."""
         from app.widgets.slide_menu import styled_menu
-        menu, page, window = styled_menu(self, 14), self.book.now, self.window()
-        for name, caption in zip(LINES, ("Plain", "Squared", "Lined")):
-            self.choice(menu, caption, page.lines == name, lambda name=name: self.look(lines=name))
-        menu.addSeparator()
-        for name, caption in zip(GROUNDS, ("White", "Black", "Green")):
-            self.choice(menu, caption, page.ground == name, lambda name=name: self.look(ground=name))
-        spot = self.look_key.mapToGlobal(self.look_key.rect().topLeft())
+        menu, window = styled_menu(self, 14), self.window()
+        fill(menu)
+        spot = button.mapToGlobal(button.rect().topLeft())
         spot.setY(spot.y() - menu.sizeHint().height() - 6)
         # The menu takes its greys from its window: here from the board, not from the show under it.
-        kept, window._theme_is_light = getattr(window, "_theme_is_light", False), is_light(page.ground)
+        kept, window._theme_is_light = getattr(window, "_theme_is_light", False), is_light(self.book.now.ground)
         try:
             self.run_menu(menu, spot)
         finally:
             window._theme_is_light = kept
             menu.deleteLater()
+
+    def open_kit(self):
+        self.pop_up(self.kit_key, lambda menu: [
+            self.choice(menu, caption, self.kit.find(kind) is not None, lambda kind=kind: self.lay(kind))
+            for kind, caption in (("ruler", "Ruler"), ("protractor", "Protractor"), ("compass", "Compass"))])
+
+    def lay(self, kind):
+        """The ruler, the protractor or the compass onto the board, or away again."""
+        thing = self.kit.lay(kind)
+        self.held = {who: one for who, one in self.held.items() if one is not thing}
+        thing.hands.clear()
+        thing.keep_in(self.view())
+        self.show_soon(thing.bounds())
+        self.sync()
 
     @staticmethod
     def choice(menu, caption, on, action):
@@ -514,6 +551,11 @@ class Board(QWidget):
         scale = max(.01, min(self.width() / WIDE, self.height() / TALL))
         return scale, (self.width() - WIDE * scale) / 2, (self.height() - TALL * scale) / 2
 
+    def view(self):
+        """All that is in sight, in slide units."""
+        scale, left, top = self.fit()
+        return QRectF(-left / scale, -top / scale, self.width() / scale, self.height() / scale)
+
     def to_board(self, point):
         scale, left, top = self.fit()
         return (point.x() - left) / scale, (point.y() - top) / scale
@@ -526,6 +568,8 @@ class Board(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.paper = None
+        for thing in self.kit.out:
+            thing.keep_in(self.view())
         self.place_bar()
 
     def paint_paper(self, area=None):
@@ -538,7 +582,7 @@ class Board(QWidget):
             area = None
         page = self.book.now
         scale, left, top = self.fit()
-        whole = QRectF(-left / scale, -top / scale, self.width() / scale, self.height() / scale)
+        whole = self.view()
         p = QPainter(self.paper)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if area is not None:
@@ -587,6 +631,12 @@ class Board(QWidget):
             p.setBrush(QColor(140, 146, 154, 40))
             for spot in spots:
                 p.drawEllipse(QPointF(*spot), self.reach(), self.reach())
+        if self.kit.out:
+            p.resetTransform()
+            light = is_light(self.book.now.ground)
+            for thing in self.kit.out:
+                if thing.bounds().adjusted(-2, -2, 2, 2).intersects(area):
+                    thing.paint(p, lambda x, y: QPointF(x * scale + left, y * scale + top), scale, ratio, light)
         p.end()
 
     # ----- writing ----------------------------------------------------------------------------------------
@@ -598,8 +648,10 @@ class Board(QWidget):
 
     def begin(self, who, point):
         x, y = self.to_board(point)
+        if self.kit.out and self.take_hold(who, x, y):
+            return QRectF()
         if self.tool == "eraser":
-            if not self.busy():
+            if not self.rubs:
                 self.before = self.book.now.state()
                 self.rubbed = False
             self.rubs[who] = (x, y)
@@ -609,9 +661,54 @@ class Board(QWidget):
                                       self.size_at[self.tool])
         return line.reach()
 
+    def finger(self):
+        """How near a finger has to come, in slide units."""
+        return FINGER / self.fit()[0]
+
+    def take_hold(self, who, x, y):
+        """A press on the ruler, the protractor or the compass, or beside an edge. False: it is none of theirs."""
+        mark = self.tool == "highlighter"
+        look = self.mark if mark else self.ink, mark, self.size_at["pen" if self.tool == "eraser" else self.tool]
+        thing, part = self.kit.at(x, y, self.finger())
+        if self.tool != "eraser" and part in (None, "body"):
+            ruler, edge = self.kit.edge_at(x, y, self.finger())
+            if ruler is not None and thing in (None, ruler):
+                self.lines[who] = line = EdgeLine(ruler, edge, x, y, *look)
+                self.show_soon(line.reach(), ruler.bounds())
+                return True
+        if thing is None:
+            return False
+        self.kit.out.remove(thing)
+        self.kit.out.append(thing)
+        if part == "turn" and thing.kind == "compass":
+            if not thing.still:
+                thing.colour = self.pencil()
+                self.lines[who] = Arc(thing, x, y, *look)
+        else:
+            thing.grab(who, part, x, y)
+            self.held[who] = thing
+        self.show_soon(thing.bounds())
+        return True
+
     def move(self, who, points):
         """Follows one finger, pen or the mouse; the area (slide units) that has to be painted."""
         changed = QRectF()
+        thing = self.held.get(who) or getattr(self.lines.get(who), "thing", None)
+        if thing is not None:
+            before = thing.bounds()
+            for point in points:
+                x, y = self.to_board(point)
+                if who in self.held:
+                    thing.pull(who, x, y)
+                else:
+                    self.lines[who].add(x, y)
+                    changed = changed.united(self.lines[who].reach())
+            if who in self.held:
+                thing.keep_in(self.view())
+            else:
+                self.show_arc(self.lines[who])
+            self.show_soon(before, thing.bounds())
+            return changed
         for point in points:
             x, y = self.to_board(point)
             if who in self.lines:
@@ -623,8 +720,22 @@ class Board(QWidget):
         return changed
 
     def end(self, who):
+        thing = self.held.pop(who, None)
+        if thing is not None:
+            part, x, y = thing.hands[who]
+            thing.let_go(who)
+            self.show_soon(thing.bounds())
+            if part == "close" and thing.part_at(x, y, self.finger()) == "close":
+                self.lay(thing.kind)
+            return QRectF()
         line = self.lines.pop(who, None)
         page = self.book.now
+        if line is not None and hasattr(line, "thing"):
+            self.show_arc(line)
+            self.show_soon(line.thing.bounds())
+            if not line.done():
+                self.sync()
+                return QRectF()
         if line is not None:
             item = stroke(line.way.points, line.ink, line.mark, line.thickness, page.ground)
             page.remember()
@@ -653,7 +764,7 @@ class Board(QWidget):
         return area
 
     def finish_all(self):
-        for who in [*self.lines, *self.rubs]:
+        for who in [*self.lines, *self.rubs, *self.held]:
             self.end(who)
 
     def rub(self, who, x, y):
@@ -678,6 +789,27 @@ class Board(QWidget):
                 self.paint_paper(touched)
         return way.united(touched).adjusted(-2, -2, 2, 2)
 
+    def show_arc(self, line):
+        if isinstance(line, Arc):
+            self.show_soon(line.whole())
+
+    def show_soon(self, *areas):
+        """Painted with the next picture: a hand sends more moves than the screen can show."""
+        for area in areas:
+            self.update(self.to_screen(area).toAlignedRect().adjusted(-2, -2, 2, 2))
+
+    def show_cursor(self, spot):
+        """Over the ruler and the others a hand, elsewhere what the tool has."""
+        thing, part = self.kit.at(*spot, self.finger()) if spot and self.kit.out else (None, None)
+        if part == "body" and self.tool != "eraser" and self.kit.edge_at(*spot, self.finger())[0] is thing:
+            part = None
+        over = part or self.tool
+        if over != self.over:
+            self.over = over
+            self.setCursor({"body": Qt.CursorShape.SizeAllCursor, "eraser": Qt.CursorShape.BlankCursor}.get(
+                over, Qt.CursorShape.PointingHandCursor if part else Qt.CursorShape.CrossCursor))
+        return thing
+
     def show_now(self, *areas):
         region = QRegion()
         for area in areas:
@@ -688,7 +820,7 @@ class Board(QWidget):
 
     # ----- mouse ------------------------------------------------------------------------------------------
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and "mouse" not in self.lines:
+        if event.button() == Qt.MouseButton.LeftButton and "mouse" not in self.lines and "mouse" not in self.held:
             self.trail.start()
             self.hover = None
             self.show_now(self.begin("mouse", event.position()))
@@ -697,10 +829,13 @@ class Board(QWidget):
     mouseDoubleClickEvent = mousePressEvent
 
     def mouseMoveEvent(self, event):
-        if "mouse" in self.lines or "mouse" in self.rubs:
+        if "mouse" in self.lines or "mouse" in self.rubs or "mouse" in self.held:
             self.show_now(self.move("mouse", self.trail.places(event)))
-        elif self.tool == "eraser":
-            self.move_ring(self.to_board(event.position()))
+        else:
+            spot = self.to_board(event.position())
+            thing = self.show_cursor(spot) if self.kit.out else None
+            if self.tool == "eraser" and (thing is None or self.hover is not None):
+                self.move_ring(spot if thing is None else None)
         event.accept()
 
     def mouseReleaseEvent(self, event):

@@ -226,7 +226,7 @@ class SettingsMixin:
     def _theme_widget(self,widget,light):
         widget.setProperty("sparkleLightTheme",light)
         if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): return
-        if widget.objectName() in ("settingsPanel","launchBody","createHubPage","marketPage","commandPanel","updatePage"): return  # styled by style_*_page / their own colours
+        if widget.objectName() in ("settingsPanel","launchBody","codePage","marketPage","commandPanel","updatePage"): return  # styled by style_*_page / their own colours
         base=widget.property("_sparkleBaseStyleSheet")
         applied=widget.property("_sparkleAppliedStyleSheet")
         current=widget.styleSheet()
@@ -281,16 +281,13 @@ class SettingsMixin:
             self.property_font.view().setStyleSheet(f"QListView {{background:{surface};color:{ink};selection-background-color:#62696f;selection-color:white;border:1px solid {edge};outline:0;}}")
             self.typography_toolbar.setStyleSheet(f"""
                 QFrame#floatingTypographyBar {{background:{surface};border:0;border-radius:18px;}}
-                QLabel,QSlider,QLabel#toolbarValuePill {{background:transparent;color:{ink};border:0;}}
+                QLabel,QLabel#toolbarValuePill {{background:transparent;color:{ink};border:0;}}
                 QLabel#sectionTitle {{color:{ink};font-size:11px;font-weight:650;padding:0;}}
                 QPushButton,QToolButton,QComboBox,QSpinBox {{color:{ink};background:{control};border:1px solid {edge};border-radius:7px;padding:2px 4px;}}
                 QPushButton:hover,QToolButton:hover,QComboBox:hover,QSpinBox:hover {{background:{hover};border-color:{accent};}}
                 QPushButton:checked {{background:#62696f;color:white;border-color:#92999f;}}
                 QComboBox::drop-down {{background:{hover};border:0;width:20px;}}
                 QComboBox::down-arrow,QSpinBox::up-arrow,QSpinBox::down-arrow {{image:none;border:0;width:0;height:0;}}
-                QSlider::groove:horizontal,QSlider::add-page:horizontal {{height:4px;background:{edge};border:0;border-radius:2px;}}
-                QSlider::sub-page:horizontal {{background:#81858e;border-radius:2px;}}
-                QSlider::handle:horizontal {{width:12px;margin:-4px 0;background:#aeb3ba;border:1px solid #737780;border-radius:6px;}}
             """)
             self.style_editor_workspace(light)
             studio.update()
@@ -328,13 +325,6 @@ class SettingsMixin:
                 QScrollBar::handle:vertical {{background:{field_over};border-radius:4px;min-height:30px;}}
                 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{height:0;background:transparent;}}
                 QPushButton,QToolButton {{background:transparent;color:{ink};border:0;padding:0;}}
-                QSlider {{background:transparent;min-height:18px;}}
-                QSlider::groove:horizontal {{height:4px;background:{field_over};border:0;border-radius:2px;}}
-                QSlider::sub-page:horizontal {{background:{sky};border-radius:2px;}}
-                QSlider::add-page:horizontal {{background:{field_over};border-radius:2px;}}
-                QSlider::handle:horizontal {{width:14px;height:14px;margin:-5px 0;background:#ffffff;border:1px solid {field_over};border-radius:7px;}}
-                QSlider::handle:horizontal:disabled {{background:{field};}}
-                QSlider::sub-page:horizontal:disabled {{background:{field_over};}}
             """
             self.live_page.setStyleSheet(self.borderless_buttons(live_style))
         for widget in [self,*self.findChildren(QWidget)]:
@@ -358,7 +348,7 @@ class SettingsMixin:
         if hasattr(self, "bin_page") and hasattr(self.bin_page, "trash"):
             from app.widgets.trash_page import style_trash_page
             style_trash_page(self.bin_page, light)
-        self.style_create_hub(light)
+        self.style_code_page()
         self.style_market_page(light)
         if hasattr(self, "style_add_page_button"):
             self.style_add_page_button(light)
@@ -470,6 +460,12 @@ class SettingsMixin:
         panel = SettingsPanel()
         self.settings_panel = panel
         root.addWidget(panel, 1)
+        from app import design
+        self.settings_back = design.WorkButton("plain")
+        set_caption(self.settings_back, "setText", msg("Go back"))
+        self.settings_back.clicked.connect(lambda: self.leave_settings())
+        root.addWidget(self.settings_back, 0, Qt.AlignmentFlag.AlignRight)
+        self.settings_from = None
         sides = QHBoxLayout(panel)
         sides.setContentsMargins(0, 0, 0, 0)
         sides.setSpacing(28)
@@ -819,5 +815,22 @@ class SettingsMixin:
         for toggle in panel.findChildren(ToggleSwitch) + panel.findChildren(SettingsTab):
             toggle.update()
 
+    def leave_settings(self):
+        """To where the settings were opened from: a page, or an open presentation; home, when that one is closed."""
+        page, tab = self.settings_from or (None, "__home__")
+        if tab != "__home__":
+            tabs = self.workspace_tabs
+            spot = next((n for n in range(tabs.count()) if tabs.tabData(n) == tab), 0)
+            if spot:
+                tabs.setCurrentIndex(spot)
+                return
+            page = None
+        if page is None or page is self.create_page:
+            self.open_workspace_home()
+        else:
+            self.pages.setCurrentWidget(page)
+
     def open_settings(self):
+        if self.pages.currentWidget() is not self.settings_page:
+            self.settings_from = self.pages.currentWidget(), self._active_workspace_tab_data
         self.pages.setCurrentWidget(self.settings_page)

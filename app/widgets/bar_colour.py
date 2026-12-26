@@ -137,7 +137,7 @@ def glow(widget, alpha=255):
     """The bar's colour as a thin light on the pages: lightened (or deepened) until it reads on the page's
     ground of either theme, keeping its hue. For the editor's edges, marks and its one main button."""
     light = getattr(widget.window(), "_theme_is_light", False)
-    ground = QColor("#eef0f2" if light else "#060607")
+    ground = QColor("#eef0f2" if light else "#141517")
     colours = bar_colours(widget)
     if colours.get("identity"):
         colour = QColor(colours["identity"]["accent"])

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QWidget,
 )
 
-from app import caption_models
+from app import caption_models, pro
 from app.captions import LANGUAGES, Microphone, loudness
 from app.core import localized_widget, msg, set_caption
 from app.design import tokens
@@ -74,6 +74,9 @@ class Level(QWidget):
 class CaptionWindow(ToolWindow):
     def __init__(self, parent, window, in_show=False, running=False, listen=True):
         super().__init__(parent, "Live captions")
+        mark = QLabel(pro.MARK)
+        mark.setObjectName("toolMuted")
+        self.head.insertWidget(1, mark)
         self.window_, self.in_show, self.running, self.listen = window, in_show, running, listen
         self.look = choices(window)
         self.fetch = self.microphone = None

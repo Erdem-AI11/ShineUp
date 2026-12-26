@@ -2,22 +2,23 @@
 import json
 import uuid
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
-    QDialog,
+    QAbstractButton,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
-    QLabel,
     QPushButton,
-    QToolButton,
-    QVBoxLayout,
+    QScrollArea,
     QWidget,
 )
 
 from app.core import localized_widget, msg, set_caption
 from app.graphics import paint_stroke, steady_ink
+from app.design import CORNER, tokens
 from app.ink_shape import LiveInk, SteadyLine, even_points, ink_pressure
+from app.widgets.tool_parts import ToolWindow
 
 INK_COLORS = (("Black", "#111827"), ("Navy", "#1b2f5e"), ("Blue", "#1d4ed8"))
 PAD_THICKNESS = 3.4
@@ -65,22 +66,90 @@ def signature_item(signature, width=260.0, centre=(480.0, 300.0)):
     }
 
 
-def signature_icon(signature, size=QSize(150, 64)):
-    ratio = 2
-    pixmap = QPixmap(size.width() * ratio, size.height() * ratio)
-    pixmap.setDevicePixelRatio(ratio)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#ffffff"))
-    painter.drawRoundedRect(QRectF(0, 0, size.width(), size.height()), 8, 8)
-    aspect = max(.2, float(signature.get("aspect", 3)))
-    width = min(size.width() - 20, (size.height() - 14) * aspect)
-    item = signature_item(signature, width, (size.width() / 2, size.height() / 2))
-    paint_stroke(painter, item)
-    painter.end()
-    return QIcon(pixmap)
+class SavedSignature(QAbstractButton):
+    """A saved signature on its white card: a tap puts it on the slide, the cross (or Delete) removes it."""
+    removeAsked = Signal()
+    CROSS = 24
+
+    def __init__(self, signature, parent=None):
+        super().__init__(parent)
+        self.signature, self.on_cross = signature, False
+        self.setFixedSize(180, 76)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMouseTracking(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        set_caption(self, "setAccessibleName", msg("Insert"))
+        self.setToolTip(str(msg("Insert")))
+
+    def cross_rect(self):
+        return QRectF(self.width() - self.CROSS - 2, 2, self.CROSS, self.CROSS)
+
+    def mouseMoveEvent(self, event):
+        over = self.cross_rect().contains(event.position())
+        if over != self.on_cross:
+            self.on_cross = over
+            self.setToolTip(str(msg("Delete" if over else "Insert")))
+            self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self.on_cross = False
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        if self.cross_rect().contains(event.position()):
+            event.accept()
+            if event.button() == Qt.MouseButton.LeftButton:
+                self.removeAsked.emit()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Delete and not event.isAutoRepeat():
+            self.removeAsked.emit()
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, _event):
+        c, p = tokens(self), QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        marked = self.underMouse() or self.hasFocus()
+        p.setPen(QPen(QColor(c["muted"] if marked else "#d5d8de"), 1))
+        p.setBrush(QColor("#ffffff"))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), CORNER, CORNER)
+        aspect = max(.2, float(self.signature.get("aspect", 3)))
+        width = min(self.width() - 44, (self.height() - 20) * aspect)
+        paint_stroke(p, signature_item(self.signature, width, (self.width() / 2, self.height() / 2)))
+        middle = self.cross_rect().center()
+        p.setPen(QPen(QColor("#d6453d" if self.on_cross else "#8a9099"), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(middle - QPointF(4, 4), middle + QPointF(4, 4))
+        p.drawLine(middle + QPointF(-4, 4), middle + QPointF(4, -4))
+        p.end()
+
+
+class InkDot(QAbstractButton):
+    """A pen colour. A thin line round it keeps black and navy in sight on a dark window; the chosen one has a ring."""
+
+    def __init__(self, color):
+        super().__init__()
+        self.color = QColor(color)
+        self.setCheckable(True)
+        self.setFixedSize(34, 34)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+
+    def paintEvent(self, _event):
+        c, p = tokens(self), QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        middle = QRectF(self.rect()).center()
+        p.setPen(QPen(QColor(c["muted"]), 1.2) if not c["light"] else Qt.PenStyle.NoPen)
+        p.setBrush(self.color)
+        p.drawEllipse(middle, 9, 9)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if self.isChecked() or self.hasFocus() or self.underMouse():
+            p.setPen(QPen(QColor(c["ink"] if self.isChecked() else c["muted"]), 2 if self.isChecked() else 1))
+            p.drawEllipse(middle, 13.5, 13.5)
+        p.end()
 
 
 class SignaturePad(QWidget):
@@ -88,7 +157,7 @@ class SignaturePad(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumSize(480, 190)
+        self.setMinimumSize(560, 220)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.parts = []           # the finished lines, evened out
         self.outlines = []        # and their ink
@@ -145,7 +214,7 @@ class SignaturePad(QWidget):
         card = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
         painter.setPen(QPen(QColor("#d5d8de"), 1))
         painter.setBrush(QColor("#ffffff"))
-        painter.drawRoundedRect(card, 12, 12)
+        painter.drawRoundedRect(card, CORNER, CORNER)
         baseline = card.bottom() - 46
         painter.setPen(QPen(QColor("#c3c7cf"), 1.2))
         painter.drawLine(QPointF(card.left() + 34, baseline), QPointF(card.right() - 34, baseline))
@@ -162,71 +231,33 @@ class SignaturePad(QWidget):
         painter.end()
 
 
-class SignatureDialog(QDialog):
+class SignatureDialog(ToolWindow):
+    ACROSS = 3
+
     def __init__(self, window):
-        super().__init__(window)
+        super().__init__(window, "My signatures")
         self.window = window
         self.chosen = None
-        set_caption(self, "setWindowTitle", msg("My signatures"))
-        self.setObjectName("signatureDialog")
-        light = getattr(window, "_theme_is_light", False)
-        surface, ink, soft, edge, chip = (("#f6f7f9", "#24272d", "#6b7079", "#dfe1e6", "#ffffff") if light
-                                          else ("#1d1e23", "#eceef2", "#9a9ea7", "#33353d", "#26282e"))
-        self.setStyleSheet(f"""
-            QDialog#signatureDialog {{background:{surface};}}
-            QWidget#savedSignatures, QWidget#savedSignatures QWidget {{background:transparent;}}
-            QDialog#signatureDialog QLabel {{color:{ink};background:transparent;}}
-            QLabel#signatureHeading {{font:700 14px "Segoe UI";}}
-            QLabel#signatureHint {{color:{soft};font-size:12px;}}
-            QToolButton#savedSignature {{background:{chip};border:2px solid {edge};border-radius:10px;padding:4px;}}
-            QToolButton#savedSignature:hover {{border-color:#ec6544;}}
-            QToolButton#signatureDelete {{background:transparent;color:{soft};border:0;font-size:11px;}}
-            QToolButton#signatureDelete:hover {{color:#e5484d;}}
-            QToolButton#inkChip {{background:{chip};border:1px solid {edge};border-radius:14px;}}
-            QToolButton#inkChip:checked {{border:2px solid #ec6544;}}
-            QPushButton {{background:{chip};color:{ink};border:1px solid {edge};border-radius:8px;
-                          min-height:34px;padding:0 14px;font:600 12px "Segoe UI";}}
-            QPushButton:hover {{border-color:#ec6544;}}
-            QPushButton:disabled {{color:{soft};}}
-            QPushButton#signaturePrimary {{background:#ea3d14;color:#ffffff;border:0;}}
-            QPushButton#signaturePrimary:disabled {{background:{edge};color:{soft};}}
-        """)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
-        heading = localized_widget(QLabel, msg("My signatures"))
-        heading.setObjectName("signatureHeading")
-        layout.addWidget(heading)
+        self.saved_scroll = QScrollArea()
+        self.saved_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.saved_scroll.setWidgetResizable(True)
+        self.saved_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.saved_host = QWidget()
-        self.saved_host.setObjectName("savedSignatures")
+        self.saved_host.setObjectName("toolPlain")
         self.saved_grid = QGridLayout(self.saved_host)
         self.saved_grid.setContentsMargins(0, 0, 0, 0)
-        self.saved_grid.setSpacing(8)
-        layout.addWidget(self.saved_host)
-        new_heading = localized_widget(QLabel, msg("New signature"))
-        new_heading.setObjectName("signatureHeading")
-        layout.addWidget(new_heading)
+        self.saved_grid.setSpacing(10)
+        self.saved_grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.saved_scroll.setWidget(self.saved_host)
+        self.body.addWidget(self.saved_scroll)
         self.pad = SignaturePad()
         self.pad.on_change = self.update_buttons
-        layout.addWidget(self.pad, 1)
+        self.body.addWidget(self.pad, 1)
         row = QHBoxLayout()
-        row.setSpacing(6)
+        row.setSpacing(8)
         self.ink_chips = []
         for caption, color in INK_COLORS:
-            chip = QToolButton()
-            chip.setObjectName("inkChip")
-            chip.setCheckable(True)
-            chip.setFixedSize(28, 28)
-            chip.setIconSize(QSize(16, 16))
-            dot = QPixmap(32, 32)
-            dot.fill(Qt.GlobalColor.transparent)
-            painter = QPainter(dot)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(color))
-            painter.drawEllipse(QRectF(2, 2, 28, 28))
-            painter.end()
-            chip.setIcon(QIcon(dot))
+            chip = InkDot(color)
             set_caption(chip, "setToolTip", msg(caption))
             set_caption(chip, "setAccessibleName", msg(caption))
             chip.setChecked(color == self.pad.color)
@@ -241,11 +272,12 @@ class SignatureDialog(QDialog):
         self.save_button.clicked.connect(lambda: self.save_pad(False))
         row.addWidget(self.save_button)
         self.insert_button = localized_widget(QPushButton, msg("Save and insert"))
-        self.insert_button.setObjectName("signaturePrimary")
+        self.insert_button.setObjectName("primary")
         self.insert_button.clicked.connect(lambda: self.save_pad(True))
         row.addWidget(self.insert_button)
-        layout.addLayout(row)
-        self.resize(560, 520)
+        for button in (self.clear_button, self.save_button, self.insert_button):
+            button.setAutoDefault(False)
+        self.body.addLayout(row)
         self.fill_saved()
         self.update_buttons()
 
@@ -262,40 +294,23 @@ class SignatureDialog(QDialog):
         self.insert_button.setEnabled(ready)
 
     def fill_saved(self):
+        """The saved ones over the pad, two lines of them in sight; without any there is only the pad."""
         while self.saved_grid.count():
             widget = self.saved_grid.takeAt(0).widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
         signatures = self.window.load_signatures()
-        if not signatures:
-            hint = localized_widget(QLabel, msg("No saved signatures yet. Sign below and save it."))
-            hint.setObjectName("signatureHint")
-            self.saved_grid.addWidget(hint, 0, 0)
-            return
-        hint = localized_widget(QLabel, msg("Click a signature to add it to the slide."))
-        hint.setObjectName("signatureHint")
-        self.saved_grid.addWidget(hint, 0, 0, 1, 3)
         for number, signature in enumerate(signatures):
-            holder = QWidget()
-            column = QVBoxLayout(holder)
-            column.setContentsMargins(0, 0, 0, 0)
-            column.setSpacing(2)
-            tile = QToolButton()
-            tile.setObjectName("savedSignature")
-            tile.setIconSize(QSize(150, 64))
-            tile.setFixedSize(164, 76)
-            tile.setIcon(signature_icon(signature))
-            tile.setCursor(Qt.CursorShape.PointingHandCursor)
-            set_caption(tile, "setToolTip", msg("Insert"))
+            tile = SavedSignature(signature)
             tile.clicked.connect(lambda _=False, value=signature: self.choose(value))
-            column.addWidget(tile)
-            remove = QToolButton()
-            set_caption(remove, "setText", msg("Delete"))
-            remove.setObjectName("signatureDelete")
-            remove.setCursor(Qt.CursorShape.PointingHandCursor)
-            remove.clicked.connect(lambda _=False, key=signature["id"]: self.remove(key))
-            column.addWidget(remove, 0, Qt.AlignmentFlag.AlignHCenter)
-            self.saved_grid.addWidget(holder, 1 + number // 3, number % 3)
+            tile.removeAsked.connect(lambda key=signature.get("id"): self.remove(key))
+            self.saved_grid.addWidget(tile, number // self.ACROSS, number % self.ACROSS)
+        lines = min(2, -(-len(signatures) // self.ACROSS))
+        self.saved_scroll.setFixedHeight(max(1, lines * 86 - 10))
+        self.saved_scroll.setVisible(bool(signatures))
+        if self.isVisible():
+            QTimer.singleShot(0, self.adjustSize)
 
     def remove(self, key):
         self.window.store_signatures([s for s in self.window.load_signatures() if s.get("id") != key])

@@ -1,5 +1,7 @@
 """The home page's parts: the card of the presentation worked on last, the row of ways to start a new one,
 and the presentations themselves as even cards."""
+import math
+
 from PySide6.QtCore import QElapsedTimer, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, QEasingCurve, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QScrollArea, QToolButton, QWidget
@@ -74,6 +76,13 @@ def draw_cover(p, box, picture, c, marked=False, corner=COVER_ROUND):
         p.drawRoundedRect(box.adjusted(1, 1, -1, -1), corner, corner)
 
 
+def cover_corner(c):
+    """The corner of a slide's picture shown as a card: the look's own."""
+    from app.identity import look
+    trial = look(c["light"])
+    return trial["radius"] if trial else design.COVER
+
+
 def begin(widget):
     p = QPainter(widget)
     p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
@@ -91,14 +100,25 @@ def line_of(p, box, text, size, strong, colour, display=False):
 class Washed(QWidget):
     """The home page itself: its ground turns faintly towards the bar's colour as it nears the bar."""
 
+    came = False                             # its cards have come in once
+
     def showEvent(self, event):
+        """The cards come in the first time only: a page one comes back to is simply there. They wait unseen from
+        here on, never drawn in place first and then taken away again."""
         super().showEvent(event)
-        QTimer.singleShot(0, self.arrive)    # once the page has laid out what it shows
+        if not self.came:
+            self.came = True
+            settings = getattr(self.window(), "settings", None)
+            if isinstance(settings, dict) and settings.get("animations_enabled", True):
+                for card in self.findChildren(QWidget):
+                    if isinstance(card, Rising):
+                        card.arrival = 0.0
+                QTimer.singleShot(0, self.arrive)    # once the page has laid out what it shows
 
     def arrive(self):
         """The tiles and cards come in one by one, top to bottom and left to right; not when animations are off."""
         settings = getattr(self.window(), "settings", None)
-        cards = [card for card in self.findChildren(QWidget) if isinstance(card, Swelling) and card.isVisible()]
+        cards = [card for card in self.findChildren(QWidget) if isinstance(card, Rising) and card.isVisible()]
         cards.sort(key=lambda card: (card.mapTo(self, QPoint(0, 0)).y() // 40, card.mapTo(self, QPoint(0, 0)).x()))
         if not cards:
             return
@@ -338,17 +358,18 @@ class ContinueCard(Pressable):
     def arrange(self):
         """Beside each other; in a narrow window the words go under the picture."""
         width, pad = self.width(), self.PAD
+        from app.identity import direction
+        side = 1 if direction() else pad                 # without a card round it, it starts where the rows below do
         stacked = width < 560 and bool(self.paths)
         if stacked:
-            wide = min(width - 2 * pad, 460)
-            self.cover = QRectF(pad, pad, wide, round(wide * 9 / 16))
-            x, y = pad, self.cover.bottom() - 9            # no label above the name
+            wide = min(width - 2 * side, 460)
+            self.cover = QRectF(side, pad, wide, round(wide * 9 / 16))
+            x, y = side, self.cover.bottom() - 9            # no label above the name
         elif self.paths:
             wide = max(240, min(352, round(width * .32)))
-            self.cover = QRectF(pad, pad, wide, round(wide * 9 / 16))
+            self.cover = QRectF(side, pad, wide, round(wide * 9 / 16))
             x, y = self.cover.right() + 24, pad - 17     # no label above the name: it starts at the top
         else:
-            from app.identity import direction
             self.cover, x, y = QRectF(), 28 if width < 700 or direction() else 190, 48
         room = max(60, width - x - pad - 4)
         self.lines = [QRectF(x, y, room, 18), QRectF(x, y + 21, room, 32), QRectF(x, y + 56, room, 20)]
@@ -442,13 +463,27 @@ def _paint_trial_hero(self, p, trial):
         p.fillRect(QRectF(0, self.height() - 1, self.width(), 1), rule)
 
 
-class Swelling:
-    """Swells a little under the pointer and wobbles back like the tabs; more while pressed. None when animations
-    are off. Mixed in before Pressable."""
+class Glide:
+    """How far a card has risen: 0 at rest, 1 under the pointer. It eases there and stops, never past it."""
+    PACE = 16.0                              # there in about a fifth of a second
 
-    def start_swelling(self):
-        from app.widgets.tab_bar import Jelly
-        self.jelly = Jelly()
+    def __init__(self):
+        self.at = self.goal = 0.0
+
+    def step(self, seconds):
+        self.at += (self.goal - self.at) * (1 - math.exp(-self.PACE * seconds))
+        if abs(self.goal - self.at) < .01:
+            self.at = self.goal
+        return self.at != self.goal
+
+
+class Rising:
+    """Rises a hair under the pointer, its edge a little firmer, and settles while pressed. Nothing moves when
+    animations are off. Mixed in before Pressable."""
+    RISE = 3                                 # px
+
+    def start_rising(self):
+        self.glide = Glide()
         self.clock = QElapsedTimer()
         self.ticker = QTimer(self, interval=15, timerType=Qt.TimerType.PreciseTimer)
         self.ticker.timeout.connect(self.tick)
@@ -462,50 +497,54 @@ class Swelling:
             p.setOpacity(eased)
             p.translate(0, (1 - eased) * 16)
 
-    def swell(self, goal):
+    def risen(self, box):
+        """`box` where it stands now, on whole pixels of the screen so its picture stays sharp."""
+        ratio = self.devicePixelRatioF()
+        return box.translated(0, -round(self.RISE * self.glide.at * ratio) / ratio)
+
+    def rise(self, goal):
         settings = getattr(self.window(), "settings", None)
         lively = bool(settings.get("animations_enabled", True)) if isinstance(settings, dict) else True
-        self.jelly.goal = goal if lively else 0.0
+        self.glide.goal = goal if lively else 0.0
         if not lively:
-            self.jelly.size = self.jelly.speed = 0.0
+            self.glide.at = 0.0
             self.update()
         elif not self.ticker.isActive():
             self.clock.start()
             self.ticker.start()
 
     def tick(self):
-        if not self.jelly.step(min(.05, self.clock.restart() / 1000), False):
+        if not self.glide.step(min(.05, self.clock.restart() / 1000)):
             self.ticker.stop()
         self.update()
 
     def enterEvent(self, event):
         super().enterEvent(event)
-        self.raise_()                        # it swells over its neighbours' shadows
-        self.swell(1.0)
+        self.rise(1.0)
 
     def leaveEvent(self, event):
         super().leaveEvent(event)
-        self.swell(0.0)
+        self.rise(0.0)
 
     def mousePressEvent(self, event):
         super().mousePressEvent(event)
         if event.button() == Qt.MouseButton.LeftButton:
-            self.swell(1.7)
+            self.rise(.3)
 
     def mouseReleaseEvent(self, event):
-        self.swell(1.0 if self.underMouse() else 0.0)
+        self.rise(1.0 if self.underMouse() else 0.0)
         super().mouseReleaseEvent(event)
 
 
-class StartTile(Swelling, Pressable):
+class StartTile(Rising, Pressable):
     """One way to start: an empty presentation, an import, or a template by its first slide. Like a presentation
-    card it floats and swells under the pointer; the widget is larger than the tile by MARGIN at its sides and top."""
+    card it floats and rises a hair under the pointer; the widget is larger than the tile by MARGIN at its sides and top."""
     WIDE, FOOT, MARGIN = 190, 30, 8
 
     def __init__(self, caption, kind, hint="", parent=None):
         super().__init__(parent)
         self.caption, self.kind, self.hint, self.picture = caption, kind, hint, None
-        self.start_swelling()
+        self.start_rising()
         self.size_to(self.WIDE)
         self.say()
 
@@ -519,22 +558,17 @@ class StartTile(Swelling, Pressable):
         self.setToolTip(str(msg(self.caption)) + (f" ({self.hint})" if self.hint else ""))
         self.update()
 
-    def swollen(self):
+    def standing(self):
         m = self.MARGIN
-        box = QRectF(m, m, self.wide, self.tall)
-        wider, taller = self.jelly.growth()
-        wider, taller = wider * .9, taller * .7
-        if self.x() < 0:                     # the first of a line grows inwards
-            return box.adjusted(0, -taller, 2 * wider, taller)
-        return box.adjusted(-wider, -taller, wider, taller)
+        return self.risen(QRectF(m, m, self.wide, self.tall))
 
     def paintEvent(self, _event):
         c, p = design.tokens(self), begin(self)
         self.arriving(p)
-        box = self.swollen()
+        box = self.standing()
         trial = bar_colours(self).get("identity")
         if not (trial and self.kind != "template"):
-            paint_shadow(p, box, trial["radius"] if trial else design.COVER, max(0.0, min(1.0, self.jelly.size)), c["light"])
+            paint_shadow(p, box, trial["radius"] if trial else design.COVER, self.glide.at, c["light"])
         if trial and self.kind != "template":
             self.paint_trial(p, box, trial, c)
             p.end()
@@ -553,6 +587,12 @@ class StartTile(Swelling, Pressable):
                 p.drawLine(middle - QPointF(0, 13), middle + QPointF(0, 13))
             elif self.kind == "board":
                 self.draw_board(p, middle)
+            elif self.kind == "people":
+                self.draw_people(p, middle)
+            elif self.kind == "code":
+                self.draw_code(p, middle)
+            elif self.kind == "portrait":
+                p.drawRoundedRect(QRectF(middle.x() - 10, middle.y() - 17, 20, 34), 2, 2)
             else:
                 p.drawLine(middle - QPointF(0, 15), middle + QPointF(0, 5))
                 p.drawPolyline([middle + QPointF(-8, -3), middle + QPointF(0, 5), middle + QPointF(8, -3)])
@@ -561,6 +601,24 @@ class StartTile(Swelling, Pressable):
                 design.SMALL, True, c["ink"])
         p.end()
 
+
+    @staticmethod
+    def draw_people(p, middle):
+        from app.widgets.menu_symbols import draw_symbol
+        p.save()
+        pen = p.pen()
+        pen.setWidthF(pen.widthF() * 24 / 38)
+        p.translate(middle - QPointF(19, 19))
+        p.scale(38 / 24, 38 / 24)
+        p.setPen(pen)
+        draw_symbol(p, "people", pen.color())
+        p.restore()
+
+    @staticmethod
+    def draw_code(p, middle):
+        p.drawPolyline([middle + QPointF(-10, -9), middle + QPointF(-19, 0), middle + QPointF(-10, 9)])
+        p.drawPolyline([middle + QPointF(10, -9), middle + QPointF(19, 0), middle + QPointF(10, 9)])
+        p.drawLine(middle + QPointF(3.5, -12), middle + QPointF(-3.5, 12))
 
     @staticmethod
     def draw_board(p, middle):
@@ -578,6 +636,12 @@ class StartTile(Swelling, Pressable):
         ink = QColor(trial["on_accent"] if featured else trial["ink"])
         shape = QPainterPath()
         shape.addRoundedRect(box, corner, corner)
+        if featured and self.hasFocus():       # the frame stands on the tile's own edge: outside it the row would cut it off
+            p.setPen(QPen(QColor(trial["ink"]), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(box.adjusted(1, 1, -1, -1), corner + 2, corner + 2)
+            shape.clear()
+            shape.addRoundedRect(box.adjusted(4, 4, -4, -4), corner, corner)
         if featured:
             p.fillPath(shape, QColor(trial["accent"]))
         else:
@@ -585,9 +649,6 @@ class StartTile(Swelling, Pressable):
             p.setPen(QPen(QColor(trial["ink"] if self.hasFocus() else trial["rule"]), 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(shape)
-        if featured and self.hasFocus():
-            p.setPen(QPen(QColor(trial["ink"]), 2))
-            p.drawRoundedRect(box.adjusted(-3, -3, 3, 3), corner + 2, corner + 2)
         size = 22 if featured else 13
         middle = QPointF(box.left() + 28 + size, box.top() + 28 + size) if featured else box.center()
         p.setPen(QPen(ink, 2.4 if featured else 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin))
@@ -596,15 +657,23 @@ class StartTile(Swelling, Pressable):
             p.drawLine(middle - QPointF(0, size), middle + QPointF(0, size))
         elif self.kind == "board":
             self.draw_board(p, middle)
+        elif self.kind == "people":
+            self.draw_people(p, middle)
+        elif self.kind == "code":
+            self.draw_code(p, middle)
+        elif self.kind == "portrait":
+            p.drawRect(QRectF(middle.x() - 9.5, middle.y() - 16.5, 19, 33))
         else:
             p.drawLine(middle - QPointF(0, 15), middle + QPointF(0, 5))
             p.drawPolyline([middle + QPointF(-8, -3), middle + QPointF(0, 5), middle + QPointF(8, -3)])
             p.drawPolyline([middle + QPointF(-15, 5), middle + QPointF(-15, 14), middle + QPointF(15, 14), middle + QPointF(15, 5)])
         if featured:
-            p.setFont(display_font(34))
+            size, words = 34, str(msg(self.caption))
+            while size > 22 and QFontMetrics(display_font(size)).horizontalAdvance(words) > box.width() - 56:
+                size -= 2
+            p.setFont(display_font(size))
             p.setPen(ink)
-            p.drawText(box.adjusted(28, 0, -28, -24), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
-                       str(msg("Blank presentation")))
+            p.drawText(box.adjusted(28, 0, -28, -24), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap), words)
         else:
             line_of(p, QRectF(self.MARGIN + 1, self.MARGIN + self.tall + 6, self.wide - 2, 22), str(msg(self.caption)),
                     design.SMALL, True, c["ink"])
@@ -613,7 +682,7 @@ class StartTile(Swelling, Pressable):
 class StartRow(QScrollArea):
     """The tiles in one line; the arrows in the heading carry it sideways where they do not all fit. Spread, they
     are larger and fill the page line by line."""
-    SPACE = 14
+    SPACE, SIDE = 14, 1                        # SIDE: kept free at both ends for the line round a tile
     reach = Signal(bool, bool)                 # more to the left, more to the right
 
     def __init__(self, tiles, parent=None):
@@ -647,14 +716,14 @@ class StartRow(QScrollArea):
             self.arrange_led()
             return
         self.count = max(2, min(4, round(self.width() / 320))) if self.wrapped else len(self.tiles)
-        wide = (self.width() - (self.count - 1) * self.SPACE) // self.count if self.wrapped else StartTile.WIDE
+        wide = (self.width() - 2 * self.SIDE - (self.count - 1) * self.SPACE) // self.count if self.wrapped else StartTile.WIDE
         for number, tile in enumerate(self.tiles):
             tile.size_to(max(100, wide))
             # Each widget reaches MARGIN past its tile: the first of a line lies partly off the row's left edge.
-            tile.move(number % self.count * (tile.wide + self.SPACE) - tile.MARGIN, number // self.count * (tile.height() + self.SPACE))
+            tile.move(number % self.count * (tile.wide + self.SPACE) + self.SIDE - tile.MARGIN, number // self.count * (tile.height() + self.SPACE))
         last = self.tiles[-1].geometry()
         across = min(self.count, len(self.tiles))
-        self.widget().setFixedSize(across * (tile.wide + self.SPACE) - self.SPACE, last.bottom() + 1)
+        self.widget().setFixedSize(across * (tile.wide + self.SPACE) - self.SPACE + 2 * self.SIDE, last.bottom() + 1)
         self.setFixedHeight(last.bottom() + 1)
 
     def arrange_led(self):
@@ -666,14 +735,14 @@ class StartRow(QScrollArea):
             return
         tall_import = len(rest) > 1 and len(rest) % 2 == 1      # then the templates make two full lines
         columns = 2 + (1 if tall_import else 0) + -(-(len(rest) - (1 if tall_import else 0)) // 2)
-        wide = (self.width() - (columns - 1) * self.SPACE) // columns
+        wide = (self.width() - 2 * self.SIDE - (columns - 1) * self.SPACE) // columns
         if wide < 150:
             wide = StartTile.WIDE
         self.count = 1 if self.wrapped else columns      # templates run down in pairs: a line down is the next one
         for tile in rest:
             tile.size_to(wide)
-        m, line = first.MARGIN, rest[-1].height() + self.SPACE
-        block = m + 2 * rest[-1].tall + first.FOOT + self.SPACE
+        m, line = first.MARGIN - self.SIDE, rest[-1].height() + self.SPACE
+        block = first.MARGIN + 2 * rest[-1].tall + first.FOOT + self.SPACE
         first.size_to(2 * wide + self.SPACE, block)
         first.move(-m, 0)
         column = 2
@@ -684,7 +753,7 @@ class StartRow(QScrollArea):
             column, others = 3, rest[1:]
         for number, tile in enumerate(others):
             tile.move((column + number // 2) * (wide + self.SPACE) - m, (number % 2) * line)
-        right = columns * (wide + self.SPACE) - self.SPACE
+        right = columns * (wide + self.SPACE) - self.SPACE + 2 * self.SIDE
         bottom = max(tile.geometry().bottom() for tile in self.tiles) + 1
         self.widget().setFixedSize(right, bottom)
         self.setFixedHeight(bottom)
@@ -748,19 +817,20 @@ class ArrowButton(QToolButton):
         p.end()
 
 
-class RecentCard(Swelling, Pressable):
+class RecentCard(Rising, Pressable):
     """A presentation: its first slide as a card floating on the page, its name and when it was edited plainly
-    under it. Under the pointer it swells a little and wobbles back like the tabs. Pin on hover; everything else
+    under it. Under the pointer it rises a hair. Pin on hover; everything else
     with a right click. The widget is larger than the card by MARGIN all round, the room its shadow and its
-    swelling take."""
-    MARGIN, CAPTION = 12, 52
+    rising take."""
+    MARGIN, CAPTION, KEYS = 12, 52, 0
     pinToggled = Signal()
 
     def __init__(self, name, details, picture=None, pinned=False, parent=None):
         super().__init__(parent)
         self.name, self.details, self.picture, self.pinned = name, details, picture, pinned
         self.fitted = None
-        self.start_swelling()
+        self.open_now = False                # open in a tab: a dot before its details
+        self.start_rising()
         self.setAccessibleName(name)
 
     def cover_rect(self):
@@ -768,13 +838,11 @@ class RecentCard(Swelling, Pressable):
         m = self.MARGIN
         return QRectF(m, m, self.width() - 2 * m, self.height() - m - self.CAPTION)
 
-    def swollen(self):
-        box = self.cover_rect()
-        wider, taller = self.jelly.growth()
-        wider, taller = wider * 1.3, taller * 1.1
-        if self.x() < 0:                     # the first of a line: it grows inwards, not out of the page
-            return box.adjusted(0, -taller, 2 * wider, taller)
-        return box.adjusted(-wider, -taller, wider, taller)
+    def standing(self):
+        return self.risen(self.cover_rect())
+
+    def paint_keys(self, p, c, hovered):
+        """Room for a card that can do more."""
 
     def pin_rect(self):
         return QRectF(self.width() - self.MARGIN - 30, self.height() - self.CAPTION + 10, 28, 28)
@@ -801,14 +869,20 @@ class RecentCard(Swelling, Pressable):
         c, p = design.tokens(self), begin(self)
         self.arriving(p)
         hovered = self.underMouse()
-        box = self.swollen()
-        lift = max(0.0, min(1.0, self.jelly.size))
-        paint_shadow(p, box, design.COVER, lift, c["light"])
-        draw_cover(p, box, self.fitted_picture(), c, self.hasFocus(), design.COVER)
+        box = self.standing()
+        lift = self.glide.at
+        paint_shadow(p, box, cover_corner(c), lift, c["light"])
+        draw_cover(p, box, self.fitted_picture(), c, self.hasFocus(), cover_corner(c))
         top = self.height() - self.CAPTION
         left = self.MARGIN + 2
-        room = self.width() - 2 * self.MARGIN - 4 - (30 if self.pinned or hovered else 0)
+        room = self.width() - 2 * self.MARGIN - 4 - self.KEYS - (30 if self.pinned or hovered else 0)
         line_of(p, QRectF(left, top + 9, room, 21), self.name, design.TEXT, True, c["ink"])
+        self.paint_keys(p, c, hovered)
+        if self.open_now:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(c["accent"]))
+            p.drawEllipse(QPointF(left + 3, top + 38.5), 3, 3)
+            left, room = left + 12, room - 12
         line_of(p, QRectF(left, top + 29, room, 18), self.details, design.NOTE, False, c["muted"])
         if self.pinned or hovered:
             spot = self.pin_rect()
@@ -845,17 +919,32 @@ class RecentList(QWidget):
         self.rows.append(card)
         self.arrange()
 
+    def fill(self, cards):
+        """All the cards at once."""
+        old, self.rows = self.rows, []
+        for card in old:
+            card.hide()
+            card.deleteLater()
+        for card in cards:
+            card.setParent(self)
+            card.moved.connect(lambda across, down, card=card: self.step(card, across, down))
+            self.rows.append(card)
+        self.arrange()
+        for card in cards:
+            card.show()
+
     def across(self):
         return max(1, round((self.width() + self.SPACE) / (self.WIDE + self.SPACE)))
 
     def arrange(self):
         count = self.across()
-        wide = max(100, (self.width() - (count - 1) * self.SPACE) // count)
+        # A pixel is kept free at both sides for the thin line round the first and the last card.
+        wide = max(100, (self.width() - 2 - (count - 1) * self.SPACE) // count)
         tall = round(wide * 9 / 16) + RecentCard.CAPTION
         m = RecentCard.MARGIN
         for number, card in enumerate(self.rows):
             # The picture fills the place; the widget's margin round it holds the shadow.
-            card.setGeometry(number % count * (wide + self.SPACE) - m, number // count * (tall + self.SPACE) - m + 6,
+            card.setGeometry(1 + number % count * (wide + self.SPACE) - m, number // count * (tall + self.SPACE) - m + 6,
                              wide + 2 * m, tall + m)
         lines = -(-len(self.rows) // count)
         self.setFixedHeight(lines * (tall + self.SPACE) + 6)

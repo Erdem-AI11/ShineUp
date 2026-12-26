@@ -23,6 +23,7 @@ import threading
 import time
 import webbrowser
 import zipfile
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -41,6 +42,7 @@ ACCOUNTS_ENABLED = not getattr(sys, "frozen", False)
 # A code by email, sent through Shine Up's own mailbox (custom SMTP in Supabase). Google and
 # Microsoft show when the sign-in server has them on.
 EMAIL_SIGN_IN = True
+OFFLINE_DAYS = 7                 # how long Pro stays open without the server saying so again
 
 PROJECT_URL = "https://fiykzrspqpibppsijkvk.supabase.co"
 PUBLIC_KEY = "sb_publishable_wIQdfLv8dTfVJxAgIZrRGw_QO9HQ2hA"
@@ -296,7 +298,10 @@ class Account:
         if not session or not session.get("access_token"):
             raise AccountError("Signing in did not finish. Try again.")
         session["expires_at"] = int(session.get("expires_at") or time.time() + int(session.get("expires_in", 3600)))
+        told = self.session.get("plan") if self.session and self.user_id == (session.get("user") or {}).get("id") else None
         self.session = {key: session[key] for key in ("access_token", "refresh_token", "expires_at", "user") if key in session}
+        if told:
+            self.session["plan"] = told
         save_session(self.session)
         return self.session
 
@@ -387,14 +392,34 @@ class Account:
     # plan
     def plan(self):
         """{"plan": "free" or "pro", "until": date or None, "used": bytes, "limit": bytes}, or None when the
-        server has no plans. Only for showing: the server itself refuses what the plan does not allow."""
+        server has no plans. What it said is kept with the session, for days without internet."""
+        asked = self.user_id
         try:
             answer = _call("POST", "/rest/v1/rpc/my_plan", {}, token=self.token())
         except AccountError as error:
             if error.status == 404:
                 return None
             raise
-        return answer if isinstance(answer, dict) and "plan" in answer else None
+        plan = answer if isinstance(answer, dict) and "plan" in answer else None
+        with self.lock:
+            if plan and self.session and self.user_id == asked:      # not signed out or changed meanwhile
+                self.session["plan"] = {"said": plan, "at": int(time.time())}
+                save_session(self.session)
+        return plan
+
+    def kept_plan(self):
+        """What the server last said, while it still counts: for OFFLINE_DAYS and not past Pro's own end."""
+        try:
+            kept = (self.session or {})["plan"]
+            plan, age = kept["said"], time.time() - kept["at"]
+            if not -86400 < age < OFFLINE_DAYS * 86400:              # too old, or the clock was turned back
+                return None
+            until = plan.get("until")
+            if until and datetime.fromisoformat(until).timestamp() < time.time():
+                return None
+            return plan
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
 
     # settings
     def pull_settings(self):

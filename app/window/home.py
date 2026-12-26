@@ -84,7 +84,7 @@ class HomeMixin:
         body.setContentsMargins(0,0,0,0)
         body.setSpacing(0)
         self.home_search = self.header_search.field
-        commands = [("Create presentation", self.start_blank_slide), ("All presentations", self.open_projects),
+        commands = [("Create presentation", self.open_create_hub), ("All presentations", self.open_projects),
                     ("Import PowerPoint, Google Slides or PDF", self.import_presentation),
                     ("Settings", self.open_settings)]
         suggestions = QFrame()
@@ -153,14 +153,16 @@ class HomeMixin:
         self.home_continue = ContinueCard()
         self.home_continue.edit.connect(self.continue_at)
         self.home_continue.present.connect(lambda: self.present_home_project(self.continue_folder))
-        self.home_continue.create.connect(self.start_blank_slide)
+        self.home_continue.create.connect(self.open_create_hub)
         self.home_continue.menuAsked.connect(lambda spot: self.home_project_menu(self.continue_folder, spot))
 
-        tiles = [StartTile("Blank presentation", "blank", "Ctrl+Shift+N"), StartTile("Import PowerPoint or PDF", "import", "Ctrl+Shift+O"),
-                 StartTile("Whiteboard", "board")]
-        tiles[0].opened.connect(self.start_blank_slide)
+        tiles = [StartTile("Create presentation", "blank", "Ctrl+N"), StartTile("Import PowerPoint or PDF", "import", "Ctrl+Shift+O")]
+        from app.window.together_link import available as can_share
+        if can_share():
+            tiles.append(StartTile("Join with a code and edit", "people"))
+            tiles[2].opened.connect(self.join_together)
+        tiles[0].opened.connect(self.open_create_hub)
         tiles[1].opened.connect(self.import_presentation)
-        tiles[2].opened.connect(self.open_whiteboard)
         for template_id, spec in TEMPLATES.items():
             tile = StartTile(spec["name"], "template")
             tile.template_id = template_id
@@ -228,7 +230,7 @@ class HomeMixin:
             QWidget#presentationHome[sparkleLightTheme="true"] QLabel#shineAskMark {color:rgb(209,58,21);}
             QLineEdit#presentationSearchInput {background:transparent;border:0;padding:0;color:#f9efed;font-size:15px;selection-background-color:#6a7178;}
             QWidget#presentationHome[sparkleLightTheme="true"] QLineEdit#presentationSearchInput {color:rgb(51,55,58);}
-            QWidget#homeContent { background:#060607; }
+            QWidget#homeContent { background:#141517; }
             QWidget#homeRecentGrid, QWidget#presentationHome QLabel { background:transparent; }
             QLabel#homeBrand {font-size:22px;font-weight:700;}
             QLabel#homeHeading {font-size:30px;font-weight:750;}
@@ -393,9 +395,7 @@ class HomeMixin:
         for label, callback in (("Edit", lambda: self.open_home_project(folder)),
                                 ("Present", lambda: self.present_home_project(folder)),
                                 ("Unpin" if pinned else "Pin", lambda: self.toggle_pin(folder)),
-                                ("Delete", lambda: self.confirm_library_action(
-                                    msg("Move “{0}” to the Shine Up recycle bin?", self._project_manifest(folder).get("name",folder.name)),
-                                    lambda: self.trash_project(folder)))):
+                                ("Delete", lambda: self.confirm_project_removal(folder))):
             menu_caption(menu, "addAction", msg(label)).triggered.connect(
                 lambda checked=False, fn=callback: QTimer.singleShot(0, fn))
         menu.aboutToHide.connect(menu.deleteLater)
@@ -409,6 +409,7 @@ class HomeMixin:
             self.pinned_projects.insert(0,name)
         self.save_home_preferences()
         self.refresh_recent_activity()
+        self.refresh_project_list()
 
     def open_home_project(self,folder):
         self.open_project(folder,destination="create")
@@ -458,46 +459,51 @@ class HomeMixin:
         for tile in self.home_tiles:
             tile.say()
         QTimer.singleShot(250, self.show_template_covers)
-        from app.widgets.home_list import RecentCard, read_cover
+        from app.widgets.home_list import RecentCard
+        for folder in folders:
+            row = self.presentation_card(folder, RecentCard, self.recent_rows_container)
+            self.recent_rows_container.add_row(row)
+            self.recent_cards.append(row)
+
+    def presentation_card(self, folder, kind, parent):
+        """One presentation as a card, for the home page and for All presentations."""
+        from app.widgets.home_list import read_cover
         from app.widgets.home_parts import short_time
         thumbs = getattr(self, "_home_thumbs", None)
         if thumbs is None:
             thumbs = self._home_thumbs = {}
-        for folder in folders:
-            manifest = self._project_manifest(folder)
-            names = manifest.get("design_files") or manifest.get("slides",[])
-            page_count = max(1,len(manifest.get("design_pages",[])),len(names))
-            last = min(self.last_pages.get(folder.name,0),page_count-1)+1
-            modified = manifest.get("edited_at",(folder/"project.json").stat().st_mtime)
-            # The first slide's picture, read again only when the presentation changed.
-            stamp = (folder/"project.json").stat().st_mtime_ns
-            if thumbs.get(folder,(None,))[0] != stamp:
-                first = next((folder/"slides"/name for name in manifest.get("slides",[])[:1]),None)
-                picture = read_cover(first,QSize(640,360)) if first is not None else None
-                if picture is None or picture.isNull():
-                    picture = self.launch_thumbnail(folder,manifest)
-                thumbs[folder] = stamp, picture
-            details = [str(msg("{0} slides",page_count)), short_time(modified)]
-            hint = str(msg("Edited {0}",datetime.fromtimestamp(modified).strftime("%d.%m.%Y %H:%M")))
-            if last > 1:
-                hint += "\n" + str(msg("Left off at slide {0}",last))
-            row = RecentCard(str(manifest.get("name",folder.name)),"  ·  ".join(details),
-                             thumbs[folder][1],folder.name in pinned,self.recent_rows_container)
-            row.project_folder = folder
-            row.opened.connect(lambda f=folder:self.open_home_project(f))
-            row.pinToggled.connect(lambda f=folder:self.toggle_pin(f))
-            row.menuAsked.connect(lambda spot,f=folder:self.home_project_menu(f,spot))
-            row.setToolTip(hint)
-            self.recent_rows_container.add_row(row)
-            self.recent_cards.append(row)
-
+        manifest = self._project_manifest(folder)
+        names = manifest.get("design_files") or manifest.get("slides",[])
+        page_count = max(1,len(manifest.get("design_pages",[])),len(names))
+        last = min(self.last_pages.get(folder.name,0),page_count-1)+1
+        modified = manifest.get("edited_at",(folder/"project.json").stat().st_mtime)
+        # The first slide's picture, read again only when the presentation changed.
+        stamp = (folder/"project.json").stat().st_mtime_ns
+        if thumbs.get(folder,(None,))[0] != stamp:
+            first = next((folder/"slides"/name for name in manifest.get("slides",[])[:1]),None)
+            picture = read_cover(first,QSize(640,360)) if first is not None else None
+            if picture is None or picture.isNull():
+                picture = self.launch_thumbnail(folder,manifest)
+            thumbs[folder] = stamp, picture
+        details = [str(msg("{0} slides",page_count)), short_time(modified)]
+        hint = str(msg("Edited {0}",datetime.fromtimestamp(modified).strftime("%d.%m.%Y %H:%M")))
+        if last > 1:
+            hint += "\n" + str(msg("Left off at slide {0}",last))
+        row = kind(str(manifest.get("name",folder.name)),"  ·  ".join(details),
+                   thumbs[folder][1],folder.name in self.pinned_projects,parent)
+        row.project_folder, row.hint = folder, hint
+        row.opened.connect(lambda:self.open_home_project(folder))
+        row.pinToggled.connect(lambda:self.toggle_pin(folder))
+        row.menuAsked.connect(lambda spot:self.home_project_menu(folder,spot))
+        row.setToolTip(hint)
+        return row
 
     def show_template_covers(self):
-        """The templates' first slides, drawn once in each language; the create page shows the same pictures."""
+        """The templates' first slides, drawn once in each language; the create window shows the same pictures."""
         if not self.home_page_ready():
             return
         self.refresh_template_previews()
-        covers = {card.template_id: card.preview for card in self.template_cards}
+        covers = self.template_pictures
         for tile in self.home_tiles:
             if tile.kind != "template":
                 continue
@@ -505,7 +511,7 @@ class HomeMixin:
             tile.update()
 
     def home_page_ready(self):
-        return hasattr(self, "template_cards") and hasattr(self, "slide_canvas")
+        return hasattr(self, "slide_canvas")
 
     def refresh_continue_card(self, folder):
         """The presentation worked on last, at the slide it was left at. Returns it when the card shows it."""

@@ -151,20 +151,28 @@ def _market(p, c, _light):
     p.drawPath(handle)
 
 
-def _pro(p, c, _light):
-    """Shine Up Pro: a cut gem in gold."""
-    gem = _polygon(((7.4, 4.4), (16.6, 4.4), (20.6, 9.6), (12, 20.4), (3.4, 9.6)))
-    _duo(p, gem, c["gold"])
-    p.setPen(_pen(_ink(c["gold"]), LINE * .8))
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    facets = QPainterPath(QPointF(4.2, 9.6))
-    facets.lineTo(19.8, 9.6)
-    facets.moveTo(9.6, 4.8)
-    facets.lineTo(8.6, 9.6)
-    facets.lineTo(12, 19.2)
-    facets.lineTo(15.4, 9.6)
-    facets.lineTo(14.4, 4.8)
-    p.drawPath(facets)
+# Shine Up Pro's cut stone on a 64-unit grid: each facet's corners and how much light falls on it.
+STONE = ((((21, 5), (43, 5), (38, 19), (26, 19)), .45), (((43, 5), (54, 16), (41, 22), (38, 19)), .6),
+         (((54, 16), (54, 48), (41, 42), (41, 22)), .3), (((54, 48), (43, 59), (38, 45), (41, 42)), .15),
+         (((43, 59), (21, 59), (26, 45), (38, 45)), 0), (((21, 59), (10, 48), (23, 42), (26, 45)), 0),
+         (((10, 48), (10, 16), (23, 22), (23, 42)), .15), (((10, 16), (21, 5), (26, 19), (23, 22)), .3),
+         (((26, 19), (38, 19), (41, 22), (41, 42), (38, 45), (26, 45), (23, 42), (23, 22)), .72))
+
+
+def _pro(p, _c, light):
+    """Shine Up Pro: a cut stone. In the brand's orange its facets go towards white; in the bar's one ink
+    towards the bar."""
+    full = QColor(_mono[0] or ("#ea3d14" if light else "#ff5a2e"))
+    other = QColor("#ffffff" if light or full.hslSaturationF() > .3 else "#1d1f22")
+    p.save()
+    p.scale(24 / 64, 24 / 64)
+    whole = ((21, 5), (43, 5), (54, 16), (54, 48), (43, 59), (21, 59), (10, 48), (10, 16))
+    for corners, lit in ((whole, .3), *STONE):          # the whole stone lies under the facets: no seams between them
+        colour = QColor.fromRgbF(*(x + (y - x) * lit for x, y in zip(full.getRgbF()[:3], other.getRgbF()[:3])))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(colour)
+        p.drawPolygon(QPolygonF([QPointF(*corner) for corner in corners]))
+    p.restore()
 
 
 def _bin(p, c, _light):
@@ -283,7 +291,7 @@ SIZE = 26           # shown a little larger than the 24-unit grid it is drawn on
 
 def paint_symbol(p, kind, x, y, light, colours=None, size=SIZE, mono=None, **extra):
     """One symbol with its top left corner at (x, y), `size` pixels square, in the colours for the theme or in
-    the given ones."""
+    the given ones. mono: one ink for all of it; "" for its own colours even where the bar has one ink."""
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.translate(x, y)

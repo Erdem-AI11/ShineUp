@@ -529,7 +529,7 @@ def test_live_control_goes_on_to_the_end_after_the_podium():
         live_designed, held, is_black, selected_index, slides, output_path = True, False, False, 0, ["1.png"], "1.png"
         live_renderer = SimpleNamespace(entry_click_steps=lambda: 0, entry_step=0)
         moved = 0
-        live_build_step = lambda self, step: False
+        live_build_step = live_web_press = lambda self, step: False
 
         def navigate_live(self, index):
             self.moved += 1

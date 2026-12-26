@@ -141,7 +141,7 @@ def paint_shadow(p, box, corner, lift=0.0, light=False):
     trial = look(bool(light))
     if trial:
         p.save()
-        p.setPen(QPen(QColor(trial["ink"] if lift > .3 else trial["rule"]), 1))
+        p.setPen(QPen(shade(trial["rule"], trial["ink"], .45 * lift), 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(QRectF(box).adjusted(-.5, -.5, .5, .5), corner, corner)
         p.restore()

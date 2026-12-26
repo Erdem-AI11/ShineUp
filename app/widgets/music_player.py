@@ -14,13 +14,13 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
-    QSlider,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from app.core import msg
+from app.widgets.value_bar import ValueBar
 
 DARK = {"back": "#17181c", "card": "#202227", "ink": "#eceef2", "muted": "#9095a0", "line": "#33363d",
         "hover": "#2a2c32", "accent": "#EA3D14", "accent_hi": "#e68168", "pick": "#303437"}
@@ -151,7 +151,6 @@ def track_name(track):
 def _style(c):
     return f"""
         QWidget#musicTransport {{ background: transparent; }}
-        QSlider {{ background: transparent; border: none; }}
         QLabel {{ background: transparent; color: {c['ink']}; }}
         QLabel#musicTitle {{ font-size: 13pt; font-weight: 600; }}
         QLabel#musicKicker {{ color: {c['muted']}; font-size: 8.5pt; font-weight: 600; letter-spacing: .4px; }}
@@ -169,12 +168,6 @@ def _style(c):
         QToolButton#musicPlay {{ background: {c['accent']}; border: none; border-radius: 24px; }}
         QToolButton#musicPlay:hover {{ background: {c['accent_hi']}; }}
         QToolButton#musicPlay:disabled {{ background: {c['line']}; }}
-        QSlider::groove:horizontal {{ background: {c['line']}; height: 4px; border-radius: 2px; }}
-        QSlider::sub-page:horizontal {{ background: {c['accent']}; height: 4px; border-radius: 2px; }}
-        QSlider::add-page:horizontal {{ background: {c['line']}; height: 4px; border-radius: 2px; }}
-        QSlider::handle:horizontal {{ background: {c['ink']}; width: 12px; height: 12px; margin: -4px 0;
-            border-radius: 6px; }}
-        QSlider::handle:horizontal:disabled {{ background: {c['line']}; }}
     """
 
 
@@ -202,7 +195,7 @@ class _Transport(QWidget):
         seek_row.setSpacing(10)
         self.position = QLabel("0:00")
         self.position.setObjectName("musicTime")
-        self.seek = QSlider(Qt.Orientation.Horizontal)
+        self.seek = ValueBar()
         self.seek.setAccessibleName(str(msg("Seek")))
         self.seek.setEnabled(False)
         self.seek.sliderMoved.connect(self.jump)
@@ -260,7 +253,7 @@ class _Transport(QWidget):
         volume_row.addWidget(self.speaker)
         self.quieter = self._button("minus", str(msg("Quieter")), lambda: self.volume.setValue(self.volume.value() - 10))
         volume_row.addWidget(self.quieter)
-        self.volume = QSlider(Qt.Orientation.Horizontal)
+        self.volume = ValueBar()
         self.volume.setRange(0, 100)
         self.volume.setMinimumWidth(90)
         if not full:

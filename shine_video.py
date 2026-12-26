@@ -34,12 +34,15 @@ def entry_length(page):
     return entry_plan(page.get("items", []), True)[1][0]
 
 
-def transition_length(style, number, count):
+def transition_length(style, number, count, page=None):
     """Milliseconds of the transition into slide `number` of `count`."""
     from app.graphics import transition_timing
     if style == "map":
         from app.deck_map import flight_time
         return flight_time(count, number - 1, number)
+    if style == "morph" and page:
+        from app.morph import length_of
+        return length_of(page)
     return transition_timing(style)[0]
 
 
@@ -53,6 +56,9 @@ def plan(pages, seconds, motion=True):
             continue
         own = advance_seconds(page, {"kiosk": False})
         style = page.get("transition") if motion and slides else None
+        if style == "morph":
+            from app.morph import settled_page
+            page = settled_page(slides[-1][0], page)
         stay = own or float(seconds)
         if motion:                       # never leave before everything has come in
             stay = max(stay, entry_length(page) / 1000)
@@ -64,24 +70,34 @@ def timeline(slides, fps=FPS):
     """Frame counts of each slide: (transition frames, frames on screen), and the total."""
     counts = []
     for number, (page, seconds, style) in enumerate(slides):
-        moving = round(transition_length(style, number, len(slides)) * fps / 1000) if style else 0
+        moving = round(transition_length(style, number, len(slides), page) * fps / 1000) if style else 0
         counts.append((moving, max(1, round(seconds * fps))))
     return counts, sum(a + b for a, b in counts)
 
 
-def frames(slides, render, motion=True, fps=FPS):
+def frames(slides, render, motion=True, fps=FPS, live=None):
     """Every frame of the video as a QImage. render(page, ms) draws a slide with its entrances ms
     into their sequence, or finished when ms is None. A frame that repeats is the same QImage
-    object, so the writer can send it again without copying it."""
+    object, so the writer can send it again without copying it.
+
+    live(number, ms its transition takes) may give a slide a course of its own (recorded voices, Shine Up Pro):
+    (draw(ms), moves(before, now)) with times from the slide's beginning."""
     from app.graphics import paint_transition, transition_timing
     previous = None
     counts, _ = timeline(slides, fps)
     for number, ((page, seconds, style), (moving, still)) in enumerate(zip(slides, counts)):
         length = entry_length(page) if motion else 0
-        full = render(page, None)
-        first = render(page, 0.0) if length else full
+        own = live(number, moving * 1000 / fps) if live else None
+        full = render(page, None) if own is None else None
+        first = own[0](moving * 1000 / fps) if own else render(page, 0.0) if length else full
         if moving and previous is not None:
-            flight = None
+            flight = morph = None
+            if style == "morph":
+                from app.morph import Morph, Scene
+                try:
+                    morph = Morph(Scene.of_page(slides[number - 1][0]), first.width(), bool(page.get("morph_only"))).meet(Scene.of_page(page, coming=True))
+                except ValueError:
+                    style = "fade"
             if style == "map":
                 from app.deck_map import MapFlight
                 flight = MapFlight(first.size(), len(slides), number - 1, number, QPixmap.fromImage(previous),
@@ -94,10 +110,20 @@ def frames(slides, render, motion=True, fps=FPS):
                 t = curve.valueForProgress(step / moving)
                 if flight:
                     flight.paint(painter, t)
+                elif morph:
+                    morph.paint(painter, t, QRectF(image.rect()))
                 else:
                     paint_transition(painter, style, t, previous, first, QRectF(image.rect()))
                 painter.end()
                 yield image
+        if own:
+            shown = first
+            for step in range(moving + 1, moving + still + 1):
+                if own[1]((step - 1) * 1000 / fps, step * 1000 / fps):
+                    shown = own[0](step * 1000 / fps)
+                yield shown
+            previous = shown
+            continue
         entering = min(still, math.ceil(length * fps / 1000))
         for step in range(1, entering + 1):
             yield render(page, step * 1000 / fps)

@@ -84,7 +84,7 @@ class ShellMixin:
             return lambda checked=False: self.run_panel_command(callback)
 
         for icon, caption, shortcut, callback in (
-                ("plus", "New presentation", "", lambda: self.create_project(copy_current_slides=False)),
+                ("plus", "New presentation", "", self.open_create_hub),
                 ("import", "Import", "Ctrl+Shift+O", self.import_presentation),
                 ("play", "Start presentation", "F5", self.open_live_control)):
             row = MenuRow(icon, caption, shortcut)
@@ -438,11 +438,13 @@ class ShellMixin:
             self.recovery_timer.stop()
             for key in list(self.recovery_paths):
                 self.discard_recovery_copy(key)
+        self.end_together()
         self.projector_timer.stop()
         self.projector.close()
         from app.sharp_display import restore_display
         restore_display(self)
         results = self.end_live_session()
+        self.live_renderer.motion.sync([])      # no camera stays on
         self.live_music.clear()
         if results and not QApplication.instance().isSavingSession():
             from app.widgets.contest_results import show_results
@@ -518,12 +520,15 @@ class ShellMixin:
             return menu
 
         # The bar below opens these two; the other two stand over the slide in the editor.
+        from app.window.together_link import available as can_share
         self.project_menu = build_menu([
             ("Import presentation", self.import_presentation, False),
             ("Recover draft", self.recover_drafts, False),
             ("Presentation history", self.show_presentation_history, False),
-            ("New presentation", lambda: self.create_project(copy_current_slides=False), False),
+            ("New presentation", self.open_create_hub, False),
             ("Open presentation", self.open_projects, False),
+            *([("Join with a code and edit", self.join_together, False), ("Edit together", self.share_together, True)]
+              if can_share() else []),
             ("Presentation music", self.edit_playlist, True),
             ("Save project", self.save_design_project, True),
             ("Export to PowerPoint", lambda: self.export_presentation(False), True),
@@ -541,6 +546,7 @@ class ShellMixin:
             ("Slide size", self.choose_slide_size, True),
             ("New slide", self.insert_design_page, True),
             ("Duplicate", lambda: self.duplicate_design_page(self.design_index), True),
+            ("Delete slide", self.delete_design_page, True),
             ("Preview", self.preview_design, True),
             *((title, action, True) for title, action in self.deck_tool_entries()
               if title and title != "Import presentation"),
@@ -615,7 +621,7 @@ class ShellMixin:
         from app.widgets.common import ShellGround
         shell = ShellGround()
         shell.setObjectName("workspaceShell")
-        shell.setStyleSheet('QWidget#workspaceShell {background:#060607;} QWidget#workspaceShell[sparkleLightTheme="true"] {background:#eef0f2;}')
+        shell.setStyleSheet('QWidget#workspaceShell {background:#141517;} QWidget#workspaceShell[sparkleLightTheme="true"] {background:#eef0f2;}')
         shell_layout = self.shell_layout = QGridLayout(shell)
         shell_layout.setRowStretch(1, 1)
         shell_layout.setContentsMargins(0, 0, 0, 0)
@@ -623,11 +629,11 @@ class ShellMixin:
         self.tab_strip = QWidget(shell)
         self.tab_strip.setObjectName("documentTabStrip")
         self.tab_strip.setStyleSheet("""
-            QWidget#documentTabStrip {background:#060607;border:0;}
+            QWidget#documentTabStrip {background:#141517;border:0;}
             QWidget#documentTabStrip[sparkleLightTheme="true"] {background:#eef0f2;}
             QTabBar#workspaceTabs {background:transparent;border:0;}
             /* The pills themselves are drawn by the tab bar; these are the arrows when there are too many. */
-            QTabBar#workspaceTabs QToolButton {background:#060607;border:0;color:#d9dce1;}
+            QTabBar#workspaceTabs QToolButton {background:#141517;border:0;color:#d9dce1;}
             QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar QToolButton {background:#eef0f2;color:#353940;}
         """)
         from app.identity import look, masthead
@@ -643,7 +649,7 @@ class ShellMixin:
                 QTabBar#workspaceTabs QToolButton {{background:{night["strip"]};border:0;color:{night["ink"]};}}
                 QWidget#documentTabStrip[sparkleLightTheme="true"] QTabBar QToolButton {{background:{day["strip"]};color:{day["ink"]};}}
             """)
-            self.workspace_tabs.newRequested.connect(lambda: self.start_blank_slide())
+            self.workspace_tabs.newRequested.connect(lambda: self.open_create_hub())
         self.tab_strip.setFixedHeight(WorkspaceTabBar.HEIGHT)
         tab_row = self.tab_row = QHBoxLayout(self.tab_strip)
         tab_row.setContentsMargins(8, 0, 8, 0)
@@ -707,8 +713,6 @@ class ShellMixin:
         self.pages.addWidget(self.settings_page)
         self.help_page = self.build_help_page()
         self.pages.addWidget(self.help_page)
-        self.create_hub_page = self.build_create_hub_page()
-        self.pages.addWidget(self.create_hub_page)
         # The market's place in the bar now holds Shine Up Pro (its code stays for when it opens).
         self.pro_page = self.build_pro_page()
         self.pages.addWidget(self.pro_page)
@@ -1045,6 +1049,7 @@ class ShellMixin:
         self.live_renderer.hide()
         self.live_renderer.motion = SlideMotion(self.live_renderer)
         self.live_renderer.motion.changed.connect(self.draw_live_motion)
+        self.live_renderer.motion.cameraFrame.connect(self.draw_live_camera)
         self.live_renderer.shape_animation.valueChanged.connect(lambda _: self.draw_live_motion())
         self.live_renderer.shape_animation.finished.connect(self.draw_live_motion)
         self.live_renderer.motion.failed.connect(lambda message:self.show_status(message,8000))
@@ -1080,7 +1085,7 @@ class ShellMixin:
         utilities.addTab(music_tools, msg("Stage music"))
         self.setStyleSheet("""
             QMainWindow, QWidget {
-                background: #060607;
+                background: #141517;
                 color: #E2E8F0;
                 font-family: "Segoe UI";
             }
@@ -1276,35 +1281,14 @@ class ShellMixin:
         """)
 
     def animate_page_entry(self, page):
-        previous = getattr(self, "_page_entry_animation", None)
-        if previous is not None:
-            previous.stop()
-            self._entry_page.setGeometry(self.pages.contentsRect())
-            previous.deleteLater()
-            self._page_entry_animation = None
+        """Brings a page to the front. The page itself does not move: drawn in place and then carried down to
+        slide in, it looked as if it opened twice."""
         self.pages.setCurrentWidget(page)
-        final_rect = self.pages.contentsRect()
         if page is self.create_page:
-            page.setGeometry(final_rect)
+            page.setGeometry(self.pages.contentsRect())
             self.slide_canvas.stop_entry_reveal()
             if self.settings.get("animations_enabled", True):
                 self.slide_canvas.entry_reveal.start()
-            return
-        if not self.settings.get("animations_enabled", True):
-            page.setGeometry(final_rect)
-            return
-        start_rect = QRect(final_rect)
-        start_rect.translate(0, 16)
-        page.setGeometry(start_rect)
-        animation = QPropertyAnimation(page, b"geometry", self)
-        animation.setDuration(260)
-        animation.setStartValue(start_rect)
-        animation.setEndValue(final_rect)
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        animation.finished.connect(lambda: page.setGeometry(self.pages.contentsRect()))
-        self._entry_page = page
-        self._page_entry_animation = animation
-        animation.start()
 
     def eventFilter(self, watched, event):
         panel = getattr(self, "command_panel", None)

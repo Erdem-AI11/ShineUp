@@ -305,7 +305,7 @@ def _lobby(p, hub, look):
     write(p, QRectF(names.x(), names.y(), names.width(), u * 2), msg("Join the contest"), face(family, u * 1.5, 700), ink,
           FLAG.AlignLeft | FLAG.AlignVCenter)
     if count:
-        write(p, QRectF(names.x(), names.y(), names.width(), u * 2), number(count), face(family, u * 1.5, 700), look["accent"],
+        write(p, QRectF(names.x(), names.y(), names.width(), u * 2), f"{number(count)} / {hub.places}" if hub.places else number(count), face(family, u * 1.5, 700), look["accent"],
               FLAG.AlignRight | FLAG.AlignVCenter)
     grid = QRectF(names.x(), names.y() + u * 2.7, names.width(), names.height() - u * 2.7)
     if hub.code:

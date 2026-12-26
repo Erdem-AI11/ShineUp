@@ -32,8 +32,9 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".bmp"}
 LANGUAGE_NAMES = {
     "tr": "Türkçe", "en": "English", "de": "Deutsch", "fr": "Français",
     "es": "Español", "it": "Italiano", "pt_BR": "Português (Brasil)", "nl": "Nederlands",
+    "az": "Azərbaycanca", "ru": "Русский", "pl": "Polski", "id": "Bahasa Indonesia",
 }
-LANGUAGE_COLUMNS = ("en", "tr", "de", "fr", "es", "it", "pt_BR", "nl")
+LANGUAGE_COLUMNS = ("en", "tr", "de", "fr", "es", "it", "pt_BR", "nl", "az", "ru", "pl", "id")
 LANGUAGE_TABLE = {}
 for _line in (APP_DIR / "assets" / "ui_languages.tsv").read_text(encoding="utf-8-sig").splitlines():
     if _line:
@@ -42,6 +43,36 @@ for _line in (APP_DIR / "assets" / "ui_languages.tsv").read_text(encoding="utf-8
 
 _language_column = 0
 _qt_translator = None
+
+
+# Faces without the letter ə, and the one that lends it. Windows would pick one of another kind.
+SCHWA_FACES = {"Georgia": "Cambria", "Constantia": "Cambria", "Book Antiqua": "Palatino Linotype", "Impact": "Segoe UI Black"}
+
+
+# Qt's own buttons and text menus, for the languages Qt has no translation of.
+_QT_KEYS = ("OK", "Save", "Save All", "Open", "&Yes", "Yes to &All", "&No", "N&o to All", "Abort", "Retry", "Ignore",
+            "Close", "Cancel", "Discard", "Help", "Apply", "Reset", "Restore Defaults",
+            "&Undo", "&Redo", "Cu&t", "&Copy", "&Paste", "Delete", "Select All", "Copy &Link Location")
+QT_WORDS = {code: dict(zip(_QT_KEYS, words, strict=True)) for code, words in {
+    "az": ("OK", "Yadda saxla", "Hamısını yadda saxla", "Aç", "&Bəli", "&Hamısına bəli", "&Xeyr", "Hamısına x&eyr", "Dayandır",
+           "Yenidən cəhd et", "Məhəl qoyma", "Bağla", "Ləğv et", "Saxlama", "Kömək", "Tətbiq et", "Sıfırla", "İlkin vəziyyətə qaytar",
+           "&Geri al", "&Təkrarla", "Kə&s", "&Kopyala", "&Yapışdır", "Sil", "Hamısını seç", "K&eçidi kopyala"),
+    "id": ("OK", "Simpan", "Simpan Semua", "Buka", "&Ya", "Ya untuk &Semua", "&Tidak", "T&idak untuk Semua", "Hentikan",
+           "Coba lagi", "Abaikan", "Tutup", "Batal", "Jangan simpan", "Bantuan", "Terapkan", "Atur ulang", "Kembalikan bawaan",
+           "&Urungkan", "&Ulangi", "Po&tong", "&Salin", "&Tempel", "Hapus", "Pilih semua", "Salin &tautan"),
+}.items()}
+
+
+class _QtWords(QTranslator):
+    def __init__(self, words, parent):
+        super().__init__(parent)
+        self.words = words
+
+    def isEmpty(self):
+        return False
+
+    def translate(self, _context, text, _disambiguation=None, _n=-1):
+        return self.words.get(text)
 
 
 def saved_language():
@@ -68,9 +99,22 @@ def set_ui_language(code):
         app.removeTranslator(_qt_translator)
         _qt_translator.deleteLater()
     _qt_translator = QTranslator(app)
+    from PySide6.QtGui import QFont
+    for face, lender in SCHWA_FACES.items():
+        QFont.removeSubstitutions(face)
+        if code == "az":
+            QFont.insertSubstitution(face, lender)
     folder = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
     if _qt_translator.load("qtbase_" + code, folder):
         app.installTranslator(_qt_translator)
+    elif code in QT_WORDS:
+        _qt_translator.deleteLater()
+        _qt_translator = _QtWords(QT_WORDS[code], app)
+        app.installTranslator(_qt_translator)
+
+
+def current_language():
+    return LANGUAGE_COLUMNS[_language_column]
 
 
 class UiMessage(str):
@@ -156,7 +200,22 @@ SHAPES = {"rectangle":"▭", "square":"□", "ellipse":"⬭", "circle":"○",
           "trapezoid":"⏢", "pentagon":"⬠", "hexagon":"⬡", "octagon":"⯃",
           "star":"☆", "sparkle":"✦", "burst":"✺", "heart":"♡",
           "cloud":"☁", "speech bubble":"💬", "lightning":"⚡", "moon":"☾",
-          "arrow":"➜", "chevron":"❯", "plus":"✚", "ring":"◎"}
+          "arrow":"➜", "chevron":"❯", "plus":"✚", "ring":"◎",
+          "pie":"◕", "left arrow":"⬅", "up arrow":"⬆", "down arrow":"⬇", "two-way arrow":"⬌", "bent arrow":"↱", "u-turn arrow":"↷",
+          "minus":"−", "multiply":"×", "divide":"÷", "equals":"=", "not equal":"≠", "brace":"{", "bracket":"[",
+          "cube":"◫", "cylinder":"⌭", "cone":"▲", "pyramid":"◭", "twelve-pointed star":"✹", "thought bubble":"💭", "sun":"☀",
+          "smiley":"☺", "water drop":"💧", "gear":"⚙", "ribbon":"🎗", "wave":"≈", "no symbol":"🚫", "note":"🗎", "check mark":"✔",
+          "question mark":"?", "light bulb":"💡", "book":"📖", "school pencil":"✏", "leaf":"🍃", "map pin":"📍", "trophy":"🏆"}
+# The same shapes as the menus show them.
+SHAPE_GROUPS = (
+    ("Basic shapes", ("rectangle", "square", "ellipse", "circle", "triangle", "right triangle", "diamond", "parallelogram",
+                      "trapezoid", "pentagon", "hexagon", "octagon", "ring", "pie")),
+    ("Arrows", ("arrow", "left arrow", "up arrow", "down arrow", "two-way arrow", "bent arrow", "u-turn arrow", "chevron")),
+    ("Math", ("plus", "minus", "multiply", "divide", "equals", "not equal", "bracket", "brace")),
+    ("Solids", ("cube", "cylinder", "cone", "pyramid")),
+    ("Symbols", ("star", "sparkle", "burst", "twelve-pointed star", "heart", "cloud", "speech bubble", "thought bubble",
+                 "sun", "moon", "lightning", "water drop", "leaf", "smiley", "check mark", "question mark", "no symbol",
+                 "gear", "light bulb", "book", "school pencil", "note", "map pin", "trophy", "ribbon", "wave")))
 # Shapes that start out as wide as they are tall.
 SQUARE_SHAPES = {"circle", "square", "pentagon", "hexagon", "octagon", "sparkle", "burst", "heart", "plus", "ring"}
 LINES = {"straight":"╱", "elbow":"┐", "curve":"∿", "arrow line":"↗", "double arrow":"↔"}

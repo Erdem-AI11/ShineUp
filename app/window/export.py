@@ -272,14 +272,9 @@ class ExportMixin:
                              video_motion=motion.isChecked(), video_music=has_music and music.isChecked())
         self.save_settings()
 
-        title = self.workspace_tabs.tabText(self.workspace_tabs.currentIndex()) or "Shine Up"
-        safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title).strip(". ") or "Shine Up"
-        name, _ = QFileDialog.getSaveFileName(self, msg("Export video"), str(Path.home() / "Videos" / f"{safe}.mp4")
-                                              if (Path.home() / "Videos").is_dir() else str(Path.home() / f"{safe}.mp4"),
-                                              "MP4 (*.mp4)")
-        if not name:
+        path = self.ask_video_name(self)
+        if path is None:
             return
-        path = Path(name) if name.lower().endswith(".mp4") else Path(name + ".mp4")
         slides = shine_video.plan(pages, seconds.value(), motion.isChecked())
         _counts, total = shine_video.timeline(slides)
         size = shine_video.video_size(slides[0][0], quality.currentData())
@@ -302,29 +297,43 @@ class ExportMixin:
                 return
         progress.setLabelText(str(msg("Exporting video")))
 
-        # A canvas of its own: the editor's page renderer keeps drawing thumbnails meanwhile.
+        draw, renderer = self.video_canvas()
+
+        def render(page, entry):
+            return draw(page, entry_plan(page["items"], True)[0] if entry is not None else {}, entry, size)
+        error = self.write_video(path, shine_video.frames(slides, render, motion.isChecked()), total, size, sound, progress)
+        renderer.deleteLater()
+        self.video_written(self, path, error)
+
+    def video_canvas(self):
+        """(draw(page, plan, ms, size), the canvas it draws on). A canvas of its own: the editor's page renderer keeps
+        drawing thumbnails meanwhile. With ms None the slide is complete."""
+        from app.widgets.canvas import SlideCanvas
         renderer = SlideCanvas()
         renderer.setParent(self)
         renderer.hide()
         renderer.image_cache = self.slide_canvas.image_cache
 
-        def render(page, entry):
+        def draw(page, plan, ms, size):
             renderer.set_slide_size(page)
             renderer.items = page["items"]
             renderer.background = page["background"]
             renderer.background_image = page.get("background_image", "")
             renderer.background_style = page.get("background_style")
-            renderer.entry_plan = entry_plan(page["items"], True)[0] if entry is not None else {}
-            renderer.entry_clock = entry
+            renderer.entry_plan, renderer.entry_clock = plan, ms
             try:
                 return self.create_slide_image(size[0], size[1], renderer)
             finally:
                 renderer.entry_clock = None
+        return draw, renderer
 
+    def write_video(self, path, frames, total, size, sound, progress):
+        """Writes the video while `progress` shows how far it is. Returns "" when it is done, or what went wrong."""
+        import shine_video
+        from PySide6.QtCore import QEventLoop
         outcome = []
         loop = QEventLoop()
-        writer = shine_video.VideoWriter(path, shine_video.frames(slides, render, motion.isChecked()),
-                                         total, size, sound, parent=self)
+        writer = shine_video.VideoWriter(path, frames, total, size, sound, parent=self)
         writer.progress.connect(lambda done, _total: progress.setValue(min(done, progress.maximum())))
         progress.canceled.connect(writer.cancel)
         writer.finished.connect(lambda error: (outcome.append(error), loop.quit()))
@@ -333,18 +342,22 @@ class ExportMixin:
             loop.exec()
         progress.deleteLater()
         writer.deleteLater()
-        renderer.deleteLater()
-        error = outcome[0] if outcome else "stopped"
+        return outcome[0] if outcome else "stopped"
+
+    def video_written(self, parent, path, error):
+        """Says that the video is there, or why not."""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
         if error:
             try:
                 path.unlink()
             except OSError:
                 pass
             if error != "cancelled":
-                QMessageBox.warning(self, msg("Export video"), str(msg("The video could not be made.")) + "\n\n" + error)
+                QMessageBox.warning(parent, msg("Export video"), str(msg("The video could not be made.")) + "\n\n" + error)
             return
         box = QMessageBox(QMessageBox.Icon.Information, msg("Export video"), msg("Video exported."),
-                          QMessageBox.StandardButton.Ok, self)
+                          QMessageBox.StandardButton.Ok, parent)
         box.setInformativeText(str(path))
         reveal = box.addButton(msg("Show in folder"), QMessageBox.ButtonRole.ActionRole)
         play = box.addButton(msg("Play"), QMessageBox.ButtonRole.ActionRole)
@@ -355,6 +368,22 @@ class ExportMixin:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
         elif clicked is play:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def record_narration(self):
+        """Slides with a voice (Shine Up Pro)."""
+        from app import pro
+        if pro.allowed():
+            pro.part("narration_video").record(self)
+        else:
+            pro.offer()
+
+    def ask_video_name(self, parent):
+        title = self.workspace_tabs.tabText(self.workspace_tabs.currentIndex()) or "Shine Up"
+        safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title).strip(". ") or "Shine Up"
+        videos = Path.home() / "Videos"
+        name, _ = QFileDialog.getSaveFileName(parent, msg("Export video"), str((videos if videos.is_dir() else Path.home()) / f"{safe}.mp4"),
+                                              "MP4 (*.mp4)")
+        return (Path(name) if name.lower().endswith(".mp4") else Path(name + ".mp4")) if name else None
 
     def style_header_actions(self, light=None):
         """Theme the editor's Save and Export buttons to match each other."""

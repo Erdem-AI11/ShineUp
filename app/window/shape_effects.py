@@ -3,20 +3,18 @@ effect tiles (and their settings), ready-made quick styles and the shape's forma
 import math
 import time
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QFrame,
-    QGraphicsDropShadowEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSlider,
     QSpinBox,
     QStackedWidget,
     QToolButton,
@@ -24,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app import design
 from app.color_pick import get_color
 from app.core import localized_widget, msg, set_caption
 from app.graphics import (
@@ -35,9 +34,10 @@ from app.graphics import (
     paint_shape,
     shape_effect,
 )
+from app.widgets.value_bar import ValueBar
 
 ROUNDABLE = ("rectangle", "square")
-DRAWER_WIDTH = 304
+LOOK_WIDTH = 324             # a drawer's: its tiles beside a scroll bar
 TILE_ICON = QSize(76, 54)
 # Slider ranges and captions of every effect setting.
 SETTINGS = {
@@ -183,8 +183,8 @@ class _DrawerAnchor(QObject):
 
     def eventFilter(self, watched, event):
         if event.type() in (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show):
-            self.window.place_effects_drawer()
-            self.window.place_look_drawers()
+            for drawer in self.window.drawers():
+                self.window.place_drawer(drawer)
         elif event.type() == QEvent.Type.Hide and watched is self.window.slide_canvas:
             self.window.close_effects_drawer()
             self.window.close_look_drawers()
@@ -216,11 +216,6 @@ class ShapeEffectsMixin:
         drawer = self.effects_drawer = QFrame(self)
         drawer.setObjectName("effectsDrawer")
         drawer.hide()
-        shadow = QGraphicsDropShadowEffect(drawer)
-        shadow.setBlurRadius(28)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(0, 0, 0, 110))
-        drawer.setGraphicsEffect(shadow)
         outer = QVBoxLayout(drawer)
         outer.setContentsMargins(14, 12, 14, 14)
         outer.setSpacing(10)
@@ -357,7 +352,7 @@ class ShapeEffectsMixin:
                 if widget is None:
                     line.addStretch(1)
                 else:
-                    line.addWidget(widget, 1 if isinstance(widget, (QComboBox, QSlider)) else 0)
+                    line.addWidget(widget, 1 if isinstance(widget, (QComboBox, ValueBar)) else 0)
             number = grid.rowCount()
             grid.addWidget(label, number, 0)
             grid.addWidget(holder, number, 1)
@@ -380,7 +375,7 @@ class ShapeEffectsMixin:
         self.glass_controls = {}
         for key, caption, high, unit in (("glass_blur", "Blur", 60, ""), ("glass_tint", "Tint", 100, "%"),
                                          ("glass_edge", "Edge", 100, "%")):
-            slider = QSlider(Qt.Orientation.Horizontal)
+            slider = ValueBar()
             slider.setObjectName("effectSlider")
             slider.setRange(0, high)
             pill = self._pill()
@@ -392,7 +387,7 @@ class ShapeEffectsMixin:
             "Outline color", lambda: self.pick_effect_color("outline_color", "Outline color"))
         self.effect_outline_width = self._spin(0, 40, " px", lambda value: self.set_shape_effect("outline_width", value))
         row("outline", "Outline", self.effect_outline_color, None, self.effect_outline_width)
-        self.effect_radius = QSlider(Qt.Orientation.Horizontal)
+        self.effect_radius = ValueBar()
         self.effect_radius.setObjectName("effectSlider")
         self.effect_radius.setRange(0, 50)
         self.effect_radius_value = self._pill()
@@ -456,31 +451,33 @@ class ShapeEffectsMixin:
         if drawer is None:
             return
         light = getattr(self, "_theme_is_light", False)
-        surface, edge, ink, soft, tile, tile_hover = (
-            ("#ffffff", "#dfe1e6", "#24272d", "#6b7079", "#f5f6f8", "#eceef2") if light
-            else ("#1d1e23", "#33353d", "#eceef2", "#9a9ea7", "#26282e", "#2f3139"))
+        from app.identity import look
+        c, trial = design.tokens(self), look(light)
+        surface = trial["sheet"] if trial else c["panel"]          # the panel it lies on
+        edge, ink, soft, tile, tile_hover = c["rule"], c["ink"], c["muted"], c["field"], c["field_over"]
         drawer.setStyleSheet(f"""
-            QFrame#effectsDrawer {{background:{surface};border:1px solid {edge};border-radius:14px;}}
+            QFrame#effectsDrawer {{background:{surface};border:1px solid {edge};border-radius:3px;}}
+            {design.SCROLL}
             QFrame#effectsDrawer QLabel {{color:{ink};background:transparent;}}
             QLabel#effectsDrawerTitle {{font:700 15px "Segoe UI";}}
             QLabel#effectCaption {{color:{soft};font-size:12px;}}
             QLabel#effectSettingsTitle {{color:{soft};font-size:10px;font-weight:800;letter-spacing:1px;}}
-            QToolButton#effectsDrawerClose {{background:transparent;border:0;border-radius:8px;color:{soft};font-size:13px;}}
+            QToolButton#effectsDrawerClose {{background:transparent;border:0;border-radius:3px;color:{soft};font-size:13px;}}
             QToolButton#effectsDrawerClose:hover {{background:{tile_hover};color:{ink};}}
-            QToolButton#effectsTab {{background:{tile};color:{soft};border:0;border-radius:8px;padding:0 6px;
+            QToolButton#effectsTab {{background:{tile};color:{soft};border:0;border-radius:3px;padding:0 6px;
                                      font:600 12px "Segoe UI";}}
             QToolButton#effectsTab:hover {{color:{ink};}}
-            QToolButton#effectsTab:checked {{background:#646a70;color:#ffffff;}}
+            QToolButton#effectsTab:checked {{background:{ink};color:{surface};}}
             QWidget#effectRow, QWidget#effectSettings, QScrollArea#effectsScroll, QStackedWidget#effectsPages, QStackedWidget#effectsPages > QWidget {{background:transparent;}}
-            QToolButton#effectTile {{background:{tile};color:{ink};border:2px solid transparent;border-radius:10px;
+            QToolButton#effectTile {{background:{tile};color:{ink};border:2px solid transparent;border-radius:3px;
                                      padding:4px 2px 2px 2px;font:600 11px "Segoe UI";}}
             QToolButton#effectTile:hover {{background:{tile_hover};}}
-            QToolButton#effectTile:checked {{border-color:#ec6544;background:{tile_hover};}}
+            QToolButton#effectTile:checked {{border-color:{ink};background:{tile_hover};}}
             QToolButton#effectTool, QToolButton#effectSwatch, QToolButton#effectPalette {{background:{tile};color:{ink};
-                                     border:1px solid {edge};border-radius:7px;}}
+                                     border:1px solid {edge};border-radius:3px;}}
             QToolButton#effectTool:hover, QToolButton#effectSwatch:hover, QToolButton#effectPalette:hover {{background:{tile_hover};}}
-            QToolButton#effectTool:checked, QToolButton#effectPalette:checked {{background:#646a70;color:white;border-color:#ec6544;}}
-            QPushButton#effectRemove {{background:transparent;color:{soft};border:1px solid {edge};border-radius:8px;
+            QToolButton#effectTool:checked, QToolButton#effectPalette:checked {{background:{ink};color:{surface};border-color:{ink};}}
+            QPushButton#effectRemove {{background:transparent;color:{soft};border:1px solid {edge};border-radius:3px;
                                        min-height:32px;max-height:32px;padding:0 10px;font:600 12px "Segoe UI";}}
             QPushButton#effectRemove:hover {{color:{ink};background:{tile};}}
         """)
@@ -500,23 +497,33 @@ class ShapeEffectsMixin:
         """)
 
     # ----- drawer --------------------------------------------------------------------------
-    def effects_anchor(self):
-        """The Properties column the drawer opens beside."""
-        widget = self.context_bar
-        while widget.parentWidget() is not None and widget.parentWidget() is not self \
-                and widget.parentWidget().width() < 440:
-            widget = widget.parentWidget()
-        return widget
+    TOOLS_WIDTH = 264
 
-    def place_effects_drawer(self):
-        drawer = getattr(self, "effects_drawer", None)
+    def seat_drawer(self, drawer):
+        """An open drawer lies exactly over the Properties panel, which widens to its size, so the slide moves
+        aside and stays whole."""
+        panel = self.tools_panel
+        panel.setFixedWidth(LOOK_WIDTH)
+        for watched in (panel, self.slide_canvas):
+            watched.removeEventFilter(self._drawer_anchor)
+            watched.installEventFilter(self._drawer_anchor)
+        drawer.show()
+        self.place_drawer(drawer)
+
+    def place_drawer(self, drawer):
         if drawer is None or not drawer.isVisible():
             return
-        anchor = self.effects_anchor()
-        top_left = anchor.mapTo(self, anchor.rect().topLeft())
-        height = max(320, min(anchor.height() - 16, 720))
-        drawer.setGeometry(top_left.x() - DRAWER_WIDTH - 10, top_left.y() + 8, DRAWER_WIDTH, height)
+        panel = self.tools_panel
+        drawer.setGeometry(QRect(panel.mapTo(self, QPoint(0, 0)), panel.glass_rect().size().toSize()))
         drawer.raise_()
+
+    def drawers(self):
+        return [drawer for drawer in (getattr(self, name, None) for name in
+                                      ("effects_drawer", "background_drawer", "entrance_drawer", "icon_drawer")) if drawer is not None]
+
+    def free_drawer_room(self):
+        if all(drawer.isHidden() for drawer in self.drawers()):
+            self.tools_panel.setFixedWidth(self.TOOLS_WIDTH)
 
     def toggle_effects_drawer(self):
         if self.effects_drawer.isVisible():
@@ -529,17 +536,12 @@ class ShapeEffectsMixin:
             self.effects_button.setChecked(False)
             return
         self.close_look_drawers()
-        anchor = self.effects_anchor()
-        for watched in (anchor, self.slide_canvas):
-            watched.removeEventFilter(self._drawer_anchor)
-            watched.installEventFilter(self._drawer_anchor)
         if page is not None:
             self.effects_tabs.button(page).setChecked(True)
             self.effects_pages.setCurrentIndex(page)
         self.style_effects_drawer()
-        self.effects_drawer.show()
+        self.seat_drawer(self.effects_drawer)
         self.effects_button.setChecked(True)
-        self.place_effects_drawer()
         self.refresh_shape_effects()
 
     def close_effects_drawer(self):
@@ -547,6 +549,7 @@ class ShapeEffectsMixin:
         if drawer is not None:
             drawer.hide()
             self.effects_button.setChecked(False)
+            self.free_drawer_room()
 
     def show_effects_page(self, number):
         self.effects_pages.setCurrentIndex(number)
@@ -586,7 +589,7 @@ class ShapeEffectsMixin:
         self._refresh_previews(item)
 
     def _preview_fields(self, item):
-        return (item.get("shape"), QColor(item.get("color", "#9A9EA6")).name(), item.get("fill_style"), item.get("fill2"),
+        return (item.get("shape"), item.get("icon"), item.get("icon_style"), item.get("icon_weight"), QColor(item.get("color", "#9A9EA6")).name(), item.get("fill_style"), item.get("fill2"),
                 item.get("gradient_angle"), item.get("outline_width"), item.get("outline_color"), item.get("radius"),
                 round(float(item.get("w", 1)) / max(1.0, float(item.get("h", 1))), 2), repr(shape_effect(item)),
                 item.get("glass_tint"), item.get("glass_edge"))
@@ -697,7 +700,7 @@ class ShapeEffectsMixin:
                 layout.addWidget(holder, number, 1, 1, 2)
                 self._fx_controls[key] = (buttons, None)
             else:
-                slider = QSlider(Qt.Orientation.Horizontal)
+                slider = ValueBar()
                 slider.setObjectName("effectSlider")
                 slider.setRange(low, high)
                 pill = self._pill()

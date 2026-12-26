@@ -5,6 +5,7 @@ from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter
 from PySide6.QtWidgets import QWidget
 
+from app import pro
 from app.core import msg
 from app.design import CORNER, face
 
@@ -159,6 +160,9 @@ class ShowCaptions(QObject):
         super().__init__(parent or window)
         self.window, self.hosts, self.lift = window, hosts, lift
         self.captions, self.bars = None, []
+        self.spent = 0                          # seconds of captions in this show
+        self.meter = QTimer(self, interval=1000)
+        self.meter.timeout.connect(self.count)
 
     def look(self):
         from app.widgets.caption_window import choices
@@ -208,8 +212,33 @@ class ShowCaptions(QObject):
                                  Microphone(look["mic"]), self)
         self.show_on_slides(look)
         self.turned.emit()
+        if self.used_up():
+            self.run_out()
+            return
+        self.meter.start()
         captions, needed = self.captions, caption_engines.libraries(bool(others), len(speech) > 1)
         QTimer.singleShot(60, self, lambda: self.prepare(captions, needed))      # first the strip that says so
+
+    def used_up(self):
+        return self.spent >= pro.CAPTION_MINUTES * 60 and not pro.allowed()
+
+    def count(self):
+        if self.captions is not None and self.captions.state == "on":
+            self.spent += 1
+            if self.used_up():
+                self.run_out()
+
+    def run_out(self):
+        """The strip says so for a moment, then it goes."""
+        captions = self.captions
+        self.meter.stop()
+        captions.stop()
+        captions.turn("spent")
+        QTimer.singleShot(6000, self, lambda: self.stop() if captions is self.captions else None)
+
+    def end_show(self):
+        self.stop()
+        self.spent = 0
 
     def prepare(self, captions, libraries):
         """Loads the libraries here, one between two frames: on a thread beside a running show Python gives them so
@@ -239,6 +268,7 @@ class ShowCaptions(QObject):
             bar.tell(self.captions)
 
     def stop(self):
+        self.meter.stop()
         captions, self.captions = self.captions, None
         if captions is not None:
             captions.stop()
@@ -256,6 +286,8 @@ def note(captions):
         return str(msg("Getting ready…"))
     if captions.state == "silent":
         return str(msg("No sound from the microphone"))
+    if captions.state == "spent":
+        return str(msg("The {0} minutes of live captions are over", pro.CAPTION_MINUTES))
     if captions.state == "failed":
         return str(msg("The captions stopped working"))
     return "" if captions.script.started else str(msg("Listening…"))

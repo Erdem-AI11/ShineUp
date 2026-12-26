@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFrame,
-    QGraphicsDropShadowEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -27,13 +26,13 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSlider,
     QStyledItemDelegate,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from app import design
 from app.backgrounds import (
     BACKGROUND_KINDS,
     BACKGROUND_PRESETS,
@@ -50,10 +49,10 @@ from app.color_pick import get_color
 from app.core import SHAPE_EFFECTS, localized_widget, msg, set_caption
 from app.entrances import ENTRY_STARTS, entry_delay, entry_duration, entry_sequence, entry_start, normalise_order, stagger
 from app.graphics import animated_shape
-from app.window.shape_effects import DRAWER_WIDTH, TILE_ICON, _swatch
+from app.widgets.value_bar import ValueBar
+from app.window.shape_effects import TILE_ICON, _swatch
 
 START_MARKS = {"with": "", "after": "→", "click": "●"}
-LOOK_WIDTH = DRAWER_WIDTH + 20      # room for the tiles beside a scroll bar
 
 
 class GlowPad(QWidget):
@@ -131,17 +130,15 @@ class GlowPad(QWidget):
         painter.end()
 
 
+LOOK_DRAWERS = "background_drawer", "entrance_drawer", "icon_drawer"
+
+
 class SlideLookMixin:
     # ----- shared drawer frame ---------------------------------------------------------------
     def _look_drawer(self, caption, close):
         drawer = QFrame(self)
         drawer.setObjectName("effectsDrawer")   # styled with the Effects drawer (style_effects_drawer)
         drawer.hide()
-        shadow = QGraphicsDropShadowEffect(drawer)
-        shadow.setBlurRadius(28)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(0, 0, 0, 110))
-        drawer.setGraphicsEffect(shadow)
         outer = QVBoxLayout(drawer)
         outer.setContentsMargins(14, 12, 14, 14)
         outer.setSpacing(10)
@@ -199,14 +196,14 @@ class SlideLookMixin:
             if widget is None:
                 line.addStretch(1)
             else:
-                line.addWidget(widget, 1 if isinstance(widget, (QComboBox, QSlider)) else 0)
+                line.addWidget(widget, 1 if isinstance(widget, (QComboBox, ValueBar)) else 0)
         number = grid.rowCount()
         grid.addWidget(label, number, 0)
         grid.addWidget(holder, number, 1)
         return label, holder
 
     def _look_slider(self, low, high, unit, callback):
-        slider = QSlider(Qt.Orientation.Horizontal)
+        slider = ValueBar()
         slider.setObjectName("effectSlider")
         slider.setRange(low, high)
         pill = self._pill()
@@ -243,78 +240,76 @@ class SlideLookMixin:
         body.addWidget(content)
         return layout
 
-    def place_look_drawers(self):
-        width = LOOK_WIDTH
-        for drawer in (getattr(self, "background_drawer", None), getattr(self, "entrance_drawer", None)):
-            if drawer is None or not drawer.isVisible():
-                continue
-            anchor = self.effects_anchor()
-            top_left = anchor.mapTo(self, anchor.rect().topLeft())
-            height = max(320, min(anchor.height() - 16, 720))
-            drawer.setGeometry(top_left.x() - width - 10, top_left.y() + 8, width, height)
-            drawer.raise_()
-
     def _open_look_drawer(self, drawer):
-        for other in (getattr(self, "background_drawer", None), getattr(self, "entrance_drawer", None)):
+        for name in LOOK_DRAWERS:
+            other = getattr(self, name, None)
             if other is not None and other is not drawer:
                 other.hide()
+        self.insert_buttons["icon"].setChecked(False)
         self.close_effects_drawer()
-        anchor = self.effects_anchor()
-        for watched in (anchor, self.slide_canvas):
-            watched.removeEventFilter(self._drawer_anchor)
-            watched.installEventFilter(self._drawer_anchor)
         drawer.setStyleSheet(self.effects_drawer.styleSheet() + self._look_extra_style())
-        drawer.show()
-        self.place_look_drawers()
+        self.seat_drawer(drawer)
 
     def _look_extra_style(self):
         light = getattr(self, "_theme_is_light", False)
-        ink, soft, tile, tile_hover, edge = (("#24272d", "#6b7079", "#f5f6f8", "#eceef2", "#dfe1e6") if light
-                                             else ("#eceef2", "#9a9ea7", "#26282e", "#2f3139", "#33353d"))
+        c = design.tokens(self)
+        ink, soft, tile, tile_hover, edge = c["ink"], c["muted"], c["field"], c["field_over"], c["rule"]
+        surface = c["panel"]
         from app.widgets.bar_colour import contrast, glow
         lit = glow(self)
         accent, accent_hover = lit.name(), lit.lighter(112).name() if not light else lit.darker(110).name()
         accent_ink = "#101216" if contrast(lit, QColor("#101216")) >= contrast(lit, QColor("#ffffff")) else "#ffffff"
         accent_soft = f"rgba({lit.red()},{lit.green()},{lit.blue()},46)"
         pane = "#fbfbfc" if light else "#1d1f24"
+        from app.core import APP_DIR
+        chevron = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if light else 'dark'}.svg").as_posix()
         return f"""
+            QFrame#effectsDrawer QComboBox::down-arrow {{image:url({chevron});width:12px;height:12px;}}
+            QScrollArea#effectsScroll > QWidget {{background:transparent;}}
+            QFrame#effectsDrawer QComboBox::drop-down {{border:0;background:transparent;width:22px;}}
             QPushButton#lookSection {{background:transparent;border:0;color:{soft};text-align:left;padding:6px 0 2px 0;
                                       font:700 11px "Segoe UI";letter-spacing:0.6px;}}
             QPushButton#lookSection:hover {{color:{ink};}}
-            QToolButton#effectChip {{background:{tile};color:{ink};border:1px solid transparent;border-radius:8px;
+            QToolButton#effectChip {{background:{tile};color:{ink};border:1px solid transparent;border-radius:3px;
                                      min-height:30px;padding:0 6px;font:600 12px "Segoe UI";}}
             QToolButton#effectChip:hover {{background:{tile_hover};}}
-            QToolButton#effectChip:checked {{background:#646a70;color:#ffffff;border-color:#ec6544;}}
+            QToolButton#effectChip:checked {{background:{ink};color:{surface};border-color:{ink};}}
             QToolButton#effectChip:disabled {{color:{soft};}}
-            QFrame#animPane {{background:{pane};border:1px solid {edge};border-radius:12px;}}
+            QFrame#animPane {{background:{pane};border:1px solid {edge};border-radius:3px;}}
             QLabel#animPaneTitle {{color:{ink};font:700 12px "Segoe UI";background:transparent;}}
-            QLabel#animPaneCount {{color:{accent};background:{accent_soft};border-radius:8px;padding:0 6px;
+            QLabel#animPaneCount {{color:{accent};background:{accent_soft};border-radius:3px;padding:0 6px;
                                    font:700 11px "Segoe UI";min-height:16px;}}
             QLabel#animPaneEmpty {{color:{soft};font:12px "Segoe UI";padding:14px 6px;background:transparent;}}
             QLabel#animPaneHint {{color:{soft};font:11px "Segoe UI";background:transparent;}}
-            QPushButton#animPlayAll {{background:{accent};color:{accent_ink};border:0;border-radius:8px;
+            QPushButton#animPlayAll {{background:{accent};color:{accent_ink};border:0;border-radius:3px;
                                      min-height:26px;max-height:26px;padding:0 10px;font:700 11px "Segoe UI";}}
             QPushButton#animPlayAll:hover {{background:{accent_hover};}}
             QPushButton#animPlayAll:disabled {{background:{tile};color:{soft};}}
             QListWidget#entranceOrder {{background:transparent;border:0;outline:0;}}
             QListWidget#entranceOrder::item {{background:transparent;border:0;}}
             QDoubleSpinBox#effectNumber, QComboBox#effectChoice {{background:{tile};color:{ink};border:1px solid {edge};
-                                        border-radius:7px;padding:2px 6px;}}
+                                        border-radius:3px;padding:2px 6px;}}
         """
 
     def close_look_drawers(self):
-        for name in ("background_drawer", "entrance_drawer"):
+        for name in LOOK_DRAWERS:
             drawer = getattr(self, name, None)
             if drawer is not None:
                 drawer.hide()
+        if hasattr(self, "insert_buttons"):
+            self.insert_buttons["icon"].setChecked(False)
+        if hasattr(self, "tools_panel"):
+            self.free_drawer_room()
         button = getattr(self, "shape_effect_button", None)
         if button is not None and button.isCheckable():
             button.setChecked(False)
 
     def restyle_look_drawers(self):
-        for drawer in (getattr(self, "background_drawer", None), getattr(self, "entrance_drawer", None)):
+        for drawer in (getattr(self, name, None) for name in LOOK_DRAWERS):
             if drawer is not None:
                 drawer.setStyleSheet(self.effects_drawer.styleSheet() + self._look_extra_style())
+        if getattr(self, "icon_drawer", None) is not None:
+            self.icon_picker.restyle()
 
     # ===== Background ========================================================================
     def build_background_drawer(self):
@@ -375,13 +370,18 @@ class SlideLookMixin:
         self.glow_pad.moved.connect(self.move_glow)
         self.glow_pad.picked.connect(self.pick_glow)
         light.addWidget(self.glow_pad)
+        self.look_glow_first = localized_widget(QPushButton, msg("Add light"))
+        self.look_glow_first.setObjectName("effectRemove")
+        self.look_glow_first.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.look_glow_first.clicked.connect(self.add_glow)
+        light.addWidget(self.look_glow_first)
         holder, rows = self._look_grid()
         self.look_glow_color = self._swatch_button("Color", self.pick_glow_color)
         self.look_glow_add = self._tool("+", "Add light", self.add_glow)
         self.look_glow_remove = self._tool("−", "Remove light", self.remove_glow)
-        self._look_row(rows, "Color", self.look_glow_color, None, self.look_glow_add, self.look_glow_remove)
+        colour_row = self._look_row(rows, "Color", self.look_glow_color, None, self.look_glow_add, self.look_glow_remove)
         self.look_glow_size = self._look_slider(10, 100, "%", lambda value: self.change_glow("size", value / 100))
-        self.look_glow_rows = [self._look_row(rows, "Size", *self.look_glow_size)]
+        self.look_glow_rows = [colour_row, self._look_row(rows, "Size", *self.look_glow_size)]
         self.look_glow_strength = self._look_slider(5, 100, "%", lambda value: self.change_glow("strength", value))
         self.look_glow_rows.append(self._look_row(rows, "Intensity", *self.look_glow_strength))
         light.addWidget(holder)
@@ -389,7 +389,6 @@ class SlideLookMixin:
 
     def open_slide_area_menu(self, x, y, global_pos):
         """Right click on an empty part of the slide: things to add, the slide's look, the slide itself."""
-        from app.graphics import TRANSITIONS
         from app.widgets.slide_menu import add_tiles, menu_colours, menu_icon, styled_menu
         canvas = self.slide_canvas
         menu = styled_menu(canvas)
@@ -420,26 +419,7 @@ class SlideLookMixin:
                 canvas.background_image = ""
                 canvas.update()
             item("image-off", "Remove background image", drop_picture)
-        page = self.design_pages[self.design_index]
-        moves = styled_menu(canvas)
-        moves.setIcon(menu_icon("transition", ink))
-        moves.setTitle(str(msg("Transition")))
-        set_caption(moves.menuAction(), "setText", msg("Transition"))
-        current = page.get("transition", "none")
-        from app import pro
-        for value, label in TRANSITIONS.items():
-            choice = moves.addAction(str(msg(label)) + ("\tPro" if value in pro.TRANSITIONS else ""))
-            choice.setCheckable(True)
-            choice.setChecked(value == current)
-
-            def use(_=False, style=value):
-                if style in pro.TRANSITIONS and not pro.allowed():
-                    pro.offer()
-                    return
-                self.design_pages[self.design_index]["transition"] = style
-                self.save_recovery_copy()
-            choice.triggered.connect(use)
-        menu.addMenu(moves)
+        self.add_transition_menu(menu, canvas)
         if canvas.items:
             menu.addSeparator()
             item("select", "Select all", lambda: (canvas.set_selection(list(range(len(canvas.items)))),
@@ -451,8 +431,12 @@ class SlideLookMixin:
         menu.addSeparator()
         item("slide-plus", "New slide", self.insert_design_page)
         item("duplicate", "Duplicate slide", lambda: self.duplicate_design_page(self.design_index))
+        item("transition", "Duplicate with Morph", lambda: self.duplicate_with_morph(self.design_index))
         item("settings", "Slide settings", self.slide_options)
         item("play", "Preview", self.preview_design)
+        if len(self.design_pages) > 1:
+            menu.addSeparator()
+            item("delete", "Delete slide", self.delete_design_page)
         menu.exec(global_pos)
 
     def open_background_drawer(self):
@@ -525,10 +509,10 @@ class SlideLookMixin:
             for widget in row:
                 widget.setVisible(bool(style.get("pattern")))
         glows = style.get("glows", [])
-        self.look_glow_color.setEnabled(bool(glows))
         self.look_glow_color.setIcon(_swatch(glows[self._look_glow]["color"] if glows else "#ff5a2e"))
-        self.look_glow_add.setEnabled(len(glows) < MAX_GLOWS)
-        self.look_glow_remove.setEnabled(bool(glows))
+        self.look_glow_add.setVisible(len(glows) < MAX_GLOWS)
+        self.look_glow_first.setVisible(not glows)       # nothing to colour, size or take away yet
+        self.glow_pad.setVisible(bool(glows))
         for row in self.look_glow_rows:
             for widget in row:
                 widget.setVisible(bool(glows))

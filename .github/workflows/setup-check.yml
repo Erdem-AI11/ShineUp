@@ -13,6 +13,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Get Shine Up Pro
+        # A read-only deploy key of the private repository, kept as this repository's secret.
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: Erdem-AI11/ShineUp-Pro
+          ssh-key: ${{ secrets.PRO_DEPLOY_KEY }}
+          path: shineup_pro
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

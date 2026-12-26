@@ -1,5 +1,28 @@
 # Sürüm geçmişi
 
+## 2612.26
+
+### Yeni
+- HTML ile yazılmış sunumlar: sayfayı Kodla oluştur'a yapıştır ya da .html dosyasını oraya bırak. Kodun yanında ve sunum sırasında slaytta, kendi animasyonları ve tuşlarıyla çalışır. Dosyalarına ulaşamaz, başkasından gelen sayfa yalnızca sen Başlat'a basınca çalışır.
+- Kodla oluştur: kısa komutlarla slayt yaz, sonucu hemen gör. Renkli kod kutuları her slayta eklenebiliyor.
+- Slayt boyutları: 16:9 ve 9:16'nın yanında 4:3, kare, geniş, uzun ya da kendi ölçün.
+- Simge kütüphanesi ve 60 şekil.
+- Dönüşüm geçişi: iki slaytta ortak olanlar bir yerden diğerine akıyor.
+- Slaytta canlı kamera. Görüntü yalnızca gösterilir, saklanmaz ve gönderilmez.
+- Slaytlar için ses kaydı, logon ve renklerinle marka teması, her öğrenci için yarışma raporu.
+- Boş tahtada cetvel, açıölçer ve pergel.
+- Resim ve şekiller için yumuşak kenarlar.
+- Dört yeni dil: Azerbaycanca, Rusça, Lehçe ve Endonezce.
+
+### Değişenler
+- "Ne oluşturmak istersin?" ortada bir pencere olarak açılıyor. Tüm sunumlar, sunum ekranları ve slayt menüsü yeni görünüme uyuyor.
+- Boş tahta sunumun içinde açılıyor, ana ekranda artık yer almıyor.
+- Değer çubukları, katmanlar listesi ve uygulamanın hareketleri daha sakin.
+
+### Düzeltilenler
+- Silgi çok çizim olunca da çalışıyor.
+- Ana ekran ile Tüm sunumlar arasında gidip gelirken sayfalar artık iki kez açılmıyor.
+
 ## 2512.26
 
 ### Yeni

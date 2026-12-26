@@ -30,6 +30,13 @@ class EditorModelsMixin:
         if shown:
             self.model_panel.show_item(item)
 
+    def refresh_camera_panel(self, item):
+        if self.camera_panel is not None:
+            shown = bool(item and item.get("camera")) and not self.slide_canvas.selection_group
+            self.camera_panel.setVisible(shown)
+            if shown:
+                self.camera_panel.show_item(item)
+
     def models_allowed(self):
         """Says why when this computer cannot draw models."""
         from app.models import models
@@ -38,8 +45,35 @@ class EditorModelsMixin:
             QMessageBox.information(self, msg("3D model"), str(msg(WHY[power.reason])))
         return bool(power)
 
+    def model_count(self):
+        """The 3D models in the whole presentation; one on the slide master counts once."""
+        pages = self.design_pages
+        slides = [self.slide_canvas.items] + [page.get("items", []) for n, page in enumerate(pages) if n != self.design_index]
+        master = next((page["deck_master"] for page in pages if page.get("deck_master")), {})
+        return (sum(bool(item.get("model")) and not item.get("from_master") for items in slides for item in items)
+                + sum(bool(item.get("model")) for item in master.get("items", [])))
+
+    def room_for_models(self, items):
+        """May these come into the presentation too? Without Pro it holds only so many 3D models."""
+        from app import pro
+        if any(item.get("camera") for item in items) and not pro.allowed():
+            pro.offer()
+            return False
+        adding = sum(bool(item.get("model")) and not item.get("from_master") for item in items)
+        if not adding or pro.allowed() or self.model_count() + adding <= pro.MODELS:
+            return True
+        box = QMessageBox(QMessageBox.Icon.Information, str(msg("3D model")),
+                          str(msg("A presentation can have up to {0} 3D models. With Shine Up Pro there is no limit.", pro.MODELS)),
+                          QMessageBox.StandardButton.Cancel, self)
+        more = box.addButton("Shine Up Pro", QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
+        if box.clickedButton() is more:
+            pro.offer()
+        box.deleteLater()
+        return False
+
     def choose_model(self):
-        if not self.models_allowed():
+        if not self.models_allowed() or not self.room_for_models([{"model": True}]):
             return
         from PySide6.QtCore import QStandardPaths
         from app.models import SUFFIXES
@@ -91,7 +125,7 @@ class EditorModelsMixin:
         """Puts a 3D model on the slide; centre: where it was dropped."""
         from app.models import new_item
         name = Path(path).stem
-        path = self.read_model(path) if self.models_allowed() else None
+        path = self.read_model(path) if self.models_allowed() and self.room_for_models([{"model": True}]) else None
         if not path:
             return False
         canvas = self.slide_canvas

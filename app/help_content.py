@@ -51,6 +51,20 @@ EN = [
              "Turn on <b>Speaker notes</b> to write the notes of every slide there too.",
              "Click a slide's picture to open it in the editor. <b>Esc</b> goes back to the slide you worked on.",
          ]),
+         ("h", "Presentations written in HTML"),
+         ("list", [
+             "Paste the page into <b>Create with code</b>, or drop its .html file there. <b>Start</b> runs it beside the code.",
+             "On a slide it runs while you present: the arrow keys go through its own slides first, <b>Esc</b> leaves.",
+             "Select it in the editor and choose <b>Edit code</b> to change it. A PDF or PowerPoint file holds only its picture.",
+             "It cannot reach your files. A page from someone else starts only when you press <b>Start</b>.",
+         ]),
+         ("h", "Editing with a friend"),
+         ("list", [
+             "Open <b>⋯ → Edit together</b> and give your friend the code. They choose <b>Join with a code and edit</b> on Home.",
+             "Both computers must be on the same network, and both of you signed in.",
+             "What your friend has in hand carries their name; you can change it once they let go. Undo takes back only your own work.",
+             "You can go to Home meanwhile. Closing the tab ends it, and the presentation stays with both of you.",
+         ]),
          ("h", "Selecting and changing objects"),
          ("list", [
              "Click once to select an object. <b>Ctrl+click</b> adds more objects to the selection.",
@@ -66,6 +80,7 @@ EN = [
              "Guides appear while you drag, to line objects up with each other and with the slide's centre and edges.",
              "A readout shows the exact position and size.",
              "Hold <b>Shift</b> while dragging to move along one axis only.",
+             "Pictures keep their proportions when resized. Hold <b>Shift</b> to stretch or squash them freely.",
              "Hold <b>Alt</b> while dragging to move freely, without snapping to guides.",
              "The <b>arrow keys</b> nudge the selection.",
          ]),
@@ -148,6 +163,8 @@ EN = [
          ("h", "Slide transitions"),
          ("p", "Choose how a slide appears: <b>Push</b>, <b>Slide in</b>, <b>Slide right</b> or <b>Zoom</b>. Use the switch to "
                "give every slide the same transition. Transitions are kept when you export to PowerPoint."),
+         ("p", "<b>Morph</b> moves what two slides share: duplicate a slide, change the place, size or colour of its objects "
+               "on the copy, and give the copy this transition."),
      ]},
     {"id": "present", "title": "Presenting", "summary": "Live Control, the audience screen, keys during a show and timers.",
      "blocks": [
@@ -351,6 +368,20 @@ TR = [
              "<b>Konuşmacı notları</b>'nı açarsan bütün slaytların notlarını da oradan yazarsın.",
              "Bir slaytı düzenleyicide açmak için resmine tıkla. <b>Esc</b> çalıştığın slayta döner.",
          ]),
+         ("h", "HTML ile yazılmış sunumlar"),
+         ("list", [
+             "Sayfayı <b>Kodla oluştur</b>a yapıştır ya da .html dosyasını oraya bırak. <b>Başlat</b> onu kodun yanında çalıştırır.",
+             "Slaytta, sunum sırasında çalışır: ok tuşları önce onun kendi slaytlarını gezer, <b>Esc</b> çıkar.",
+             "Değiştirmek için düzenleyicide seç, <b>Kodu düzenle</b>ye bas. PDF ve PowerPoint dosyasında yalnızca resmi bulunur.",
+             "Dosyalarına ulaşamaz. Başkasından gelen sayfa yalnızca sen <b>Başlat</b>a basınca çalışır.",
+         ]),
+         ("h", "Arkadaşınla düzenleme"),
+         ("list", [
+             "<b>⋯ → Birlikte düzenle</b>yi aç, kodu arkadaşına ver. O da ana ekranda <b>Kodla katıl ve düzenle</b>yi seçer.",
+             "İki bilgisayar aynı ağda olmalı, ikiniz de giriş yapmış olmalısınız.",
+             "Arkadaşının tuttuğu nesnede adı yazar; bırakınca sen değiştirebilirsin. Geri al yalnız senin yaptıklarını geri alır.",
+             "Bu sırada ana ekrana dönebilirsin. Sekmeyi kapatırsan biter, sunum ikinizde de kalır.",
+         ]),
          ("h", "Nesneleri seçme ve değiştirme"),
          ("list", [
              "Bir nesneyi seçmek için bir kez tıkla. <b>Ctrl+tıklama</b> seçime başka nesneler ekler.",
@@ -366,6 +397,7 @@ TR = [
              "Sürüklerken kılavuz çizgileri çıkar; nesneleri birbirine ve slaytın ortasına, kenarlarına hizalar.",
              "Bir gösterge tam konumu ve boyutu gösterir.",
              "Sürüklerken <b>Shift</b>'e basılı tutarsan nesne yalnızca tek eksende hareket eder.",
+             "Fotoğraf boyutlanırken oranını korur. <b>Shift</b>'e basılı tutarsan enini ve boyunu serbestçe değiştirirsin.",
              "Sürüklerken <b>Alt</b>'a basılı tutarsan kılavuzlara yapışmadan serbestçe taşırsın.",
              "<b>Ok tuşları</b> seçimi küçük adımlarla kaydırır.",
          ]),

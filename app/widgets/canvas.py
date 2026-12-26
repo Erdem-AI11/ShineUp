@@ -38,7 +38,8 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QMessageBox, QW
 
 from app.font_fallback import qfont
 from app.charts import CHART_KINDS, CHART_NAMES, draw_chart
-from app.core import LINES, PENS, SHAPES, SQUARE_SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
+from app.shape_forms import ASPECT
+from app.core import LINES, PENS, SHAPE_GROUPS, SHAPES, SQUARE_SHAPES, VIDEO_SUFFIXES, msg, presentation_menu
 from app.graphics import STAR_SHAPE
 from app.ink_shape import SHAPED, LiveInk
 from app.graphics import (
@@ -57,6 +58,7 @@ from app.graphics import (
     paint_soft_edged,
     recolored_pixmap,
     soft_edge_amount,
+    soft_outline,
     shape_transform,
     item_turn,
     draw_turn_handle,
@@ -73,9 +75,17 @@ from app.rich_text import remap_runs, run_formats
 from app.widgets.canvas_touch import CanvasTouchMixin
 from app.widgets.canvas_marking import TextMarkMixin
 from app.widgets.canvas_crop import CropModeMixin
+from app.widgets.canvas_camera import CameraMixin
+from app.widgets.canvas_code import CanvasCodeMixin
 from app.widgets.canvas_model import ModelMixin
 from app.widgets.canvas_turn import TurnMixin, plain_angle, seen_box
 from app.widgets.common import CanvasSurface, InlineTextEdit
+
+
+FRIEND = QColor("#0f8f7e")          # whatever a friend editing along has in hand, and the tab they share
+
+
+ICON_MIME = "application/x-shineup-icon"      # as in app/icon_library.py
 
 
 class PictureCache(OrderedDict):
@@ -109,7 +119,7 @@ class PictureCache(OrderedDict):
             del self[oldest]
 
 
-class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
+class SlideCanvas(ModelMixin, CameraMixin, CanvasCodeMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropModeMixin, QWidget):
     FRAME, HANDLE = QColor("#48A5FF"), QColor("#286BC5")
     def wheelEvent(self,event):
         # A pinch (Ctrl+wheel) over the selected object resizes it.
@@ -162,7 +172,10 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
     chartRequested = Signal(int)
     pollRequested = Signal(int)
     countdownRequested = Signal(int)
+    iconRequested = Signal()
+    iconDropped = Signal(str, object)
     linkRequested = Signal(int)
+    pair_host = None                    # the editor, on its own canvas
     masterAction = Signal(str, str)     # "remove" / "edit" / "hide", the object's master_ref
     mediaDropped = Signal(object, object)
     backgroundRequested = Signal()
@@ -203,6 +216,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         self.background_image = ""
         self.background_style = None        # gradient, pattern and light spots (app.backgrounds)
         self._glass_cache = {}
+        self.held_by_others = {}        # objects a friend editing along has in hand: {id: their name}
         self.entry_plan, self.entry_steps, self.entry_step = {}, [0], None
         self._background_source = None
         self._background_pixmap = QPixmap()
@@ -249,6 +263,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         self.erasing = False
         self.eraser_recorded = False
         self.clipboard_item = None
+        self.has_room = lambda items: True      # may copies of these be put in? The editor sets it
         self.motion = None
         self.image_cache = PictureCache()
         self.undo_stack = []
@@ -356,6 +371,9 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         item = self.items[index]
         if item.get("from_master"):
             return True      # the slide master's objects are changed on the master only
+        if self.held_by_others and any(self.items[i].get("uid") in self.held_by_others
+                                       for i in self.layer_members(index)):
+            return True
         if not item.get("group"):
             return bool(item.get("locked"))
         return any(self.items[i].get("locked") for i in self.layer_members(index))
@@ -590,6 +608,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             for item in saved:
                 if item.get("model"):
                     settle(item)            # the picture kept beside a 3D model shows how it is seen now
+        if not (self.dragging or self.resizing):
+            self.settle_cameras(saved)
         return saved
 
     def saved_selection(self):
@@ -621,6 +641,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         self.selectionChanged.emit(self.selected)
 
     def release_selection(self):
+        self.forget_area()
         self.pending_text_edit = None
         self.placing_text = False
         self.draw_tool = None
@@ -642,6 +663,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
 
     def finish_inline_edit(self):
         self.finish_table_edit()
+        self.finish_code_edit()
         editor = self.inline_editor
         if editor is None:
             return
@@ -655,6 +677,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         super().resizeEvent(event)
         self.position_inline_editor()
         self.place_table_editor()
+        if self.code_writing() is not None:
+            self.code_editor.place(self.width() / self.slide_w)
 
     # ----- tables --------------------------------------------------------------------------------
     @property
@@ -970,7 +994,24 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         self.update()
         self.selectionChanged.emit(self.selected)
 
-    def add_shape(self, shape_name, x=320, y=180, width=320, height=180):
+    def add_icon(self, name, filled, color, weight=100, x=None, y=None):
+        """An icon about a place, or in the middle of the slide."""
+        from app.icon_library import size_for
+        self.push_history()
+        width, height = size_for(name, filled)
+        x = self.slide_w / 2 if x is None else x
+        y = self.slide_h / 2 if y is None else y
+        self.items.append({
+            "type": "shape", "shape": "icon", "icon": name, "icon_style": "filled" if filled else "outline",
+            "icon_weight": int(weight), "role": "accent", "x": x - width / 2, "y": y - height / 2, "w": width, "h": height,
+            "font": 36, "color": QColor(color), "opacity": 100,
+        })
+        self.selected = len(self.items) - 1
+        self.guides = []
+        self.update()
+        self.selectionChanged.emit(self.selected)
+
+    def add_shape(self, shape_name, x=None, y=None, width=220, height=124):
         if shape_name not in SHAPES and shape_name not in LINES:
             return
         self.push_history()
@@ -980,8 +1021,14 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             width = round(height * (.55 if shape_name == "moon" else .7))
         elif shape_name == "star":
             width = round(height * STAR_SHAPE)
+        elif shape_name in ASPECT:
+            height = min(height, width / ASPECT[shape_name])
+            width = round(height * ASPECT[shape_name])
         if shape_name in LINES:
-            height = 100
+            height = 70
+        # In the middle, unless a place was given.
+        x = (self.slide_w - width) / 2 if x is None else x
+        y = (self.slide_h - height) / 2 if y is None else y
         item = {
             "type": "line" if shape_name in LINES else "shape",
             "thickness": 4, "dash": "Solid",
@@ -1015,7 +1062,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         if pixmap.isNull():
             return False
         self.push_history()
-        scale = min(500 / pixmap.width(), 340 / pixmap.height(), 1.0)
+        scale = min(360 / pixmap.width(), 250 / pixmap.height(), 1.0)
         width = max(40, int(round(pixmap.width() * scale)))
         height = max(40, int(round(pixmap.height() * scale)))
         item = {
@@ -1070,7 +1117,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             self.clipboard_item = deepcopy([self.items[i] for i in indices])
 
     def paste_items(self,source,x,y):
-        if not source:
+        if not source or not self.has_room(source):
             return
         self.push_history()
         copies = deepcopy(source)
@@ -1083,6 +1130,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             item["y"] += y-top
             item.pop("_auto_base_x",None)
             item.pop("layout_slot",None)
+            item.pop("morph_id",None)                   # the pair stays with the one it was made for
             if item.get("group"):
                 item["group"] = groups.setdefault(item["group"],uuid.uuid4().hex)
             if item.get("type") == "poll":
@@ -1100,14 +1148,19 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
 
     def dragEnterEvent(self, event):
         # Pictures, videos and music dragged in from Explorer land where they are dropped.
-        if event.mimeData().hasUrls() and any(url.isLocalFile() for url in event.mimeData().urls()):
+        if (event.mimeData().hasFormat(ICON_MIME)
+                or event.mimeData().hasUrls() and any(url.isLocalFile() for url in event.mimeData().urls())):
             event.acceptProposedAction()
 
     def dragMoveEvent(self, event):
-        if event.mimeData().hasUrls():
+        if event.mimeData().hasUrls() or event.mimeData().hasFormat(ICON_MIME):
             event.acceptProposedAction()
 
     def dropEvent(self, event):
+        if event.mimeData().hasFormat(ICON_MIME):
+            self.iconDropped.emit(bytes(event.mimeData().data(ICON_MIME)).decode("utf-8", "replace"), event.position().toPoint())
+            event.acceptProposedAction()
+            return
         paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
         if paths:
             self.mediaDropped.emit(paths, event.position().toPoint())
@@ -1254,11 +1307,45 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
     @staticmethod
     def keeps_shape(item):
         """Pictures and signatures are never squashed: pulled by a side, the whole of them grows."""
-        return item.get("type") == "image" or item.get("type") == "stroke" and item.get("tool") == "signature"
+        return item.get("type") == "image" or item.get("shape") == "icon" or item.get("type") == "stroke" and item.get("tool") == "signature"
+
+    free_resize = False          # Shift held while a handle is pulled: width and height on their own
+
+    def grows_whole(self, item):
+        return self.keeps_shape(item) and not self.free_resize
+
+    def freely_resized(self, start, handle, x, y, mouse_start):
+        """A corner pulled with Shift held: it follows the pointer, whatever that does to the proportions."""
+        sx, sy, sw, sh, sf = start
+        dx, dy = x - mouse_start[0], y - mouse_start[1]
+        least = 12
+        nw = max(least, min(9600, sw + dx * (-1 if "w" in handle else 1)))
+        nh = max(least, min(9600, sh + dy * (-1 if "n" in handle else 1)))
+        return sx + sw - nw if "w" in handle else sx, sy + sh - nh if "n" in handle else sy, nw, nh, sf
+
+    def snap_freely_resized(self, start, handle, geometry):
+        """Each edge finds its own guide."""
+        sx, sy, sw, sh = start[:4]
+        nx, ny, nw, nh, nf = geometry
+        x_targets, y_targets = self.get_snap_targets(self.selected)
+        guides = []
+        across = self._resize_axis_candidates(nx, nw, sx, sw, "w" if "w" in handle else "e", x_targets, 12)
+        down = self._resize_axis_candidates(ny, nh, sy, sh, "n" if "n" in handle else "s", y_targets, 12)
+        if across:
+            chosen = min(across, key=lambda value: value["distance"])
+            nx, nw = chosen["position"], chosen["size"]
+            guides.append(("v", chosen["target"]))
+        if down:
+            chosen = min(down, key=lambda value: value["distance"])
+            ny, nh = chosen["position"], chosen["size"]
+            guides.append(("h", chosen["target"]))
+        return nx, ny, nw, nh, nf, guides
 
     def calculate_resized_geometry(
         self, start, handle, x, y, mouse_start
     ):
+        if self.free_resize and len(handle) == 2:
+            return self.freely_resized(start, handle, x, y, mouse_start)
         sx, sy, sw, sh, sf = start
         mx, my = mouse_start
         kind = (self.items[self.selected].get("type", "text")
@@ -1282,7 +1369,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
 
             is_image = (
                 0 <= self.selected < len(self.items)
-                and self.keeps_shape(self.items[self.selected])
+                and self.grows_whole(self.items[self.selected])
             )
             if is_image:
                 min_scale = max(12 / sw, 12 / sh)
@@ -1303,7 +1390,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             new_h = max(min_h, min(9600, new_h))
             is_image = (
                 0 <= self.selected < len(self.items)
-                and self.keeps_shape(self.items[self.selected])
+                and self.grows_whole(self.items[self.selected])
             )
             if is_image:
                 min_scale = max(12 / sw, 12 / sh)
@@ -1386,6 +1473,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         return candidates
 
     def snap_resized_geometry(self, start, handle, geometry):
+        if self.free_resize and len(handle) == 2:
+            return self.snap_freely_resized(start, handle, geometry)
         sx, sy, sw, sh, sf = start
         nx, ny, nw, nh, nf = geometry
         x_targets, y_targets = self.get_snap_targets(self.selected)
@@ -1396,14 +1485,14 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             min_width = 50
             if item.get("type", "text") == "text":
                 min_width = self.required_min_text_width(item)
-            elif self.keeps_shape(item):
+            elif self.grows_whole(item):
                 min_width = max(50, 50 * sw / max(1, sh))
             choices = self._resize_axis_candidates(
                 nx, nw, sx, sw, handle, x_targets, min_width
             )
             if choices:
                 chosen = min(choices, key=lambda value: value["distance"])
-                if self.keeps_shape(item):
+                if self.grows_whole(item):
                     scale = max(50 / sw, 50 / sh, chosen["scale"])
                     scale = min(10.0, 9600 / sw, 9600 / sh, scale)
                     nw, nh = sw * scale, sh * scale
@@ -1421,14 +1510,14 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         if handle in ("n", "s"):
             item = self.items[self.selected]
             min_height = 50
-            if self.keeps_shape(item):
+            if self.grows_whole(item):
                 min_height = max(50, 50 * sh / max(1, sw))
             choices = self._resize_axis_candidates(
                 ny, nh, sy, sh, handle, y_targets, min_height
             )
             if choices:
                 chosen = min(choices, key=lambda value: value["distance"])
-                if self.keeps_shape(item):
+                if self.grows_whole(item):
                     scale = max(50 / sw, 50 / sh, chosen["scale"])
                     scale = min(10.0, 9600 / sw, 9600 / sh, scale)
                     nw, nh = sw * scale, sh * scale
@@ -1637,6 +1726,65 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         layout.endLayout()
         return layout
 
+    def pair_tag(self):
+        """Where the "Morph pair" tag of the chosen object is, in slide units, or None."""
+        if self.pair_host is None or not 0 <= self.selected < len(self.items) or self.crop_alive():
+            return None
+        item = self.items[self.selected]
+        if not item.get("morph_id"):
+            return None
+        from app.window.morph_pairs import partners
+        if partners(self.pair_host, item) == (None, None):
+            return None
+        font = QFont("Segoe UI")
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.DemiBold)
+        unit, box = self.handle_unit(), seen_box(item)
+        wide, tall = (QFontMetricsF(font).horizontalAdvance(str(msg("Morph pair"))) + 36) * unit, 24 * unit
+        left = min(box.left(), box.center().x() - 16 * unit - wide)      # beside the turning handle
+        top = box.top() - tall - 8 * unit
+        if top < 0:
+            top = min(box.bottom() + 8 * unit, self.slide_h - tall)
+        return QRectF(max(0.0, min(left, self.slide_w - wide)), max(0.0, top), wide, tall), font
+
+    def paint_pair_tag(self, painter):
+        """A small tag on the chosen object that is one of a Morph pair; a click on it opens the pair's settings."""
+        found = self.pair_tag()
+        if found is None:
+            return
+        from app.design import CORNER, tokens
+        box, font = found
+        unit, c = self.handle_unit(), tokens(self)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(box.topLeft())
+        painter.scale(unit, unit)
+        wide, tall = box.width() / unit, box.height() / unit
+        painter.setPen(QPen(QColor(c["rule"]), 1))
+        painter.setBrush(QColor(c["panel"]))
+        painter.drawRoundedRect(QRectF(.5, .5, wide - 1, tall - 1), CORNER, CORNER)
+        painter.setPen(QPen(QColor(c["ink"]), 1.3))         # one object becoming another
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(QRectF(8, 9.5, 6, 6))
+        painter.drawEllipse(QRectF(12.5, 7, 9, 9))
+        painter.setFont(font)
+        painter.drawText(QRectF(28, 0, wide - 28, tall), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                         str(msg("Morph pair")))
+        painter.restore()
+
+    def pair_tag_press(self, event):
+        found = self.pair_tag()
+        if found is None or not found[0].contains(QPointF(*self.scene_position(event.position()))):
+            return False
+        from app.window.morph_pairs import fill_menu
+        menu = presentation_menu(self)
+        menu.aboutToHide.connect(menu.deleteLater)
+        fill_menu(self.pair_host, menu, self.items[self.selected], self.selection_group or [self.selected])
+        spot = found[0].bottomLeft()
+        menu.exec(self.mapToGlobal(QPointF(spot.x() * self.width() / self.slide_w,
+                                           spot.y() * self.height() / self.slide_h + 4).toPoint()))
+        return True
+
     def paint_link_marks(self, painter):
         """A small chain tag at the top right of every linked object, only while editing."""
         from app.slide_links import valid_link
@@ -1752,7 +1900,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         fallback = -1
         for index in range(len(self.items) - 1, -1, -1):
             item = self.items[index]
-            if item.get("hidden") or item.get("from_master"):
+            if item.get("hidden") or item.get("from_master") or item.get("uid") in self.held_by_others:
                 continue
             if self.layer_locked(index) and not locked:
                 continue
@@ -1813,11 +1961,13 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             layer.end()
         painter.drawImage(area, image)
 
+    seen_area = None         # the part of the slide being painted now, when it is not all of it
+
     def draw_scene(self, painter, show_selection=False, upto=None, still=False):
         """The slide on a painter in slide units. `upto` stops before that item (the backdrop of
         a glass card); `still` draws every object in place, as if no entrance were playing."""
         painter.save()
-        painter.setClipRect(QRectF(0, 0, self.slide_w, self.slide_h))
+        painter.setClipRect(QRectF(0, 0, self.slide_w, self.slide_h), Qt.ClipOperation.IntersectClip)
         paper = QRectF(0,0,self.slide_w,self.slide_h)
         if self._background_source != self.background_image:
             from PySide6.QtCore import QByteArray
@@ -1826,7 +1976,9 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                 self._background_pixmap.loadFromData(QByteArray.fromBase64(self.background_image.encode("ascii")))
             self._background_sample = self._background_pixmap.scaled(48,27).toImage() if not self._background_pixmap.isNull() else QImage()
             self._background_source = self.background_image
-        if self.background_style:
+        if self.covered is not None:
+            pass
+        elif self.background_style:
             self.paint_styled_background(painter, paper)
         else:
             self.paint_plain_background(painter, paper)
@@ -1850,6 +2002,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         backdrop = self.backdrop_count()
         drawn = self.items if upto is None else self.items[:upto]
         for index, item in enumerate(drawn):
+            if self.covered is not None and index < self.covered:
+                continue
             if index == backdrop and backdrop:
                 self.paint_background_lights(painter, paper)
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
@@ -1857,6 +2011,10 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             if show_selection and item.get("hidden"):
                 continue
             item_type = item.get("type", "text")
+            if self.seen_area is not None and item_type == "stroke" and not item.get("rotation"):
+                room = float(item.get("thickness", 3)) + 2
+                if not rect.adjusted(-room, -room, room, room).intersects(self.seen_area):
+                    continue
             if self.blends_as_picture and (item_type == "stroke" and item.get("tool") == "highlighter"
                                            or item_type == "shape" and item.get("fill_style") == "glass"):
                 self.paint_blend_picture(painter, index)
@@ -1941,11 +2099,14 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                     body = lambda target, item=item, rect=rect, index=index: self.paint_image_item(
                         target, item, rect, index, show_selection)
                 else:
-                    outline = vector_path(item)
-                    body = lambda target, item=item: self.paint_shape_item(target, item, show_selection)
-                paint_soft_edged(painter, outline, soft_edge_amount(item), body,
-                                 (item.get("shape"), item.get("radius"), item.get("rotation"), item.get("path"),
-                                  item.get("flip_h"), item.get("flip_v"), str(item.get("points", ""))[:200]))
+                    body = lambda target, item=item: self.paint_shape_body(target, item, soft=True)
+                    outline = soft_outline(item)
+                if outline is None:
+                    body(painter)
+                else:
+                    paint_soft_edged(painter, outline, soft_edge_amount(item), body)
+                if item_type == "shape":
+                    self.paint_shape_words(painter, item, vector_path(item), show_selection)     # the words stay sharp
 
             elif item_type == "image":
                 self.paint_image_item(painter, item, rect, index, show_selection)
@@ -1956,6 +2117,11 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             elif item_type == "poll":
                 from app.poll_items import paint_poll
                 paint_poll(painter, item, rect, getattr(self, "live_polls", False), getattr(self, "contest", None))
+
+            elif item_type == "code":
+                from app.code_items import paint_code
+                paint_code(painter, item, rect, 0.0 if still else self.code_focus(drawn[index]),
+                           show_selection and self.code_writing() is drawn[index])
 
             elif item_type == "table":
                 from app.table_items import paint_table
@@ -2057,6 +2223,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                     painter.drawEllipse(handle_rect)
             painter.restore()
             self.paint_orbit(painter, item, unit)
+            self.paint_pair_tag(painter)
 
         if show_selection:
             if self.near_inner_guide():
@@ -2087,12 +2254,19 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         painter.restore()
 
     def paint_shape_item(self, painter, item, show_selection):
+        self.paint_shape_words(painter, item, self.paint_shape_body(painter, item), show_selection)
+
+    def paint_shape_body(self, painter, item, soft=False):
         backdrop = None
         if item.get("fill_style") == "glass":
             index = next((i for i, other in enumerate(self.items) if other is item), None)
             if index is not None:
                 backdrop = self.glass_backdrop(index, float(glass_settings(item)["glass_blur"]))
-        path = paint_shape(painter, item, backdrop)
+        if soft:                       # a line round the edge would be left as a faint ring
+            item = {**item, "outline_width": 0}
+        return paint_shape(painter, item, backdrop, soft)
+
+    def paint_shape_words(self, painter, item, path, show_selection):
         if item.get("text") and not (show_selection and self.edited_item is item):
             caption,layout = self.shape_caption(item)
             painter.save()
@@ -2107,6 +2281,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
 
     def paint_image_item(self, painter, item, rect, index, show_selection):
         if item.get("model") and self.paint_model(painter, item, rect):
+            return
+        if item.get("camera") and self.paint_camera(painter, item, rect):
             return
         image_path = item.get("path", "")
         clip = self.motion.clips.get(image_path) if self.motion else None
@@ -2505,6 +2681,14 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             painter.end()
             return
 
+        if (self.erasing and getattr(self, "eraser_outline", None) and backdrop is not None
+                and backdrop.deviceIndependentSize().toSize() == self.size()):
+            painter.drawPixmap(0, 0, backdrop)
+            painter.scale(self.width() / self.slide_w, self.height() / self.slide_h)
+            self.draw_eraser_overlay(painter)
+            painter.end()
+            return
+
         painter.scale(
             self.width() / self.slide_w,
             self.height() / self.slide_h
@@ -2516,8 +2700,19 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             scale = 1.0 - 0.01 * remaining
             painter.translate(self.slide_w / 2 * (1.0 - scale), self.slide_h / 2 * (1.0 - scale))
             painter.scale(scale, scale)
-        self.draw_scene(painter, True)
+        seen = event.rect()
+        if not revealing and self.entry_step is None and self.entry_clock is None and self.shape_target is None \
+                and not seen.contains(self.rect()):
+            sx, sy = self.slide_w / self.width(), self.slide_h / self.height()
+            self.seen_area = QRectF(seen.x() * sx - 2, seen.y() * sy - 2, seen.width() * sx + 4, seen.height() * sy + 4)
+        try:
+            self.draw_scene(painter, True)
+        finally:
+            self.seen_area = None
+        if self.held_by_others:
+            self.draw_held(painter)
         self.paint_crop(painter)
+        self.paint_area_drawn(painter)
         if revealing:
             veil = QColor("#e4e5e8" if getattr(self.window(), "_theme_is_light", False) else "#18191c")
             veil.setAlphaF(0.16 * remaining)
@@ -2776,6 +2971,37 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                 lock_x = True
         return lock_x, lock_y, bool(modifiers & Qt.KeyboardModifier.AltModifier)
 
+    def draw_held(self, painter):
+        """A frame round what a friend has in hand, with their name on it."""
+        painter.save()
+        painter.resetTransform()
+        sx, sy = self.width() / self.slide_w, self.height() / self.slide_h
+        font = QFont("Segoe UI")
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        named = set()
+        for item in self.items:
+            name = self.held_by_others.get(item.get("uid"))
+            if name is None or item.get("hidden"):
+                continue
+            box = seen_box(item)
+            box = QRectF(box.x() * sx, box.y() * sy, box.width() * sx, box.height() * sy).adjusted(-3, -3, 3, 3)
+            painter.setPen(QPen(FRIEND, 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(box)
+            if name in named:
+                continue                # one tag for all they hold
+            named.add(name)
+            words = painter.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, 160)
+            wide = painter.fontMetrics().horizontalAdvance(words) + 14
+            top = box.top() - 21 if box.top() >= 21 else box.top() + 1
+            tag = QRectF(max(0.0, min(box.left() - 1, self.width() - wide)), max(0.0, top), wide, 20)
+            painter.fillRect(tag, FRIEND)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(tag, Qt.AlignmentFlag.AlignCenter, words)
+        painter.restore()
+
     def moving_objects(self):
         if self.dragging and self.drag_origin is None and 0 <= self.selected < len(self.items):
             return [self.items[self.selected]]
@@ -2991,6 +3217,12 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         if not self.selection_group and item.get("type") == "poll" and not item.get("locked"):
             add("edit", "Edit poll…", lambda: self.pollRequested.emit(index))
             menu.addSeparator()
+        if not self.selection_group and item.get("web") and not item.get("locked") and self.edit_web is not None:
+            add("edit", "Edit code", lambda: self.edit_web())
+            menu.addSeparator()
+        if not self.selection_group and item.get("type") == "code" and not item.get("locked"):
+            add("edit", "Edit code", lambda: self.start_code_edit(index))
+            menu.addSeparator()
         if not self.selection_group and item.get("countdown") and not item.get("locked"):
             add("clock", "Set the countdown…", lambda: self.countdownRequested.emit(index))
             menu.addSeparator()
@@ -3002,10 +3234,13 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                 action.setCheckable(True)
                 action.setChecked(item.get("chart") == kind)
                 action.triggered.connect(lambda checked=False, name=kind: self.set_chart_kind(item, name))
-        if not self.selection_group and item.get("type") in ("shape","line"):
+        if not self.selection_group and item.get("shape") == "icon":
+            add("shape", "Change icon", self.iconRequested.emit)
+        elif not self.selection_group and item.get("type") in ("shape","line"):
             submenu = inside("shape", "Change shape")
-            for kind in (SHAPES if item["type"]=="shape" else LINES):
-                action = submenu.addAction(msg(kind.title()))
+            groups = [(add_submenu(submenu, self, None, msg(title)), kinds) for title, kinds in SHAPE_GROUPS] if item["type"]=="shape" else [(submenu, LINES)]
+            for part, kind in ((part, kind) for part, kinds in groups for kind in kinds):
+                action = part.addAction(msg(kind.title()))
                 def change(checked=False, name=kind):
                     self.push_history()
                     if item["type"]=="line":
@@ -3026,7 +3261,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             views = inside("model", "View")
             for name, yaw, pitch in VIEWS:
                 views.addAction(msg(name), lambda y=yaw, p=pitch: self.show_model_from(index, y, p))
-        if not self.selection_group and item.get("type")=="image" and not item.get("model"):
+        if not self.selection_group and item.get("type")=="image" and not item.get("model") and not item.get("camera") and not item.get("web"):
             def replace_image():
                 path,_ = QFileDialog.getOpenFileName(self,msg("Replace image"),str(Path.home()),
                                                      msg("{0} (*.png *.jpg *.jpeg *.webp *.bmp)",msg("Images")))
@@ -3069,6 +3304,11 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                 add("format-paste", "Paste formatting", paste_style)
         if menu.actions() and not menu.actions()[-1].isSeparator():
             menu.addSeparator()
+        if self.pair_host is not None:
+            from app.window.morph_pairs import add_to_menu
+            add_to_menu(self.pair_host, self, menu, index, add, inside)
+            if menu.actions() and not menu.actions()[-1].isSeparator():
+                menu.addSeparator()
         if self.turn_targets(index):
             turns = inside("rotate", "Rotate")
             for kind, caption, angle in (("rotate", "Right 90°", 90), ("rotate-left", "Left 90°", -90)):
@@ -3104,13 +3344,11 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         self.eraser_recorded = False
         mode = self.eraser_mode()
         if mode == "area":
+            self.ink_backdrop = self.grab()     # nothing changes under the line until the hand lets go
             self.eraser_outline = [(x, y)]
-            self.update()
-        elif mode == "rub":
-            self.eraser_last = (x, y)
-            self.rub_to(x, y)
         else:
-            self.erase_at(x, y)
+            self.eraser_last = (x, y)
+            self.rub_to(x, y, mode == "stroke")
 
     def continue_erase(self, x, y):
         mode = self.eraser_mode()
@@ -3118,21 +3356,22 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             outline = getattr(self, "eraser_outline", None)
             if outline is not None and (not outline or math.hypot(x - outline[-1][0], y - outline[-1][1]) >= 2):
                 outline.append((x, y))
-                self.update()
-        elif mode == "rub":
-            self.rub_to(x, y)
+                xs, ys = [px for px, _ in outline], [py for _, py in outline]
+                self.show_area(QRectF(QPointF(min(xs), min(ys)), QPointF(max(xs), max(ys))).adjusted(-3, -3, 3, 3))
         else:
-            self.erase_at(x, y)
+            self.rub_to(x, y, mode == "stroke")
 
     def finish_erase(self):
         self.erasing = False
+        if self.eraser_recorded:
+            self.selectionChanged.emit(-1)      # once, when the hand lets go: the panels follow it
         outline = getattr(self, "eraser_outline", None)
-        self.eraser_outline = None
+        self.eraser_outline = self.ink_backdrop = None
         if outline and len(outline) >= 3:
             from app.ink_erase import erase, inside_area
             gone = inside_area(outline)
-            before = [dict(item) for item in self.items]
-            if erase(self.items, lambda item: gone):
+            before = list(self.items)
+            if erase(self.items, lambda item: gone, self.layer_locked):
                 # The history step holds the slide as it was before the area went.
                 current, self.items = self.items, before
                 self.push_history()
@@ -3140,23 +3379,51 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                 self.selectionChanged.emit(-1)
         self.update()
 
-    def rub_to(self, x, y):
-        """The rubbing eraser: ink under its path from the last spot to (x, y) goes."""
-        from app.ink_erase import erase, near_segment
+    def rub_to(self, x, y, whole=False):
+        """The rubbing eraser: ink under its path from the last spot to (x, y) goes. With `whole` it is the
+        line eraser: every line the path crosses goes altogether, however fast the hand went."""
+        from app.ink_erase import bent, erase, near_segment
         start = getattr(self, "eraser_last", None) or (x, y)
         self.eraser_last = (x, y)
-        reach = float(self.pen_settings["eraser"]["thickness"]) / 2
-        if not self.eraser_recorded:
-            snapshot = [dict(item) for item in self.items]
-        if erase(self.items, lambda item: near_segment(start, (x, y), reach + float(item.get("thickness", 3)) / 2)):
+        size, before = float(self.pen_settings["eraser"]["thickness"]), list(self.items)
+
+        def gone(item):
+            return near_segment(start, (x, y), (size + float(item.get("thickness", 3))) / 2)
+        if erase(self.items, gone, self.layer_locked, whole):
             if not self.eraser_recorded:
-                current, self.items = self.items, snapshot
+                current, self.items = self.items, before
                 self.push_history()
                 self.items = current
                 self.eraser_recorded = True
-            self.selectionChanged.emit(-1)
-        self.eraser_hover = (x, y)
-        self.update()
+                self.selected, self.selection_group = -1, []        # numbers of objects that may be gone
+            kept = {id(item) for item in self.items}
+            self.show_rubbed([(item, seen_box(item) if whole else QRectF(QPointF(*bent(item, gone(item))[:2]),
+                                                                         QPointF(*bent(item, gone(item))[2:])))
+                              for item in before if id(item) not in kept])
+        self.move_eraser_ring((x, y))
+
+    def move_eraser_ring(self, spot):
+        """The rubbing eraser's outline follows the pointer; only where it was and is gets painted."""
+        if self.eraser_mode() == "rub":
+            for place in (getattr(self, "eraser_hover", None), spot):
+                if place is not None:
+                    reach = float(self.pen_settings["eraser"]["thickness"]) / 2 + 3
+                    self.show_area(QRectF(place[0] - reach, place[1] - reach, 2 * reach, 2 * reach))
+        self.eraser_hover = spot
+
+    def show_area(self, area):
+        sx, sy = self.width() / self.slide_w, self.height() / self.slide_h
+        self.update(QRectF(area.x() * sx, area.y() * sy, area.width() * sx, area.height() * sy)
+                    .toAlignedRect().adjusted(-2, -2, 2, 2))
+
+    def show_rubbed(self, changed):
+        """Paints the places of the lines that changed, not the whole slide."""
+        if any(item.get("fill_style") == "glass" for item in self.items):
+            self.update()               # glass blurs what lies under it, further than the line itself
+            return
+        for item, box in changed:
+            room = float(item.get("thickness", 3)) + 2
+            self.show_area(box.adjusted(-room, -room, room, room))
 
     def draw_eraser_overlay(self, painter):
         if self.draw_tool != "eraser":
@@ -3182,19 +3449,6 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             painter.setPen(QPen(QColor(90, 90, 100, 200), 1.2 * self.slide_w / max(1, self.width())))
             painter.drawEllipse(QPointF(*hover), reach, reach)
 
-    def erase_at(self,x,y):
-        radius = self.pen_settings["eraser"]["thickness"]
-        for index in range(len(self.items)-1,-1,-1):
-            item = self.items[index]
-            if not item.get("hidden") and item.get("type")=="stroke" and vector_hit(item,x,y,radius):
-                if not self.eraser_recorded:
-                    self.push_history()
-                    self.eraser_recorded = True
-                self.items.pop(index)
-                self.selectionChanged.emit(-1)
-                self.update()
-                return
-
     def place_text(self,x,y):
         self.placing_text = False
         self.unsetCursor()
@@ -3219,6 +3473,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             return
         if event.button() == Qt.MouseButton.LeftButton and not self.draw_tool and self.grab_path_point(event):
             return
+        if not self.draw_tool and self.pair_tag_press(event):
+            return
         self.stop_entry_reveal()
         self.pending_text_edit = None
         self.finish_inline_edit()
@@ -3241,6 +3497,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
             self.release_selection()
         self.drag_origin = None
         x, y = self.scene_position(event.position())
+        if self.area_press(event, x, y):
+            return
         if self.placing_text and event.button()==Qt.LeftButton:
             self.place_text(x,y)
             return
@@ -3407,6 +3665,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         if self.path_draw is not None or self.path_grab is not None:
             self.path_draw_move(event)
             return
+        if self.area_move(event):
+            return
         if self.crop_move(event):
             return
         if (self.transfer or (self.dragging and self.selected>=0 and not self.items[self.selected].get("group")
@@ -3496,14 +3756,16 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         if self.erasing:
             self.continue_erase(x,y)
             return
+        if self.area_wanted:
+            self.setCursor(Qt.CursorShape.CrossCursor)
+            return
         if self.placing_text:
             self.setCursor(Qt.IBeamCursor)
             return
         if self.draw_tool:
             self.setCursor(Qt.CursorShape.CrossCursor)
             if self.draw_tool == "eraser" and self.eraser_mode() == "rub":
-                self.eraser_hover = (x, y)
-                self.update()
+                self.move_eraser_ring((x, y))
             return
         if self.dragging and 0 <= self.selected < len(self.items):
             item = self.items[self.selected]
@@ -3598,6 +3860,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                 self.update()
                 self.selectionChanged.emit(self.selected)
                 return
+            self.free_resize = (item.get("type") in ("image", "shape") and not item.get("model")
+                                and bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
             angle = float(item.get("rotation", 0) or 0) if item.get("type") != "line" else 0
             if angle:
                 # Resize in the shape's own frame, then keep the opposite side where it was on the slide.
@@ -3619,7 +3883,7 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                     self.resize_start, self.active_handle, geometry
                 )
 
-            if item.get("shape") in ("square","circle") and self.active_handle in ("n","s","e","w"):
+            if item.get("shape") in ("square","circle") and (self.free_resize or self.active_handle in ("n","s","e","w")):
                 # Pulled by one side, only that side moves: the square becomes a rectangle, the circle an ellipse.
                 if abs(nw - nh) > 0.5:
                     item["shape"] = "rectangle" if item["shape"] == "square" else "ellipse"
@@ -3687,6 +3951,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
     def mouseReleaseEvent(self, event):
         if self.path_draw is not None or self.path_grab is not None:
             self.path_draw_release(event)
+            return
+        if self.area_release(event):
             return
         if self.crop_release(event):
             return
@@ -3830,6 +4096,15 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
                 # Double-clicking a poll opens its question and choices.
                 self.pollRequested.emit(index)
                 return
+            if index>=0 and self.items[index].get("web") and not self.layer_locked(index) and self.edit_web is not None:
+                self.set_selection([index])
+                self.edit_web()
+                return
+            if index>=0 and self.items[index].get("type")=="code" and not self.layer_locked(index):
+                if self.selected != index:
+                    self.set_selection([index])
+                self.start_code_edit(index, event.position().toPoint())
+                return
             if index>=0 and self.items[index].get("type")=="table" and not self.layer_locked(index):
                 # Double-clicking a table types in the cell under the pointer.
                 from app.table_items import cell_at, normalize
@@ -3848,6 +4123,8 @@ class SlideCanvas(ModelMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, CropMo
         super().mouseDoubleClickEvent(event)
 
     def leaveEvent(self, event):
+        if self.draw_tool == "eraser" and not self.erasing:
+            self.move_eraser_ring(None)
         if self.hovered != -1:
             self.hovered = -1
             self.update()

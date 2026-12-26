@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QSlider, QWidget,
+    QApplication, QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QWidget,
 )
 
 from app import caption_models, cutout
@@ -14,6 +14,7 @@ from app.core import localized_widget, msg, set_caption
 from app.design import tokens
 from app.widgets.slide_menu import menu_icon
 from app.widgets.tool_parts import ToolWindow, icon_button
+from app.widgets.value_bar import ValueBar
 
 SHOWN = 1400                                    # the longer side of what is worked on; the full picture is cut at the end
 PROBLEMS = {"disk": "There is not enough space for the files, or they could not be saved.",
@@ -232,14 +233,10 @@ class CutoutWindow(ToolWindow):
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             row.addWidget(button)
         row.addSpacing(10)
-        self.wide = QSlider(Qt.Orientation.Horizontal)
+        self.wide = ValueBar()
         self.wide.setRange(6, 160)
         self.wide.setValue(self.view.brush)
         self.wide.setFixedWidth(110)
-        self.wide.setStyleSheet(f"""QSlider {{background:transparent;}}
-            QSlider::groove:horizontal {{background:{c['field_over']};height:2px;border-radius:1px;}}
-            QSlider::sub-page:horizontal {{background:{c['muted']};border-radius:1px;}}
-            QSlider::handle:horizontal {{background:{c['ink']};width:10px;height:10px;margin:-4px 0;border-radius:5px;}}""")
         self.wide.valueChanged.connect(self.set_brush)
         for setter in ("setAccessibleName", "setToolTip"):
             set_caption(self.wide, setter, msg("Brush size"))

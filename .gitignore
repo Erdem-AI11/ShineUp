@@ -25,9 +25,13 @@ exports/
 settings.json
 assets/images/
 assets/media/
+assets/together/
 assets/audio/
 assets/videos/
 signatures.json
+
+# Shine Up Pro: a private repository of its own (ShineUp-Pro), checked out here
+/shineup_pro/
 
 # Built by the release workflow for the setup window
 installer/payload/
@@ -39,3 +43,11 @@ notifications.json
 docs/screens-*/
 
 docs/identity/refs/
+
+# The brand made on this computer: its logo, colours and fonts
+/brand/
+
+# What was last typed on the page "Create with code", and pages of HTML that were started here
+/slide_code.json
+/web_started.json
+/web/

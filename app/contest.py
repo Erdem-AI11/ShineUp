@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
+from app import pro
 from app.sounds import Sounds
 
 SECONDS = (10, 20, 30, 60, 0)              # 0: no time limit
@@ -130,15 +131,28 @@ def may_end(parent, polls):
     return answer == QMessageBox.StandardButton.Yes
 
 
+def ask_server(name, body):
+    """A new contest of an account with Pro is asked for in its name: the server gives it more places."""
+    from app.account import AccountError, account
+    from app.poll_items import _call
+    token = None
+    if name == "contest_create" and pro.ENFORCED and account().signed_in:
+        try:
+            token = account().token()
+        except AccountError:
+            pass                               # then it is a contest like any other
+    return _call(name, body, token=token)
+
+
 class ContestHub(QObject):
     answered = Signal(str, object, object)     # request, what it was sent with, result (an Exception on failure)
     TICK_MS = 1000
 
     def __init__(self, redraw, order=None, call=None, parent=None, now=time.monotonic, sounds=True):
         super().__init__(parent)
-        from app.poll_items import _call
         self.redraw, self.order, self.now = redraw, order or (lambda: []), now
-        self.call = call or _call
+        self.call = call or ask_server
+        self.places = None                     # how many can join, where that is worth saying
         self.secret, self.code = secrets.token_urlsafe(24), None
         self.item, self.asked = None, {}       # the question on this slide; poll id -> how it went
         self.players, self.before = [], []     # best first; and as they were before the last question
@@ -256,6 +270,7 @@ class ContestHub(QObject):
             self.redraw()
             return
         if self.code is None and not self.jobs:
+            self.places = None if pro.allowed() else pro.CONTEST_PLAYERS
             self.send("contest_create", {})
         if not self.asked:
             self.stage("lobby")

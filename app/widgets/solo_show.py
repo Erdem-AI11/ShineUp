@@ -3,7 +3,7 @@ right half moves on, a tap on the left half goes back, and holding (or right-cli
 import time
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPolygonF
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPainter, QPolygonF
 
 from PySide6.QtWidgets import QWidget
 
@@ -257,6 +257,27 @@ class SoloShow(DesignPreview):
             QRectF(item["x"], item["y"], item["w"], item["h"]).contains(QPointF(*spot))
             for item in (self.renderer.items[number] for number in hub.here if number < len(self.renderer.items)))
 
+    # ----- a page of HTML ----------------------------------------------------------------------
+    web = None
+
+    def place_web(self):
+        """The page runs over its slide, and stands back for a blank screen, the end and the whiteboard."""
+        items = self.renderer.items
+        if self.web is None:
+            if not any(item.get("web") for item in items):
+                return
+            from app.widgets.web_view import WebStage
+            self.web = WebStage(self, self.slide_rect, self.go, self.reject, lambda: self.open_menu(QCursor.pos()), lambda: len(self.pages) > 1)
+            self.finished.connect(lambda _: self.web.close())
+        self.web.enter([] if self.at_end else items, (self.renderer.slide_w, self.renderer.slide_h))
+        self.web.hide_page(bool(self.screen_mode) or self.board_shown())
+
+    def go_by_hand(self, step):
+        """A key, a tap or a remote: a running page gets it first, and passes it on at its last step."""
+        waiting = self.renderer.entry_click_steps() if step > 0 else self.renderer.entry_step
+        if self.web is None or waiting or not self.web.press(step):
+            self.go(step)
+
     def go(self, step):
         if self.board_shown():
             self._board.leave()         # like a blanked screen: the first step only brings the slide back
@@ -297,6 +318,7 @@ class SoloShow(DesignPreview):
                 self.countdowns.enter(None)
             self.at_end = True
             self.renderer.motion.sync([])
+            self.place_web()
             self.sync_slide_music()
             self.update()
             return
@@ -323,6 +345,7 @@ class SoloShow(DesignPreview):
     def schedule_advance(self):
         from PySide6.QtCore import QTimer
         from app.show_timing import advance_seconds
+        self.place_web()
         if self.advance_timer is None:
             self.advance_timer = QTimer(self)
             self.advance_timer.setSingleShot(True)
@@ -643,7 +666,7 @@ class SoloShow(DesignPreview):
         self.flash_side = 1 if where.x() >= self.width() / 2 else -1
         self.flash.stop()
         self.flash.start()
-        self.go(step)
+        self.go_by_hand(step)
 
     def held_down(self):
         if self._press is None:
@@ -833,7 +856,7 @@ class SoloShow(DesignPreview):
         if self.kiosk and action != "start":
             return
         if action in ("next", "previous"):
-            self.go(1 if action == "next" else -1)
+            self.go_by_hand(1 if action == "next" else -1)
         elif action in ("black", "white"):
             self.set_screen_mode(action)
         elif action == "start":
@@ -849,10 +872,12 @@ class SoloShow(DesignPreview):
         self.wake_hint()
         if self.kiosk and key != Qt.Key.Key_Escape:
             return     # only Esc ends a kiosk show
+        if key != Qt.Key.Key_Escape and self.web is not None and not self.renderer.entry_click_steps() and self.web.type(event):
+            return
         if key in (Qt.Key.Key_Right, Qt.Key.Key_Space, Qt.Key.Key_PageDown, Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.go(1)
+            self.go_by_hand(1)
         elif key in (Qt.Key.Key_Left, Qt.Key.Key_PageUp, Qt.Key.Key_Up, Qt.Key.Key_Backspace):
-            self.go(-1)
+            self.go_by_hand(-1)
         elif key == Qt.Key.Key_Home:
             self.go_to(0)
         elif key == Qt.Key.Key_End:
@@ -890,6 +915,7 @@ class SoloShow(DesignPreview):
                 self.countdowns.forget_over(self.index)     # the next round counts again
             self.countdowns.enter(self.index, self.renderer.items)
         self.sync_slide_music()
+        QTimer.singleShot(0, self, self.place_web)           # once the show has its size
         if self.advance_timer is not None or self.loop or self.kiosk or any(
                 page.get("advance_after") for page in self.pages):
             self.schedule_advance()

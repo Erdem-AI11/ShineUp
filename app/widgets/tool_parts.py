@@ -32,6 +32,7 @@ def tool_style(c):
         QListWidget,QTextEdit {{padding:6px;outline:0;}}
         QLineEdit,QComboBox {{padding:0 10px;min-height:32px;}}
         QSpinBox,QDoubleSpinBox {{padding:0 4px 0 10px;min-height:32px;}}
+        QSpinBox QLineEdit,QDoubleSpinBox QLineEdit {{padding:0;min-height:0;border:0;background:transparent;}}
         QLineEdit:focus,QTextEdit:focus,QSpinBox:focus,QDoubleSpinBox:focus {{border-color:{c['accent']};}}
         QListWidget::item {{padding:6px;border-radius:{CORNER}px;color:{c['ink']};}}
         QListWidget::item:selected {{background:{c['field_over']};color:{c['ink']};}}
@@ -54,9 +55,6 @@ def tool_style(c):
         QPushButton#toolIcon {{background:transparent;padding:0;min-width:34px;max-width:34px;}}
         QPushButton#toolIcon:hover {{background:{c['field_over']};}}
         QScrollArea,QWidget#toolPlain {{background:transparent;border:0;}}
-        QSlider::groove:horizontal {{background:{c['field_over']};height:4px;border-radius:2px;}}
-        QSlider::sub-page:horizontal {{background:{c['accent']};border-radius:2px;}}
-        QSlider::handle:horizontal {{background:{c['accent']};border-radius:7px;width:14px;margin:-5px 0;}}
         {SCROLL}
         QScrollBar:vertical,QScrollBar:horizontal {{background:{c['panel']};}}
         QListWidget QScrollBar,QTextEdit QScrollBar {{background:{c['field']};}}

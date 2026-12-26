@@ -36,6 +36,9 @@ class TabsMixin:
         # Run after the tab-strip click has completed so the hidden Home
         # document tab cannot consume the click without changing the page.
         def show_home():
+            tabs = self.workspace_tabs
+            if any(tabs.tabData(i) == self._active_workspace_tab_data for i in range(1, tabs.count())):
+                self._save_active_project_tab_state()     # or the changes on the canvas would be gone on coming back
             self._tab_switching = True
             try:
                 self._active_workspace_tab_data = "__home__"
@@ -738,7 +741,7 @@ class TabsMixin:
         if not 0 < index < tabs.count():
             return
         key = tabs.tabData(index)
-        if key == UPDATE_TAB:
+        if key == UPDATE_TAB or key in self.together:
             return
         if key == LIVE_TAB:
             self.raise_()

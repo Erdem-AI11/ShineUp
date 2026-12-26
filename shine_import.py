@@ -91,7 +91,46 @@ def read_soft_edge(element, item, scale):
     if soft is not None:
         reach = int(soft.get("rad", "0")) * scale
         half = max(1.0, min(item["w"], item["h"]) / 2)
+        if item.get("type") == "shape":
+            from app.graphics import soft_depth, vector_path
+            half = soft_depth(vector_path(item))
         item["soft_edge"] = max(1, min(100, round(reach / half * 100)))
+
+
+def _icon_facts(element):
+    """The icon a shape was made from in Shine Up (written by shine_export), if it is in the library."""
+    about = element.find(f"{P}nvSpPr/{P}cNvPr")
+    parts = (about.get("title") or "").split("/") if about is not None else ()
+    if len(parts) != 4 or parts[0] != "shine-icon":
+        return None
+    from app.icon_library import WEIGHTS, there
+    if not there(parts[1]) or parts[2] not in ("outline", "filled") or not parts[3].isdigit():
+        return None
+    return {"icon": parts[1], "icon_style": parts[2], "icon_weight": max(WEIGHTS[0], min(WEIGHTS[1], int(parts[3])))}
+
+
+def _own_shape(element):
+    """The ready-made shape an outline was written from (shine_export), or None."""
+    from app.core import SHAPES
+    about = element.find(f"{P}nvSpPr/{P}cNvPr")
+    mark, _, kind = (about.get("title") or "").partition("/") if about is not None else ("", "", "")
+    return kind if mark == "shine-shape" and kind in SHAPES else None
+
+
+def _own_code(shape, element, x, y, w, h, scale):
+    """The code box a shape was written from (shine_export), or None."""
+    from app.code_colours import LANGUAGES
+    from app.code_items import new_code
+    about = element.find(f"{P}nvSpPr/{P}cNvPr")
+    mark = (about.get("title") or "").split("/") if about is not None else []
+    if len(mark) != 3 or mark[0] != "shine-code" or mark[1] not in LANGUAGES or mark[2] not in ("dark", "light"):
+        return None
+    paragraphs = shape.text_frame.paragraphs
+    item = new_code(x, y, max(1, w), max(1, h), "\n".join("".join(run.text for run in part.runs) for part in paragraphs), mark[1], mark[2])
+    size = next((run.font.size for part in paragraphs for run in part.runs if run.font.size), None)
+    if size:
+        item["font"] = max(4, min(200, round(size * scale, 1)))
+    return item
 
 
 def read_shape_effects(shape, item, scale):
@@ -249,6 +288,8 @@ def read_transition(element):
             direction = child.get("dir", "l")
             pro = {"prism": "cube", "cube": "cube", "flip": "page", "pageCurlDouble": "page", "pageCurlSingle": "page",
                    "shred": "shatter", "fracture": "shatter", "crush": "shatter", "flash": "flash", "gallery": "gallery"}
+            if name == "morph":
+                return "morph"
             if name in pro:
                 return pro[name]
             if name == "prstTrans":
@@ -1050,9 +1091,10 @@ def read_presentation(path, limit=None):
     from pptx.enum.dml import MSO_FILL_TYPE
     deck = Presentation(path)
     style = _STYLE = DeckStyle(deck)
-    # A portrait deck (taller than wide) comes in as portrait 540 x 960 slides.
-    portrait = deck.slide_height > deck.slide_width
-    slide_w, slide_h = (540, 960) if portrait else (960, 540)
+    # The slides keep the file's own shape (4:3, tall, square ...).
+    from app.slide_size import put_size, size_value, slide_size
+    shape_of_slides = size_value(deck.slide_width, deck.slide_height)
+    slide_w, slide_h = slide_size({"size": shape_of_slides})
     scale = min(slide_w / deck.slide_width, slide_h / deck.slide_height)
     dx = (slide_w - deck.slide_width * scale) / 2
     dy = (slide_h - deck.slide_height * scale) / 2
@@ -1066,7 +1108,13 @@ def read_presentation(path, limit=None):
               "ROUNDED_RECTANGULAR_CALLOUT":"speech bubble", "RECTANGULAR_CALLOUT": "speech bubble",
               "SNIP_1_RECTANGLE": "rectangle", "ROUND_1_RECTANGLE": "rectangle", "ROUND_2_SAME_RECTANGLE": "rectangle",
               "PENTAGON": "arrow", "FLOWCHART_PROCESS": "rectangle", "FLOWCHART_ALTERNATE_PROCESS": "rectangle",
-              "FLOWCHART_CONNECTOR": "ellipse", "FLOWCHART_DECISION": "diamond", "PLAQUE": "rectangle"}
+              "FLOWCHART_CONNECTOR": "ellipse", "FLOWCHART_DECISION": "diamond", "PLAQUE": "rectangle",
+              "LEFT_ARROW": "left arrow", "UP_ARROW": "up arrow", "DOWN_ARROW": "down arrow", "LEFT_RIGHT_ARROW": "two-way arrow",
+              "BENT_ARROW": "bent arrow", "U_TURN_ARROW": "u-turn arrow", "MATH_PLUS": "plus", "MATH_MINUS": "minus",
+              "MATH_MULTIPLY": "multiply", "MATH_DIVIDE": "divide", "MATH_EQUAL": "equals", "MATH_NOT_EQUAL": "not equal",
+              "CUBE": "cube", "CAN": "cylinder", "STAR_10_POINT": "twelve-pointed star", "STAR_12_POINT": "twelve-pointed star",
+              "STAR_16_POINT": "twelve-pointed star", "CLOUD_CALLOUT": "thought bubble", "SUN": "sun", "SMILEY_FACE": "smiley",
+              "UP_RIBBON": "ribbon", "WAVE": "wave", "NO_SYMBOL": "no symbol", "FOLDED_CORNER": "note", "GEAR_6": "gear", "GEAR_9": "gear"}
     try:
         from pptx.oxml.ns import qn
         line_like = {qn("p:cxnSp")}
@@ -1108,12 +1156,26 @@ def read_presentation(path, limit=None):
             return [whole] if whole else _table_items(shape, x, y, w, h, scale, style)
         if not getattr(shape, "has_text_frame", False):
             return None
+        code = _own_code(shape, element, x, y, w, h, scale)
+        if code:
+            return [code]
         name = None
         if kind == MSO_SHAPE_TYPE.AUTO_SHAPE:
             try:
                 name = shapes.get(shape.auto_shape_type.name)
+                if prst == "pie" and geometry.find(f"{A}avLst/{A}gd") is None:
+                    name = "pie"            # other openings are other slices
             except Exception:
                 name = None
+        icon = _icon_facts(element) if geometry is None else None
+        if icon:
+            name = "icon"
+        elif geometry is None:
+            name = _own_shape(element) or name
+        else:
+            from app.shape_forms import box_from_powerpoint
+            left, top, wide, tall = box_from_powerpoint(name, x, y, w, h)
+            base.update(x=round(left), y=round(top), w=max(1, round(wide)), h=max(1, round(tall)))
         shape_style = element.find(P + "style")
         props = element.find(P + "spPr")
         explicit_none = props is not None and props.find(A + "noFill") is not None
@@ -1145,7 +1207,9 @@ def read_presentation(path, limit=None):
             item.update(type="shape", shape=name, color=QColor((color or QColor("#438DE0")).name()))
             if color is not None and color.alphaF() < 1:
                 item["opacity"] = max(1, round(color.alphaF() * 100))
-            if shape.auto_shape_type.name in ("ROUNDED_RECTANGLE", "ROUND_2_SAME_RECTANGLE", "FLOWCHART_ALTERNATE_PROCESS"):
+            if icon:
+                item.update(icon)
+            elif geometry is not None and shape.auto_shape_type.name in ("ROUNDED_RECTANGLE", "ROUND_2_SAME_RECTANGLE", "FLOWCHART_ALTERNATE_PROCESS"):
                 try:
                     item["radius"] = round(max(0.0, min(0.5, float(shape.adjustments[0]))), 4)
                 except (IndexError, TypeError, ValueError):
@@ -1294,7 +1358,6 @@ def read_presentation(path, limit=None):
         if partial:
             warnings.append(str(number))
     _STYLE = None
-    if portrait:
-        for page in pages:
-            page["size"] = "portrait"
+    for page in pages:
+        put_size(page, shape_of_slides)
     return pages, warnings

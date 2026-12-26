@@ -96,6 +96,13 @@ class TabCloseButton(QAbstractButton):
         p.drawLine(c + QPointF(r, -r), c + QPointF(-r, r))
 
 
+FRIEND, FRIEND_LIT = QColor("#0f8f7e"), QColor("#4fc7b5")      # a presentation edited with a friend
+
+
+def tinted(ground):
+    return design.shade(QColor(ground), FRIEND, .2)
+
+
 class WorkspaceTabBar(QTabBar):
     HEIGHT, PILL, INSET = 38, 28, 5              # the line, a pill, the room at each of its ends
     NARROW, WIDE, PAD = 108, 220, 14
@@ -112,6 +119,7 @@ class WorkspaceTabBar(QTabBar):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.shared = {}                         # presentations edited with a friend: {key: the friend is here}
         self.jellies = {}                        # by close button: that stays with its tab wherever it goes
         self.under = self.held = None            # the tab under the mouse, and the pressed one
         self.carried = False
@@ -150,6 +158,13 @@ class WorkspaceTabBar(QTabBar):
         p.drawLine(m - QPointF(6, 0), m + QPointF(6, 0))
         p.drawLine(m - QPointF(0, 6), m + QPointF(0, 6))
         p.end()
+
+    def shared_changed(self):
+        """A tab became shared, or no longer is: its colour, its symbol and the room for it."""
+        self.setIconSize(self.iconSize())        # measures the tabs again
+        self.updateGeometry()
+        self.place_plus()
+        self.update()
 
     def trial(self):
         from app.identity import look
@@ -206,7 +221,8 @@ class WorkspaceTabBar(QTabBar):
             return QSize(46 if self.flat else 66, self.HEIGHT)
         # Measured in the fuller weight, so nothing moves when it becomes the open one. Many tabs share the
         # line evenly before it starts to scroll.
-        wish = self.INSET * 2 + self.PAD + round(self.words(index)) + 4 + TabCloseButton.SIDE + 2 + (30 if self.flat else 0)
+        wish = self.INSET * 2 + self.PAD + round(self.words(index)) + 4 + TabCloseButton.SIDE + 2 + (30 if self.flat else 0) \
+            + (22 if self.tabData(index) in self.shared else 0)
         share = (self.width() - (86 if self.flat else 0)) // max(1, self.count() - 1)
         return QSize(max(self.NARROW, min(self.WIDE, wish, max(share, self.NARROW))), self.HEIGHT)
 
@@ -457,6 +473,19 @@ class WorkspaceTabBar(QTabBar):
                 button.draw(p, QPointF(pill.right() - 1 - TabCloseButton.SIDE / 2, pill.center().y()), ink)
         p.end()
 
+    @staticmethod
+    def paint_people(p, middle, here, light, muted):
+        """Two people: in the friend's colour once they are here, quiet while waiting for them."""
+        from app.widgets.menu_symbols import draw_symbol
+        colour = (FRIEND if light else FRIEND_LIT) if here else muted
+        p.save()
+        p.translate(middle - QPointF(8, 8.5))
+        p.scale(16 / 24, 16 / 24)
+        p.setPen(QPen(colour, 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        draw_symbol(p, "people", colour)
+        p.restore()
+
     def flat_shape(self, box, r=8.0):
         """A tab of the title row: rounded at its top, and curving out into the row at its foot, so the open
         one and the masthead under it are one surface."""
@@ -507,12 +536,13 @@ class WorkspaceTabBar(QTabBar):
             if box.right() < -8 or box.left() > self.width() + 8:
                 continue
             button = self.tabButton(index, RIGHT)
+            together = self.shared.get(self.tabData(index))      # None: not shared, True: the friend is here
             open_, over = index == current, (index == under or (index == 0 and self.underMouse()
                                                                and box.contains(QPointF(self.mapFromGlobal(QCursor.pos())))))
             if open_:
                 shape = self.flat_shape(box)
                 p.setPen(Qt.PenStyle.NoPen)
-                p.fillPath(shape, sheet)
+                p.fillPath(shape, tinted(sheet) if together else sheet)
                 p.setPen(QPen(rule, hair))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 edge = QPainterPath(shape)
@@ -522,25 +552,34 @@ class WorkspaceTabBar(QTabBar):
                 p.restore()
                 p.save()
                 p.setClipPath(shape)
-                p.fillRect(QRectF(box.left(), box.top(), box.width(), 2), accent)
+                p.fillRect(QRectF(box.left(), box.top(), box.width(), 2), accent if together is None else FRIEND)
                 p.restore()
-            elif over:
+            elif over or together:
                 shade = QPainterPath()
                 shade.addRoundedRect(box.adjusted(2, 3, -2, -4), 6, 6)
-                p.fillPath(shade, hover_fill)
+                if together:
+                    p.fillPath(shade, tinted(strip))
+                if over:
+                    p.fillPath(shade, hover_fill)
             fill = sheet if open_ else strip
+            if together:
+                fill = tinted(fill)
             if index == 0:
                 paint_symbol(p, "home", box.center().x() - 9, box.center().y() - 9, trial["light"], size=18,
                              mono=(ink if open_ else muted).name())
                 continue
             # A small sheet for the presentation, then its name, fading out where it is cut.
             glyph = QRectF(box.left() + 12, box.center().y() - 5, 14, 10)
-            p.setPen(QPen(accent if open_ else muted, 1.2))
+            p.setPen(QPen(FRIEND if together is not None else accent if open_ else muted, 1.2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(glyph, 1.5, 1.5)
             font = text_font(13, QFont.Weight.DemiBold if open_ else QFont.Weight.Normal)
             show_close = open_ or over
-            room = QRectF(glyph.right() + 8, box.top(), box.right() - glyph.right() - 8 - (TabCloseButton.SIDE + 4), box.height())
+            room = QRectF(glyph.right() + 8, box.top(), box.right() - glyph.right() - 8 - (TabCloseButton.SIDE + 4)
+                          - (0 if together is None else 22), box.height())
+            if together is not None:
+                self.paint_people(p, QPointF(box.right() - 4 - TabCloseButton.SIDE - 10, box.center().y()),
+                                  together, trial["light"], muted)
             p.setFont(font)
             p.setPen(ink if open_ or over else muted)
             p.save()
@@ -548,7 +587,7 @@ class WorkspaceTabBar(QTabBar):
             p.drawText(room, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.tabText(index))
             p.restore()
             if QFontMetricsF(font).horizontalAdvance(self.tabText(index)) > room.width():
-                under_colour = fill if open_ else strip
+                under_colour = fill
                 fade = QLinearGradient(room.right() - 22, 0, room.right(), 0)
                 gone = QColor(under_colour)
                 gone.setAlpha(0)

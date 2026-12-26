@@ -14,14 +14,14 @@ def picture(x, y, w, h, **more):
     return dict(type="image", x=x, y=y, w=w, h=h, **more)
 
 
-def test_covering_picture_keeps_its_shape_and_covers_portrait():
+def test_covering_picture_keeps_its_shape_and_stays_whole():
     wide, tall = slide_size(False), slide_size(True)
     item = picture(0, -49.7, 960, 639.4, locked=True)
     items = [item]
     refit_items(items, wide, tall)
     assert abs(item["w"] / item["h"] - 960 / 639.4) < 1e-6
-    assert item["x"] <= 0 and item["y"] <= 0
-    assert item["x"] + item["w"] >= tall[0] and item["y"] + item["h"] >= tall[1]
+    assert item["x"] == 0 and item["w"] == tall[0]          # as wide as the slide, nothing cut off its sides
+    assert abs(item["y"] + item["h"] / 2 - tall[1] / 2) < 1
     refit_items(items, tall, wide)
     assert [round(item[k], 1) for k in ("x", "y", "w", "h")] == [0, -49.7, 960, 639.4]
 

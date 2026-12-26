@@ -931,7 +931,7 @@ def city_ground(size, ratio, light, accent):
         base.setColorAt(.22, QColor("#f2f5f8"))
         base.setColorAt(1, QColor("#e6ebf0"))
     else:
-        base.setColorAt(0, QColor("#060607"))
+        base.setColorAt(0, QColor("#141517"))
         base.setColorAt(.25, QColor("#090b0f"))
         base.setColorAt(1, QColor("#0b0f15"))
     p.fillRect(QRectF(0, 0, w, h), base)

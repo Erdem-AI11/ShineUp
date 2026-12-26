@@ -13,7 +13,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 
-from app.core import IMAGE_DIR, IMAGE_EXTENSIONS, msg, set_caption, write_text_atomic
+from app.core import IMAGE_DIR, IMAGE_EXTENSIONS, msg, write_text_atomic
 from app.graphics import motion_item, studio_action_icon
 from app.widgets.media import music_path
 
@@ -234,11 +234,7 @@ class ProjectsMixin:
         except OSError as error:
             QMessageBox.warning(self, msg('Save error'), str(error))
 
-    def confirm_project_removal(self):
-        item = self.project_list.currentItem()
-        if not item:
-            return
-        folder = Path(item.data(Qt.UserRole))
+    def confirm_project_removal(self,folder):
         title = self._project_manifest(folder).get("name",folder.name)
         self.confirm_library_action(msg("Move “{0}” to the Shine Up recycle bin?",title),lambda:self.trash_project(folder))
 
@@ -278,14 +274,7 @@ class ProjectsMixin:
         self.last_pages.pop(folder.name,None)
         self.home_names.pop(folder,None)
         self.save_home_preferences()
-        row = self.project_list.currentItem()
-        if row and Path(row.data(Qt.UserRole)).resolve()==folder:
-            # Only this card leaves, so the list stays where it was scrolled to.
-            self.project_list.takeItem(self.project_list.row(row))
-            name = self.active_project_path.name if self.active_project_path else None
-            set_caption(self.project_active_label,"setText",msg("Active project: {0}",name) if name else msg("No project open"))
-        else:
-            self.refresh_project_list()
+        self.refresh_project_list()
         self.refresh_live_project_list()
         self.refresh_recent_activity()
 
@@ -353,13 +342,6 @@ class ProjectsMixin:
     def open_project_item(self, item):
         if item is not None:
             self.open_project(Path(item.data(Qt.ItemDataRole.UserRole)))
-
-    def open_selected_project(self):
-        item = self.project_list.currentItem()
-        if item is None:
-            QMessageBox.information(self, msg('Open project'), msg('Select a project first.'))
-            return
-        self.open_project(Path(item.data(Qt.ItemDataRole.UserRole)))
 
     def open_project(self, folder, destination="create", _from_tab=False, _animate=True, screens=None):
         try:
@@ -540,6 +522,7 @@ class ProjectsMixin:
                 self._scratch_tab_states.pop(old_key, None)
                 self._user_named_drafts.discard(old_key)
                 self._draft_numbers.pop(old_key, None)
+                self.together_moved(old_key, self._active_workspace_tab_data)
             self.remember_design_page()
             self.remember_home_project(folder)
             self.slides = [folder/"slides"/name for name in manifest["slides"]]

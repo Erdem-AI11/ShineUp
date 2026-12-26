@@ -19,6 +19,8 @@ DEFAULT_COLORS = ["#4F6BED", "#2BB3A3", "#F2A541", "#E35D6A", "#7C8591", "#5AA9E
 
 def theme_chart_colors(t):
     """Series colours that sit well in a theme: its accent first, then calm companions."""
+    if t.get("chart_colors"):
+        return list(t["chart_colors"])
     accent = QColor(t["accent"])
     background = QColor(t["background"])
     dark = background.lightnessF() < 0.5

@@ -192,6 +192,11 @@ def menu_icon(kind, colour, side=18):
     elif kind == "edit":
         p.drawPolygon([QPointF(4, 20), QPointF(5, 15.5), QPointF(16.5, 4), QPointF(20, 7.5), QPointF(8.5, 19)])
         p.drawLine(QPointF(14, 6.5), QPointF(17.5, 10))
+    elif kind == "mic":
+        p.drawRoundedRect(QRectF(9, 3, 6, 11), 3, 3)
+        p.drawArc(QRectF(5.5, 5.5, 13, 12), 180 * 16, 180 * 16)
+        p.drawLine(QPointF(12, 17.5), QPointF(12, 21))
+        p.drawLine(QPointF(8.5, 21), QPointF(15.5, 21))
     elif kind == "clock":
         p.drawEllipse(QPointF(12, 12), 8.5, 8.5)
         p.drawPolyline([QPointF(12, 7), QPointF(12, 12), QPointF(15.5, 14)])

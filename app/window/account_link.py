@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QLabel, QMessageBox, QToolButton
 from app.core import localized_widget, msg, set_caption
 
 BACKUP_DELAY_MS = 20000      # a quiet moment after saving, so several saves make one upload
+PLAN_EVERY_MS = 6 * 3600 * 1000
 
 
 class AccountMixin:
@@ -39,6 +40,9 @@ class AccountMixin:
         signals.changed.connect(lambda: self.refresh_pro_status() if hasattr(self, "pro_page") else None)
         self.refresh_account_button()
         QTimer.singleShot(2500, self.account_start)
+        self.plan_timer = QTimer(self)                    # a window left open for days asks again
+        self.plan_timer.timeout.connect(self.refresh_pro_status)
+        self.plan_timer.start(PLAN_EVERY_MS)
 
     def account_start(self):
         """Signed in from an earlier run: pick up the profile picture and newer settings."""
@@ -46,6 +50,7 @@ class AccountMixin:
         if not ACCOUNTS_ENABLED or not account().signed_in:
             return
         run_async(self, account().profile, self._got_profile, lambda _text: None)
+        self.refresh_pro_status()
         if self.settings.get("account_sync_settings", True):
             self.account_pull_settings()
 
@@ -150,8 +155,9 @@ class AccountMixin:
                 run_async(self, me.plan, self._got_plan, lambda _text: None)
 
     def _got_plan(self, plan):
-        """Automatic backup comes with Pro; a server without plans holds nothing back."""
-        self.auto_backup_row.setVisible(plan is None or plan["plan"] == "pro")
+        """Automatic backup comes with Pro once that is on sale."""
+        from app import pro
+        self.auto_backup_row.setVisible(not pro.ENFORCED or plan is None or plan["plan"] == "pro")
 
     def say_account(self, text="", good=False):
         self.account_note.setProperty("good", "true" if good else "false")
