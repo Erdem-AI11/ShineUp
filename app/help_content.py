@@ -53,7 +53,6 @@ EN = [
          ]),
          ("h", "Presentations written in HTML"),
          ("list", [
-             "Paste the page into <b>Create with code</b>, or drop its .html file there. <b>Start</b> runs it beside the code.",
              "On a slide it runs while you present: the arrow keys go through its own slides first, <b>Esc</b> leaves.",
              "Select it in the editor and choose <b>Edit code</b> to change it. A PDF or PowerPoint file holds only its picture.",
              "It cannot reach your files. A page from someone else starts only when you press <b>Start</b>.",
@@ -370,7 +369,6 @@ TR = [
          ]),
          ("h", "HTML ile yazılmış sunumlar"),
          ("list", [
-             "Sayfayı <b>Kodla oluştur</b>a yapıştır ya da .html dosyasını oraya bırak. <b>Başlat</b> onu kodun yanında çalıştırır.",
              "Slaytta, sunum sırasında çalışır: ok tuşları önce onun kendi slaytlarını gezer, <b>Esc</b> çıkar.",
              "Değiştirmek için düzenleyicide seç, <b>Kodu düzenle</b>ye bas. PDF ve PowerPoint dosyasında yalnızca resmi bulunur.",
              "Dosyalarına ulaşamaz. Başkasından gelen sayfa yalnızca sen <b>Başlat</b>a basınca çalışır.",

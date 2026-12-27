@@ -43,6 +43,24 @@ def test_every_way_opens_with_a_click_and_with_enter():
     assert calls == [k for kind in ("blank", "portrait", "import", 0, 1, 2, 3, 4, 5) for k in (kind, kind)]
 
 
+def test_what_is_still_to_come_opens_nothing():
+    from app.widgets.create_page import CreateWindow
+    host = QWidget()
+    host.resize(1200, 700)
+    window = CreateWindow(host, [("Blank presentation", "blank", "", lambda: None), ("Create with code", "code", "", None)], [])
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    window.show()
+    tile, heard = window.choices[1], []
+    tile.opened.connect(lambda: heard.append(1))
+    QTest.mouseClick(tile, Qt.MouseButton.LeftButton, pos=QPoint(tile.width() // 2, 40))
+    for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+        QTest.keyClick(tile, key)
+    QTest.qWait(20)
+    assert not heard and window.isVisible()
+    assert "Coming soon" in tile.accessibleName() or "Yakında" in tile.accessibleName()
+    window.hide()
+
+
 def test_no_tile_is_cut_or_lies_on_another_at_any_width():
     for width in (420, 640, 1000, 1200, 1900):
         page = page_with([], width)

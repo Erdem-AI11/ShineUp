@@ -137,6 +137,8 @@
     const m = /(alpha|beta|rc)\.?(\d+)/i.exec(tag);
     if (m) return m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() + " " + m[2];
     const plain = tag.replace(/^v/, "");
+    const later = /^([3-9]|[1-5]\d)000\.(\d+)\.(\d+)$/.exec(plain);   // 3000.1.0 reads 3.1
+    if (later) return later[1] + "." + later[2] + (later[3] === "0" ? "" : "." + later[3]);
     const dated = /^(\d{4,})\.(\d+)\.0$/.exec(plain);   // 2312.1.0 reads 2312.1
     return dated ? dated[1] + "." + dated[2] : plain;
   }

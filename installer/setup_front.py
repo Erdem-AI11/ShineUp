@@ -290,6 +290,7 @@ class SidePanel(QWidget):
         v = self.version
         if re.fullmatch(r"\d{4,}\.\d+\.0", v):
             v = v[:-2]                   # 2312.1.0 reads 2312.1
+        v = re.sub(r"^([3-9]|[1-5]\d)000\.(\d+)(?:\.0$)?", r"\1.\2", v)       # 3000.1.0 reads 3.1 (updater.shown_version)
         for stage in ("alpha", "beta", "rc"):
             v = v.replace(f"-{stage}.", f" {stage} ")
         return ("Sürüm " if TR else "Version ") + v if v else ""

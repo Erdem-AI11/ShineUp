@@ -1,5 +1,10 @@
 # Sürüm geçmişi
 
+## 2712.26
+
+### Değişen
+- Kodla oluştur yakında geliyor. Slaytlarında bulunan HTML sunumlar çalışmaya devam eder, onları yine düzenleyebilirsin.
+
 ## 2612.26
 
 ### Yeni

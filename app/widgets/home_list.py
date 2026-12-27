@@ -540,6 +540,7 @@ class StartTile(Rising, Pressable):
     """One way to start: an empty presentation, an import, or a template by its first slide. Like a presentation
     card it floats and rises a hair under the pointer; the widget is larger than the tile by MARGIN at its sides and top."""
     WIDE, FOOT, MARGIN = 190, 30, 8
+    soon = False                               # shown, but not ready: it stays still and opens nothing
 
     def __init__(self, caption, kind, hint="", parent=None):
         super().__init__(parent)
@@ -554,9 +555,42 @@ class StartTile(Rising, Pressable):
 
     def say(self):
         """The words in the language chosen now."""
-        self.setAccessibleName(str(msg(self.caption)))
-        self.setToolTip(str(msg(self.caption)) + (f" ({self.hint})" if self.hint else ""))
+        name = str(msg(self.caption))
+        self.setAccessibleName(f"{name}, {msg('Coming soon')}" if self.soon else name)
+        self.setToolTip(name + (f" ({self.hint})" if self.hint else ""))
         self.update()
+
+    def set_soon(self):
+        self.soon = True
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.say()
+
+    def press_at(self, point):
+        if not self.soon:
+            super().press_at(point)
+
+    def keyPressEvent(self, event):
+        if self.soon and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            return
+        super().keyPressEvent(event)
+
+    def rise(self, goal):
+        super().rise(0.0 if self.soon else goal)
+
+    def paint_soon(self, p, box, c):
+        """"Coming soon" in the tile's corner, like the small word beside the market's name."""
+        from app.identity import text_font
+        font, words = text_font(11, QFont.Weight.DemiBold), str(msg("Coming soon"))
+        wide = min(QFontMetrics(font).horizontalAdvance(words) + 12, box.width() - 16)
+        chip = QRectF(round(box.right() - 8 - wide), round(box.top() + 8), wide, 18)
+        ground = QColor("#ea4015")
+        ground.setAlphaF(.12 if c["light"] else .2)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(ground)
+        p.drawRoundedRect(chip, design.CORNER, design.CORNER)
+        p.setFont(font)
+        p.setPen(QColor("#b52d0c" if c["light"] else "#ff9d80"))
+        p.drawText(chip, Qt.AlignmentFlag.AlignCenter, words)
 
     def standing(self):
         m = self.MARGIN
@@ -580,7 +614,7 @@ class StartTile(Rising, Pressable):
             bar = bar_colours(self)
             draw_cover(p, box, None, dict(c, field=design.shade(QColor(bar["top"]), QColor(bar["foot"]), .5).name()),
                        self.hasFocus(), design.COVER)
-            middle, ink = box.center(), QColor("#ea4015" if c["light"] else "#f57a5b")
+            middle, ink = box.center(), QColor(c["muted"] if self.soon else "#ea4015" if c["light"] else "#f57a5b")
             p.setPen(QPen(ink, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             if self.kind == "blank":
                 p.drawLine(middle - QPointF(13, 0), middle + QPointF(13, 0))
@@ -598,7 +632,9 @@ class StartTile(Rising, Pressable):
                 p.drawPolyline([middle + QPointF(-8, -3), middle + QPointF(0, 5), middle + QPointF(8, -3)])
                 p.drawPolyline([middle + QPointF(-15, 5), middle + QPointF(-15, 14), middle + QPointF(15, 14), middle + QPointF(15, 5)])
         line_of(p, QRectF(self.MARGIN + 1, self.MARGIN + self.tall + 6, self.wide - 2, 22), str(msg(self.caption)),
-                design.SMALL, True, c["ink"])
+                design.SMALL, True, c["muted"] if self.soon else c["ink"])
+        if self.soon:
+            self.paint_soon(p, box, c)
         p.end()
 
 
@@ -633,7 +669,7 @@ class StartTile(Rising, Pressable):
         from app.identity import display_font, leads_with_blank
         corner = trial["radius"]
         featured = self.kind == "blank" and leads_with_blank()
-        ink = QColor(trial["on_accent"] if featured else trial["ink"])
+        ink = QColor(trial["on_accent"] if featured else trial["muted"] if self.soon else trial["ink"])
         shape = QPainterPath()
         shape.addRoundedRect(box, corner, corner)
         if featured and self.hasFocus():       # the frame stands on the tile's own edge: outside it the row would cut it off
@@ -676,7 +712,9 @@ class StartTile(Rising, Pressable):
             p.drawText(box.adjusted(28, 0, -28, -24), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap), words)
         else:
             line_of(p, QRectF(self.MARGIN + 1, self.MARGIN + self.tall + 6, self.wide - 2, 22), str(msg(self.caption)),
-                    design.SMALL, True, c["ink"])
+                    design.SMALL, True, c["muted"] if self.soon else c["ink"])
+        if self.soon:
+            self.paint_soon(p, box, c)
 
 
 class StartRow(QScrollArea):
