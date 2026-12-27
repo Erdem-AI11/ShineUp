@@ -43,6 +43,15 @@ def test_shown_as_2712_26():
     assert updater.shown_version("v2712.26.0") == "2712.26"
     assert release_label("2712.26.0") == "2712.26"
     assert release_label("3.1.0") == "3.1.0"
+
+
+def test_3_0_comes_after_2712_26_and_reads_3_0():
+    chosen = updater.select_release([release("v3000.0.0"), release("v3.0.0"), release("v2612.26.0")])
+    assert chosen[1] == "v3000.0.0"
+    for real, shown in (("v3000.0.0", "3.0"), ("3000.1.0", "3.1"), ("3000.12.0", "3.12"), ("3000.1.2", "3.1.2"), ("4000.0.0", "4.0"),
+                        ("3012.26.0", "3012.26")):
+        assert updater.shown_version(real) == shown
+    from app.about import release_label
     assert release_label("0.2.5-beta.1") == "0.2.5 Beta 1"
 
 

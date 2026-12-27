@@ -20,8 +20,13 @@ VERSION = "2712.26.0"         # shown as 2712.26 (see shown_version); the update
 
 def shown_version(value):
     """The version as people read it: 2312.1.0 -> 2312.1 (the date-like numbers from 2312 on drop a last .0);
-    3.1.0 and 0.2.5-beta.1 stay as they are."""
+    3.1.0 and 0.2.5-beta.1 stay as they are. After 2712.26 the versions are 3.0, 3.1, ...: their real number is a
+    thousand times larger (3000.0.0, 3000.1.0), or everyone with a date-like number would take them for older."""
     text = (value or "").lstrip("v")
+    later = re.fullmatch(r"([3-9]|[1-5]\d)000\.(\d+)\.(\d+)", text)
+    if later:
+        major, minor, patch = later.groups()
+        return f"{major}.{minor}" + (f".{patch}" if patch != "0" else "")
     match = re.fullmatch(r"(\d+)\.(\d+)\.0", text)
     return f"{match.group(1)}.{match.group(2)}" if match and int(match.group(1)) >= 1000 else text
 
