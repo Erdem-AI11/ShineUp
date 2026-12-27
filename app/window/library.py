@@ -141,7 +141,7 @@ class LibraryMixin:
             self,
             (("Blank presentation", "blank", "Ctrl+Shift+N", self.start_blank_slide),
              ("Portrait slide", "portrait", "", self.start_portrait_slide),
-             ("Create with code", "code", "", self.open_code_page),
+             ("Create with code", "code", "", None),          # still to come; a page of HTML already on a slide opens there
              ("Import PowerPoint or PDF", "import", "Ctrl+Shift+O", self.import_presentation)),
             [(template_id, spec["name"], lambda choice=template_id: self.start_from_template(choice))
              for template_id, spec in TEMPLATES.items()])

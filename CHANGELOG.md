@@ -1,5 +1,10 @@
 # Version history
 
+## 2712.26
+
+### Changed
+- Create with code is coming soon. HTML presentations already on your slides keep working and can still be edited.
+
 ## 2612.26
 
 ### New

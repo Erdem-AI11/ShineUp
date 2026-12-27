@@ -94,7 +94,7 @@ class CreateWindow(QDialog):
     WIDE, EDGE, AROUND = 980, 28, 24
 
     def __init__(self, parent, ways, templates):
-        """`ways`: (caption, kind, keys, call); `templates`: (id, name, call)."""
+        """`ways`: (caption, kind, keys, call), without a call one that is still to come; `templates`: (id, name, call)."""
         super().__init__(parent)
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -110,6 +110,10 @@ class CreateWindow(QDialog):
         self.choices, self.template_tiles = [], []
         for caption, kind, keys, call in ways:
             tile = StartTile(caption, kind, keys)
+            if call is None:
+                tile.set_soon()
+                self.choices.append(tile)
+                continue
             tile.opened.connect(lambda call=call: self.take(call))
             if keys:
                 QShortcut(QKeySequence(keys), self).activated.connect(lambda call=call: self.take(call))
