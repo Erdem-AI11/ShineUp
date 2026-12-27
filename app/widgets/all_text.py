@@ -575,7 +575,7 @@ class AllTextView(QWidget):
             return
         self.remember()
         left_out = ("undo", "redo", "selection", "cue_id", "master_id", "reference", "versions", "deck_master",
-                    "deck_show", "speaker_notes")
+                    "deck_show", "speaker_notes", "bin", "bin_marks")
         page = deepcopy({key: value for key, value in entry.page.items() if key not in left_out})
         page.update(undo=[], redo=[])
         new = Entry(page)

@@ -19,7 +19,7 @@ from app.charts import draw_chart, qfont, sample_chart  # noqa: E402
 from app.templates import TEMPLATES, build_template  # noqa: E402
 from app.themes import THEMES, restyle_page, theme  # noqa: E402
 
-LANGUAGES = ("en", "tr", "de", "fr", "es", "it", "pt_BR", "nl")
+LANGUAGES = core.LANGUAGE_COLUMNS
 
 
 def broken_words(item):

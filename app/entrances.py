@@ -71,16 +71,34 @@ def entry_key(item, anim):
     return id(item) if anim is None else id(anim)
 
 
-def entry_plan(items, chain_clicks=False):
+def _with_code(items):
+    """The sequence, and in it the parts of the code the show points at: (item, anim, number of the part or None).
+    A box's parts follow its own animations; those of a box without any come last."""
+    from app.code_items import focus_parts
+    order = [(item, anim, None) for item, anim in timeline(items)]
+    for item in items:
+        if item.get("type") == "code" and item.get("focus") and not item.get("hidden"):
+            own = [number for number, entry in enumerate(order) if entry[0] is item]
+            at = own[-1] + 1 if own else len(order)
+            order[at:at] = [(item, None, number) for number in range(len(focus_parts(item)))]
+    return order
+
+
+def entry_plan(items, chain_clicks=False, code=True):
     """{id(item) (its entrance) or id(anim) (another animation): (step, start_ms, duration_ms)} and the
     length of each step in ms.
 
     With `chain_clicks` (the editor's preview) a click waits a short moment instead, so the whole
-    sequence plays in one go."""
+    sequence plays in one go. A part of code the show points at is ("code", id(item), number): a click each;
+    `code=False` leaves them out."""
     plan, totals = {}, [0]
     step, previous_start, previous_end = 0, 0, 0
-    for item, anim in timeline(items):
-        start_kind, delay, duration = timing(item, anim)
+    for item, anim, part in _with_code(items) if code else [(*entry, None) for entry in timeline(items)]:
+        if part is None:
+            start_kind, delay, duration = timing(item, anim)
+        else:
+            from app.code_items import FOCUS_MS, FOCUS_READ_MS
+            start_kind, delay, duration = "click", FOCUS_READ_MS if chain_clicks else 0, FOCUS_MS
         if start_kind == "click" and chain_clicks:
             start_kind, delay = "after", delay + 350
         if start_kind == "click":
@@ -91,7 +109,7 @@ def entry_plan(items, chain_clicks=False):
             start = previous_end + delay
         else:
             start = previous_start + delay
-        plan[entry_key(item, anim)] = (step, start, duration)
+        plan[entry_key(item, anim) if part is None else ("code", id(item), part)] = (step, start, duration)
         totals[step] = max(totals[step], start + duration)
         previous_start, previous_end = start, start + duration
     return plan, totals

@@ -12,7 +12,30 @@ from app.font_fallback import qfont
 
 TEMPLATE_PHOTOS = APP_DIR / "assets" / "templates"
 
-THEMES = {
+
+
+class Themes(dict):
+    """The themes by name. A brand of one's own (Shine Up Pro) is found by its id too, but not listed."""
+
+    def __missing__(self, name):
+        from app import pro
+        kit = pro.part("brand_kit")
+        found = kit.theme_of(name) if kit else None
+        if found is None:
+            raise KeyError(name)
+        return found
+
+    def __contains__(self, name):
+        return self.get(name) is not None
+
+    def get(self, name, default=None):
+        try:
+            return self[name]
+        except KeyError:
+            return default
+
+
+THEMES = Themes({
     "minimal":   dict(name="Minimal",   background="#FFFFFF", title="#1F2328", body="#4A515B", accent="#3B5BDB",
                       soft="#EEF1FB", title_font="Segoe UI", title_weight=600, body_font="Segoe UI"),
     "midnight":  dict(name="Midnight",  background="#0F1420", title="#F2F4F8", body="#B4BDCE", accent="#7AA2FF",
@@ -42,7 +65,7 @@ THEMES = {
                       soft="#F3C500", title_font="Impact", title_weight=400, body_font="Segoe UI"),
     "granite":   dict(name="Granite",   background="#C5ACA7", title="#2A1C19", body="#533F3A", accent="#7A2E1F",
                       soft="#D8C5C1", title_font="Georgia", title_weight=400, body_font="Segoe UI"),
-}
+})
 
 # Which theme colour and font each role uses. Photo roles keep their colours over pictures.
 # "paper" is writing (or a shape) in the page's own colour, on a block of another one.

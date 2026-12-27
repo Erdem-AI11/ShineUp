@@ -188,8 +188,9 @@ class Microphone(QObject):
     heard = Signal(object, object)
     lost = Signal()
 
-    def __init__(self, ident="", parent=None):
+    def __init__(self, ident="", parent=None, rate=16000):
         super().__init__(parent)
+        self.rate = rate
         self.ident, self.source, self.stream, self.format = ident, None, None, None
         self.watch = QTimer(self, interval=1000)        # PySide cannot hand over the signal that tells of a change
         self.watch.timeout.connect(self.look_after)
@@ -213,7 +214,7 @@ class Microphone(QObject):
         if device.isNull():
             return False
         wanted = QAudioFormat()
-        wanted.setSampleRate(16000)
+        wanted.setSampleRate(self.rate)
         wanted.setChannelCount(1)
         wanted.setSampleFormat(QAudioFormat.SampleFormat.Int16)
         self.format = wanted if device.isFormatSupported(wanted) else device.preferredFormat()
@@ -270,7 +271,7 @@ class Captions(QObject):
     def __init__(self, make_speech, make_translator=None, microphone=None, parent=None):
         super().__init__(parent)
         self.script = Script()
-        self.state = "loading"                  # "loading", "on", "silent" (nothing from the microphone) or "failed"
+        self.state = "loading"                  # "loading", "on", "silent" (nothing from the microphone), "failed" or "spent"
         self.problem = ""
         self.microphone = microphone
         self.work = self.translate = None

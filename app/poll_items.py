@@ -227,9 +227,10 @@ def _paint_qr_place(painter, box, unit):
 
 
 # ----- the server --------------------------------------------------------------------------------
-def _call(name, body, timeout=8):
+def _call(name, body, timeout=8, token=None):
     request = Request(API + name, data=json.dumps(body).encode("utf-8"), method="POST", headers={
-        "apikey": KEY, "Content-Type": "application/json", "User-Agent": "ShineUp-Poll"})
+        "apikey": KEY, "Content-Type": "application/json", "User-Agent": "ShineUp-Poll",
+        **({"Authorization": f"Bearer {token}"} if token else {})})
     with urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8") or "null")
 

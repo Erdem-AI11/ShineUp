@@ -63,14 +63,16 @@ class MarketMixin:
         self.refresh_pro_status()
 
     def refresh_pro_status(self):
-        """Asks the server what the signed-in account has; signed out, there is no Pro."""
+        """Asks the server what the signed-in account has; signed out, there is no Pro. Without internet, what the
+        server last said counts for some days."""
         from app.account import account, run_async
         from app.widgets.pro_page import pro_state
         me = account()
         if not me.signed_in:
             self.set_pro_state(pro_state(None))
             return
-        run_async(self, me.plan, lambda plan: self.set_pro_state(pro_state(plan)), lambda _text: None)
+        run_async(self, me.plan, lambda plan: self.set_pro_state(pro_state(plan)),
+                  lambda _text: self.set_pro_state(pro_state(me.kept_plan())))
 
     def mark_pro(self, owned):
         """Until an account has Pro, the bar's item says that it is still to come."""

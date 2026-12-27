@@ -1,23 +1,26 @@
-# Shine Up 2512.26
+# Shine Up 2612.26
 
-Download **ShineUp-Setup-2512.26.0-x64.exe** from the assets below. Shine Up 0.2.0 and later install this update by themselves the next time they open. Your settings and presentations stay where they are.
+Download **ShineUp-Setup-2612.26.0-x64.exe** from the assets below. Shine Up 0.2.0 and later install this update by themselves the next time they open. Your settings and presentations stay where they are.
 
 ## New
-
-- **Contest**: questions with a scoreboard. Players join with their phones, alone or in teams, and the results are kept after the show.
-- **Whiteboard**: opens from Home, or in a show with D. Pens, highlighter, eraser, a thickness bar and as many pages as you need; a board opened from Home can be turned into slides.
-- **3D models** on slides: GLB, glTF, OBJ and STL. Computers that are not strong enough show them as a picture.
-- **Remove background** from a picture, with brushes to correct the result.
-- **Live captions** in a show, from English, German or Spanish speech, translated into eight languages. They run on your computer; the files they need are fetched the first time.
-- **Turn anything**: every kind of object can be turned.
+- Presentations written in HTML: paste the page into Create with code or drop its .html file there. It runs beside the code and on the slide while you present, with its own animations and keys. It cannot reach your files, and a page from someone else starts only when you press Start.
+- Create with code: write slides with short commands and see them at once. Code boxes with colours can be put on any slide.
+- Slide sizes: 4:3, square, wide, tall or your own, next to 16:9 and 9:16.
+- Icon library, and 60 shapes.
+- Morph transition: what two slides share moves from one place to the other.
+- Live camera on a slide. The picture is shown only, never stored or sent.
+- Voice recording for slides, a brand theme with your logo and colours, and a contest report for every student.
+- Ruler, protractor and compasses on the whiteboard.
+- Soft edges for pictures and shapes.
+- Four more languages: Azerbaijani, Russian, Polish and Indonesian.
 
 ## Better
-
-- **Simpler menus**: the slide's right-click menu and the "⋯" menu follow the new look.
+- "What do you want to create?" opens as a window in the middle. All presentations, the presentation screens and the slide menu follow the new look.
+- The whiteboard opens inside a show; it no longer has a place on Home.
+- Value bars, the layers list and the motion of the app are calmer.
 
 ## Fixed
+- The eraser works with many drawings.
+- Pages no longer appear twice when you go between Home and All presentations.
 
-- **Signature and calligraphy pens** draw evenly and keep up with the hand.
-- **The taskbar** opens Shine Up with a plain animation.
-
-See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md) for everything since 2312.1.
+See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md) for everything since 2512.26.

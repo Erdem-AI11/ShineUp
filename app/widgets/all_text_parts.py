@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout,
 
 from app.all_text import LIMITS, NOTES, read, slide_fields
 from app.core import localized_widget, msg, set_caption
-from app.slide_size import is_portrait
+from app.slide_size import slide_size
 
 
 def python_index(text, index):
@@ -253,8 +253,9 @@ class SlideCard(QFrame):
 
     def set_narrow(self, narrow):
         width = self.NARROW if narrow else self.WIDE
-        tall = is_portrait(self.entry.page)
-        size = QSize(round(width * .62), round(width * .62 * 16 / 9)) if tall else QSize(width, round(width * 9 / 16))
+        wide, tall = slide_size(self.entry.page)
+        height = round(min(width * tall / wide, width * .62 * 16 / 9))
+        size = QSize(min(width, round(height * wide / tall)), height)
         self.picture.setFixedSize(size)
         self.stale = True
 

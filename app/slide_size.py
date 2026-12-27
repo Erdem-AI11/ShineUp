@@ -1,20 +1,46 @@
-"""Slide size: landscape 16:9 (960 x 540 canvas units) or portrait 9:16 (540 x 960).
+"""Slide size: landscape 16:9 (960 x 540 canvas units), portrait 9:16 (540 x 960) or another shape.
 
-A presentation is one or the other, like in PowerPoint. Each page carries it as "size": "portrait"
-(absent means landscape), so every place that draws a page knows its shape without more plumbing.
+A presentation has one size, like in PowerPoint. Each page carries it as "size": "portrait", or as
+[width, height] in canvas units (absent means landscape), so every place that draws a page knows its
+shape without more plumbing. The short side is always 540.
 """
 LANDSCAPE = (960, 540)
 PORTRAIT = (540, 960)
+SHORT, LONGEST = 540, 3                    # the short side; how many times longer the other one may be
+CHOICES = (("Landscape (16:9)", None), ("Standard (4:3)", [720, 540]), ("Portrait (9:16)", "portrait"), ("Square (1:1)", [540, 540]))
+
+
+def size_value(wide, tall):
+    """What a page carries for a shape of `wide` to `tall`, in any unit."""
+    ratio = max(1 / LONGEST, min(LONGEST, float(wide) / float(tall)))
+    size = (round(SHORT * ratio), SHORT) if ratio >= 1 else (SHORT, round(SHORT / ratio))
+    return None if size == LANDSCAPE else "portrait" if size == PORTRAIT else list(size)
+
+
+def put_size(page, value):
+    """Gives a page a size (None: landscape). Its objects are not moved; see refit_items."""
+    if value:
+        page["size"] = value if value == "portrait" else list(value)
+    else:
+        page.pop("size", None)
+    return page
 
 
 def is_portrait(page_or_portrait):
-    if isinstance(page_or_portrait, dict):
-        return page_or_portrait.get("size") == "portrait"
-    return bool(page_or_portrait)
+    """Is the slide taller than wide?"""
+    wide, tall = slide_size(page_or_portrait)
+    return tall > wide
 
 
-def slide_size(page_or_portrait):
-    return PORTRAIT if is_portrait(page_or_portrait) else LANDSCAPE
+def slide_size(page):
+    """(width, height) of a page, of a page's "size", or of True (portrait) and False (landscape)."""
+    value = page.get("size") if isinstance(page, dict) else page
+    if value is True or value == "portrait":
+        return PORTRAIT
+    if isinstance(value, (list, tuple)) and len(value) == 2 and all(type(v) in (int, float) and SHORT <= v <= SHORT * LONGEST for v in value) \
+            and min(value) == SHORT:
+        return round(value[0]), round(value[1])
+    return LANDSCAPE
 
 
 def fit(size, width, height):
@@ -27,7 +53,8 @@ def fit(size, width, height):
 def refit_items(items, old, new):
     """Move a page's objects from one slide size to the other: scaled down to fit, centred.
 
-    A picture that covers the whole slide stays covering it. Each object remembers where it was, so
+    A picture is never cut or squashed to fill the other shape: it stays whole, as wide as it was on the slide.
+    A plain shape that is the whole slide's ground stays covering it. Each object remembers where it was, so
     turning the slide back gives every object it did not touch since its old place and size again."""
     (ow, oh), (nw, nh) = old, new
     if (ow, oh) == (nw, nh):
@@ -43,14 +70,7 @@ def refit_items(items, old, new):
             if back["box"][4] is not None:
                 item["font"] = back["box"][4]
             continue
-        covers = box[:4] == [0, 0, ow, oh] or (item.get("type") in ("image", "video") and box[0] <= .5 and box[1] <= .5
-                  and box[0] + box[2] >= ow - .5 and box[1] + box[3] >= oh - .5)
-        if covers and item.get("type") in ("image", "video") and box[2] > 0 and box[3] > 0:
-            # A picture keeps its shape: as large as it takes to cover the new slide, centred, the rest cut off.
-            grow = max(nw / box[2], nh / box[3])
-            item["w"], item["h"] = box[2] * grow, box[3] * grow
-            item["x"], item["y"] = (nw - item["w"]) / 2, (nh - item["h"]) / 2
-        elif covers:
+        if box[:4] == [0, 0, ow, oh] and item.get("type") not in ("image", "video"):
             item["x"], item["y"], item["w"], item["h"] = 0, 0, nw, nh
         else:
             item["x"] = box[0] * scale + dx

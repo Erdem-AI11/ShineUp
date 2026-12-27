@@ -234,7 +234,7 @@ def models():
 
 
 def new_item(path, name, width, height):
-    side = round(min(width, height) * .66)
+    side = round(min(width, height) * .46)
     item = {"type": "image", "path": "model", "x": (width - side) // 2, "y": (height - side) // 2, "w": side, "h": side, "font": 36,
             "color": QColor("#FFFFFF"), "opacity": 100,
             "model": {"path": str(path), "name": name, "yaw": START[0], "pitch": START[1], "zoom": 100, "spin": False}}

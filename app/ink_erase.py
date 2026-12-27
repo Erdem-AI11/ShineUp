@@ -40,14 +40,17 @@ def _absolute(item, part):
     return points
 
 
-def _dense(points, levels, step=STEP):
-    """Extra points along long segments, so the eraser can cut between the drawn ones."""
+def _dense(points, levels, box=None, step=STEP):
+    """Extra points along long segments, so the eraser can cut between the drawn ones. Only inside `box`, when
+    it is given: a line rubbed again and again would otherwise grow heavier each time."""
     if len(points) < 2:
         return points, levels
     out, out_levels = [points[0]], [levels[0]] if levels else None
     for index in range(1, len(points)):
         (ax, ay), (bx, by) = points[index - 1], points[index]
         count = max(1, int(math.hypot(bx - ax, by - ay) / step))
+        if box is not None and (max(ax, bx) < box[0] or min(ax, bx) > box[2] or max(ay, by) < box[1] or min(ay, by) > box[3]):
+            count = 1
         for k in range(1, count + 1):
             t = k / count
             out.append((ax + (bx - ax) * t, ay + (by - ay) * t))
@@ -57,24 +60,64 @@ def _dense(points, levels, step=STEP):
     return out, out_levels
 
 
+def _missed(item, gone):
+    """A quick look: the eraser is nowhere near this stroke."""
+    box = getattr(gone, "box", None)
+    if box is None or item.get("rotation"):
+        return False
+    return (item["x"] > box[2] or item["x"] + item["w"] < box[0] or item["y"] > box[3] or item["y"] + item["h"] < box[1])
+
+
+def _reached(points, gone):
+    """Whether the eraser touches the line through the points, between them too."""
+    if len(points) == 1:
+        return gone(*points[0])
+    left, top, right, bottom = getattr(gone, "box", None) or (-math.inf, -math.inf, math.inf, math.inf)
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        if (ax < left and bx < left) or (ax > right and bx > right) or (ay < top and by < top) or (ay > bottom and by > bottom):
+            continue
+        count = max(1, int(math.hypot(bx - ax, by - ay) / STEP))
+        if any(gone(ax + (bx - ax) * k / count, ay + (by - ay) * k / count) for k in range(count + 1)):
+            return True
+    return False
+
+
+def bent(item, gone):
+    """Where a rub may have changed the look of this stroke: (left, top, right, bottom). A smooth line bends
+    a little up to two points away from a cut."""
+    left, top, right, bottom = gone.box
+    xs, ys = [left, right], [top, bottom]
+    for part in _parts(item):
+        points = _absolute(item, part)
+        for k, ((ax, ay), (bx, by)) in enumerate(zip(points, points[1:])):
+            if max(ax, bx) >= left and min(ax, bx) <= right and max(ay, by) >= top and min(ay, by) <= bottom:
+                for x, y in points[max(0, k - 2):k + 4]:
+                    xs.append(x)
+                    ys.append(y)
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def touches(item, gone):
+    return not _missed(item, gone) and any(_reached(_absolute(item, part), gone) for part in _parts(item))
+
+
 def cut_stroke(item, gone):
     """Remove the ink where gone(x, y) is true. Returns None if nothing was touched, [] if the whole
     stroke went, or the new stroke dict (same look, the pieces that are left)."""
     parts = _parts(item)
-    if not parts:
+    if not parts or _missed(item, gone):
         return None
     pressures = _pressures(item, parts)
     pieces, piece_levels, touched = [], [], False
     for number, part in enumerate(parts):
         points = _absolute(item, part)
         levels = pressures[number] if pressures else None
-        if not any(gone(px, py) for px, py in points) and not any(
-                gone(px, py) for px, py in _dense(points, None, STEP * 2)[0]):
+        if not _reached(points, gone):
             pieces.append(points)
             piece_levels.append(levels)
             continue
         touched = True
-        points, levels = _dense(points, levels)
+        points, levels = _dense(points, levels, getattr(gone, "box", None))
         run, run_levels = [], []
         for index, (px, py) in enumerate(points):
             if gone(px, py):
@@ -121,24 +164,34 @@ def near_segment(start, end, reach):
     def gone(px, py):
         t = 0.0 if not length else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length))
         return math.hypot(px - (ax + t * dx), py - (ay + t * dy)) <= reach
+    gone.box = min(ax, bx) - reach, min(ay, by) - reach, max(ax, bx) + reach, max(ay, by) + reach
     return gone
 
 
 def inside_area(outline):
     """gone() for the region drawn round with the area eraser."""
     polygon = QPolygonF([QPointF(x, y) for x, y in outline])
-    return lambda px, py: polygon.containsPoint(QPointF(px, py), Qt.FillRule.WindingFill)
+    bounds = polygon.boundingRect()
+
+    def gone(px, py):
+        return polygon.containsPoint(QPointF(px, py), Qt.FillRule.WindingFill)
+    gone.box = bounds.left(), bounds.top(), bounds.right(), bounds.bottom()
+    return gone
 
 
-def erase(items, gone_for):
+def erase(items, gone_for, fixed=None, whole=False):
     """Rub out ink in every visible, unlocked stroke (in place). gone_for(item) gives the test for
-    that stroke (a thick line is caught a little sooner). Returns True if any ink changed."""
+    that stroke (a thick line is caught a little sooner). fixed(index): one that must stay. With `whole`
+    a line that is touched goes altogether. Returns True if any ink changed."""
     changed = False
     for index in range(len(items) - 1, -1, -1):
         item = items[index]
-        if item.get("hidden") or item.get("locked") or item.get("type") != "stroke":
+        if item.get("type") != "stroke" or item.get("hidden") or item.get("locked"):
             continue
-        result = cut_stroke(item, gone_for(item))
+        gone = gone_for(item)
+        if _missed(item, gone) or (fixed is not None and fixed(index)):
+            continue
+        result = cut_stroke(item, gone) if not whole else [] if touches(item, gone) else None
         if result is None:
             continue
         changed = True

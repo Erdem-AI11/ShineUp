@@ -822,7 +822,7 @@ def recoloured(item, states):
 def picture_overlay(painter, item, rect, states):
     """Darken, lighten, grey and colour for a picture, which has no colours of its own to change."""
     from PySide6.QtGui import QColor
-    if item.get("type") not in ("image", "chart", "table"):
+    if item.get("type") not in ("image", "chart", "table", "code"):
         return
     for state in states:
         tint = None

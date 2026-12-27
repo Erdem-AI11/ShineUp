@@ -89,7 +89,11 @@ class RecoveryMixin:
 
     def _pages_signature(self, pages, playlist):
         # Content only: navigation, selection and undo history do not make a document unsaved.
-        return json.dumps(_short({"pages": [self.page_metadata(p) | self.snapshot_page(p) for p in pages],
+        shown = [self.page_metadata(p) | self.snapshot_page(p) for p in pages]
+        for page in shown:
+            for item in page["items"]:
+                item.pop("uid", None)       # only names the object while it is edited together
+        return json.dumps(_short({"pages": shown,
                                   "playlist": playlist}, _mark), sort_keys=True, ensure_ascii=False,
                           default=self._json_value)
 

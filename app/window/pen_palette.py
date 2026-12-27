@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QSlider,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -20,6 +19,7 @@ from PySide6.QtWidgets import (
 from app.color_pick import get_color
 from app.core import localized_widget, msg, set_caption
 from app.graphics import paint_stroke, workshop_icon
+from app.widgets.value_bar import ValueBar
 
 PEN_COLORS = ("#111827", "#475569", "#ffffff", "#e5484d", "#f97316", "#facc15", "#22c55e", "#14b8a6",
               "#0ea5e9", "#2563eb", "#0f766e", "#db2777", "#92400e", "#1b2f5e", "#f9a8d4", "#a3e635")
@@ -163,7 +163,7 @@ class PenPalette(QFrame):
         label = localized_widget(QLabel, msg(caption))
         label.setObjectName("penPaletteLabel")
         label.setMinimumWidth(74)
-        slider = QSlider(Qt.Orientation.Horizontal)
+        slider = ValueBar()
         slider.setRange(low, high)
         slider.setValue(value)
         slider.setMinimumHeight(34)
@@ -183,6 +183,8 @@ class PenPalette(QFrame):
         card, ink, muted, edge, field, groove = (
             ("#ffffff", "#30343b", "#626973", "#d6d9de", "#f3f4f6", "#dfe2e6") if self.light else
             ("#202226", "#e2e6ec", "#a2a9b3", "#3a3e45", "#2a2d31", "#3a3e45"))
+        for bar in self.findChildren(ValueBar):
+            bar.light = self.light
         self.setStyleSheet(
             f"#penPaletteCard {{background:{card};border:1px solid {edge};border-radius:12px;}}"
             f" #penPaletteTitle {{color:{ink};font-size:15px;font-weight:700;background:transparent;}}"
@@ -191,11 +193,7 @@ class PenPalette(QFrame):
             f"padding:6px 12px;font-size:13px;font-weight:600;}}"
             f" QPushButton:hover {{border-color:#7e858c;}}"
             f" #penStop {{color:#c2414b;}}"
-            f" QSlider::groove:horizontal {{height:6px;border-radius:3px;background:{groove};}}"
-            f" QSlider::sub-page:horizontal {{height:6px;border-radius:3px;background:#798188;}}"
-            f" QSlider::handle:horizontal {{width:22px;height:22px;margin:-8px 0;border-radius:11px;"
-            f"background:white;border:2px solid #798188;}}"
-            f" QLabel, QSlider {{background:transparent;}}")
+            f" QLabel {{background:transparent;}}")
 
     def paint_swatches(self):
         current = QColor(self.settings["color"]).name().lower()

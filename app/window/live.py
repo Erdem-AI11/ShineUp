@@ -10,8 +10,6 @@ from PySide6.QtGui import QColor, QCursor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QBoxLayout,
-    QComboBox,
-    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -25,8 +23,8 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import LIVE_TAB, localized_widget, menu_caption, msg, presentation_menu, set_caption
-from app.displays import (displays_mirrored, extend_displays, open_cast_panel, open_display_settings, qt_screen_name,
-                          screen_label, screen_name, soft_displays, windows_screen_info)
+from app.displays import (displays_mirrored, extend_displays, open_cast_panel, open_display_settings,
+                          screen_label, screen_name)
 from app.graphics import animated_shape, motion_item, transition_overlay, ui_icon_pixmap
 from app.widgets.panels import LaunchCardDelegate
 
@@ -144,7 +142,7 @@ class LiveMixin:
         create = localized_widget(QPushButton, msg("Create presentation"))
         create.setObjectName("launchPrimary")
         create.setCursor(Qt.CursorShape.PointingHandCursor)
-        create.clicked.connect(self.start_blank_slide)
+        create.clicked.connect(lambda _=False: self.open_create_hub())
         empty_column.addSpacing(6)
         empty_column.addWidget(create, 0, Qt.AlignmentFlag.AlignHCenter)
         empty_column.addStretch(3)
@@ -239,10 +237,6 @@ class LiveMixin:
         self.launch_manage_button.setIcon(QIcon(ui_icon_pixmap("presentations", ink, 16, ratio)))
         self.launch_empty_icon.setPixmap(ui_icon_pixmap("launch", muted, 48, ratio, 1.4))
         self.live_project_list.viewport().update()
-        if hasattr(self, "project_delegate"):
-            self.project_delegate.set_colors(card=card, hover=hover, edge=edge, ink=ink, muted=muted,
-                                             accent="#ea3d14" if light else "#ff7a52", placeholder=placeholder)
-            self.project_list.viewport().update()
 
     def refresh_live_project_list(self):
         self.live_project_list.clear()
@@ -288,204 +282,23 @@ class LiveMixin:
     def open_live_project_item(self,item):
         if item is None:
             return
+        from app.widgets.screens_window import ScreensWindow, first_slide
         folder = Path(item.data(Qt.UserRole))
-        name = self._project_manifest(folder).get("name",folder.name)
-        dialog = QDialog(self)
-        dialog.setWindowTitle(msg("Presentation screens"))
-        dialog.setMinimumWidth(660)
-        light = self._theme_is_light
-        bg,card,ink,edge,accent = (("#f7f8f9","#ffffff","#2a2d31","#dbdde0","#ea3d14") if light else
-                                    ("#131316","#24262a","#e2e8f0","#414449","#ff5a2e"))
-        dialog.setStyleSheet(f"QDialog {{background:{bg};}} QLabel {{color:{ink};background:transparent;}} QComboBox {{background:{card};color:{ink};border:1px solid {edge};border-radius:8px;padding:7px;}} QPushButton#primary {{background:{accent};color:white;border:0;border-radius:8px;padding:8px 16px;}}")
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(24,20,24,20)
-        layout.setSpacing(10)
-        heading = QLabel(name)
-        heading.setTextFormat(Qt.PlainText)
-        heading.setWordWrap(True)
-        heading.setStyleSheet("font-size:19px;font-weight:700;")
-        layout.addWidget(heading)
-        control,output = QComboBox(),QComboBox()
-        for caption,combo in (("Control screen",control),("Presentation screen",output)):
-            label = QLabel(msg(caption))
-            label.setBuddy(combo)
-            combo.setAccessibleName(msg(caption))
-            layout.addWidget(label)
-            layout.addWidget(combo)
-        # Sound goes with the picture: a TV's HDMI speakers are picked for it, and can be changed here.
-        from app.audio_route import route
-        sound = QComboBox()
-        sound.setAccessibleName(msg("Sound output"))
-        sound_label = QLabel(msg("Sound output"))
-        sound_label.setBuddy(sound)
-        layout.addWidget(sound_label)
-        layout.addWidget(sound)
-        sound_ids = []
-        sound_touched = []
-        def fill_sound(preferred=None):
-            current = preferred if preferred is not None else (sound_ids[sound.currentIndex()] if sound_ids and sound.currentIndex() >= 0 else route().device_id)
-            sound.blockSignals(True)
-            sound.clear()
-            sound_ids[:] = [None]
-            default = route().default_name()
-            sound.addItem(str(msg("System default")) + (f" · {default}" if default else ""))
-            for ident, name in route().available():
-                sound_ids.append(ident)
-                sound.addItem(name)
-            sound.setCurrentIndex(sound_ids.index(current) if current in sound_ids else 0)
-            sound.blockSignals(False)
-        def match_sound(screen):
-            """The speakers of the TV or board on screen, if Windows lists them under its name."""
-            if screen is None:
-                return None
-            info = windows_screen_info(screen) or []
-            names = [friendly for friendly, internal, _ in info if friendly and not internal] or [qt_screen_name(screen)]
-            return next((found for found in map(route().match_screen, names) if found), None)
-        def suggest_sound(screen):
-            if sound_touched:
-                return
-            found = match_sound(screen)
-            fill_sound(found if found else route().device_id)
-        sound.activated.connect(lambda _index: sound_touched.append(True))
-        fill_sound(route().device_id)
-        screens = []
-        display_name = screen_label
-        # With one screen, explain how to reach a TV or projector and offer the fix in one click.
-        help_box = QFrame()
-        help_box.setObjectName("screenHelp")
-        help_box.setStyleSheet(f"QFrame#screenHelp {{background:{card};border:1px solid {edge};border-radius:10px;}}"
-                               f" QFrame#screenHelp QLabel {{color:{ink};}}")
-        help_layout = QVBoxLayout(help_box)
-        help_layout.setContentsMargins(14,12,14,12)
-        help_layout.setSpacing(8)
-        help_title = QLabel()
-        help_title.setStyleSheet("font-weight:700;")
-        help_title.setWordWrap(True)
-        help_text = QLabel()
-        help_text.setWordWrap(True)
-        help_layout.addWidget(help_title)
-        help_layout.addWidget(help_text)
-        help_actions = QHBoxLayout()
-        extend_button = self.make_button(msg("Extend screens"),"primary",lambda: extend_screens())
-        # A TV or board fed below its own resolution looks blurry and squashed: offer its own resolution.
-        sharp_button = self.make_button(msg("Use full resolution"),"primary",lambda: sharpen())
-        soft_now = []
-        cast_button = self.make_button(msg("Connect to a wireless display"),"secondary",open_cast_panel)
-        settings_button = self.make_button(msg("Display settings"),"secondary",open_display_settings)
-        for button in (sharp_button,extend_button,cast_button,settings_button):
-            button.setMinimumHeight(34)
-            help_actions.addWidget(button)
-        help_actions.addStretch()
-        help_layout.addLayout(help_actions)
-        def refresh_help():
-            from app.sharp_display import text_for, title_for
-            mirrored = displays_mirrored()
-            single = len(screens) < 2
-            soft_now[:] = soft_displays()
-            help_box.setVisible(single or bool(soft_now))
-            extend_button.setVisible(mirrored)
-            sharp_button.setVisible(bool(soft_now))
-            cast_button.setVisible(not soft_now)
-            if soft_now:
-                help_title.setText(title_for(soft_now[0]))
-                help_text.setText(text_for(soft_now[0]))
-            elif mirrored:
-                help_title.setText(msg("The TV or projector is mirroring this screen"))
-                help_text.setText(msg("Windows shows the same picture on both (\"Duplicate\"), so the presentation cannot open there on its own. Choose Extend screens and the TV becomes a separate presentation screen."))
-            else:
-                help_title.setText(msg("Only this screen was found"))
-                help_text.setText(msg("Connect the TV or projector with a cable, or wirelessly through Windows Cast (Win+K). Bluetooth cannot carry the picture; wireless displays use Wi-Fi. The list updates on its own."))
-            dialog.adjustSize()
-        def extend_screens():
-            if not extend_displays():
-                open_display_settings()
-        def sharpen():
-            from app.sharp_display import fix
-            if soft_now and fix(dialog, soft_now[0]):
-                refresh_screens()
-        def refresh_output(*_):
-            previous = output.currentData()
-            output.clear()
-            for i,screen in enumerate(screens):
-                if i!=control.currentData():
-                    output.addItem(display_name(i,screen),i)
-            output.addItem(msg("Preview in Live Control"),-1)
-            match = output.findData(previous) if previous is not None and previous >= 0 else -1
-            # A screen that was just connected is the one people want to present on.
-            output.setCurrentIndex(max(0,match))
-            refresh_sound()
-        def refresh_sound(*_):
-            # Mirrored ("Duplicate"): the TV hides inside this one screen, so look there too.
-            index = output.currentData()
-            chosen = screens[index] if index is not None and index >= 0 and index < len(screens) else None
-            if chosen is None and 0 <= (control.currentData() or 0) < len(screens):
-                chosen = screens[control.currentData() or 0]
-            suggest_sound(chosen)
-        def refresh_screens(*_):
-            screens[:] = QApplication.screens()
-            control.blockSignals(True)
-            control.clear()
-            for i,screen in enumerate(screens):
-                control.addItem(display_name(i,screen),i)
-            control.setCurrentIndex(screens.index(self.screen()) if self.screen() in screens else 0)
-            control.blockSignals(False)
-            refresh_output()
-            refresh_help()
-        control.currentIndexChanged.connect(refresh_output)
-        output.currentIndexChanged.connect(refresh_sound)
-        layout.addWidget(help_box)
-        refresh_screens()
-        app = QApplication.instance()
-        app.screenAdded.connect(refresh_screens)
-        app.screenRemoved.connect(refresh_screens)
-        # Switching Duplicate/Extend in Windows does not always reach Qt as a screen change; look again.
-        watch = QTimer(dialog)
-        watch.setInterval(1500)
-        watch.timeout.connect(lambda: refresh_help() if help_box.isVisible() or displays_mirrored() or soft_displays() else None)
-        watch.start()
-        self._screen_dialog = dialog
-        actions = QHBoxLayout()
-        actions.addStretch()
-        actions.addWidget(self.make_button(msg("Cancel"),"secondary",dialog.reject))
-        # Without a second screen (a laptop, a touch board) the slides simply fill this screen.
-        single = len(screens) < 2
-        solo = self.make_button(msg("Present on this screen"),"primary" if single else "secondary",
-                                lambda: (dialog.setProperty("solo",True),dialog.accept()))
-        self._present_here_button = solo
-        set_caption(solo,"setToolTip",msg("Full screen on this screen: tap right for the next slide, left for the previous; hold for the menu."))
-        actions.addWidget(solo)
-        start = self.make_button(msg("Start live control"),"secondary" if single else "primary",dialog.accept)
-        actions.addWidget(start)
-        layout.addLayout(actions)
+        manifest = self._project_manifest(folder)
+        dialog = ScreensWindow(self, manifest.get("name", folder.name), first_slide(folder, manifest))
         try:
             accepted = dialog.exec()
-            if accepted and sound_ids and sound.currentIndex() >= 0:
-                route().choose(sound_ids[sound.currentIndex()])
-            if accepted and dialog.property("solo"):
-                screen = screens[control.currentData()] if control.currentIndex()>=0 else self.screen()
-                QTimer.singleShot(0,lambda: self.present_on_this_screen(folder,screen))
-            elif dialog.result() and control.currentIndex()>=0:
-                operator = screens[control.currentData()]
-                audience = screens[output.currentData()] if output.currentData()>=0 else None
-                self.open_project(folder,destination="live",screens=(operator,audience))
+            control, slides = dialog.monitors.chosen()
+            control = control or self.screen()
+            if accepted and dialog.solo:
+                QTimer.singleShot(0, lambda: self.present_on_this_screen(folder, control))
+            elif accepted:
+                self.open_project(folder, destination="live", screens=(control, slides))
         finally:
-            watch.stop()
-            self._screen_dialog = None
-            app.screenAdded.disconnect(refresh_screens)
-            app.screenRemoved.disconnect(refresh_screens)
             dialog.deleteLater()
 
     def open_selected_project_in_live_control(self):
         item = self.live_project_list.currentItem()
-        if item is None:
-            QMessageBox.information(
-                self, msg('Launch Slide'), msg('Select a presentation first.')
-            )
-            return
-        self.open_live_project_item(item)
-
-    def open_selected_project_from_all_slides_in_live_control(self):
-        item = self.project_list.currentItem()
         if item is None:
             QMessageBox.information(
                 self, msg('Launch Slide'), msg('Select a presentation first.')
@@ -692,6 +505,7 @@ class LiveMixin:
 
     def end_live_session(self):
         """The presentation is over. Returns the results of its contest, or None without one."""
+        self.live_web_leave()
         results = None                              # polls stop, and the server keeps only their counts
         hub = self.__dict__.pop("_live_polls", None)
         if hub is not None:
@@ -705,7 +519,7 @@ class LiveMixin:
             self.countdown_strip.deleteLater()
             self.live_motion_key = None
         if "_live_captions" in self.__dict__:
-            self.live_captions.stop()
+            self.live_captions.end_show()
         self.stop_phone_remote()
         if self.session_started is not None and self.active_project_path:
             self.record_presentation_session()
@@ -1008,6 +822,7 @@ class LiveMixin:
         elif self.output_path:
             self.projector.set_image(self.output_path)
             self.draw_live_motion()
+            self.live_web_enter(self.live_renderer.items, (self.live_renderer.slide_w, self.live_renderer.slide_h))
         else:
             self.projector.set_image(None)
 
@@ -1335,11 +1150,13 @@ class LiveMixin:
         and the podium: "next" is for those, too. The same the other way round on the first slide."""
         hub, designed = self.__dict__.get("_live_polls"), getattr(self, "live_designed", False)
         renderer = self.live_renderer
+        stage = getattr(self, "live_web", None)
+        web = stage is not None and stage.item is not None      # a page of HTML steps through its own slides
         self.next_button.setEnabled(bool(self.slides) and bool(
-            self.selected_index < len(self.slides) - 1 or designed and renderer.entry_click_steps()
+            web or self.selected_index < len(self.slides) - 1 or designed and renderer.entry_click_steps()
             or hub is not None and hub.can_advance() or self.contest_ends_show()))
         self.previous_button.setEnabled(bool(self.slides) and bool(
-            self.selected_index > 0 or designed and renderer.entry_step or hub is not None and hub.can_go_back()
+            web or self.selected_index > 0 or designed and renderer.entry_step or hub is not None and hub.can_go_back()
             or self.show_ended()))
 
     def contest_ends_show(self):
@@ -1380,6 +1197,8 @@ class LiveMixin:
         renderer.shape_animation.stop()
         renderer.motion.sync([])
         renderer.items = []
+        if self.live_web is not None:
+            self.live_web.enter([], (960, 540))
         if self.__dict__.get("_live_polls") is not None:
             self.live_polls.leave()
         if self.__dict__.get("_live_countdowns") is not None:
@@ -1405,6 +1224,9 @@ class LiveMixin:
         renderer.background_image = page.get("background_image","")
         renderer.background_style = page.get("background_style")
         self.live_designed = True
+        if getattr(self, "_live_before", None) is not None and not getattr(self, "_live_arrive_built", False):
+            from app.morph import settle
+            renderer.items = settle(self._live_before[0], renderer.items, self._live_before[1])
         if any(i.get("type") == "poll" for i in renderer.items):
             renderer.live_polls = True
             self.live_polls.enter(renderer.items)
@@ -1417,7 +1239,7 @@ class LiveMixin:
             renderer.show_entry_step(len(entry_plan(renderer.items)[1]) - 1)
         elif not animate:
             renderer.show_entry_step(0)      # no motion, but "on click" objects still wait
-        if any(motion_item(i) or i.get("model") or (animate and animated_shape(i)) for i in renderer.items):
+        if any(motion_item(i) or i.get("model") or i.get("camera") or (animate and animated_shape(i)) for i in renderer.items):
             renderer.motion.sync(renderer.items)
             if animate and not getattr(self, "_live_arrive_built", False):
                 renderer.play_shape_entrance()
@@ -1447,11 +1269,30 @@ class LiveMixin:
         if playing and limit > 2560:
             took = (time.perf_counter() - began) * 1000
             self.live_draw_ms = took if not getattr(self, "live_draw_ms", 0) else self.live_draw_ms * .8 + took * .2
-        self.current_view.original = frame
+        self.current_view.original = self.live_frame = frame
         self.current_view.refresh()
         if self.has_projector and not self.projector.loading:
             self.projector.pixmap = frame
             self.projector.refresh()
+
+    def draw_live_camera(self):
+        """A camera's next frame: only its part of the slide is drawn, and the projector gets it first."""
+        renderer, frame = self.live_renderer, getattr(self, "live_frame", None)
+        if (frame is None or self.current_view.original is not frame or not self.live_designed or self.is_black or self.held
+                or self.pages.currentWidget() is not self.live_page or getattr(renderer, "contest", None) is not None
+                and renderer.contest.scene or renderer.shape_animation.state() == renderer.shape_animation.State.Running):
+            return
+        from app.widgets.media import paint_area
+        began = time.perf_counter()
+        paint_area(frame, renderer, [i for i in renderer.items if i.get("camera")])
+        projected = self.has_projector and not self.projector.loading
+        if projected:
+            self.projector.pixmap = frame
+            self.projector.refresh()
+        renderer.motion.camera_drawn((time.perf_counter() - began) * 1000)
+        if not projected or began - getattr(self, "camera_seen", 0) > .1:
+            self.camera_seen = began                # beside a projector the presenter's small view can take its time
+            self.current_view.refresh()
 
     def send_to_output(self, index):
         if index < 0 or index >= len(self.slides):
@@ -1470,18 +1311,34 @@ class LiveMixin:
             tools.new_slide()
         self.mark_live_slide(index)
         self.sync_live_music(self.output_path)
-        self.sync_live_motion(self.output_path)
-        if self.settings.get("animations_enabled",True):
-            style = getattr(self,"live_page_meta",{}).get(self.output_path.name,{}).get("transition")
+        moving, style, morphs = self.settings.get("animations_enabled", True), None, (None, None)
+        if moving:
+            from app.morph import ShowMorph, page_of, style_of
+            meta = getattr(self, "live_page_meta", {})
+            shown = shown if isinstance(shown, int) and 0 <= shown < len(self.slides) else index
+            metas = [meta.get(path.name, {}) for path in self.slides]
+            style = style_of(metas, shown, index)
+            if style == "morph" and shown != index and getattr(self, "live_designed", False) and not self.is_black:
+                views = (self.current_view, self.projector.label) if self.has_projector else (self.current_view,)
+                morphs = tuple(ShowMorph(self.live_renderer, lambda v=view: self.shown_slide_rect(v), view.devicePixelRatioF(),
+                                         self.draw_live_motion, page_of(metas, shown, index)) for view in views if view.isVisible())
+                self._live_before = next(((m.morph.old.items, m.only) for m in morphs if m.morph), None)
+                morphs = (*morphs, None, None)[:2]
+        try:
+            self.sync_live_motion(self.output_path)
+        finally:
+            self._live_before = None
+        if moving:
             from app.deck_map import file_picture
             slides = list(self.slides)
             atlas = (len(slides), shown if isinstance(shown, int) else index, index,
                      lambda i: file_picture(slides[i]))
-            transition_overlay(self.current_view,style,atlas)
-            transition_overlay(self.projector.label,style,atlas)
+            transition_overlay(self.current_view,style,atlas,morphs[0])
+            transition_overlay(self.projector.label,style,atlas,morphs[1])
         self.current_view.set_image(self.output_path)
         self.projector.set_image(self.output_path)
         self.draw_live_motion()
+        self.live_web_enter(self.live_renderer.items, (self.live_renderer.slide_w, self.live_renderer.slide_h))
         set_caption(self.output_file_label, 'setText', self.live_slide_name(index))
         self.record_recent_slide(self.output_path)
 
@@ -1561,7 +1418,7 @@ class LiveMixin:
         hub = self.__dict__.get("_live_polls")
         if hub is not None and hub.advance():
             return
-        if self.live_build_step(1):
+        if self.live_build_step(1) or self.live_web_press(1):
             return
         if self.contest_ends_show():
             self._ended_at = self.output_path
@@ -1578,7 +1435,7 @@ class LiveMixin:
         hub = self.__dict__.get("_live_polls")
         if hub is not None and hub.back():
             return
-        if self.live_build_step(-1):
+        if self.live_build_step(-1) or self.live_web_press(-1):
             return
         self._live_arrive_built = True     # the slide before comes back as it was left: complete
         try:
@@ -1734,6 +1591,8 @@ class LiveMixin:
         white = bool(getattr(self, "blank_white", False))
         self.current_view.set_blackout(self.is_black, white)
         self.projector.set_blackout(self.is_black, white)
+        if self.live_web is not None:
+            self.live_web.hide_page(self.is_black)
 
         if not self.is_black:
             if self.held and self.output_path:

@@ -32,7 +32,7 @@ class CropModeMixin:
 
     def croppable(self, index):
         return (0 <= index < len(self.items) and self.items[index].get("type") == "image"
-                and not self.items[index].get("model") and not self.layer_locked(index) and not self.items[index].get("locked"))
+                and not self.items[index].get("model") and not self.items[index].get("camera") and not self.items[index].get("web") and not self.layer_locked(index) and not self.items[index].get("locked"))
 
     def start_crop(self, index=None):
         index = self.selected if index is None else index

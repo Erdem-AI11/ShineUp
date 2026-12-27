@@ -628,12 +628,14 @@ class AccountDialog(QDialog):
         return self.plan_part
 
     def show_plan(self, plan, rows):
-        """`plan` is None when the server has no plans: then nothing is held back here."""
+        """`plan` is None when the server has no plans: then nothing is held back here, nor before Pro is on sale."""
+        from app.pro import ENFORCED
         pro = plan is None or plan["plan"] == "pro"
+        backs_up = pro or not ENFORCED
         # A free account that never had Pro has nothing to show here.
         self.plan_part.setVisible(plan is not None and (pro or bool(plan.get("until"))))
-        self.backup_button.setVisible(pro)
-        self.cloud_part.setVisible(pro or bool(rows))      # Pro that ended: what is there can still be fetched
+        self.backup_button.setVisible(backs_up)
+        self.cloud_part.setVisible(backs_up or bool(rows))      # Pro that ended: what is there can still be fetched
         if plan is None:
             return
         until = plan.get("until")

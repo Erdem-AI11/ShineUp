@@ -3,9 +3,9 @@
 Each card shows the first slide, the name, when it was deleted and how many slides it has. Pointing at a card
 (or choosing it) shows two round keys on its picture: bring it back, delete it for good. Several cards can be
 chosen at once (Ctrl / Shift); the keys at the top then act on all of them."""
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QSizeF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListWidget, QStackedWidget, QStyle,
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListWidget, QSizePolicy, QStackedWidget, QStyle,
                                QStyledItemDelegate, QToolTip, QVBoxLayout, QWidget)
 
 from app.core import msg, set_caption, localized_widget
@@ -81,63 +81,39 @@ class TrashCardDelegate(QStyledItemDelegate):
 
     def paint(self, p, option, index):
         from app import design
-        from app.widgets.home_list import draw_cover
-        from app.widgets.live_keys import paint_key
+        from app.widgets.home_list import cover_corner, draw_cover, line_of
         light = _light(self.view)
         chosen = bool(option.state & QStyle.StateFlag.State_Selected)
         over = index == self.view.hovered_index()
-        card = self.card_rect(option.rect)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         lift = self.view.lift(index)
-        card = card.translated(0, -2 * lift)
-        p.setPen(Qt.PenStyle.NoPen)
-        # The card: a field a shade off the pane, lit along its top.
-        if light:
-            p.setBrush(QColor(255, 255, 255, 235 if (over or chosen) else 205))
-        else:
-            p.setBrush(QColor(38, 43, 52, 235) if (over or chosen) else QColor(30, 34, 41, 225))
-        p.drawRoundedRect(card, 12, 12)
-        if not chosen:
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(24, 36, 56, 20) if light else QColor(255, 255, 255, 16), 1))
-            p.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 12, 12)
-            p.setPen(Qt.PenStyle.NoPen)
-        if light and (over or chosen):
-            for ring in (3, 2, 1):
-                p.setBrush(QColor(30, 46, 72, 6))
-                p.drawRoundedRect(card.adjusted(-ring, -ring + 3, ring, ring + 3), 12 + ring, 12 + ring)
-            p.setBrush(QColor(255, 255, 255, 235))
-            p.drawRoundedRect(card, 12, 12)
+        c = design.tokens(self.view)
+        corner = cover_corner(c)
+        cover = self.cover_rect(option.rect).translated(0, -2 * lift)
+        design.paint_shadow(p, cover, corner, lift, light)
+        draw_cover(p, cover, index.data(ROLE_PICTURE), c, corner=corner)
         if chosen:
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor("#ea3d14" if light else "#f2552d"), 2))
-            p.drawRoundedRect(card.adjusted(1, 1, -1, -1), 11, 11)
-        cover = self.cover_rect(option.rect).translated(0, -2 * lift)
-        colours = design.LIGHT if light else design.DARK
-        draw_cover(p, cover, index.data(ROLE_PICTURE), colours, corner=8)
+            p.setPen(QPen(QColor(c["ink"]), 2))
+            p.drawRoundedRect(cover.adjusted(-3, -3, 3, 3), corner + 2, corner + 2)
         # Name and details under the picture.
-        ink = QColor("#22262c" if light else "#eceef2")
-        muted = QColor("#69707a" if light else "#a2a8b2")
         text_left, width = cover.left() + 2, cover.width() - 4
-        p.setFont(_font(13, QFont.Weight.DemiBold))
-        p.setPen(ink)
-        name = p.fontMetrics().elidedText(str(index.data(ROLE_TITLE) or ""), Qt.TextElideMode.ElideRight, int(width))
-        p.drawText(QRectF(text_left, cover.bottom() + 10, width, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
-        p.setFont(_font(11, QFont.Weight.Medium))
-        p.setPen(muted)
-        meta = p.fontMetrics().elidedText(str(index.data(ROLE_META) or ""), Qt.TextElideMode.ElideRight, int(width))
-        p.drawText(QRectF(text_left, cover.bottom() + 30, width, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
+        top = self.cover_rect(option.rect).bottom()
+        line_of(p, QRectF(text_left, top + 9, width, 21), str(index.data(ROLE_TITLE) or ""), design.TEXT, True, c["ink"])
+        line_of(p, QRectF(text_left, top + 29, width, 18), str(index.data(ROLE_META) or ""), design.NOTE, False, c["muted"])
         # The card's own keys, on its picture, while it is pointed at or chosen.
         if over or chosen:
             pressed = self.view.pressed_chip
             for kind, box in self.chip_rects(option.rect).items():
                 box = box.translated(0, -2 * lift)
                 state = "down" if pressed == (index.row(), kind) else ("over" if self.view.hover_chip == (index.row(), kind) else "rest")
-                paint_key(p, box, light, state, False, CHIP / 2)
-                colour = QColor("#d6453d" if light else "#ff7b72") if kind == "delete" else QColor("#ea3d14" if light else "#ff7a52")
-                centre = QPointF(box.center().x(), box.top() + (CHIP - 2) / 2 + (1 if state == "down" else 0))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(c["page"] if state == "rest" else c["field"] if state == "over" else c["field_over"]))
+                p.drawRoundedRect(QRectF(box.topLeft(), QSizeF(CHIP, CHIP)), design.CORNER, design.CORNER)
+                colour = QColor("#d6453d" if light else "#ff7b72") if kind == "delete" else QColor(c["ink"])
+                centre = QPointF(box.center().x(), box.top() + CHIP / 2)
                 paint_symbol(p, kind, centre, colour)
         p.restore()
 
@@ -290,24 +266,25 @@ class TrashEmpty(QWidget):
 def build_trash_page(window):
     """The page, and the parts the window works with: (page, grid, empty, keys)."""
     from app.widgets.common import FrostedSidebar, StudioBackdrop
-    from app.widgets.live_keys import fit_width, skin
+    from app import design
     page = StudioBackdrop()
     page.setObjectName("trashPage")
     root = QVBoxLayout(page)
-    root.setContentsMargins(24, 20, 24, 18)
+    root.setContentsMargins(0, 0, 0, 0)
     pane = FrostedSidebar()
     pane.plain = True
     pane.setObjectName("trashPane")
     root.addWidget(pane, 1)
     column = QVBoxLayout(pane)
-    column.setContentsMargins(24, 20, 20, 18)
-    column.setSpacing(16)
+    column.setContentsMargins(13, 22, 18, 18)          # 15 more before a cover: it starts under the title
+    column.setSpacing(8)
     head = QHBoxLayout()
+    head.setContentsMargins(15, 0, 10, 0)
     head.setSpacing(10)
-    title = localized_widget(QLabel, msg("Recycle bin"))
-    title.setObjectName("trashTitle")
-    from app.identity import serif_heading
-    serif_heading(title, 28)
+    from app.widgets.presentations_page import Title
+    title = Title()
+    title.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+    set_caption(title, "setText", msg("Recycle bin"))
     count = QLabel()
     count.setObjectName("trashCount")
     head.addWidget(title)
@@ -319,13 +296,8 @@ def build_trash_page(window):
     keys = {}
     for name, caption, main in (("restore", "Restore project", True), ("delete", "Delete permanently", False),
                                 ("empty", "Empty recycle bin", False)):
-        key = localized_widget(__import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton, msg(caption))
-        key.setFixedHeight(35)
-        key.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        if name != "restore":
-            key.setProperty("danger", True)
-        skin(key, main=main)
-        fit_width(key, 8)
+        key = design.WorkButton("main" if main else "plain")
+        set_caption(key, "setText", msg(caption))
         keys[name] = key
         if name == "empty":
             head.addSpacing(6)
@@ -354,11 +326,7 @@ def build_trash_page(window):
 def style_trash_page(page, light):
     """Words in the theme's inks (the cards and keys read the theme as they paint)."""
     parts = page.trash
-    ink = "#1f2328" if light else "#eef0f3"
     muted = "#69707a" if light else "#a2a8b2"
-    from app.identity import direction
-    face = "font-family:Georgia,'Times New Roman',serif;font-size:28px;font-weight:400;" if direction() else "font:700 20px 'Segoe UI';"
-    parts["title"].setStyleSheet(f"color:{ink};{face}background:transparent;")
     for label in (parts["count"], parts["chosen"]):
         label.setStyleSheet(f"color:{muted};font:600 13px 'Segoe UI';background:transparent;padding-top:3px;")
     page.update()

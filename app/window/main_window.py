@@ -36,6 +36,9 @@ from app.window.editor_poll import EditorPollMixin
 from app.window.editor_countdown import EditorCountdownMixin
 from app.window.editor_models import EditorModelsMixin
 from app.window.editor_tools import EditorToolsMixin
+from app.window.editor_icons import EditorIconsMixin
+from app.window.editor_code import EditorCodeMixin
+from app.window.editor_web import EditorWebMixin
 from app.window.shape_effects import ShapeEffectsMixin
 from app.window.slide_look import SlideLookMixin
 from app.window.signatures import SignaturesMixin
@@ -49,9 +52,10 @@ from app.window.live import LiveMixin
 from app.window.update_tab import UpdateTabMixin
 from app.window.account_link import AccountMixin
 from app.window.notify_link import NotificationsMixin
+from app.window.together_link import TogetherMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, DeckToolsMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, EditorCountdownMixin, EditorModelsMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, QMainWindow):
+class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, DeckToolsMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, EditorCountdownMixin, EditorModelsMixin, EditorIconsMixin, EditorCodeMixin, EditorWebMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, TogetherMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
@@ -212,7 +216,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         ]
         canvas_shortcuts = [
             ("Ctrl+G", self.slide_canvas.group_selection), ("Ctrl+Shift+G",lambda:self.slide_canvas.group_selection(True)),
-            ("Ctrl+Z", self.slide_canvas.undo), ("Ctrl+Y", self.slide_canvas.redo),
+            ("Ctrl+Z", self.undo_design), ("Ctrl+Y", self.slide_canvas.redo),
             ("Ctrl+Shift+Z", self.slide_canvas.redo), ("Ctrl+C", self.slide_canvas.copy_selected),
             ("Ctrl+V", self.slide_canvas.paste_clipboard), ("Ctrl+D", self.slide_canvas.duplicate_selected),
             ("Delete", self.slide_canvas.delete_selected),
@@ -234,6 +238,12 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         for sequence, callback in canvas_shortcuts:
             shortcut = QShortcut(QKeySequence(sequence), self.slide_canvas)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(callback)
+            self.shortcuts.append(shortcut)
+        for sequence, callback in (("Delete", self.delete_design_page), ("Ctrl+Z", self.undo_design), ("Ctrl+Y", self.redo_design),
+                                   ("Ctrl+D", lambda: self.duplicate_design_page(self.design_index))):
+            shortcut = QShortcut(QKeySequence(sequence), self.slide_strip)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
             shortcut.activated.connect(callback)
             self.shortcuts.append(shortcut)
         self.video_shortcuts = []

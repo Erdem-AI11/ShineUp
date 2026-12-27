@@ -3,10 +3,10 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
 
 # Layer row preview, 16:9 like the slide. The picture is drawn at exactly this size so it is never resampled.
-LAYER_THUMB_W, LAYER_THUMB_H = 56, 32
+LAYER_THUMB_W, LAYER_THUMB_H = 64, 36
 from PySide6.QtWidgets import (
     QColorDialog,
     QDialog,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app import design
 from app.color_pick import get_color
 from app.core import (
     IMAGE_EXTENSIONS,
@@ -360,7 +361,7 @@ class EditorToolsMixin:
         menu.deleteLater()
 
     def update_artwork_swatches(self,item):
-        is_image = item is not None and item.get("type")=="image" and not motion_item(item) and not item.get("model")
+        is_image = item is not None and item.get("type")=="image" and not motion_item(item) and not item.get("model") and not item.get("camera") and not item.get("web")
         self.artwork_swatches.setVisible(is_image)
         if not is_image:
             return
@@ -472,11 +473,13 @@ class EditorToolsMixin:
         kind = item.get("type") if item else None
         target = self.tool_target()
         name = pen or ("countdown" if item and item.get("countdown") else "3D model" if item and item.get("model") else
+                       "camera" if item and item.get("camera") else
+                       "web page" if item and item.get("web") else
                        item.get("shape") or item.get("tool") or kind if item else "slide")
         if canvas.selection_group and item is None and not pen:
             set_caption(self.context_title,"setText",msg("Group"))
         else:
-            set_caption(self.context_title,"setText",msg(name if name == "3D model" else name.title()))
+            set_caption(self.context_title,"setText",msg(name if name == "3D model" else "Web page" if name == "web page" else name.title()))
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
         self.shape_effect_button.setEnabled(not pen)
@@ -500,7 +503,11 @@ class EditorToolsMixin:
         self.poll_button.setEnabled(bool(item and not item.get("locked")))
         self.refresh_table_panel()
         self.refresh_countdown_panel()
+        self.refresh_code_panel()
+        self.refresh_web_panel()
         self.refresh_model_panel(item)
+        self.refresh_icon_panel(item)
+        self.refresh_camera_panel(item)
         self.chart_data_button.setEnabled(bool(item and not item.get("locked")))
         if ink and not pen:
             from app.widgets.inspector_controls import swatch_icon
@@ -509,8 +516,8 @@ class EditorToolsMixin:
             set_caption(self.context_color,"setText",msg("Color"))
             self.context_color.setToolTip(target["color"].name().upper())
         for field,(group,control) in self.context_controls.items():
-            show = {"opacity":not pen and bool(ink or kind in ("image","chart")), "thickness":not pen and kind in ("line","stroke"),
-                    "dash":kind=="line", "soft_edge":not pen and kind in ("image","shape")}[field]
+            show = {"opacity":not pen and bool(ink or kind in ("image","chart","code")), "thickness":not pen and kind in ("line","stroke"),
+                    "dash":kind=="line", "soft_edge":not pen and kind in ("image","shape") and not target.get("model")}[field]
             group.setVisible(show)
             if show:
                 blocked = control.blockSignals(True)
@@ -543,26 +550,6 @@ class EditorToolsMixin:
         if self.layer_list.currentItem():
             self.layer_list.scrollToItem(self.layer_list.currentItem())
 
-    def eye_icon(self,hidden):
-        """A small, thin eye in the panel's quiet grey; struck through when the layer is hidden."""
-        ratio = max(1.0, self.devicePixelRatioF())
-        pix = QPixmap(round(16*ratio),round(12*ratio))
-        pix.setDevicePixelRatio(ratio)
-        pix.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pix)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        light = getattr(self, "_theme_is_light", False)
-        painter.setPen(QPen(QColor("#8b9098" if light else "#7d828a"),1.2))
-        path = QPainterPath(QPointF(1,6))
-        path.cubicTo(4.5,1,11.5,1,15,6)
-        path.cubicTo(11.5,11,4.5,11,1,6)
-        painter.drawPath(path)
-        painter.drawEllipse(QPointF(8,6),1.9,1.9)
-        if hidden:
-            painter.drawLine(QPointF(2,1),QPointF(14,11))
-        painter.end()
-        return QIcon(pix)
-
     def toggle_layer_visibility(self,index):
         canvas = self.slide_canvas
         canvas.finish_inline_edit()
@@ -577,21 +564,22 @@ class EditorToolsMixin:
     def refresh_layer_list(self):
         if not hasattr(self, "layer_list") or not hasattr(self, "slide_canvas"):
             return
+        from app.widgets.panels import LayerList
         layers = self.layer_list
         layers.blockSignals(True)
         layers.clear()
-        layers.setIconSize(QSize(28 + LAYER_THUMB_W + 4, LAYER_THUMB_H + 4))
         for index,kind,label in self.layer_rows():
             row = QListWidgetItem(self.layer_row_text(index, label))
             set_caption(row, 'setToolTip', label)
             hidden = self.slide_canvas.items[index].get("hidden",False)
             key = self.layer_thumbnail_key(index)
-            row.setIcon(self.layer_icon(index, hidden, key))
+            row.setData(LayerList.PICTURE, self.layer_thumbnail(index, key))
+            row.setData(LayerList.LOCKED, self.slide_canvas.layer_locked(index))
             row.setData(Qt.ItemDataRole.UserRole+1,hidden)
             row.setData(Qt.ItemDataRole.UserRole+2,key)
             row.setData(Qt.ItemDataRole.UserRole, index)
             row.setFlags(row.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)
-            row.setSizeHint(QSize(0, LAYER_THUMB_H + 10))   # one calm row height, whatever the preview
+            row.setSizeHint(QSize(0, LAYER_THUMB_H + 14))   # one calm row height, whatever the preview
             layers.addItem(row)
             if index == self.slide_canvas.selected:
                 layers.setCurrentItem(row)
@@ -677,16 +665,15 @@ class EditorToolsMixin:
             finally:
                 painter.end()
                 renderer.items, renderer.background, renderer.background_image, renderer.background_style = saved
-        # Rounded tile with a hairline edge.
-        shape = QPainterPath()
-        shape.addRoundedRect(QRectF(0.5, 0.5, width - 1, height - 1), 5, 5)
+        # Rounded to the very edge; the list draws the line round it, to suit the row it lies on.
+        shape, corners = QPainterPath(), QPainterPath()
+        shape.addRoundedRect(QRectF(0, 0, width, height), design.CORNER, design.CORNER)
+        corners.addRect(QRectF(-1, -1, width + 2, height + 2))
+        corners -= shape
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
-        painter.fillPath(shape, QColor("black"))
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-        painter.setPen(QPen(QColor(128, 128, 136, 150), 1))
-        painter.drawPath(shape)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
+        painter.fillPath(corners, QColor("black"))
         painter.end()
         if len(cache) > 400:
             cache.clear()
@@ -719,40 +706,6 @@ class EditorToolsMixin:
         painter.drawText(QRectF(0, 0, width, height), Qt.AlignmentFlag.AlignCenter, "Aa")
         painter.end()
 
-    def layer_icon(self, index, hidden, key=None):
-        """Eye toggle on the left, then the object's preview."""
-        key = self.layer_thumbnail_key(index) if key is None else key
-        ratio = max(1.0, self.devicePixelRatioF())
-        icon_w, icon_h = 28 + LAYER_THUMB_W + 4, LAYER_THUMB_H + 4
-        pixmap = QPixmap(round(icon_w * ratio), round(icon_h * ratio))
-        pixmap.setDevicePixelRatio(ratio)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.drawPixmap(QRectF(3, (icon_h - 12) / 2, 16, 12), self.eye_icon(hidden).pixmap(QSize(16, 12), ratio),
-                           QRectF(0, 0, 16 * ratio, 12 * ratio))
-        if hidden:
-            painter.setOpacity(0.35)
-        # The preview sits in a thin frame, square like the rest of the panel, at its own pixel size.
-        thumb = QRectF(28, 2, LAYER_THUMB_W, LAYER_THUMB_H)
-        painter.drawImage(thumb, self.layer_thumbnail(index, key))
-        painter.setOpacity(1)
-        light = getattr(self, "_theme_is_light", False)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-        painter.setPen(QPen(QColor("#d9dce0" if light else "#3a3d42"), 1 / ratio))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(thumb)
-        if self.slide_canvas.layer_locked(index):
-            # A small lock in the preview's corner.
-            from app.widgets.slide_menu import menu_colours, menu_icon
-            c = menu_colours(self)
-            corner = QRectF(thumb.right() - 15, thumb.bottom() - 15, 15, 15)
-            painter.fillRect(corner, QColor(c["surface"]))
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            menu_icon("lock", c["ink"]).paint(painter, corner.adjusted(1.5, 1.5, -1.5, -1.5).toRect())
-        painter.end()
-        return QIcon(pixmap)
-
     def layer_rows(self):
         labels = list(self._layer_labels())
         for unit in reversed(self.slide_canvas.layer_units()):
@@ -773,13 +726,23 @@ class EditorToolsMixin:
                 yield "T", item.get("text", "").replace("\n", " ")
             elif item.get("model"):
                 yield "▧", item["model"].get("name") or str(msg("3D model"))
+            elif item.get("camera"):
+                yield "▧", item["camera"].get("name") or str(msg("Camera"))
+            elif item.get("web"):
+                yield "▧", item["web"].get("title") or str(msg("Web page"))
             elif kind == "image":
                 yield "▧", Path(item.get("path", "Image")).name
             elif kind == "table":
                 from app.table_items import label
                 yield "▦", f"{msg('Table')} {label(item)}"
+            elif kind == "code":
+                yield "▤", f"{msg('Code')}: {item.get('text', '').strip().splitlines()[0][:80] if item.get('text', '').strip() else ''}"
             elif kind == "poll":
                 yield "▤", f"{msg('Poll')}: {item.get('question', '')}"
+            elif item.get("shape") == "icon":
+                from app.core import current_language
+                from app.icon_library import title
+                yield "☆", title(item.get("icon", ""), current_language())
             else:
                 name = item.get("shape") or item.get("tool","pen")
                 yield (SHAPES | PENS | LINES).get(name,"◇"), msg(name.title())
@@ -792,6 +755,7 @@ class EditorToolsMixin:
     def sync_layer_selection(self, index):
         if not hasattr(self, "layer_list"):
             return
+        from app.widgets.panels import LayerList
         expected = [(idx,self.layer_row_text(idx,label)) for idx,kind,label in self.layer_rows()]
         if [(self.layer_list.item(i).data(Qt.ItemDataRole.UserRole),self.layer_list.item(i).text()) for i in range(self.layer_list.count())]!=expected:
             self.refresh_layer_list()
@@ -803,7 +767,7 @@ class EditorToolsMixin:
             hidden = self.slide_canvas.items[layer_index].get("hidden",False)
             key = self.layer_thumbnail_key(layer_index)
             if item.data(Qt.ItemDataRole.UserRole+1)!=hidden or item.data(Qt.ItemDataRole.UserRole+2)!=key:
-                item.setIcon(self.layer_icon(layer_index, hidden, key))
+                item.setData(LayerList.PICTURE, self.layer_thumbnail(layer_index, key))
                 item.setData(Qt.ItemDataRole.UserRole+1,hidden)
                 item.setData(Qt.ItemDataRole.UserRole+2,key)
             if layer_index == index:

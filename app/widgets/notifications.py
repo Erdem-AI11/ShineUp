@@ -11,7 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton,
+from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton,
                                QVBoxLayout, QWidget)
 
 from app.core import msg
@@ -186,7 +186,7 @@ def paint_kind(p, rect, kind, colors):
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
-    tint = {"update": "#EA3D14", "cloud": "#DE5E3E", "warning": "#E5484D"}.get(kind, "#EA3D14")
+    tint = {"update": "#EA3D14", "cloud": "#DE5E3E", "warning": "#E5484D", "people": "#0F8F7E"}.get(kind, "#EA3D14")
     p.setBrush(QColor(tint))
     p.drawEllipse(rect)
     s = rect.width() / 24
@@ -211,6 +211,12 @@ def paint_kind(p, rect, kind, colors):
         p.drawLine(QPointF(12, 7), QPointF(12, 13.5))
         p.setBrush(QColor("#ffffff"))
         p.drawEllipse(QPointF(12, 17), .8, .8)
+    elif kind == "people":
+        from app.widgets.menu_symbols import draw_symbol
+        p.translate(4.6, 4.2)
+        p.scale(.62, .62)
+        p.setPen(QPen(QColor("#ffffff"), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        draw_symbol(p, "people", QColor("#ffffff"))
     else:
         bell_shape(p, QColor("#ffffff"), 1.6)
     p.restore()
@@ -349,7 +355,10 @@ class NotificationRow(QFrame):
         see_through(self)
         self.item = item
         self.c = colors
-        self.hover = False
+        self.lit = 0.0                # how far the pointer's light has come up
+        self.glide = QVariantAnimation(self)
+        self.glide.setDuration(130)
+        self.glide.valueChanged.connect(self._light)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(item["title"])
@@ -374,7 +383,7 @@ class NotificationRow(QFrame):
             body.setWordWrap(True)
             body.setStyleSheet(f"color:{colors['muted']};font-size:9pt;background:transparent;")
             text.addWidget(body)
-        stamp = QLabel(when_text(item.get("time")))
+        stamp = self.stamp = QLabel(when_text(item.get("time")))
         stamp.setStyleSheet(f"color:{colors['muted']};font-size:8.5pt;background:transparent;")
         text.addWidget(stamp)
         layout.addLayout(text, 1)
@@ -398,14 +407,44 @@ class NotificationRow(QFrame):
         paint_kind(p, QRectF(0, 0, 30, 30), self.item.get("kind", ""), self.c)
         p.end()
 
+    def _light(self, value):
+        self.lit = float(value)
+        self.update()
+
     def event(self, event):
         if event.type() in (QEvent.Type.HoverEnter, QEvent.Type.HoverLeave):
-            self.hover = event.type() == QEvent.Type.HoverEnter
-            self.update()
+            goal = 1.0 if event.type() == QEvent.Type.HoverEnter else 0.0
+            self.glide.stop()
+            if animations_on(self):
+                self.glide.setStartValue(self.lit)
+                self.glide.setEndValue(goal)
+                self.glide.start()
+            else:
+                self._light(goal)
         return super().event(event)
 
+    def fold_away(self, step, done):
+        """The row fades and closes up, and the rows below move into its place."""
+        self.setEnabled(False)
+        fade = QGraphicsOpacityEffect(self)
+        self.setGraphicsEffect(fade)
+        height = self.height()
+        self.folding = QVariantAnimation(self)
+        self.folding.setDuration(170)
+        self.folding.setStartValue(1.0)
+        self.folding.setEndValue(0.0)
+        self.folding.setEasingCurve(QEasingCurve.Type.InOutCubic)
+
+        def fold(value):
+            fade.setOpacity(max(0.0, float(value) * 1.6 - .6))
+            self.setFixedHeight(max(0, round(height * float(value))))
+            step()
+        self.folding.valueChanged.connect(fold)
+        self.folding.finished.connect(done)
+        self.folding.start()
+
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
             self.opened.emit(self.item)
 
     def paintEvent(self, event):
@@ -413,7 +452,8 @@ class NotificationRow(QFrame):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(self.c["pick"] if self.hover else self.c["card"]))
+        rest, over = QColor(self.c["card"]), QColor(self.c["pick"])
+        p.setBrush(QColor.fromRgbF(*(a + (b - a) * self.lit for a, b in zip(rest.getRgbF()[:3], over.getRgbF()[:3]))))
         p.drawRoundedRect(rect, 10, 10)
         if not self.item.get("read"):
             p.setPen(Qt.PenStyle.NoPen)
@@ -422,11 +462,36 @@ class NotificationRow(QFrame):
         p.end()
 
 
+class SmoothScroll(QScrollArea):
+    """A list whose mouse wheel glides instead of jumping."""
+    def __init__(self):
+        super().__init__()
+        self.goal = 0
+        self.glide = QVariantAnimation(self)
+        self.glide.setDuration(190)
+        self.glide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.glide.valueChanged.connect(lambda value: self.verticalScrollBar().setValue(round(value)))
+
+    def wheelEvent(self, event):
+        bar, turn = self.verticalScrollBar(), event.angleDelta().y()
+        if not event.pixelDelta().isNull() or not turn or not animations_on(self):
+            self.glide.stop()
+            super().wheelEvent(event)         # a touchpad is smooth by itself
+            return
+        moving = self.glide.state() == QVariantAnimation.State.Running
+        self.goal = max(bar.minimum(), min(bar.maximum(), (self.goal if moving else bar.value()) - turn * .8))
+        self.glide.stop()
+        self.glide.setStartValue(float(bar.value()))
+        self.glide.setEndValue(float(self.goal))
+        self.glide.start()
+        event.accept()
+
+
 class RisingPicture(QWidget):
-    """The notification window while it opens or closes: a picture of it that shoots up out of the bell, a
-    little past its size and back, or is drawn into the bell again."""
-    ROOM = 40                # for going past its size
-    top_room = 40
+    """The notification window while it opens or closes: a picture of it that comes up out of the bell, or
+    goes back into it. Short: it must never be waited for."""
+    ROOM = 0
+    top_room = 0
     finished = Signal()
 
     def __init__(self, parent):
@@ -458,10 +523,8 @@ class RisingPicture(QWidget):
         self.motion.stop()
         self.motion.setStartValue(self.grown)
         self.motion.setEndValue(1.0 - self.grown)
-        self.motion.setDuration(460 if opening else 240)
-        curve = QEasingCurve(QEasingCurve.Type.OutBack if opening else QEasingCurve.Type.InCubic)
-        curve.setOvershoot(1.25)
-        self.motion.setEasingCurve(curve)
+        self.motion.setDuration(150 if opening else 100)
+        self.motion.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.show()
         self.raise_()
         self.motion.start()
@@ -470,10 +533,9 @@ class RisingPicture(QWidget):
         grown = max(0.0, self.grown)
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-        p.setOpacity(min(1.0, grown * 2.2))
+        p.setOpacity(min(1.0, grown * 1.4))
         p.translate(self.tip + QPointF(self.ROOM, self.top_room))
-        # It rises first as a narrow jet and then spreads out.
-        p.scale(.12 + .88 * grown ** 1.5, max(.02, grown))
+        p.scale(.9 + .1 * grown, .9 + .1 * grown)
         p.translate(-self.tip)
         p.drawPixmap(0, 0, self.picture)
         p.end()
@@ -522,7 +584,7 @@ class NotificationPanel(QFrame):
         self.clear_all.clicked.connect(lambda: store().clear())
         tools.addWidget(self.clear_all)
         layout.addLayout(tools)
-        self.scroll = QScrollArea()
+        self.scroll = SmoothScroll()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -536,6 +598,8 @@ class NotificationPanel(QFrame):
         self.scroll.viewport().setStyleSheet("background:transparent;")
         layout.addWidget(self.scroll, 1)
         self.closing = False
+        self.leaving = set()             # rows closing up, not yet out of the store
+        self.quiet = False
         self.colour()
         store().changed.connect(self.refill)
         self.refill()
@@ -558,7 +622,45 @@ class NotificationPanel(QFrame):
             "QScrollBar::add-line,QScrollBar::sub-line{height:0;}"
             "QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}")
 
+    def let_go(self, item_id):
+        """One notification taken away: its row closes up, the others stay where they are."""
+        row = next((r for r in self.list.findChildren(NotificationRow) if r.item["id"] == item_id), None)
+        if row is None or item_id in self.leaving:
+            return
+        if not self.isVisible() or not animations_on(self) or len(store().items) == 1:
+            store().remove(item_id)
+            return
+        self.leaving.add(item_id)
+
+        def done():
+            self.leaving.discard(item_id)
+            self.rows.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+            self.quiet = True
+            store().remove(item_id)
+            self.quiet = False
+            if store().items:
+                self.freshen()
+                self.place()
+            else:
+                self.refill()
+        row.fold_away(self.place, done)
+
+    def freshen(self):
+        """What changes by itself while the rows stay: how long ago each one came, and the two links."""
+        for row in self.list.findChildren(NotificationRow):
+            row.stamp.setText(when_text(row.item.get("time")))
+        self.read_all.setEnabled(store().unread() > 0)
+        self.clear_all.setEnabled(bool(store().items))
+
     def refill(self):
+        if self.quiet:
+            return
+        if self.leaving:                 # the list is made anew under a row that was closing up
+            gone, self.leaving = self.leaving, set()
+            store().items = [item for item in store().items if item["id"] not in gone]
+            store().save()
         if _colors(self) != self.c:
             self.colour()
         while self.rows.count():
@@ -598,7 +700,7 @@ class NotificationPanel(QFrame):
         for item in items:
             row = NotificationRow(item, self.c)
             row.opened.connect(self.opened.emit)
-            row.removed.connect(store().remove)
+            row.removed.connect(self.let_go)
             self.rows.addWidget(row)
         self.rows.addStretch(1)
         self.read_all.setEnabled(store().unread() > 0)
@@ -752,7 +854,11 @@ class NotificationLayer(QObject):
         if self.panel.is_open():
             self.panel.slide_out()
             return
-        self.panel.refill()
+        # The rows follow the store by themselves; made anew here, they were what kept the window waiting.
+        if _colors(self.panel) != self.panel.c:
+            self.panel.refill()
+        else:
+            self.panel.freshen()
         self.panel.slide_in()
         QApplication.instance().installEventFilter(self)
 

@@ -9,9 +9,10 @@ from app.core import msg
 
 SYMBOLS = {
     # the presentation
+    "Edit together": "people", "Join with a code and edit": "people",
     "Slide master": "master", "Show settings": "screen", "Match layouts": "layout", "Slide versions": "history",
     "Compare slides": "compare", "All text": "lines", "Find and replace": "search", "Inspect presentation": "inspect", "Contest results": "chart-bar",
-    "Import presentation": "import", "Import PowerPoint, Google Slides or PDF": "import",
+    "Voice recording": "mic", "Import presentation": "import", "Import PowerPoint, Google Slides or PDF": "import",
     "Recover draft": "restore", "Presentation history": "history", "New presentation": "slide-plus",
     "New project": "slide-plus", "Open presentation": "folder", "Save project": "save", "Save current": "save",
     "Presentation music": "music", "Slide music": "music", "Export to PowerPoint": "screen",
@@ -22,7 +23,7 @@ SYMBOLS = {
     # the slide
     "Add answer choices": "choices", "Add question": "question", "Slide settings": "settings",
     "Presentation theme": "palette", "Slide size": "size", "New slide": "slide-plus", "Duplicate": "duplicate",
-    "Duplicate slide": "duplicate", "Delete slide": "delete", "Pin as reference": "pin", "Preview": "play",
+    "Duplicate slide": "duplicate", "Duplicate with Morph": "transition", "Separate the pair": "link-off", "Delete slide": "delete", "Pin as reference": "pin", "Preview": "play",
     # its layouts
     "Blank": "layout-blank", "Title slide": "layout-title", "Section header": "layout-section",
     "Title and content": "layout-content", "Two columns": "layout-two_columns", "Chart": "layout-chart",
@@ -218,6 +219,15 @@ def draw_symbol(p, kind, colour):
         for reach in (4, 8):
             p.drawArc(QRectF(3 - reach, 19.5 - reach, 2 * reach, 2 * reach), 0, 90 * 16)
         solid(p, colour, (2.4, 18.3, 2, 2))
+    elif kind == "people":
+        p.drawEllipse(QPointF(9, 8), 3.4, 3.4)
+        p.drawArc(QRectF(2.6, 14, 12.8, 13), 0, 180 * 16)
+        lines(p, (2.6, 20.5, 15.4, 20.5))
+        p.drawArc(QRectF(12.8, 4.9, 6.2, 6.2), -120 * 16, 235 * 16)
+        p.drawArc(QRectF(9, 14.2, 12.4, 12.6), 0, 78 * 16)
+        lines(p, (18.4, 20.5, 21.4, 20.5))
+    elif kind == "geometry":
+        lines(p, (4, 3.5, 4, 20, 20.5, 20, 4, 3.5), (8.5, 13.5, 8.5, 16, 11, 16, 8.5, 13.5))
     elif kind == "leave":
         lines(p, (11, 4, 4, 4, 4, 20, 11, 20), (9.5, 12, 20.5, 12), (16, 7.5, 20.5, 12, 16, 16.5))
     elif kind.startswith("layout-"):

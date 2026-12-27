@@ -2,9 +2,10 @@
 and small line icons for the panel's action rows."""
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from app.core import localized_widget, msg
+from app.widgets.value_bar import ValueBar
 
 
 class SliderField(QWidget):
@@ -32,7 +33,7 @@ class SliderField(QWidget):
         top.addWidget(self.caption, 1)
         top.addWidget(self.readout)
         layout.addLayout(top)
-        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider = ValueBar()
         self.slider.setRange(minimum, maximum)
         self.slider.setMinimumHeight(22)
         self.slider.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -90,6 +91,11 @@ def inspector_icon(kind, color, size=18):
         tri.closeSubpath()
         p.setPen(Qt.PenStyle.NoPen)
         p.drawPath(tri)
+    elif kind == "icon":
+        from app.icon_library import drawing
+        p.scale(18 / 24, 18 / 24)
+        p.setPen(QPen(QColor(color), 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(drawing("star")[0])
     elif kind == "effects":
         # A square with a shadow falling to its lower right.
         p.drawRect(QRectF(2.5, 2.5, 10, 10))
@@ -159,11 +165,21 @@ def inspector_icon(kind, color, size=18):
         play.closeSubpath()
         p.setBrush(QColor(color))
         p.drawPath(play)
+    elif kind == "transition":
+        p.drawRoundedRect(QRectF(2.5, 5.5, 8, 9), 1.5, 1.5)
+        p.drawPolyline([QPointF(6.5, 3.5), QPointF(15.5, 3.5), QPointF(15.5, 12.5), QPointF(13, 12.5)])
     elif kind == "swap":
         p.drawLine(QPointF(3, 6), QPointF(14, 6))
         p.drawLine(QPointF(11, 3), QPointF(14, 6))
         p.drawLine(QPointF(15, 12), QPointF(4, 12))
         p.drawLine(QPointF(7, 15), QPointF(4, 12))
+    elif kind == "code":
+        p.drawPolyline([QPointF(5.6, 5), QPointF(1.8, 9), QPointF(5.6, 13)])
+        p.drawPolyline([QPointF(12.4, 5), QPointF(16.2, 9), QPointF(12.4, 13)])
+        p.drawLine(QPointF(10.3, 3.8), QPointF(7.7, 14.2))
+    elif kind == "camera":
+        p.drawRoundedRect(QRectF(1.8, 4.6, 10.4, 8.8), 1.2, 1.2)
+        p.drawPolygon([QPointF(12.2, 8.1), QPointF(16.2, 5.6), QPointF(16.2, 12.4), QPointF(12.2, 9.9)])
     elif kind == "model":
         p.drawPolygon([QPointF(9, 1.8), QPointF(15.2, 5.2), QPointF(15.2, 12.6), QPointF(9, 16.2), QPointF(2.8, 12.6), QPointF(2.8, 5.2)])
         p.drawPolyline([QPointF(2.8, 5.2), QPointF(9, 8.8), QPointF(15.2, 5.2)])

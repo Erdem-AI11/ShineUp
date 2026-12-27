@@ -53,6 +53,7 @@ class EditorChartsMixin:
         canvas.finish_inline_edit()
         canvas.draw_tool = None
         item = sample_chart(kind, self.chart_theme())
+        item.update(w=440, h=252, x=(canvas.slide_w - 440) / 2, y=(canvas.slide_h - 252) / 2)
         canvas.push_history()
         canvas.items.append(item)
         canvas.selected = len(canvas.items) - 1

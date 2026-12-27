@@ -17,7 +17,15 @@ NATIVE_SHAPES = {"rectangle": "RECTANGLE", "square": "RECTANGLE", "ellipse": "OV
                  # Same outline as PowerPoint draws them (corner cuts sized by the shorter side).
                  "right triangle": "RIGHT_TRIANGLE", "diamond": "DIAMOND", "parallelogram": "PARALLELOGRAM",
                  "trapezoid": "TRAPEZOID", "pentagon": "REGULAR_PENTAGON", "hexagon": "HEXAGON",
-                 "octagon": "OCTAGON", "chevron": "CHEVRON", "plus": "CROSS", "ring": "DONUT"}
+                 "octagon": "OCTAGON", "chevron": "CHEVRON", "plus": "CROSS", "ring": "DONUT",
+                 "pie": "PIE", "left arrow": "LEFT_ARROW", "up arrow": "UP_ARROW", "down arrow": "DOWN_ARROW",
+                 "two-way arrow": "LEFT_RIGHT_ARROW", "bent arrow": "BENT_ARROW", "u-turn arrow": "U_TURN_ARROW",
+                 "minus": "MATH_MINUS", "multiply": "MATH_MULTIPLY", "divide": "MATH_DIVIDE", "equals": "MATH_EQUAL",
+                 "not equal": "MATH_NOT_EQUAL", "cube": "CUBE", "cylinder": "CAN", "twelve-pointed star": "STAR_12_POINT",
+                 "thought bubble": "CLOUD_CALLOUT", "sun": "SUN", "smiley": "SMILEY_FACE", "ribbon": "UP_RIBBON", "wave": "WAVE",
+                 "no symbol": "NO_SYMBOL", "note": "FOLDED_CORNER"}
+# What differs from the measures PowerPoint starts these with.
+NATIVE_ADJUSTMENTS = {"thought bubble": (-.4, .75), "ribbon": (.2, .6), "note": (.24,)}
 PPTX_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp"}
 VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".gif"}
 
@@ -275,7 +283,7 @@ def _set_entrances(slide, pages_items, shape_ids, slide_w=960, slide_h=540):
     sequence = [(item, anim) for item, anim in timeline(pages_items) if id(item) in shape_ids]
     if not sequence:
         return
-    plan, _ = entry_plan(pages_items)
+    plan, _ = entry_plan(pages_items, code=False)
     counter = iter(range(1, 100000))
 
     def ctn(parent, **attributes):
@@ -423,10 +431,79 @@ def _shape_shadow(shape, item):
     etree.SubElement(tint, f"{{{A_NS}}}alpha", val=str(int(strength * color.alphaF() * 1000)))
 
 
+def _native_shape(item):
+    """PowerPoint's name for the shape, or None where only the drawing itself gives the same look."""
+    kind = item.get("shape")
+    if kind == "multiply" and abs(item["w"] / max(1, item["h"]) - 1) > .03:
+        return None
+    if kind == "not equal" and item["w"] < .62 * item["h"]:
+        return None
+    if kind == "thought bubble" and (item.get("rotation") or item.get("flip_h") or item.get("flip_v")):
+        return None
+    return NATIVE_SHAPES.get(kind)
+
+
+def _set_measures(shape, values):
+    """The preset's own numbers, written straight in: python-pptx does not know them for every shape."""
+    from lxml import etree
+    measures = shape._element.spPr.find(f"{{{A_NS}}}prstGeom").find(f"{{{A_NS}}}avLst")
+    for old in list(measures):
+        measures.remove(old)
+    for number, value in enumerate(values, 1):
+        etree.SubElement(measures, f"{{{A_NS}}}gd", name="adj" if len(values) == 1 else f"adj{number}", fmla=f"val {round(value * 100000)}")
+
+
+def _own_outline(shape, item):
+    """An icon's or a shape's drawing as the shape's own outline, so it can be coloured and pulled in PowerPoint too. What it
+    is goes into the alternative text, for bringing it back (shine_import)."""
+    from lxml import etree
+    from app.core import current_language
+    from app.graphics import vector_path
+    from app.icon_library import title
+    path = vector_path({**item, "rotation": 0, "flip_h": False, "flip_v": False})
+    tag = lambda name: f"{{{A_NS}}}{name}"
+    preset = shape._element.spPr.find(tag("prstGeom"))
+    own = etree.Element(tag("custGeom"))
+    for name in ("avLst", "gdLst", "ahLst", "cxnLst"):
+        etree.SubElement(own, tag(name))
+    etree.SubElement(own, tag("rect"), l="0", t="0", r="r", b="b")
+    line = etree.SubElement(etree.SubElement(own, tag("pathLst")), tag("path"), w=str(_emu(item["w"])), h=str(_emu(item["h"])))
+
+    def point(parent, element):
+        etree.SubElement(parent, tag("pt"), x=str(_emu(element.x - item["x"])), y=str(_emu(element.y - item["y"])))
+    at, started = 0, False
+    while at < path.elementCount():
+        element = path.elementAt(at)
+        if element.isMoveTo():
+            if started:
+                etree.SubElement(line, tag("close"))
+            point(etree.SubElement(line, tag("moveTo")), element)
+            started = True
+        elif element.isLineTo():
+            point(etree.SubElement(line, tag("lnTo")), element)
+        else:
+            curve = etree.SubElement(line, tag("cubicBezTo"))
+            for step in range(3):
+                point(curve, path.elementAt(at + step))
+            at += 2
+        at += 1
+    if started:
+        etree.SubElement(line, tag("close"))
+    preset.getparent().replace(preset, own)
+    about = shape._element.nvSpPr.cNvPr
+    if item["shape"] != "icon":
+        from app.core import msg
+        about.set("descr", str(msg(item["shape"].title())))
+        about.set("title", f"shine-shape/{item['shape']}")
+        return
+    about.set("descr", title(item.get("icon", ""), current_language()))
+    about.set("title", f"shine-icon/{item.get('icon', '')}/{item.get('icon_style', 'outline')}/{int(item.get('icon_weight', 100))}")
+
+
 def _soft_edge(element, item):
     """Soft edges become PowerPoint's soft edge effect (its radius in EMU)."""
     from lxml import etree
-    from app.graphics import soft_edge_amount
+    from app.graphics import soft_depth, soft_edge_amount, vector_path
     amount = soft_edge_amount(item)
     if amount <= 0:
         return
@@ -434,7 +511,8 @@ def _soft_edge(element, item):
     effects = sppr.find(f"{{{A_NS}}}effectLst")
     if effects is None:
         effects = etree.SubElement(sppr, f"{{{A_NS}}}effectLst")
-    reach = min(float(item.get("w", 1)), float(item.get("h", 1))) / 2 * amount / 100
+    half = min(float(item.get("w", 1)), float(item.get("h", 1))) / 2
+    reach = (soft_depth(vector_path(item)) if item.get("type") == "shape" else half) * amount / 100
     etree.SubElement(effects, f"{{{A_NS}}}softEdge", rad=str(_emu(reach)))
 
 
@@ -522,6 +600,42 @@ def _fill_text(frame, item, size, alignment):
                 _highlight_run(run, style["highlight"])
 
 
+def _add_code(slide, item, x, y, w, h):
+    """A code box as PowerPoint's own: a rounded box with the code in its colours. Shine Up knows it again by its title."""
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    from pptx.util import Pt
+    from app.code_items import FACE, colours, laid
+    made, look = laid(item), colours(item)
+    box = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, _emu(x), _emu(y), _emu(w), _emu(h))
+    box.adjustments[0] = min(.5, 6 / max(1, min(w, h)))
+    box.fill.solid()
+    box.fill.fore_color.rgb = _rgb(look["paper"])
+    box.line.fill.background()
+    box.shadow.inherit = False
+    about = box._element.nvSpPr.cNvPr
+    about.set("title", f"shine-code/{item.get('lang', 'text')}/{'light' if item.get('look') == 'light' else 'dark'}")
+    frame = box.text_frame
+    frame.word_wrap, frame.vertical_anchor = False, MSO_ANCHOR.TOP
+    frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = _emu(made.pad)
+    shown = made.rows[:max(1, int((h - 2 * made.pad) / made.row + .2))]         # PowerPoint would let the rest run out of the box
+    for number, row in enumerate(shown):
+        paragraph = frame.paragraphs[0] if number == 0 else frame.add_paragraph()
+        paragraph.alignment = PP_ALIGN.LEFT
+        paragraph.line_spacing = Pt(round(made.row, 2))
+        at, pieces = 0, []
+        for first, last, kind in made.marks[number]:
+            pieces += [(row[at:first], "ink"), (row[first:last], kind)]
+            at = last
+        for words, kind in [*pieces, (row[at:], "ink")]:
+            if not words:
+                continue
+            run = paragraph.add_run()
+            run.text = words
+            run.font.name, run.font.size = FACE, Pt(max(1, round(made.size * 2) / 2))
+            run.font.color.rgb = _rgb(look[kind])
+
+
 def _list_paragraph(paragraph, item, value, scale=1.0):
     """A real PowerPoint list paragraph: its level, indent and a:buChar or a:buAutoNum."""
     from pptx.oxml.ns import qn
@@ -569,19 +683,28 @@ _TRANSITIONS = {"fade": ("fade", {}), "slide": ("pull", {"dir": "l"}), "push": (
 _P14 = {"cube": ("prism", {"isContent": "1"}), "page": ("flip", {"dir": "l"}), "shatter": ("shred", {}),
         "flash": ("flash", {}), "gallery": ("gallery", {"dir": "l"})}
 P14_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+P159_NS = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"      # Morph, since PowerPoint 2019
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 
-def _set_transition(slide, style):
+def _set_transition(slide, style, length=900):
     """Write the slide's transition where PowerPoint expects it: right after the colour map."""
     from lxml import etree
     from pptx.oxml.ns import qn
-    if style not in _TRANSITIONS and style not in _P14:
+    if style not in _TRANSITIONS and style not in _P14 and style != "morph":
         return
     element = slide._element
     for old in element.findall(qn("p:transition")):
         element.remove(old)
-    if style in _P14:
+    if style == "morph":
+        transition = etree.Element(f"{{{MC_NS}}}AlternateContent", nsmap={"mc": MC_NS})
+        choice = etree.SubElement(transition, f"{{{MC_NS}}}Choice", Requires="p159", nsmap={"p159": P159_NS})
+        rich = etree.SubElement(choice, qn("p:transition"), spd="slow", nsmap={"p14": P14_NS})
+        rich.set(f"{{{P14_NS}}}dur", str(length))
+        etree.SubElement(rich, f"{{{P159_NS}}}morph", option="byObject")
+        plain = etree.SubElement(etree.SubElement(transition, f"{{{MC_NS}}}Fallback"), qn("p:transition"), spd="slow")
+        etree.SubElement(plain, qn("p:fade"))
+    elif style in _P14:
         tag, attributes = _P14[style]
         transition = etree.Element(f"{{{MC_NS}}}AlternateContent", nsmap={"mc": MC_NS})
         choice = etree.SubElement(transition, f"{{{MC_NS}}}Choice", Requires="p14", nsmap={"p14": P14_NS})
@@ -801,10 +924,12 @@ def write_presentation(path, pages, render_item, shape_caption):
     from pptx import Presentation
     from pptx.enum.shapes import MSO_SHAPE
     from pptx.enum.text import MSO_ANCHOR
+    from app.core import SHAPES
+    from app.shape_forms import powerpoint_frame
 
     deck = Presentation()
-    portrait = bool(pages) and pages[0].get("size") == "portrait"
-    slide_w, slide_h = (540, 960) if portrait else (960, 540)
+    from app.slide_size import slide_size
+    slide_w, slide_h = slide_size(pages[0] if pages else False)
     deck.slide_width, deck.slide_height = _emu(slide_w), _emu(slide_h)
     blank = deck.slide_layouts[6]
     pictures = 0
@@ -824,11 +949,12 @@ def write_presentation(path, pages, render_item, shape_caption):
         slide = deck.slides.add_slide(blank)
         _slide_background(slide, page, slide_w, slide_h, add_picture)
         shape_ids = {}
+        from app.morph import length_of
         if page.get("skipped"):
             slide._element.set("show", "0")
         if page.get("speaker_notes"):
             slide.notes_slide.notes_text_frame.text = str(page["speaker_notes"])
-        _set_transition(slide, page.get("transition"))
+        _set_transition(slide, page.get("transition"), length_of(page))
 
         for item in page.get("items", []):
             before = len(slide.shapes)
@@ -856,6 +982,8 @@ def write_presentation(path, pages, render_item, shape_caption):
                     _soft_edge(picture._element, item)
                 else:
                     add_raster(slide, item)
+            elif kind == "code" and not translucent and not turned:
+                _add_code(slide, item, x, y, w, h)
             elif kind == "table" and not translucent and not turned:
                 try:
                     _add_table(slide, item, x, y, w, h)
@@ -868,10 +996,17 @@ def write_presentation(path, pages, render_item, shape_caption):
                     exported = False
                 if not exported:
                     add_raster(slide, item)
-            elif kind == "shape" and not translucent and item.get("shape") in NATIVE_SHAPES and not _picture_effect(item):
+            elif kind == "shape" and not translucent and (item.get("shape") in SHAPES or item.get("shape") == "icon") \
+                    and not _picture_effect(item):
                 radius = float(item.get("radius", 0) or 0) if item["shape"] in ("rectangle", "square") else 0
-                native = "ROUNDED_RECTANGLE" if radius > 0 else NATIVE_SHAPES[item["shape"]]
-                shape = slide.shapes.add_shape(getattr(MSO_SHAPE, native), _emu(x), _emu(y), _emu(w), _emu(h))
+                native = "ROUNDED_RECTANGLE" if radius > 0 else _native_shape(item)
+                frame = powerpoint_frame(item["shape"], x, y, w, h) if native else (x, y, w, h)
+                shape = slide.shapes.add_shape(getattr(MSO_SHAPE, native or "RECTANGLE"), *map(_emu, frame))
+                if native is None:
+                    _own_outline(shape, item)
+                else:
+                    if item["shape"] in NATIVE_ADJUSTMENTS:
+                        _set_measures(shape, NATIVE_ADJUSTMENTS[item["shape"]])
                 if radius > 0:
                     shape.adjustments[0] = max(0.0, min(0.5, radius))
                 glass = item.get("fill_style") == "glass"
@@ -901,6 +1036,8 @@ def write_presentation(path, pages, render_item, shape_caption):
                 add_raster(slide, item)
             if len(slide.shapes) > before:
                 shape_ids[id(item)] = slide.shapes[before].shape_id
+                if item.get("morph_id"):
+                    slide.shapes[before].name = f"!!{item['morph_id']}"      # PowerPoint's Morph pairs names with "!!"
         try:
             _set_entrances(slide, page.get("items", []), shape_ids, slide_w, slide_h)
         except Exception:

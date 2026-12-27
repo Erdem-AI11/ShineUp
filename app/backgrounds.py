@@ -244,7 +244,7 @@ def blur_image(image, blur_px):
     return out
 
 
-def paint_glass(painter, item, path, backdrop=None):
+def paint_glass(painter, item, path, backdrop=None, lined=True):
     """The glass fill of a shape whose outline is `path` (slide units).
 
     `backdrop` is (image, slide_rect): the slide behind the card, already blurred. Without one
@@ -271,7 +271,7 @@ def paint_glass(painter, item, path, backdrop=None):
     sheen.setColorAt(1, QColor(255, 255, 255, 0))
     painter.fillPath(path, QBrush(sheen))
     painter.restore()
-    if edge > 0:
+    if edge > 0 and lined:
         rim = QLinearGradient(bounds.topLeft(), bounds.bottomRight())
         rim.setColorAt(0, QColor(255, 255, 255, round(200 * edge)))
         rim.setColorAt(0.5, QColor(255, 255, 255, round(70 * edge)))

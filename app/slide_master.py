@@ -10,6 +10,7 @@ leaves them out. In text, {slide} becomes the slide's number, {total} the number
 from copy import deepcopy
 from datetime import date
 
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor
 
 MASTER_KEY = "deck_master"
@@ -75,6 +76,29 @@ def master_copies(master, number, total, today=None):
     return copies
 
 
+def in_layers(copies, own, page):
+    """The master's objects under the slide's own, but a brand's logo over them: it is never half covered.
+    Where something of the slide lies behind the logo, or the ground is another one, it gets a plate of its brand's ground."""
+    under, over = [], []
+    for item in copies:
+        if not item.get("brand_logo"):
+            under.append(item)
+            continue
+        if item.get("plate"):
+            box = QRectF(item["x"], item["y"], item["w"], item["h"]).adjusted(-10, -8, 10, 8)
+            covered = any(not other.get("hidden") and other.get("type", "text") != "text" and "w" in other and "h" in other
+                          and QRectF(other["x"], other["y"], other["w"], other["h"]).normalized().intersects(box) for other in own)
+            if covered or page.get("background_image") or page.get("background_style") \
+                    or QColor(page.get("background", "#ffffff")) != QColor(item["plate"]):
+                over.append({"type": "shape", "role": "fixed", "shape": "rectangle", "x": box.x(), "y": box.y(), "w": box.width(),
+                             "h": box.height(), "thickness": 0, "dash": "Solid", "opacity": 100, "font": 26,
+                             "font_family": "Segoe UI", "font_weight": 400, "bold": False, "text": "",
+                             "color": QColor(item["plate"]), "master_ref": item.get("master_ref"),
+                             "brand_plate": True, "from_master": True, "locked": True})
+        over.append(item)
+    return under + own + over
+
+
 def apply_master(pages, today=None):
     """Puts the master's objects on every slide that shows it. Returns the numbers of the slides
     that changed."""
@@ -84,7 +108,7 @@ def apply_master(pages, today=None):
     for number, page in enumerate(pages):
         own = [item for item in page.get("items", []) if not item.get("from_master")]
         wanted = master_copies(master, number + 1, total, today) if master and not page.get("no_master") else []
-        items = wanted + own
+        items = in_layers(wanted, own, page)
         if items != page.get("items", []):
             page["items"] = items
             changed.append(number)

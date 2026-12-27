@@ -3,13 +3,13 @@ import os
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QRectF, Qt
+from PySide6.QtCore import QEvent, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QToolTip, QWidget,
 )
 
-from app import contest_results as store
+from app import contest_results as store, pro
 from app.contest import TEAMS, right_words
 from app.contest_paint import RIGHT, number, tick
 from app.core import localized_widget, msg
@@ -58,6 +58,37 @@ class Players(Sheet):
     """Place, name, right answers, points, and a square for each answer: its letter, green when right and amber when
     partly right; a tick or a cross for words. The whole answer is in its tooltip."""
     HEAD, NAME, CELL, FIGURE = 30, 200, 26, 74
+    opened = Signal(int)                       # a tap on a line: that player's report
+
+    def __init__(self):
+        super().__init__()
+        self.over = -1
+        self.setMouseTracking(True)
+
+    def line_at(self, point):
+        n = int((point.y() - self.HEAD) // self.LINE)
+        shown = point.y() + min(0, self.pos().y()) >= self.HEAD       # not under the headings
+        return n if shown and 0 <= n < len(self.lines()) else -1
+
+    def point(self, n):
+        if n != self.over:
+            self.over = n
+            self.setCursor(Qt.CursorShape.PointingHandCursor if n >= 0 else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def mouseMoveEvent(self, event):
+        self.point(self.line_at(event.position()))
+
+    def leaveEvent(self, _event):
+        self.point(-1)
+
+    def mousePressEvent(self, event):
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        n = self.line_at(event.position())
+        if event.button() == Qt.MouseButton.LeftButton and n >= 0:
+            self.opened.emit(n)
 
     def lines(self):
         return self.results["players"]
@@ -81,6 +112,8 @@ class Players(Sheet):
                 continue
             if n % 2 == 0:
                 p.fillRect(QRectF(0, top, self.width(), self.LINE), QColor(c["hover"] if not c["light"] else "#eceef0"))
+            if n == self.over:
+                p.fillRect(QRectF(0, top, self.width(), self.LINE), QColor(c["field_over"]))
             self.text(p, QRectF(0, top, 34, self.LINE), n + 1, c["muted"], END)
             left = 46
             if player.get("team") is not None:
@@ -273,12 +306,21 @@ class ResultsWindow(ToolWindow):
         foot.setSpacing(8)
         self.note = QLabel()
         self.note.setObjectName("toolMuted")
+        self.note.setWordWrap(True)
         self.excel = localized_widget(QPushButton, msg("Save as Excel"))
         self.excel.setObjectName("primary")
         self.excel.setDefault(True)
         self.excel.setCursor(Qt.CursorShape.PointingHandCursor)
         self.excel.clicked.connect(lambda _=False: self.save())
+        self.reports = QPushButton(f"{msg('Student reports')} · {pro.MARK}")
+        self.reports.setAutoDefault(False)
+        self.reports.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reports.clicked.connect(lambda _=False: self.show_reports())
+        self.can_report = pro.there()
+        if self.can_report:
+            self.sheets[0].opened.connect(self.show_reports)
         foot.addWidget(self.note, 1)
+        foot.addWidget(self.reports)
         foot.addWidget(self.excel)
         self.body.addLayout(foot)
 
@@ -300,6 +342,7 @@ class ResultsWindow(ToolWindow):
         self.note.clear()
         for widget in (self.choice, self.bin, self.excel, *self.views.buttons()):
             widget.setVisible(some)
+        self.reports.setVisible(some and self.can_report)
         self.empty.setVisible(not some)
         teams = bool(results and results.get("teams"))
         self.views.button(2).setVisible(teams)
@@ -336,6 +379,14 @@ class ResultsWindow(ToolWindow):
             return False
         self.tell(msg("Saved: {0}", path.name))
         return True
+
+    def show_reports(self, number=None):
+        """Student reports (Shine Up Pro): one student's, or without a number the whole class's as a PDF."""
+        if pro.allowed():
+            pro.part("report_window").show(self, number)
+        else:
+            self.reject()                      # the Shine Up Pro page is in the window behind this one
+            pro.offer()
 
     def delete(self):
         answer = QMessageBox.question(self, str(msg("Delete")), str(msg("Delete these results?")),

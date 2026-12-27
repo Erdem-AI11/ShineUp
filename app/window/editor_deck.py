@@ -2,7 +2,7 @@
 from copy import deepcopy
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QTimer, Qt
+from PySide6.QtCore import QPoint, QSize, QTimer, Qt
 from PySide6.QtGui import QGuiApplication, QColor, QCursor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from app.core import APP_DIR, add_choice, localized_widget, menu_caption, msg, presentation_menu, set_caption
 from app.graphics import TRANSITIONS
-from app.slide_size import is_portrait, refit_items, slide_size
+from app.slide_size import is_portrait, put_size, refit_items, slide_size
 from app.themes import LAYOUT_NAMES, LAYOUTS, THEMES, build_layout, derived_theme, restyle_page
 from app.widgets.media import SlidePlaylist
 from app.widgets.panels import DesignPreview
@@ -29,7 +29,7 @@ from app.widgets.panels import DesignPreview
 class EditorDeckMixin:
     @staticmethod
     def page_metadata(page):
-        return {k:page[k] for k in ("master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size","deck_master","no_master","deck_show","advance_after","background_style") if k in page}
+        return {k:page[k] for k in ("morph_only","morph_ms","master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size","deck_master","no_master","deck_show","advance_after","narration","background_style") if k in page}
 
     @staticmethod
     def snapshot_page(page):
@@ -177,48 +177,43 @@ class EditorDeckMixin:
 
     def blank_design_page(self):
         theme_id = self.current_theme_id()
-        size = {"size": "portrait"} if self.deck_is_portrait() else {}
+        size = {"size": self.deck_size()} if self.deck_size() else {}
         if theme_id in THEMES:
             # A new slide in a themed presentation starts in that theme.
             return {"background":QColor(THEMES[theme_id]["background"]),"items":[],"theme":theme_id,**size}
         return {"background":QColor(self.settings_default_color),"items":[],**size}
 
-    def deck_is_portrait(self):
+    def deck_size(self):
+        """The presentation's size as its pages carry it (None: landscape 16:9)."""
         pages = getattr(self, "design_pages", None) or []
         index = getattr(self, "design_index", 0)
-        return bool(pages) and is_portrait(pages[min(max(0, index), len(pages) - 1)])
+        return pages[min(max(0, index), len(pages) - 1)].get("size") if pages else None
+
+    def deck_is_portrait(self):
+        return is_portrait({"size": self.deck_size()})
 
     def set_deck_portrait(self, portrait):
-        """Turn the whole presentation to portrait (9:16) or landscape (16:9), refitting every slide."""
-        if portrait == self.deck_is_portrait() or not self.design_pages:
+        self.set_deck_size("portrait" if portrait else None)
+
+    def set_deck_size(self, size):
+        """Give the whole presentation another size (app.slide_size), refitting every slide."""
+        if not self.design_pages or slide_size({"size": size}) == slide_size({"size": self.deck_size()}):
             return
         self.slide_canvas.finish_inline_edit()
         self.capture_design_page()
-        new = slide_size(portrait)
+        new = slide_size({"size": size})
         for page in self.design_pages:
             old = slide_size(page)
             refit_items(page["items"], old, new)
             page["undo"], page["redo"] = [], []
-            if portrait:
-                page["size"] = "portrait"
-            else:
-                page.pop("size", None)
+            put_size(page, size)
         self.show_design_page(self.design_index)
         self.rebuild_slide_strip()
         self.save_recovery_copy()
 
     def choose_slide_size(self):
-        menu = presentation_menu(self)
-        portrait = self.deck_is_portrait()
-        wide, tall = menu.addAction(str(msg("Landscape (16:9)"))), menu.addAction(str(msg("Portrait (9:16)")))
-        for action, on in ((wide, not portrait), (tall, portrait)):
-            action.setCheckable(True)
-            action.setChecked(on)
-        chosen = menu.exec(QCursor.pos())
-        if chosen is wide:
-            self.set_deck_portrait(False)
-        elif chosen is tall:
-            self.set_deck_portrait(True)
+        from app.widgets.size_choice import size_menu
+        size_menu(self, self.deck_size(), self.set_deck_size).exec(QCursor.pos())
 
     def capture_design_page(self):
         if getattr(self, "master_editing", False):
@@ -481,15 +476,7 @@ class EditorDeckMixin:
         self.design_index = index
         state = self.design_pages[index]
         self.refresh_music_badge()
-        if (c.slide_w, c.slide_h) != slide_size(state):
-            c.set_slide_size(state)
-            stage = c.parentWidget()
-            if hasattr(stage, "fit_slide"):
-                stage.fit_slide()
-        delegate = self.slide_strip.itemDelegate()
-        if getattr(delegate, "portrait", False) != is_portrait(state):
-            delegate.portrait = is_portrait(state)
-            self.slide_strip.doItemsLayout()
+        self.size_canvas(state)
         c.items = [dict(item) for item in state["items"]]
         c.background = QColor(state["background"])
         c.background_image = state.get("background_image","")
@@ -501,6 +488,19 @@ class EditorDeckMixin:
         c.selectionChanged.emit(c.selected)
         c.update()
         self.remember_design_page()
+
+    def size_canvas(self, state):
+        """The canvas and the slide list take the slide's own size."""
+        c = self.slide_canvas
+        if (c.slide_w, c.slide_h) != slide_size(state):
+            c.set_slide_size(state)
+            stage = c.parentWidget()
+            if hasattr(stage, "fit_slide"):
+                stage.fit_slide()
+        delegate = self.slide_strip.itemDelegate()
+        if getattr(delegate, "slide", slide_size(state)) != slide_size(state):
+            delegate.slide = slide_size(state)
+            self.slide_strip.doItemsLayout()
 
     def remember_design_page(self):
         if self.active_project_path:
@@ -518,39 +518,153 @@ class EditorDeckMixin:
         self.show_design_page(index)
 
     def open_slide_menu(self,point):
+        """Right click in the slide list: everything that can be done with that slide."""
         row = self.slide_strip.indexAt(point).row()
-        if row<0:
-            return
         menu = presentation_menu(self.slide_strip)
-        duplicate = menu.addAction(msg("Duplicate slide"))
-        music = menu.addAction(msg("Slide music"))
-        reference = menu.addAction(msg("Pin as reference"))
-        skip = menu.addAction(msg("Skip in presentation"))
-        skip.setCheckable(True)
-        skip.setChecked(self.design_pages[row].get("skipped",False))
-        from app.slide_master import deck_master, has_content
-        master_shown = None
-        if has_content(deck_master(self.design_pages)):
-            master_shown = menu.addAction(msg("Show slide master"))
-            master_shown.setCheckable(True)
-            master_shown.setChecked(not self.design_pages[row].get("no_master"))
-        chosen = menu.exec(self.slide_strip.viewport().mapToGlobal(point))
-        if chosen is not None and chosen is master_shown:
-            self.toggle_master_on_slide(row)
-            menu.deleteLater()
+        menu.aboutToHide.connect(menu.deleteLater)
+
+        def item(caption, callback, keys="", checked=None):
+            action = menu.addAction(str(msg(caption)) + (f"\t{keys}" if keys else ""))
+            if checked is not None:
+                action.setCheckable(True)
+                action.setChecked(checked)
+            action.triggered.connect(lambda on=False: callback(on))
+            return action
+
+        item("New slide", lambda _on: self.insert_design_page())
+        if row >= 0:
+            self.slide_strip.setCurrentRow(row)             # what is chosen here is for this slide
+            page = self.design_pages[row]
+            item("Duplicate slide", lambda _on: self.duplicate_design_page(row), "Ctrl+D")
+            item("Duplicate with Morph", lambda _on: self.duplicate_with_morph(row))
+            menu.addSeparator()
+            self.add_transition_menu(menu, self.slide_strip)
+            item("Slide music", lambda _on: self.edit_playlist(row=row))
+            item("Slide settings", lambda _on: self.slide_options())
+            menu.addSeparator()
+            item("Skip in presentation", lambda on: self.skip_design_page(row, on), checked=bool(page.get("skipped")))
+            item("Pin as reference", lambda on: self.pin_reference(row, on), checked=bool(page.get("reference")))
+            from app.slide_master import deck_master, has_content
+            if has_content(deck_master(self.design_pages)):
+                item("Show slide master", lambda _on: self.toggle_master_on_slide(row), checked=not page.get("no_master"))
+            menu.addSeparator()
+            item("Delete slide", lambda _on: self.delete_design_page(row), "Del").setEnabled(len(self.design_pages) > 1)
+        menu.exec(self.slide_strip.viewport().mapToGlobal(point))
+
+    def add_transition_menu(self, menu, parent):
+        from app.widgets.slide_menu import add_submenu
+        self.fill_transition_menu(add_submenu(menu, parent, "transition", msg("Transition")))
+
+    def open_transition_menu(self):
+        """The transitions under their button in the panel."""
+        button = self.transition_button
+        menu = presentation_menu(button)
+        menu.aboutToHide.connect(menu.deleteLater)
+        self.fill_transition_menu(menu)
+        menu.addSeparator()
+        again = menu.addAction(str(msg("Duplicate with Morph")))
+        again.triggered.connect(lambda _on=False: self.duplicate_with_morph(self.design_index))
+        menu.exec(button.mapToGlobal(QPoint(0, button.height() + 4)))
+
+    def duplicate_with_morph(self, row):
+        """A copy that is reached by Morph: what is moved or changed on it flows there in the show."""
+        from app.window.morph_pairs import choose_transition
+        before = len(self.design_pages)
+        self.duplicate_design_page(row)
+        if len(self.design_pages) > before:
+            choose_transition(self.design_pages[row + 1], "morph")
+            self.save_recovery_copy()
+
+    def fill_transition_menu(self, moves):
+        """The transitions, for the slide that is open."""
+        from app import pro
+        page = self.design_pages[self.design_index]
+        for value, label in TRANSITIONS.items():
+            choice = moves.addAction(str(msg(label)) + ("\tPro" if value in pro.TRANSITIONS else ""))
+            choice.setCheckable(True)
+            choice.setChecked(value == page.get("transition", "none"))
+
+            def use(_=False, style=value):
+                if style in pro.TRANSITIONS and not pro.allowed():
+                    pro.offer()
+                    return
+                from app.window.morph_pairs import choose_transition
+                choose_transition(self.design_pages[self.design_index], style)
+                self.save_recovery_copy()
+            choice.triggered.connect(use)
+
+    def skip_design_page(self, row, skipped):
+        self.capture_design_page()
+        self.design_pages[row] = {**self.design_pages[row], "skipped": skipped}
+        self.rebuild_slide_strip()
+
+    def pin_reference(self, row, pinned):
+        for number, page in enumerate(self.design_pages):
+            page["reference"] = pinned and number == row
+
+    def delete_design_page(self, row=None):
+        """Takes a slide out; Undo brings it back. A presentation keeps at least one slide."""
+        row = self.design_index if row is None else row
+        if len(self.design_pages) < 2 or not 0 <= row < len(self.design_pages) or getattr(self, "master_editing", False):
             return
-        if chosen==music:
-            self.edit_playlist(row=row)
-        elif chosen==duplicate:
-            self.duplicate_design_page(row)
-        elif chosen==reference:
-            for i,page in enumerate(self.design_pages):
-                page["reference"] = i==row
-        elif chosen==skip:
-            self.capture_design_page()
-            self.design_pages[row] = {**self.design_pages[row],"skipped":skip.isChecked()}
-            self.rebuild_slide_strip()
-        menu.deleteLater()
+        self.slide_canvas.finish_inline_edit()
+        self.capture_design_page()
+        from app.show_timing import DECK_KEY
+        from app.slide_master import MASTER_KEY
+        icons = self.capture_strip_icons()
+        gone = self.design_pages.pop(row)
+        for key in (MASTER_KEY, DECK_KEY):                  # these belong to the presentation, not to its first slide
+            if gone.get(key):
+                self.design_pages[0][key] = gone.pop(key)
+        # Every slide remembers where its own undo stood: what is newer than that is undone first.
+        bin_ = next((page["bin"] for page in self.design_pages if page.get("bin")), [])
+        bin_.append((row, gone))
+        for page in self.design_pages:
+            marks = page.get("bin_marks", [])[:len(bin_) - 1]
+            marks += [None] * (len(bin_) - 1 - len(marks))
+            page["bin"], page["bin_marks"] = bin_, [*marks, (page.get("undo") or [None])[-1]]
+        here = self.design_index - (row < self.design_index)
+        self.show_design_page(min(here, len(self.design_pages) - 1))
+        if icons:
+            icons.pop(row)
+        self.rebuild_slide_strip(icons)
+        self.refresh_history_buttons()
+
+    def slide_to_bring_back(self):
+        """Whether the last thing done, as far as this slide knows, was deleting a slide."""
+        if getattr(self, "master_editing", False) or not 0 <= self.design_index < len(self.design_pages):
+            return False
+        page, stack = self.design_pages[self.design_index], self.slide_canvas.undo_stack
+        bin_ = next((one["bin"] for one in self.design_pages if one.get("bin")), None)
+        if not bin_:
+            return False
+        marks = page.get("bin_marks", [])
+        return not stack or (len(marks) == len(bin_) and marks[-1] is stack[-1])
+
+    def bring_back_slide(self):
+        from app.limits import room_for_slides
+        if not room_for_slides(self, len(self.design_pages)):
+            return
+        self.slide_canvas.finish_inline_edit()
+        self.capture_design_page()
+        icons = self.capture_strip_icons()
+        bin_ = next(page["bin"] for page in self.design_pages if page.get("bin"))
+        row, page = bin_[-1]
+        if not self.room_for_models(page["items"]):
+            return
+        bin_.pop()
+        page.pop("uid", None)                               # to someone editing along it is a new slide
+        page["bin"] = bin_
+        for one in self.design_pages:
+            one["bin_marks"] = one.get("bin_marks", [])[:len(bin_)]
+        row = min(row, len(self.design_pages))
+        self.design_pages.insert(row, page)
+        self.show_design_page(row)
+        if icons:
+            icons.insert(row, None)
+        self.rebuild_slide_strip(icons)
+        self.show_new_slide()
+        self.refresh_history_buttons()
 
     def duplicate_design_page(self,row):
         from app.limits import room_for_slides
@@ -558,12 +672,14 @@ class EditorDeckMixin:
             return
         self.slide_canvas.finish_inline_edit()
         self.capture_design_page()
-        clone = deepcopy(self.design_pages[row])
+        if not self.room_for_models(self.design_pages[row]["items"]):
+            return
+        clone = deepcopy({key: value for key, value in self.design_pages[row].items() if key not in ("bin", "bin_marks")})
         clone.pop("cue_id",None)
         clone.update(undo=[],redo=[],selection=-1)
         from app.contest import fresh_poll_ids
         fresh_poll_ids(clone["items"], [i.get("poll_id") for i in clone["items"]])
-        for key in ("master_id","reference","versions","deck_master","deck_show"):
+        for key in ("master_id","reference","versions","deck_master","deck_show","bin","bin_marks"):
             clone.pop(key,None)
         self.design_pages.insert(row+1,clone)
         self.show_design_page(row+1)
@@ -611,10 +727,14 @@ class EditorDeckMixin:
             if style in pro.TRANSITIONS and style != page.get("transition") and not pro.allowed():
                 style = page.get("transition", "none")     # a slide keeps a Pro transition it has, but gets no new one
                 pro.offer()
-            self.design_pages[self.design_index].update(speaker_notes=notes.toPlainText(),transition=style)
+            from app.window.morph_pairs import choose_transition
+            if style != page.get("transition", "none"):
+                choose_transition(self.design_pages[self.design_index], style)
+            self.design_pages[self.design_index]["speaker_notes"] = notes.toPlainText()
             if every_slide.isChecked():
                 for other in self.design_pages:
-                    other["transition"] = style
+                    if style != other.get("transition", "none"):
+                        choose_transition(other, style)
             for other in (self.design_pages if every_time.isChecked() else [self.design_pages[self.design_index]]):
                 if timing.value() > 0:
                     other["advance_after"] = round(timing.value(), 1)
@@ -641,9 +761,8 @@ class EditorDeckMixin:
         theme_id = current.get("theme")
         palette = THEMES.get(theme_id) or derived_theme(current["background"])
         new_page = build_layout(theme_id, layout, t=palette)
-        if self.deck_is_portrait():
-            refit_items(new_page["items"], slide_size(False), slide_size(True))
-            new_page["size"] = "portrait"
+        refit_items(new_page["items"], slide_size(False), slide_size(current))
+        put_size(new_page, current.get("size"))
         new_page.pop("transition", None)
         if theme_id not in THEMES:
             new_page.pop("theme", None)
@@ -698,8 +817,22 @@ class EditorDeckMixin:
         grid = QGridLayout()
         grid.setSpacing(12)
         current = self.current_theme_id()
-        for number, (theme_id, palette) in enumerate(THEMES.items()):
-            image = self.render_design_page(build_layout(theme_id, "title"), 384, 216)
+        from app import pro
+        kit = pro.part("brand_kit")
+        kept = mine = None
+        choices = list(THEMES.items())
+        if kit:
+            kept = kit.load()
+            mine = kit.theme_id(kept or kit.START)
+            choices.insert(0, ("my brand", THEMES[mine]))
+            if str(current or "").startswith(kit.PREFIX):
+                current = "my brand"
+        for number, (theme_id, palette) in enumerate(choices):
+            first = build_layout(mine if theme_id == "my brand" else theme_id, "title")
+            logo = kit.logo_item(kept, first) if kept and theme_id == "my brand" else None
+            if logo:
+                first["items"].insert(0, logo)
+            image = self.render_design_page(first, 384, 216)
             tile = QToolButton()
             tile.setObjectName("themeTile")
             # The tile's own sheet wins over the window's button rules (which drop borders).
@@ -714,19 +847,38 @@ class EditorDeckMixin:
             tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             tile.setIcon(QIcon(QPixmap.fromImage(image)))
             tile.setIconSize(QSize(160, 90))
-            set_caption(tile, "setText", msg(palette["name"]))
+            set_caption(tile, "setText", msg(palette["name"]) if theme_id != "my brand" else msg("{0}  ·  {1}", msg(palette["name"]), pro.MARK))
             set_caption(tile, "setAccessibleName", msg(palette["name"]))
             tile.clicked.connect(lambda checked=False, choice=theme_id: (dialog.setProperty("themeChoice", choice), dialog.accept()))
             grid.addWidget(tile, number // 4, number % 4)
         layout.addLayout(grid)
         if dialog.exec() and dialog.property("themeChoice"):
-            self.apply_deck_theme(dialog.property("themeChoice"))
+            if dialog.property("themeChoice") == "my brand":
+                self.make_brand()
+            else:
+                self.apply_deck_theme(dialog.property("themeChoice"))
 
-    def apply_deck_theme(self, theme_id):
+    def make_brand(self):
+        """The window of one's own logo, colours and fonts, and then every slide in them."""
+        from app import pro
+        if not pro.allowed():
+            pro.offer()
+            return
+        kit = pro.part("brand_kit")
+        window = pro.part("brand_window").BrandWindow(self, self.render_design_page, kit.load(), self.deck_size())
+        window.finished.connect(window.deleteLater)
+        if window.exec():
+            self.apply_deck_theme(kit.theme_id(window.brand), window.brand)
+
+    def apply_deck_theme(self, theme_id, brand=None):
         self.slide_canvas.finish_inline_edit()
         self.capture_design_page()
         for page in self.design_pages:
             restyle_page(page, theme_id)
+        from app import pro
+        kit = pro.part("brand_kit")
+        if kit:
+            kit.put_logo(self.design_pages, brand)  # another theme takes the brand's logo off again
         self.show_design_page(self.design_index)
         self.rebuild_slide_strip()
         self.save_recovery_copy()
@@ -918,8 +1070,11 @@ class EditorDeckMixin:
         self.refresh_slide_position()
 
     def restore_design_strip(self,state):
-        self.design_pages = list(state.get("design_pages") or [self.blank_design_page()])
+        self.design_pages = list(state.get("design_pages") or ())
+        if not self.design_pages:                  # a new one: not the size of the presentation left behind
+            self.design_pages = [self.blank_design_page()]
         self.design_index = state.get("design_index",0)
+        self.size_canvas(self.design_pages[min(max(0, self.design_index), len(self.design_pages) - 1)])
         self.refresh_music_badge()
         self.capture_design_page()
         self.rebuild_slide_strip(state.get("strip_icons", ()))

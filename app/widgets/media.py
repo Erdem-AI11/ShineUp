@@ -2,8 +2,8 @@
 from copy import deepcopy
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QTimer, QVariantAnimation, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QEvent, QObject, QRectF, QSize, QTimer, QVariantAnimation, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
-    QSlider,
     QStyle,
     QTextEdit,
     QToolButton,
@@ -23,8 +22,9 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import localized_widget, msg, set_caption
-from app.graphics import motion_item, playback_mode
+from app.graphics import item_turn, motion_item, playback_mode
 from app.widgets.common import LiveIconButton
+from app.widgets.value_bar import ValueBar
 
 
 class MotionClip(QObject):
@@ -82,8 +82,39 @@ class MotionClip(QObject):
         self.deleteLater()
 
 
+def paint_area(pixmap, canvas, items):
+    """Draw only these objects' part of the slide anew on its finished picture: a camera's next frame comes sooner
+    than with the whole slide."""
+    across, down = pixmap.width() / canvas.slide_w, pixmap.height() / canvas.slide_h
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    area = QRegion()
+    for item in items:
+        box = QRectF(item["x"], item["y"], item["w"], item["h"])
+        turn = item_turn(item)
+        box = turn.mapRect(box) if turn is not None else box
+        area += QRectF(box.x() * across, box.y() * down, box.width() * across, box.height() * down).toAlignedRect().adjusted(-2, -2, 2, 2)
+    if len(items) == 1 and canvas.hides_below(items[0]):
+        # Nothing under a camera shows through it: only itself and what lies over it are drawn.
+        canvas.covered = next(n for n, item in enumerate(canvas.items) if item is items[0])
+        area = QRegion(area.boundingRect().adjusted(3, 3, -3, -3))
+    painter.setClipRegion(area)
+    painter.scale(across, down)
+    try:
+        if canvas.covered is None:
+            painter.fillRect(QRectF(0, 0, canvas.slide_w, canvas.slide_h), canvas.background)
+        canvas.draw_scene(painter, False)
+    finally:
+        canvas.covered = None
+        painter.end()
+    return QRectF(area.boundingRect())
+
+
 class SlideMotion(QObject):
     changed = Signal()
+    cameraFrame = Signal()              # only a camera has something new
+    frameWaits = Signal()
     tracksChanged = Signal()
     failed = Signal(str)
     def __init__(self,parent,alive=True):
@@ -91,6 +122,8 @@ class SlideMotion(QObject):
         super().__init__(parent)
         self.clips = {}
         self.alive,self.turning = alive,None
+        self.feeds,self.frame_asked = {},False
+        self.frameWaits.connect(self.pass_frame,Qt.ConnectionType.QueuedConnection)
         self.redraw = QTimer(self)
         self.redraw.setSingleShot(True)
         self.redraw.setInterval(33)
@@ -109,11 +142,51 @@ class SlideMotion(QObject):
             models().ready.connect(self.request_frame)
         self.turning.sync(items,self.alive)
 
+    def sync_cameras(self,items):
+        """The cameras of the slide on show are on, all others off. Never while slides are made."""
+        shown = [i for i in items if i.get("camera") and not i.get("hidden")] if self.alive else []
+        if not shown and not self.feeds:
+            return
+        from app import pro
+        camera = pro.part("camera")
+        if camera is None:
+            return
+        wanted,canvas = {},self.parent()
+        screens = [s.size()*s.devicePixelRatio() for s in QGuiApplication.screens()]
+        sharp = max((min(s.width()/canvas.slide_w,s.height()/canvas.slide_h) for s in screens),default=1)
+        for item in shown:
+            ident = str(item["camera"].get("id") or "")
+            wanted[ident] = wanted.get(ident,QSize()).expandedTo(QSize(round(item["w"]*sharp),round(item["h"]*sharp)))
+        if wanted.keys()==self.feeds.keys():
+            return
+        for ident in [i for i in self.feeds if i not in wanted]:
+            self.feeds.pop(ident).changed.disconnect(self.camera_came)
+            camera.cameras().leave(ident,self)
+        for ident,need in wanted.items():
+            if ident not in self.feeds:
+                feed = self.feeds[ident] = camera.cameras().join(ident,self,need)
+                feed.changed.connect(self.camera_came)
+
+    def camera_came(self):
+        if not self.frame_asked:
+            self.frame_asked = True
+            self.frameWaits.emit()              # queued: frames that wait already count as one
+
+    def pass_frame(self):
+        self.frame_asked = False
+        if self.feeds:
+            self.cameraFrame.emit()
+
+    def camera_drawn(self,took):
+        for feed in self.feeds.values():
+            feed.drawn(took)
+
     def models_move(self):
         return self.turning is not None and (self.turning.clock.isActive() or self.turning.held is not None)
 
     def sync(self,items):
         self.sync_models(items)
+        self.sync_cameras(items)
         paths = {i["path"]:i for i in items if motion_item(i) and not i.get("hidden")}
         if paths.keys()==self.clips.keys():
             return
@@ -140,7 +213,7 @@ class VideoTransport(QFrame):
         self.play = LiveIconButton("playback",msg("Play / pause video"),self.toggle)
         self.canvas = canvas
         self.mode = playback_mode() if canvas else None
-        self.slider = QSlider(Qt.Horizontal)
+        self.slider = ValueBar()
         self.clock = QLabel()
         for control in (self.tracks,self.play,self.slider,self.clock):
             row.addWidget(control,1 if control is self.slider else 0)
@@ -312,7 +385,7 @@ class SlidePlaylist(QDialog):
         self.rows.setSelectionMode(QListWidget.SingleSelection)
         if not editable:
             self.audio = SlideMusic(self)
-            self.slider = QSlider(Qt.Horizontal)
+            self.slider = ValueBar(light=owner._theme_is_light)
             self.slider.setAccessibleName(msg("Seek"))
             self.slider.setEnabled(False)
             layout.insertWidget(1,self.slider)
@@ -447,7 +520,7 @@ class StageAudio(QFrame):
         self.play.clicked.connect(self.toggle)
         self.audio.playingChanged.connect(self.reflect_playback,Qt.QueuedConnection)
         row.addWidget(self.play)
-        self.volume = QSlider(Qt.Horizontal)
+        self.volume = ValueBar()
         self.volume.setRange(0,100)
         self.volume.setValue(70)
         self.volume.setMaximumWidth(130)

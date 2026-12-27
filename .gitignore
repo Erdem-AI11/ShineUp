@@ -49,3 +49,13 @@ editor-update/
 window-update/
 build/
 dist/
+assets/together/
+
+# Shine Up Pro: a private repository of its own (ShineUp-Pro), checked out here
+/shineup_pro/
+
+# The brand made on this computer, what was last typed on "Create with code", and pages of HTML started here
+/brand/
+/slide_code.json
+/web_started.json
+/web/

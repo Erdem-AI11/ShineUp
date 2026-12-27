@@ -1,5 +1,6 @@
 """Library, home and editor side-panel widgets."""
 
+import time
 from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
@@ -25,7 +26,6 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton,
     QAbstractItemView,
     QComboBox,
     QDialog,
@@ -390,6 +390,7 @@ class DesignPreview(QDialog):
         self.renderer.hide()
         self.renderer.motion = SlideMotion(self.renderer)
         self.renderer.motion.changed.connect(self.render_frame)
+        self.renderer.motion.cameraFrame.connect(self.render_camera)
         self.renderer.shape_animation.valueChanged.connect(lambda _: self.render_frame())
         self.renderer.shape_animation.finished.connect(self.render_frame)  # last frame at full sharpness
         self.finished.connect(lambda _: self.renderer.shape_animation.stop())
@@ -398,15 +399,23 @@ class DesignPreview(QDialog):
         self.show_page()
 
     def show_page(self, built=False):
+        page, before = self.pages[self.index], None
         if self.editor.settings.get("animations_enabled",True):
+            from app.morph import ShowMorph, page_of, style_of
             shown = getattr(self, "shown_index", self.index)
-            transition_overlay(self, self.pages[self.index].get("transition"),
-                               (len(self.pages), shown, self.index, self.map_picture))
+            style, morph = style_of(self.pages, shown, self.index), None
+            if style == "morph" and self.isVisible() and shown != self.index:
+                morph = ShowMorph(self.renderer, self.slide_place, self.devicePixelRatioF(), self.render_frame,
+                                  page_of(self.pages, shown, self.index))
+                before = morph.morph and morph.morph.old.items
+            transition_overlay(self, style, (len(self.pages), shown, self.index, self.map_picture), morph)
         self.shown_index = self.index
-        page = self.pages[self.index]
         self.renderer.set_slide_size(page)
         self.renderer.motion.sync([])
         self.renderer.items = page["items"]
+        if before is not None and not built:
+            from app.morph import settle
+            self.renderer.items = settle(before, page["items"], morph.only)
         self.renderer.background = page["background"]
         self.renderer.background_image = page.get("background_image","")
         self.renderer.background_style = page.get("background_style")
@@ -451,6 +460,21 @@ class DesignPreview(QDialog):
             self.index = target
             self.show_page(built=direction < 0)
 
+    def render_camera(self):
+        """A camera's next frame: drawn at once, and only where the camera is."""
+        renderer = self.renderer
+        if self.pixmap.isNull() or renderer.shape_animation.state() == renderer.shape_animation.State.Running \
+                or getattr(renderer, "contest", None) is not None and renderer.contest.scene:
+            return
+        from app.widgets.media import paint_area
+        began = time.perf_counter()
+        area = paint_area(self.pixmap, renderer, [i for i in renderer.items if i.get("camera")])
+        target, ratio = self.picture_rect(), self.devicePixelRatioF()
+        shown = QRectF(target).width() / self.pixmap.width()
+        self.repaint(QRectF((target.x() + area.x() * shown) / ratio, (target.y() + area.y() * shown) / ratio,
+                            area.width() * shown / ratio, area.height() * shown / ratio).toAlignedRect().adjusted(-1, -1, 1, 1))
+        renderer.motion.camera_drawn((time.perf_counter() - began) * 1000)
+
     def render_frame(self):
         # Drawn at the screen's real resolution, so a 4K smart board shows a sharp slide. Only
         # while shapes move in (half a second) is it drawn smaller, so every frame keeps up.
@@ -476,17 +500,26 @@ class DesignPreview(QDialog):
             QTimer.singleShot(0, self.render_frame)
         return super().event(event)
 
-    def paintEvent(self,event):
-        painter = QPainter(self)
-        painter.fillRect(self.rect(),Qt.GlobalColor.black)
+    def picture_rect(self):
+        """Where the slide lies in the window, in the screen's own pixels."""
         window = real_size(self)
         size = self.pixmap.size().scaled(window,Qt.AspectRatioMode.KeepAspectRatio)
         if abs(size.width()-self.pixmap.width()) <= 2 and abs(size.height()-self.pixmap.height()) <= 2:
             size = self.pixmap.size()     # one pixel of the slide on one pixel of the screen
-        target = QRect(QPoint((window.width()-size.width())//2,(window.height()-size.height())//2),size)
+        return QRect(QPoint((window.width()-size.width())//2,(window.height()-size.height())//2),size)
+
+    def slide_place(self):
+        """picture_rect in the window's own units."""
+        target, ratio = QRectF(self.picture_rect()), self.devicePixelRatioF()
+        return QRectF(target.x() / ratio, target.y() / ratio, target.width() / ratio, target.height() / ratio)
+
+    def paintEvent(self,event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(),Qt.GlobalColor.black)
+        target = self.picture_rect()
         ratio = self.devicePixelRatioF()
         painter.scale(1/ratio,1/ratio)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,size != self.pixmap.size())
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,target.size() != self.pixmap.size())
         painter.drawPixmap(target,self.pixmap)
         painter.end()
 
@@ -550,15 +583,13 @@ class SlideThumbDelegate(QStyledItemDelegate):
         view = self.parent()
         return max(60, view.viewport().width() - self.NUMBER - 14)
 
-    portrait = False
+    slide = (960, 540)
 
     def thumb_box(self, rect):
-        width = self.thumb_width()
-        if self.portrait:
-            tall = round(width * .62 * 16 / 9)
-            narrow = round(tall * 9 / 16)
-            return QRectF(rect.left() + self.NUMBER + 4 + (width - narrow) / 2, rect.top() + 7, narrow, tall)
-        return QRectF(rect.left() + self.NUMBER + 4, rect.top() + 7, width, round(width * 9 / 16))
+        width, (wide, tall) = self.thumb_width(), self.slide
+        height = round(min(width * tall / wide, width * .62 * 16 / 9))      # an upright slide does not fill the list
+        narrow = min(width, round(height * wide / tall))
+        return QRectF(rect.left() + self.NUMBER + 4 + (width - narrow) / 2, rect.top() + 7, narrow, height)
 
     def sizeHint(self, option, index):
         return QSize(self.thumb_width() + self.NUMBER + 10, round(self.thumb_box(QRect()).height()) + 14)
@@ -587,7 +618,7 @@ class SlideThumbDelegate(QStyledItemDelegate):
             painter.setClipPath(frame)
             if skipped:
                 painter.setOpacity(.4)
-            painter.drawPixmap(thumb.toRect(), icon.pixmap(QSize(144, 256) if self.portrait else QSize(256, 144)))
+            painter.drawPixmap(thumb.toRect(), icon.pixmap(QSize(256, 256)))
             painter.restore()
         if selected:
             # A slim ring of light with a faint halo round it.
@@ -610,10 +641,84 @@ class TransientRowDelegate(QStyledItemDelegate):
             super().paint(painter,option,index)
 
 
+class LayerDelegate(QStyledItemDelegate):
+    """A layer: its picture, its name, and at the end the eye that hides it. The chosen one lies on a card of ink."""
+    EDGE, SIGN = 7, 30                         # room round the picture; the eye's place at the row's end
+
+    def paint(self, painter, option, index):
+        if index.data(Qt.ItemDataRole.UserRole + 10):
+            return                             # it is being dragged
+        from PySide6.QtWidgets import QStyle
+        from app import design
+        c = design.tokens(self.parent())
+        chosen = bool(option.state & QStyle.StateFlag.State_Selected)
+        over = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        hidden = bool(index.data(LayerList.HIDDEN))
+        card = QRectF(option.rect).adjusted(0, 1, 0, -1)
+        ink = QColor(c["panel"] if chosen else c["ink"])
+        quiet = QColor(ink)
+        quiet.setAlphaF(.62 if chosen or over else .42)
+        painter.save()
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setPen(Qt.PenStyle.NoPen)
+        if chosen or over:
+            painter.setBrush(QColor(c["ink"] if chosen else c["page"]))
+            painter.drawRoundedRect(card, design.CORNER, design.CORNER)
+        picture = index.data(LayerList.PICTURE)
+        left = card.left() + self.EDGE
+        if picture is not None:
+            wide, tall = picture.width() / picture.devicePixelRatio(), picture.height() / picture.devicePixelRatio()
+            wide, tall = round(wide), round(tall)
+            spot = QRectF(left, card.top() + (card.height() - tall) / 2, wide, tall)
+            painter.setOpacity(.35 if hidden else 1)
+            painter.drawImage(spot, picture)
+            line = QColor(ink)
+            line.setAlphaF(.22)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(line, 1))
+            painter.drawRoundedRect(spot.adjusted(.5, .5, -.5, -.5), design.CORNER - .5, design.CORNER - .5)
+            painter.setOpacity(1)
+            left = spot.right() + 11
+        right = card.right() - self.SIGN
+        self.eye(painter, QPointF(right + self.SIGN / 2 - 2, card.center().y()), ink if hidden else quiet, hidden)
+        if index.data(LayerList.LOCKED):
+            from app.widgets.slide_menu import menu_icon
+            right -= 18
+            menu_icon("lock", quiet.name(QColor.NameFormat.HexArgb)).paint(
+                painter, QRectF(right + 2, card.center().y() - 7, 14, 14).toRect())
+        font = QFont(option.font)
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.DemiBold if chosen else QFont.Weight.Normal)
+        painter.setFont(font)
+        painter.setPen(quiet if hidden else ink)
+        room = QRectF(left, card.top(), max(0, right - 6 - left), card.height())
+        painter.drawText(room, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextSingleLine,
+                         painter.fontMetrics().elidedText(str(index.data() or ""), Qt.TextElideMode.ElideRight, int(room.width())))
+        painter.restore()
+
+    @staticmethod
+    def eye(painter, middle, colour, closed):
+        painter.save()
+        painter.translate(middle - QPointF(8, 6))
+        painter.setPen(QPen(colour, 1.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        path = QPainterPath(QPointF(1, 6))
+        path.cubicTo(4.5, 1, 11.5, 1, 15, 6)
+        path.cubicTo(11.5, 11, 4.5, 11, 1, 6)
+        painter.drawPath(path)
+        painter.drawEllipse(QPointF(8, 6), 1.9, 1.9)
+        if closed:
+            painter.drawLine(QPointF(2, 1), QPointF(14, 11))
+        painter.restore()
+
+
 class LayerList(QListWidget):
+    HIDDEN, PICTURE, LOCKED = Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 3, Qt.ItemDataRole.UserRole + 4
+
     def __init__(self):
         super().__init__()
-        self.setItemDelegate(TransientRowDelegate(self))
+        self.setItemDelegate(LayerDelegate(self))
+        self.setMouseTracking(True)
 
     def startDrag(self,actions):
         from PySide6.QtGui import QDrag
@@ -642,7 +747,7 @@ class LayerList(QListWidget):
         row = self.itemAt(event.position().toPoint())
         if row and event.button()==Qt.MouseButton.LeftButton:
             idx = row.data(Qt.ItemDataRole.UserRole)
-            if event.position().x() < self.visualItemRect(row).left()+30:
+            if event.position().x() >= self.visualItemRect(row).right() - LayerDelegate.SIGN:
                 self.visibilityRequested.emit(idx)
                 return
             if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
@@ -917,403 +1022,5 @@ class LaunchCardDelegate(QStyledItemDelegate):
         meta = QFontMetrics(font).elidedText(str(index.data(self.META) or ""),
                                              Qt.TextElideMode.ElideRight, round(text_width))
         painter.drawText(QRectF(text_left, thumb.bottom() + 29, text_width, 18),
-                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
-        painter.restore()
-
-
-class ChoiceGrid(QWidget):
-    """The starting-point cards: one row of four on a wide window, two rows of two on a narrow one."""
-
-    WIDE = 4 * 230 + 3 * 18
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.cards = []
-        self.columns = 0
-        self.grid = QGridLayout(self)
-        self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(18)
-        self.grid.setVerticalSpacing(18)
-
-    def add(self, card):
-        self.cards.append(card)
-        self.columns = 0
-        self.arrange()
-
-    def arrange(self):
-        columns = 4 if self.width() >= self.WIDE or not self.isVisible() and self.width() == 0 else 2
-        columns = min(columns, max(1, len(self.cards)))
-        if columns == self.columns:
-            return
-        self.columns = columns
-        for card in self.cards:
-            self.grid.removeWidget(card)
-        for index, card in enumerate(self.cards):
-            self.grid.addWidget(card, index // columns, index % columns)
-        for column in range(4):
-            self.grid.setColumnStretch(column, 1 if column < columns else 0)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.arrange()
-
-
-class CreateChoiceCard(QAbstractButton):
-    """A starting point on the create screen: drawn preview, title, description and shortcut."""
-
-    def __init__(self, kind, title, body, shortcut="", parent=None):
-        super().__init__(parent)
-        self.kind, self.title, self.body, self.shortcut = kind, title, body, shortcut
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setMinimumSize(190, 300)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(350)
-        set_caption(self, "setAccessibleName", title)
-        set_caption(self, "setToolTip", body)
-
-    def sizeHint(self):
-        return QSize(290, 350)
-
-    def palette_colors(self):
-        light = getattr(self.window(), "_theme_is_light", False)
-        if light:
-            return dict(card="#ffffff", hover="#fbfbfb", edge="#dfe0e3", stage="#f1f2f2", ink="#26282c",
-                        muted="#6b6f76", sheet="#ffffff", line="#d3d6d8", accent="#ea3d14", chip="#f0f1f3")
-        return dict(card="#1d1f22", hover="#232529", edge="#303338", stage="#252729", ink="#e7e8ea",
-                    muted="#9a9da3", sheet="#f4f5f5", line="#cdd0d3", accent="#ff7a52", chip="#2a2c30")
-
-    def paint_preview(self, painter, stage, c):
-        accent = QColor(c["accent"])
-        centre = stage.center()
-
-        def slide(rect, fill, edge, dashed=False):
-            pen = QPen(QColor(edge), 1.4)
-            if dashed:
-                pen.setStyle(Qt.PenStyle.DashLine)
-            painter.setPen(pen)
-            painter.setBrush(QColor(fill))
-            painter.drawRoundedRect(rect, 6, 6)
-
-        w, h = 150, 84
-        if self.kind == "presentation":
-            for step, alpha in ((2, 90), (1, 160)):
-                back = QRectF(centre.x() - w / 2 + step * 12, centre.y() - h / 2 - step * 10, w, h)
-                fill = QColor(c["sheet"])
-                fill.setAlpha(alpha)
-                slide(back, fill, c["line"])
-            front = QRectF(centre.x() - w / 2, centre.y() - h / 2 + 6, w, h)
-            slide(front, c["sheet"], c["line"])
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(accent)
-            painter.drawRoundedRect(QRectF(front.left() + 16, front.top() + 18, 70, 9), 4, 4)
-            painter.setBrush(QColor(c["line"]))
-            for row, length in enumerate((104, 86, 96)):
-                painter.drawRoundedRect(QRectF(front.left() + 16, front.top() + 38 + row * 12, length, 5), 2.5, 2.5)
-        elif self.kind == "slide":
-            rect = QRectF(centre.x() - w / 2, centre.y() - h / 2, w, h)
-            slide(rect, c["sheet"], c["line"], dashed=True)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(accent)
-            painter.drawEllipse(centre, 17, 17)
-            pen = QPen(QColor("#ffffff"), 2.4)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(pen)
-            painter.drawLine(QPointF(centre.x() - 7, centre.y()), QPointF(centre.x() + 7, centre.y()))
-            painter.drawLine(QPointF(centre.x(), centre.y() - 7), QPointF(centre.x(), centre.y() + 7))
-        elif self.kind == "portrait":
-            # A tall 9:16 slide beside a faint wide one: the turn from landscape to portrait.
-            wide = QRectF(centre.x() - 66, centre.y() - 14, 92, 52)
-            faint = QColor(c["sheet"])
-            faint.setAlpha(90)
-            slide(wide, faint, c["line"], dashed=True)
-            tall = QRectF(centre.x() + 2, centre.y() - 54, 56, 100)
-            slide(tall, c["sheet"], c["line"])
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(accent)
-            painter.drawRoundedRect(QRectF(tall.left() + 9, tall.top() + 14, 30, 7), 3.5, 3.5)
-            painter.setBrush(QColor(c["line"]))
-            painter.drawRoundedRect(QRectF(tall.left() + 9, tall.top() + 30, 38, 34), 4, 4)
-            for row, length in enumerate((36, 28)):
-                painter.drawRoundedRect(QRectF(tall.left() + 9, tall.top() + 72 + row * 10, length, 4), 2, 2)
-            pen = QPen(accent, 2.2)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            turn = QPainterPath(QPointF(wide.left() + 10, wide.top() - 8))
-            turn.quadTo(wide.left() + 26, wide.top() - 34, tall.left() - 6, tall.top() + 6)
-            painter.drawPath(turn)
-            painter.drawLine(QPointF(tall.left() - 6, tall.top() + 6), QPointF(tall.left() - 15, tall.top() + 4))
-            painter.drawLine(QPointF(tall.left() - 6, tall.top() + 6), QPointF(tall.left() - 9, tall.top() + 14))
-        else:
-            rect = QRectF(centre.x() - 36, centre.y() - 50, 72, 92)
-            page = QPainterPath()
-            page.moveTo(rect.left() + 8, rect.top())
-            page.lineTo(rect.right() - 20, rect.top())
-            page.lineTo(rect.right(), rect.top() + 20)
-            page.lineTo(rect.right(), rect.bottom() - 8)
-            page.quadTo(rect.right(), rect.bottom(), rect.right() - 8, rect.bottom())
-            page.lineTo(rect.left() + 8, rect.bottom())
-            page.quadTo(rect.left(), rect.bottom(), rect.left(), rect.bottom() - 8)
-            page.lineTo(rect.left(), rect.top() + 8)
-            page.quadTo(rect.left(), rect.top(), rect.left() + 8, rect.top())
-            painter.setPen(QPen(QColor(c["line"]), 1.4))
-            painter.setBrush(QColor(c["sheet"]))
-            painter.drawPath(page)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(c["line"]))
-            for row in range(3):
-                painter.drawRoundedRect(QRectF(rect.left() + 12, rect.top() + 30 + row * 11, 40 - row * 8, 5), 2.5, 2.5)
-            badge = QPointF(rect.right() + 6, rect.bottom() - 6)
-            painter.setBrush(accent)
-            painter.drawEllipse(badge, 17, 17)
-            pen = QPen(QColor("#ffffff"), 2.4)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            painter.setPen(pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawLine(QPointF(badge.x(), badge.y() - 8), QPointF(badge.x(), badge.y() + 6))
-            arrow = QPainterPath(QPointF(badge.x() - 6, badge.y() + 1))
-            arrow.lineTo(badge.x(), badge.y() + 7)
-            arrow.lineTo(badge.x() + 6, badge.y() + 1)
-            painter.drawPath(arrow)
-
-    def paintEvent(self, event):
-        c = self.palette_colors()
-        hovered = self.underMouse() or self.isDown()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        card = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        edge = QColor(c["accent"]) if hovered or self.hasFocus() else QColor(c["edge"])
-        painter.setPen(QPen(edge, 1.5 if hovered or self.hasFocus() else 1))
-        painter.setBrush(QColor(c["hover"] if hovered else c["card"]))
-        painter.drawRoundedRect(card, 14, 14)
-
-        stage = QRectF(card.left() + 12, card.top() + 12, card.width() - 24, 158)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(c["stage"]))
-        painter.drawRoundedRect(stage, 10, 10)
-        painter.save()
-        if self.isDown():
-            painter.translate(0, 1)
-        self.paint_preview(painter, stage, c)
-        painter.restore()
-
-        left, width = card.left() + 22, card.width() - 44
-        font = QFont(self.font())
-        font.setPixelSize(17)
-        font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(font)
-        painter.setPen(QColor(c["ink"]))
-        title = self.title.render() if hasattr(self.title, "render") else str(self.title)
-        painter.drawText(QRectF(left, stage.bottom() + 18, width, 24), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         QFontMetrics(font).elidedText(title, Qt.TextElideMode.ElideRight, round(width)))
-        font.setPixelSize(13)
-        font.setWeight(QFont.Weight.Normal)
-        painter.setFont(font)
-        painter.setPen(QColor(c["muted"]))
-        body = self.body.render() if hasattr(self.body, "render") else str(self.body)
-        painter.drawText(QRectF(left, stage.bottom() + 46, width, 76),
-                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, body)
-
-        footer_y = card.bottom() - 34
-        if self.shortcut:
-            font.setPixelSize(11)
-            painter.setFont(font)
-            chip_width = QFontMetrics(font).horizontalAdvance(self.shortcut) + 16
-            chip = QRectF(left, footer_y, chip_width, 22)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(c["chip"]))
-            painter.drawRoundedRect(chip, 6, 6)
-            painter.setPen(QColor(c["muted"]))
-            painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, self.shortcut)
-        arrow_x = card.right() - 30 + (4 if hovered else 0)
-        pen = QPen(QColor(c["accent"] if hovered else c["muted"]), 1.8)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        y = footer_y + 11
-        painter.drawLine(QPointF(arrow_x - 8, y), QPointF(arrow_x + 6, y))
-        head = QPainterPath(QPointF(arrow_x + 1, y - 5))
-        head.lineTo(arrow_x + 6, y)
-        head.lineTo(arrow_x + 1, y + 5)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(head)
-        painter.end()
-
-    def enterEvent(self, event):
-        self.update()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self.update()
-        super().leaveEvent(event)
-
-
-class TemplateCard(CreateChoiceCard):
-    """A ready-made presentation: first-slide preview, name and a one-line description."""
-    THUMB_HEIGHT = 128
-
-    def __init__(self, template_id, title, body, detail, parent=None):
-        super().__init__("template", title, body, "", parent)
-        self.template_id, self.detail = template_id, detail
-        self.preview = QPixmap()
-        self.setMinimumSize(200, self.THUMB_HEIGHT + 82)
-        self.setFixedHeight(self.THUMB_HEIGHT + 82)
-
-    def sizeHint(self):
-        return QSize(300, self.THUMB_HEIGHT + 82)
-
-    def paintEvent(self, event):
-        c = self.palette_colors()
-        hovered = self.underMouse() or self.isDown()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        card = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        focused = hovered or self.hasFocus()
-        painter.setPen(QPen(QColor(c["accent"] if focused else c["edge"]), 1.5 if focused else 1))
-        painter.setBrush(QColor(c["hover"] if hovered else c["card"]))
-        painter.drawRoundedRect(card, 14, 14)
-        thumb = QRectF(card.left() + 10, card.top() + 10, card.width() - 20, self.THUMB_HEIGHT)
-        frame = QPainterPath()
-        frame.addRoundedRect(thumb, 9, 9)
-        painter.save()
-        painter.setClipPath(frame)
-        if self.preview.isNull():
-            painter.fillPath(frame, QColor(c["stage"]))
-        else:
-            # Cover the frame: crop the 16:9 preview to the card's proportions.
-            source = QRectF(self.preview.rect())
-            ratio = thumb.width() / thumb.height()
-            if source.width() / source.height() > ratio:
-                trim = source.width() - source.height() * ratio
-                source.adjust(trim / 2, 0, -trim / 2, 0)
-            else:
-                trim = source.height() - source.width() / ratio
-                source.adjust(0, trim / 2, 0, -trim / 2)
-            painter.drawPixmap(thumb, self.preview, source)
-        painter.restore()
-        painter.setPen(QPen(QColor(c["edge"]), 1))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(frame)
-        left, text_width = thumb.left() + 4, thumb.width() - 8
-        font = QFont(self.font())
-        font.setPixelSize(15)
-        font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(font)
-        painter.setPen(QColor(c["ink"]))
-        title = self.title.render() if hasattr(self.title, "render") else str(self.title)
-        painter.drawText(QRectF(left, thumb.bottom() + 10, text_width, 22), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         QFontMetrics(font).elidedText(title, Qt.TextElideMode.ElideRight, round(text_width)))
-        font.setPixelSize(12)
-        font.setWeight(QFont.Weight.Normal)
-        painter.setFont(font)
-        painter.setPen(QColor(c["muted"]))
-        detail = self.detail.render() if hasattr(self.detail, "render") else str(self.detail)
-        painter.drawText(QRectF(left, thumb.bottom() + 34, text_width, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         QFontMetrics(font).elidedText(detail, Qt.TextElideMode.ElideRight, round(text_width)))
-        painter.end()
-
-
-class ProjectCardDelegate(LaunchCardDelegate):
-    """Compact presentation card for All presentations: preview, name, details; "⋯" on hover."""
-    CARD = QSize(196, 170)
-    ACTIVE = Qt.ItemDataRole.UserRole + 3
-
-    def card_rect(self, rect):
-        return QRectF(rect).adjusted(6, 6, -6, -6)
-
-    def thumb_rect(self, rect):
-        card = self.card_rect(rect)
-        width = card.width() - 16
-        return QRectF(card.left() + 8, card.top() + 8, width, width * 9 / 16)
-
-    def more_rect(self, rect):
-        thumb = self.thumb_rect(rect)
-        return QRectF(thumb.right() - 32, thumb.top() + 6, 26, 22)
-
-    def paint(self, painter, option, index):
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        card = self.card_rect(option.rect)
-        if hovered or selected:
-            # Lifted a little: a soft shadow under the card.
-            for step, alpha in ((4, 10), (2, 18)):
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor(0, 0, 0, alpha))
-                painter.drawRoundedRect(card.adjusted(-step / 2, 0, step / 2, step), 12, 12)
-        edge = QColor(self.colors["accent"]) if selected else QColor(self.colors["edge"])
-        if hovered and not selected:
-            edge = QColor(self.colors["accent"])
-            edge.setAlpha(120)
-        painter.setPen(QPen(edge, 1.6 if selected else 1))
-        painter.setBrush(self.colors["hover"] if hovered or selected else self.colors["card"])
-        painter.drawRoundedRect(card.adjusted(.5, .5, -.5, -.5), 11, 11)
-
-        thumb = self.thumb_rect(option.rect)
-        frame = QPainterPath()
-        frame.addRoundedRect(thumb, 7, 7)
-        painter.save()
-        painter.setClipPath(frame)
-        pixmap = index.data(self.THUMB)
-        if isinstance(pixmap, QPixmap) and not pixmap.isNull():
-            fitted = QSizeF(pixmap.size()).scaled(thumb.size(), Qt.AspectRatioMode.KeepAspectRatio)
-            if abs(fitted.width() - thumb.width()) > 2 or abs(fitted.height() - thumb.height()) > 2:
-                painter.fillPath(frame, QColor("#101114"))
-            target = QRectF(QPointF(), fitted)
-            target.moveCenter(thumb.center())
-            painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
-        else:
-            painter.fillPath(frame, self.colors["placeholder"])
-        painter.restore()
-        line = QColor(self.colors["edge"])
-        line.setAlpha(170)
-        painter.setPen(QPen(line, 1))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(frame)
-
-        font = QFont(option.font)
-        if index.data(self.ACTIVE):
-            # The presentation open right now.
-            font.setPixelSize(10)
-            font.setWeight(QFont.Weight.DemiBold)
-            painter.setFont(font)
-            label = str(index.data(self.ACTIVE))
-            pill = QRectF(thumb.left() + 6, thumb.top() + 6, QFontMetrics(font).horizontalAdvance(label) + 14, 18)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(234, 61, 20, 235))
-            painter.drawRoundedRect(pill, 9, 9)
-            painter.setPen(QColor("#ffffff"))
-            painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, label)
-        if hovered:
-            more = self.more_rect(option.rect)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(20, 21, 24, 200))
-            painter.drawRoundedRect(more, 7, 7)
-            painter.setBrush(QColor("#ffffff"))
-            for dx in (-5, 0, 5):
-                painter.drawEllipse(QPointF(more.center().x() + dx, more.center().y()), 1.4, 1.4)
-
-        text_left = thumb.left() + 1
-        text_width = thumb.width() - 2
-        font.setPixelSize(13)
-        font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(font)
-        painter.setPen(self.colors["ink"])
-        name = QFontMetrics(font).elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "",
-                                             Qt.TextElideMode.ElideRight, round(text_width))
-        painter.drawText(QRectF(text_left, thumb.bottom() + 8, text_width, 18),
-                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, name)
-        font.setPixelSize(11)
-        font.setWeight(QFont.Weight.Normal)
-        painter.setFont(font)
-        painter.setPen(self.colors["muted"])
-        meta = QFontMetrics(font).elidedText(str(index.data(self.META) or ""),
-                                             Qt.TextElideMode.ElideRight, round(text_width))
-        painter.drawText(QRectF(text_left, thumb.bottom() + 27, text_width, 15),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
         painter.restore()

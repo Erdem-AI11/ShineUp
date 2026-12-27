@@ -172,9 +172,17 @@ class AboutDialog(_Card):
         parts.setCursor(Qt.CursorShape.PointingHandCursor)
         parts.setStyleSheet("font-size: 9pt;")
         parts.linkActivated.connect(lambda _link: PartsDialog(self).exec())
-        links.addWidget(parts)
         links.addStretch()
         inner.addLayout(links)
+        for link in (*(links.itemAt(at).widget() for at in range(3)), parts):
+            link.setParent(self)
+            link.ensurePolished()
+        # The longer languages take a second line.
+        if sum(links.itemAt(at).sizeHint().width() + links.spacing() for at in range(3)) + parts.sizeHint().width() <= self.width() - 48:
+            links.insertWidget(3, parts)
+        else:
+            inner.addSpacing(4)
+            inner.addWidget(parts, 0, Qt.AlignmentFlag.AlignLeft)
         inner.addSpacing(14)
 
         legal = QLabel(str(msg("© {0} {1}. All rights reserved.", 2026, COMPANY)) + "<br>" +

@@ -30,7 +30,7 @@ def test_every_listed_entry_is_a_text_of_the_app():
 def test_entries_get_their_symbol_in_every_language():
     host = QWidget()
     try:
-        for language in ("en", "tr", "de", "fr", "es", "it", "pt_BR", "nl"):
+        for language in core.LANGUAGE_COLUMNS:
             core.set_ui_language(language)
             menu = styled_menu(host)
             for words in SYMBOLS:

@@ -1,5 +1,6 @@
 """Drawing helpers: vector shapes, ink paths, icons and text styling."""
 import math
+from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QLabel, QWidget
 
+from app.shape_forms import ASPECT, FORMS, outline
 from app.core import LINES, MOTION_SUFFIXES, PENS, SHAPE_EFFECTS, SQUARE_SHAPES, msg, set_caption
 from app.ink_shape import SHAPED, ink_pressure, saved_outline, spline_controls  # noqa: F401 (ink_pressure: used by the canvas)
 
@@ -208,24 +210,46 @@ def vector_path(item):
     return transform.map(path) if transform is not None else path
 
 
+_INK_PATHS = OrderedDict()          # the lines drawn lately: a slide full of ink is painted again and again
+
+
+def _unit_ink(item):
+    """A drawn line in its unit box. Shaping it takes far longer than painting it, so it is kept."""
+    source, smooth = item.get("parts") or item["points"], bool(item.get("smooth"))
+    key = id(source), smooth
+    kept = _INK_PATHS.get(key)
+    if kept is not None and kept[0] is source and kept[1] == len(source):
+        _INK_PATHS.move_to_end(key)
+        return kept[2]
+    path = QPainterPath()
+    for part in item.get("parts") or [item["points"]]:
+        if not part:
+            continue
+        if smooth:
+            path.addPath(ink_path(part))
+        else:
+            path.moveTo(*part[0])
+            for point in part[1:]:
+                path.lineTo(*point)
+    _INK_PATHS[key] = source, len(source), path     # holding the points keeps their id from being used again
+    while len(_INK_PATHS) > 3000:
+        _INK_PATHS.popitem(last=False)
+    return path
+
+
 def _vector_path(item):
     if item.get("type")=="line":
         return line_path(item)
 
     kind = item.get("shape", "rectangle")
+    if kind == "icon":
+        from app.icon_library import item_path
+        return item_path(item)
+    if kind in FORMS:
+        return outline(kind, item["w"], item["h"]).translated(item["x"], item["y"])
     path = QPainterPath()
     if item.get("type") == "stroke":
-        parts = item.get("parts") or [item["points"]]
-        points = []
-        for part in parts:
-            if not part:
-                continue
-            if item.get("smooth"):
-                path.addPath(ink_path(part))
-            else:
-                path.moveTo(*part[0])
-                for point in part[1:]:
-                    path.lineTo(*point)
+        path, points = _unit_ink(item), []
     elif kind in ("circle", "ellipse"):
         path.addEllipse(QRectF(0, 0, 1, 1))
         points = []
@@ -613,6 +637,10 @@ def workshop_icon(kind, color="#f6f5fc"):
     else:
         item = {"type":"line" if kind in LINES else "shape","shape":kind,
                 "x":5,"y":6,"w":22,"h":22 if kind in SQUARE_SHAPES else 21 if kind == "star" else 19}
+        if kind in FORMS:
+            aspect = ASPECT.get(kind, 1.3)
+            width, height = min(23, 23 * aspect), min(23, 23 / aspect)
+            item.update(x=16 - width / 2, y=16 - height / 2, w=width, h=height)
         painter.drawPath(vector_path(item))
     painter.end()
     return QIcon(pix)
@@ -758,22 +786,24 @@ def _blurred(painter, item, path, color, blur, shift=QPointF(), tag=""):
 
 
 def soft_edge_amount(item):
+    if item.get("model"):
+        return 0.0               # a 3D model has no such setting
     try:
         return max(0.0, min(100.0, float(item.get("soft_edge", 0) or 0)))
     except (TypeError, ValueError):
         return 0.0
 
 
-def paint_soft_edged(painter, path, amount, draw, key=None):
+def paint_soft_edged(painter, path, amount, draw):
     """Paints with draw(painter) and fades the result out towards the edges of `path`.
 
-    amount (0 – 100) is how far the fade reaches in, as a share of half the smaller side, like
+    amount (0 – 100) is how far the fade reaches in, as a share of the way to the middle, like
     PowerPoint's "Soft edges". Works for pictures, videos and shapes alike."""
     bounds = path.boundingRect()
     if amount <= 0 or bounds.width() < 1 or bounds.height() < 1:
         draw(painter)
         return
-    feather = min(bounds.width(), bounds.height()) / 2 * amount / 100
+    feather = soft_depth(path) * amount / 100
     ratio = 1.0
     device = painter.device()
     if device is not None and hasattr(device, "devicePixelRatioF"):
@@ -792,7 +822,7 @@ def paint_soft_edged(painter, path, amount, draw, key=None):
     draw(inner_painter)
     # The mask: clear at the outline, solid `feather` inside it, rising smoothly in between.
     mask, mask_bounds = _soft_mask(path, feather, scale,
-                                   ("soft-edge", key, round(bounds.width(), 1), round(bounds.height(), 1), round(amount, 1)))
+                                   ("soft-edge", _outline_key(path)))
     inner_painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
     # The mask covers the whole layer (it is padded for its blur), so what lies outside the
     # shape (an outer glow or shadow) fades out with the edge.
@@ -804,11 +834,77 @@ def paint_soft_edged(painter, path, amount, draw, key=None):
     painter.restore()
 
 
+def soft_outline(item):
+    """What the soft edge of a shape runs along: all that is drawn of it, with the copies and lines its effect
+    adds. None for neon, which is light already."""
+    path, fx = vector_path(item), shape_effect(item)
+    kind = fx["kind"] if fx else ""
+    if kind == "neon":
+        return None
+    if kind in ("hollow", "splice"):
+        stroker = QPainterPathStroker()
+        stroker.setWidth(max(1.0, float(fx["thickness"])))
+        stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        line = stroker.createStroke(path).simplified()
+        return line if kind == "hollow" else line.united(path.translated(_shift(fx)))
+    if kind == "split":
+        return path.translated(-_shift(fx)).united(path.translated(_shift(fx))).united(path)
+    if kind == "echo":
+        whole = path
+        for step in range(1, max(1, int(fx["copies"])) + 1):
+            whole = whole.united(path.translated(_shift(fx, step)))
+        return whole
+    return path
+
+
+def _outline_key(path):
+    """The outline itself, wherever it lies: what the masks made from it are kept under."""
+    corner = path.boundingRect().topLeft()
+    parts = (path.elementAt(n) for n in range(path.elementCount()))
+    return tuple((round(part.x - corner.x(), 1), round(part.y - corner.y(), 1)) for part in parts)
+
+
+def soft_depth(path):
+    """How deep the outline is at its thickest: from the edge to the point farthest from it. Half the smaller
+    side for a box or an oval, far less for a star, a ring or an arrow."""
+    bounds = path.boundingRect()
+    if bounds.width() < 1 or bounds.height() < 1:
+        return 1.0
+    key = ("soft-depth", _outline_key(path))
+    depth = _shadow_cache.get(key)
+    if depth is None:
+        scale = min(56 / min(bounds.width(), bounds.height()), 160 / max(bounds.width(), bounds.height()))
+        wide, tall = math.ceil(bounds.width() * scale) + 2, math.ceil(bounds.height() * scale) + 2
+        image = QImage(wide, tall, QImage.Format.Format_Grayscale8)
+        image.fill(0)
+        painter = QPainter(image)
+        painter.translate(1, 1)
+        painter.scale(scale, scale)
+        painter.translate(-bounds.left(), -bounds.top())
+        painter.fillPath(path, QColor("white"))
+        painter.end()
+        line, data = image.bytesPerLine(), bytes(image.constBits())
+        far = [[0 if data[y * line + x] < 128 else 9999 for x in range(wide)] for y in range(tall)]
+        for y in range(1, tall - 1):                        # there and back: steps of 1 straight, 1.4 across
+            row, above = far[y], far[y - 1]
+            for x in range(1, wide - 1):
+                if row[x]:
+                    row[x] = min(row[x - 1] + 1, above[x] + 1, above[x - 1] + 1.4, above[x + 1] + 1.4)
+        for y in range(tall - 2, 0, -1):
+            row, below = far[y], far[y + 1]
+            for x in range(wide - 2, 0, -1):
+                if row[x]:
+                    row[x] = min(row[x], row[x + 1] + 1, below[x] + 1, below[x - 1] + 1.4, below[x + 1] + 1.4)
+        depth = max(1.0, min((max(map(max, far)) - .5) / scale, min(bounds.width(), bounds.height()) / 2))
+        _shadow_cache[key] = depth
+    return depth
+
+
 def _soft_mask(path, feather, scale, key):
     """White silhouette of `path`: clear at its outline, solid `feather` inside, smooth between.
 
-    Built from nested outlines, each pulled further in and adding a little more cover, so the
-    ramp is even all round any shape (a circle, a star) and follows its corners."""
+    The outline drawn in by half the way and blurred by the other half: corners grow round and no part of the
+    shape is left with a hard line or a spike."""
     bounds = path.boundingRect().adjusted(-2, -2, 2, 2)
     scale = max(0.2, min(scale, 2400 / max(1.0, bounds.width()), 2400 / max(1.0, bounds.height())))
     cache_key = (key, round(scale, 2), round(feather, 1))
@@ -816,34 +912,41 @@ def _soft_mask(path, feather, scale, key):
     if image is None:
         width = max(1, math.ceil(bounds.width() * scale))
         height = max(1, math.ceil(bounds.height() * scale))
-        image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+        # One blur is a run of 8 dots laid over itself, across and down, twice. The dots are as large as that allows.
+        reach, run = feather / 2 * scale, 8
+        while run > 1 and reach / run < 1:
+            run //= 2
+        dot = max(1.0, reach / run)
+        small_w, small_h = max(1, math.ceil(width / dot)), max(1, math.ceil(height / dot))
+        image = QImage(small_w, small_h, QImage.Format.Format_RGBA64_Premultiplied)     # 8 bits would leave steps
         image.fill(Qt.GlobalColor.transparent)
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.scale(scale, scale)
+        painter.scale(small_w / bounds.width(), small_h / bounds.height())
         painter.translate(-bounds.left(), -bounds.top())
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
-        steps = max(2, min(64, round(feather * scale / 1.5)))
-        smooth = lambda t: t * t * (3 - 2 * t)
-        stroker = QPainterPathStroker()
-        stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        covered = 0
-        for step in range(steps):
-            inset = feather * step / steps
-            if inset > .05:
-                stroker.setWidth(inset * 2)
-                ring = path.subtracted(stroker.createStroke(path))
-            else:
-                ring = path
-            if ring.isEmpty():
-                break
-            # Cover added at this depth: what the smooth ramp gains between this step and the next.
-            target = round(255 * smooth((step + 1) / steps))
-            alpha = target - covered
-            covered = target
-            if alpha > 0:
-                painter.fillPath(ring, QColor(255, 255, 255, alpha))
+        painter.fillPath(path, QColor("white"))
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
+        painter.strokePath(path, QPen(QColor("white"), feather * .92, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                                      Qt.PenJoinStyle.RoundJoin))
         painter.end()
+        for across, back in ((1, 0), (0, 0), (1, 1), (0, 1)) if run > 1 else ():
+            painter = QPainter(image)                   # its share of the sum, in 16 bits (an opacity has only 8)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+            painter.fillRect(image.rect(), QColor.fromRgba64(65535, 65535, 65535, 65535 // run))
+            painter.end()
+            blurred = QImage(image.size(), image.format())
+            blurred.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(blurred)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+            for n in range(run):
+                place = n - run // 2 + back             # an even run has no middle: once to one side, once to the other
+                painter.drawImage(QPoint(place, 0) if across else QPoint(0, place), image)
+            painter.end()
+            image = blurred
+        image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        shrink = (Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        while image.width() < width or image.height() < height:
+            image = image.scaled(min(width, image.width() * 2), min(height, image.height() * 2), *shrink)
         if len(_shadow_cache) > 96:
             _shadow_cache.clear()
         _shadow_cache[cache_key] = image
@@ -914,7 +1017,7 @@ def _outline_pen(item, color, width):
     return pen
 
 
-def paint_shape(painter, item, backdrop=None):
+def paint_shape(painter, item, backdrop=None, soft=False):
     """Effect, fill and outline of a shape item, on a painter in slide units. A glass shape
     takes `backdrop`, the blurred slide behind it (see app.backgrounds.paint_glass)."""
     path = vector_path(item)
@@ -941,7 +1044,7 @@ def paint_shape(painter, item, backdrop=None):
         painter.restore()
     if glass and kind not in ("neon", "hollow", "splice"):
         from app.backgrounds import paint_glass
-        paint_glass(painter, item, path, backdrop)
+        paint_glass(painter, item, path, backdrop, lined=not soft)
         if outline > 0:
             painter.strokePath(path, _outline_pen(item, QColor(item.get("outline_color") or "#FFFFFF"), outline))
         return path
@@ -1043,6 +1146,9 @@ def vector_hit(item, x, y, tolerance=8):
             x, y = turn.inverted()[0].map(QPointF(x, y)).toTuple()
     path = vector_path(item)
     if item["type"] == "shape":
+        if item.get("shape") == "icon":
+            path = QPainterPath()             # taken hold of anywhere: its lines alone are hard to meet
+            path.addRect(QRectF(item["x"], item["y"], item["w"], item["h"]))
         return path.contains(QPointF(x,y))
     stroker = QPainterPathStroker()
     stroker.setWidth(item.get("thickness", 3) + tolerance)
@@ -1085,12 +1191,15 @@ def resolved_text_alignment(item):
 
 
 # Slide transitions. The keys are stored per slide; labels are UI message keys.
-TRANSITIONS = {"none": "None", "fade": "Fade", "slide": "Slide left", "push": "Push",
+TRANSITIONS = {"none": "None", "morph": "Morph", "fade": "Fade", "slide": "Slide left", "push": "Push",
                "cover": "Slide in", "uncover": "Slide right", "zoom": "Zoom", "map": "Map",
                "cube": "Cube", "page": "Page turn", "shatter": "Shatter", "flash": "Light burst", "gallery": "Gallery"}
 # Styles that also draw the incoming slide on the moving layer.
 _NEEDS_NEW = {"push", "cover", "uncover", "zoom", "cube", "gallery"}
 _EPIC = {"cube": 900, "page": 950, "shatter": 1000, "flash": 760, "gallery": 820}
+
+
+MORPH_MOST = 2560                            # pixels across: on a 4K screen flowing comes before the last sharpness
 
 
 class _TransitionLayer(QWidget):
@@ -1100,17 +1209,33 @@ class _TransitionLayer(QWidget):
         super().__init__(widget)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.style, self.old, self.new, self.t = style, old, None, 0.0
-        self.flight = None
+        self.flight = self.morph = self.where = None
         self.setGeometry(widget.rect())
 
     def set_progress(self, value):
         self.t = float(value)
         self.update()
 
+    def paint_morph(self, painter):
+        """The slide's own part, made in the screen's pixels; what is beside the slide stays."""
+        ratio = self.devicePixelRatioF()
+        across, down = round(self.where.width() * ratio), round(self.where.height() * ratio)
+        least = min(1.0, MORPH_MOST / max(across, down, 1))
+        image = QImage(max(1, round(across * least)), max(1, round(down * least)), QImage.Format.Format_RGB32)
+        inner = QPainter(image)
+        self.morph.paint(inner, self.t, QRectF(image.rect()))
+        inner.end()
+        if self.where != QRectF(self.rect()):
+            painter.drawPixmap(QRectF(self.rect()), self.new, QRectF(self.new.rect()))
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, least < 1)
+        painter.drawImage(self.where, image, QRectF(image.rect()))
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        if self.style == "map" and self.flight is not None:
+        if self.style == "morph" and self.morph is not None:
+            self.paint_morph(painter)
+        elif self.style == "map" and self.flight is not None:
             self.flight.paint(painter, self.t)
         else:
             paint_transition(painter, self.style, self.t, self.old, self.new, QRectF(self.rect()))
@@ -1119,6 +1244,8 @@ class _TransitionLayer(QWidget):
 
 def transition_timing(style):
     """(milliseconds, easing curve) of a slide transition, in the show and in a video alike."""
+    if style == "morph":
+        return 900, QEasingCurve.Type.InOutCubic
     if style in _EPIC:
         return _EPIC[style], QEasingCurve.Type.InOutCubic
     return (320 if style in ("fade", "slide") else 480,
@@ -1314,14 +1441,16 @@ def _captions_first(widget):
         captions.raise_()
 
 
-def transition_overlay(widget, style, atlas=None):
+def transition_overlay(widget, style, atlas=None, morph=None):
     """Animate from what the widget shows now to what it shows after this call returns.
 
     Call it right before the widget changes its picture: the old picture is taken now and the
     new one on the next turn of the event loop, then a layer on top plays the change.
 
     The map transition needs the whole deck: atlas is (count, from, to, picture) with picture(i) giving
-    slide i's picture. Without it, or between a slide and itself, the map transition zooms instead."""
+    slide i's picture. Without it, or between a slide and itself, the map transition zooms instead.
+
+    morph is an app.morph.ShowMorph made from the slide shown now; without it the morph transition fades."""
     previous = getattr(widget, "_transition_layer", None)
     if previous:
         previous.hide()
@@ -1335,6 +1464,8 @@ def transition_overlay(widget, style, atlas=None):
             style, flying = "hold", atlas       # until the flight is ready the old picture stays put
         else:
             style = "zoom"
+    if style == "morph":
+        style = "hold" if morph is not None else "fade"
     layer = _TransitionLayer(widget, style, _bare(widget))
     widget._transition_layer = layer
     layer.show()
@@ -1347,7 +1478,11 @@ def transition_overlay(widget, style, atlas=None):
         layer.hide()
         layer.new = _bare(widget)
         layer.setGeometry(widget.rect())
-        duration, curve = transition_timing(style)
+        if morph is not None:
+            layer.style = "morph" if morph.meet(layer) else "fade"
+        duration, curve = transition_timing(layer.style)
+        if layer.style == "morph":
+            duration = morph.ms
         if flying:
             from app.deck_map import MapFlight, flight_time
             count, src, dst, picture = flying
@@ -1370,6 +1505,8 @@ def transition_overlay(widget, style, atlas=None):
         def finish():
             if getattr(widget, "_transition_layer", None) is layer:
                 widget._transition_layer = None
+            if morph is not None:
+                morph.over()
             layer.hide()
             layer.deleteLater()
         animation.finished.connect(finish)

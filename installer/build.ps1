@@ -53,6 +53,22 @@ Invoke-Step "version info" {
   python installer/version_info.py $version installer/payload/version_info.txt "Shine Up Setup" ShineUpSetup.exe
 }
 
+# Shine Up Pro comes from its own private repository, checked out as shineup_pro. The app runs without it, but
+# a release must not go out that way (REQUIRE_PRO).
+$pro = @()
+if (Test-Path shineup_pro/__init__.py) {
+  $pro = @("--exclude-module", "shineup_pro.tests")
+  Get-ChildItem shineup_pro -Filter *.py | ForEach-Object {
+    $pro += @("--hidden-import", $(if ($_.BaseName -eq "__init__") { "shineup_pro" } else { "shineup_pro.$($_.BaseName)" }))
+  }
+} elseif ($env:REQUIRE_PRO) { throw "shineup_pro is missing: the release needs Shine Up Pro" }
+else { Write-Host "::warning title=Shine Up Pro::Building without shineup_pro" }
+
+# Pages of HTML on a slide run in Windows' own web view. PyInstaller misses the small part of Qt that speaks to it, and
+# the other one there would bring a whole browser along.
+$webview = python -c "import PySide6, pathlib; print(pathlib.Path(PySide6.__file__).parent / 'plugins/webview/qtwebview_webview2.dll')"
+if (-not (Test-Path $webview)) { throw "The web view plugin of Qt is missing" }
+
 Invoke-Step "app" {
   pyinstaller --noconfirm --clean --windowed --onedir `
     --name ShineUp --icon assets/ShineUp.ico `
@@ -63,9 +79,12 @@ Invoke-Step "app" {
     --hidden-import PySide6.QtMultimedia `
     --hidden-import PySide6.QtMultimediaWidgets `
     --hidden-import PySide6.QtPdf `
+    --hidden-import PySide6.QtWebView `
+    --add-binary "$webview;PySide6/plugins/webview" `
+    --exclude-module PySide6.QtWebEngineCore `
     --collect-binaries ctranslate2 `
     --additional-hooks-dir installer/hooks `
-    --exclude-module sherpa_onnx `
+    --exclude-module sherpa_onnx @pro `
     main.py
 }
 

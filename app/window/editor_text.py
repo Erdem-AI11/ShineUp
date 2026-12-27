@@ -36,6 +36,13 @@ class EditorTextMixin:
                     button.setMaximumWidth(16777215)
                 else:
                     button.setFixedWidth(46)
+        if style != labelled:
+            # Closer together before the last ones would go under the panel beside them.
+            buttons = [button for button in self.insert_buttons.values() if not button.isHidden()]
+            others = self.bottom_dock.sizeHint().width() - sum(button.width() for button in buttons)
+            width = max(36, min(46, (self.preview_panel.width() - 16 - others) // max(1, len(buttons))))
+            for button in self.insert_buttons.values():
+                button.setFixedWidth(width)
         self.slide_position_label.setVisible(self.preview_panel.width() >= 420)
 
     def finish_workshop_motion(self):

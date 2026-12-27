@@ -632,7 +632,7 @@ class MarketPage(QWidget):
         if light:
             background, ink, muted, edge, field, hover = "#f6f7f8", "#26282c", "#6b6f76", "#dfe0e3", "#ffffff", "#e9ebee"
         else:
-            background, ink, muted, edge, field, hover = "#060607", "#e7e8ea", "#9a9da3", "#303338", "#1d1f22", "#232529"
+            background, ink, muted, edge, field, hover = "#141517", "#e7e8ea", "#9a9da3", "#303338", "#1d1f22", "#232529"
         ratio = max([screen.devicePixelRatio() for screen in QApplication.screens()] or [1.0])
         self.back.setIcon(QIcon(ui_icon_pixmap("back", muted, 16, ratio)))
         self.bag.setPixmap(ui_icon_pixmap("market", "#6f777e" if light else "#f18e76", 52, ratio, 1.3))

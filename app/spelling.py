@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat, QTextCursor
 
 TAGS = {"tr": "tr-TR", "en": "en-US", "de": "de-DE", "fr": "fr-FR", "es": "es-ES", "it": "it-IT",
-        "pt_BR": "pt-BR", "nl": "nl-NL"}
+        "pt_BR": "pt-BR", "nl": "nl-NL", "az": "az-Latn-AZ", "ru": "ru-RU", "pl": "pl-PL", "id": "id-ID"}
 SUGGESTIONS = 5
 
 enabled = True               # the setting; editors look here
