@@ -6,6 +6,11 @@ onto every slide (bottom of the stack, locked, marked "from_master"), so the sho
 thumbnails and exports draw them without knowing about masters. A slide with page["no_master"]
 leaves them out. In text, {slide} becomes the slide's number, {total} the number of slides and
 {date} today's date.
+
+Beside what every slide shares, a presentation can have layouts of its own: master["layouts"] = [{"id", "name", "items",
+"background", "background_image"}]. A slide with page["master_layout"] = id shows that layout's objects too. A layout's
+object with "slot" ("title" or "text") is a field: a slide gets its own copy to write in, which remembers the look it was
+given ("slot_from") and follows the layout as long as nobody changed that look on the slide.
 """
 from copy import deepcopy
 from datetime import date
@@ -16,6 +21,8 @@ from PySide6.QtGui import QColor
 MASTER_KEY = "deck_master"
 TOKENS = ("{slide}", "{total}", "{date}")
 RUNS = "runs"
+SLOT = "slot"
+SLOT_LOOK = ("x", "y", "w", "h", "font", "font_family", "font_weight", "color", "bold", "italic", "underline", "alignment")
 
 
 def deck_master(pages):
@@ -33,8 +40,16 @@ def keep_master_first(pages):
     return master
 
 
+def layouts_of(master):
+    return (master or {}).get("layouts") or []
+
+
+def find_layout(master, layout_id):
+    return next((layout for layout in layouts_of(master) if layout["id"] == layout_id), None) if layout_id else None
+
+
 def has_content(master):
-    return bool(master and (master.get("items") or master.get("background") or master.get("background_image")))
+    return bool(master and (master.get("items") or master.get("background") or master.get("background_image") or master.get("layouts")))
 
 
 def stored_items(items):
@@ -62,7 +77,7 @@ def fill_tokens(text, number, total, today=None):
 
 def master_copies(master, number, total, today=None):
     copies = []
-    for item in live_items(master.get("items", [])):
+    for item in live_items([item for item in master.get("items", []) if not item.get(SLOT)]):
         item["from_master"] = True
         item["locked"] = True
         item.pop("layout_slot", None)
@@ -74,6 +89,80 @@ def master_copies(master, number, total, today=None):
                 item.pop(RUNS, None)      # character styling no longer lines up with the text
         copies.append(item)
     return copies
+
+
+def plain_look(item):
+    """What a field on a slide takes from its layout, as it is stored."""
+    look = {key: item[key] for key in SLOT_LOOK if key in item}
+    if "color" in look:
+        look["color"] = QColor(look["color"]).name(QColor.NameFormat.HexArgb)
+    return look
+
+
+def follow_slots(items, layout):
+    """The slide's fields where the layout has them now; what was changed on the slide itself stays. True when one changed."""
+    slots, changed = {item.get("master_ref"): item for item in layout.get("items", []) if item.get(SLOT)}, False
+    for item in items:
+        given = item.get("slot_from")
+        slot = slots.get(given.get("ref")) if given else None
+        if slot is None:
+            continue
+        now, wanted, before = plain_look(item), plain_look(slot), given.get("look", {})
+        if wanted == before:
+            continue
+        for key in [key for key in SLOT_LOOK if key in wanted and wanted[key] != before.get(key)]:
+            if now.get(key) == before.get(key):
+                item[key] = QColor(wanted[key]) if key == "color" else wanted[key]
+        item["slot_from"] = {"ref": given["ref"], "look": wanted}
+        changed = True
+    return changed
+
+
+def slot_copies(layout, only=None):
+    """The layout's fields as a slide's own objects."""
+    made = []
+    for item in live_items([item for item in layout.get("items", []) if item.get(SLOT) and (only is None or item in only)]):
+        ref = item.pop("master_ref", None)
+        item["slot_from"] = {"ref": ref, "look": plain_look(item)}
+        made.append(item)
+    return made
+
+
+def use_layout(pages, number, layout_id):
+    """Puts a layout (or none) on one slide. Its words move into the new fields of the same kind, in order; words with no
+    field left stay where they are, and a field with no words comes empty to be filled in."""
+    master, page = keep_master_first(pages), pages[number]
+    layout = find_layout(master, layout_id)
+    if layout is None:
+        page.pop("master_layout", None)
+        apply_master(pages)
+        return
+    page["master_layout"] = layout_id
+    page.pop("no_master", None)
+    own = [item for item in page.get("items", []) if not item.get("from_master")]
+    texts = [item for item in own if item.get("type", "text") == "text" and not item.get("countdown") and not item.get("hidden")]
+    known = [item for item in texts if item.get(SLOT)]
+    loose = [item for item in texts if not item.get(SLOT) and str(item.get("text", "")).strip()]
+    if not any(item[SLOT] == "title" for item in known) and loose:
+        first = max(loose, key=lambda item: item.get("font", 0))
+        waiting = {"title": [first], "text": [item for item in loose if item is not first]}
+    else:
+        waiting = {"title": [], "text": loose}
+    for kind in waiting:
+        waiting[kind] = [item for item in known if item[SLOT] == kind] + waiting[kind]
+    for field in slot_copies(layout):
+        queue = waiting.get(field[SLOT], [])
+        if queue:
+            item = queue.pop(0)
+            item.update({key: field[key] for key in (*SLOT_LOOK, SLOT, "slot_from") if key in field})
+            item.pop("_auto_base_x", None)
+        else:
+            own.append(field)
+    page["items"] = own
+    if layout.get("background"):
+        page["background"], page["background_image"] = QColor(layout["background"]), layout.get("background_image", "")
+        page.pop("background_style", None)
+    apply_master(pages)
 
 
 def in_layers(copies, own, page):
@@ -107,9 +196,13 @@ def apply_master(pages, today=None):
     total = len(pages)
     for number, page in enumerate(pages):
         own = [item for item in page.get("items", []) if not item.get("from_master")]
-        wanted = master_copies(master, number + 1, total, today) if master and not page.get("no_master") else []
+        layout = find_layout(master, page.get("master_layout"))
+        followed = bool(layout) and follow_slots(own, layout)
+        wanted = []
+        if master and not page.get("no_master"):
+            wanted = master_copies(master, number + 1, total, today) + (master_copies(layout, number + 1, total, today) if layout else [])
         items = in_layers(wanted, own, page)
-        if items != page.get("items", []):
+        if followed or items != page.get("items", []):
             page["items"] = items
             changed.append(number)
     return changed
@@ -117,14 +210,18 @@ def apply_master(pages, today=None):
 
 def apply_background(pages, master):
     """The master's background on every slide that shows the master."""
-    if not master or not master.get("background"):
+    if not master:
         return []
     changed = []
     for number, page in enumerate(pages):
         if page.get("no_master"):
             continue
-        color = QColor(master["background"])
-        image = master.get("background_image", "")
+        layout = find_layout(master, page.get("master_layout"))
+        source = layout if layout and layout.get("background") else master
+        if not source.get("background"):
+            continue
+        color = QColor(source["background"])
+        image = source.get("background_image", "")
         if QColor(page.get("background", "#ffffff")) != color or page.get("background_image", "") != image:
             page["background"] = color
             page["background_image"] = image
@@ -137,9 +234,9 @@ def remove_master_object(pages, ref):
     master = keep_master_first(pages)
     if not master:
         return False
-    kept = [item for item in master.get("items", []) if item.get("master_ref") != ref]
-    if len(kept) == len(master.get("items", [])):
+    holder = next((one for one in (master, *layouts_of(master)) if any(item.get("master_ref") == ref for item in one.get("items", []))), None)
+    if holder is None:
         return False
-    master["items"] = kept
+    holder["items"] = [item for item in holder["items"] if item.get("master_ref") != ref]
     apply_master(pages)
     return True

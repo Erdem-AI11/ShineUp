@@ -2,8 +2,8 @@
 from copy import deepcopy
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QRectF, QSize, QTimer, QVariantAnimation, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QPainter, QPixmap, QRegion
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, QTimer, QVariantAnimation, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -22,15 +22,20 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import localized_widget, msg, set_caption
+from app import design,trim
 from app.graphics import item_turn, motion_item, playback_mode
 from app.widgets.common import LiveIconButton
 from app.widgets.value_bar import ValueBar
 
 
 class MotionClip(QObject):
+    """A video or GIF that plays. Of a trimmed video (app/trim.py) only the part from `first` to `last` is seen and heard."""
     frameChanged = Signal()
-    def __init__(self,path,parent,autoplay):
+    def __init__(self,path,parent,autoplay,part=None):
         super().__init__(parent)
+        self.first,self.last = part or (0,None)
+        self.opening = None                 # the first picture of a trimmed video, small
+        self.waits,self.over,self.autoplay = bool(part),False,autoplay
         self._frame = QPixmap()
         self.pending_frame = None
         self.player = self.movie = None
@@ -51,9 +56,67 @@ class MotionClip(QObject):
             self.player.setVideoSink(self.sink)
             self.sink.videoFrameChanged.connect(self.video_frame)
             self.player.errorOccurred.connect(lambda _,message:parent.failed.emit(message))
+            self.player.positionChanged.connect(self.moved)
+            self.player.mediaStatusChanged.connect(self.opened)
             self.player.setSource(QUrl.fromLocalFile(path))
-            if autoplay:
+            if autoplay and not self.waits:
                 self.player.play()
+
+    def opened(self,state):
+        """A trimmed video can go to its start only once the file is open."""
+        from PySide6.QtMultimedia import QMediaPlayer
+        if state==QMediaPlayer.MediaStatus.EndOfMedia:
+            self.over = True
+        elif self.waits and state in (QMediaPlayer.MediaStatus.LoadedMedia,QMediaPlayer.MediaStatus.BufferedMedia):
+            self.waits = False
+            length = self.player.duration()
+            if length and self.first>=length:          # another, shorter file under this name
+                self.first,self.last = 0,None
+            elif length and self.last is not None and self.last>=length:
+                self.last = None
+            self.seek(self.first)
+            if self.autoplay:
+                self.player.play()
+            else:
+                self.player.pause()
+
+    def moved(self,position):
+        if self.last is not None and position>=self.last and self.playing():
+            self.finish()
+
+    def finish(self):
+        self.over = True
+        self.player.pause()
+
+    def playing(self):
+        return bool(self.player) and self.player.isPlaying()
+
+    def seek(self,position):
+        """One thousandth further: exactly on the border between two pictures the earlier one would come."""
+        self.over = False
+        self.player.setPosition(position+1 if position else 0)
+
+    def toggle(self):
+        if self.waits:
+            self.autoplay = not self.autoplay
+        elif self.playing():
+            self.player.pause()
+        else:
+            again = self.over
+            if again:
+                self.seek(self.first)
+            self.player.play()
+            if again and self.first and self.player.position()<self.first:
+                self.seek(self.first)
+
+    def position(self):
+        end = self.player.duration() if self.last is None else self.last
+        if self.over:
+            return end
+        return max(self.first,min(end,self.player.position()))
+
+    def length(self):
+        return max(0,(self.player.duration() if self.last is None else self.last)-self.first)
 
     def gif_frame(self,*_):
         self._frame = self.movie.currentPixmap()
@@ -61,6 +124,14 @@ class MotionClip(QObject):
 
     def video_frame(self,frame):
         if frame.isValid():
+            if self.first and 0<=frame.endTime()<=self.first*1000:
+                return
+            if self.last is not None and frame.startTime()>=self.last*1000:
+                if self.playing():
+                    self.finish()
+                return
+            if self.first and self.opening is None:
+                self.opening = QPixmap.fromImage(frame.toImage().scaled(640,480,Qt.KeepAspectRatio,Qt.SmoothTransformation))
             self.pending_frame = frame
             self.frameChanged.emit()
 
@@ -95,7 +166,7 @@ def paint_area(pixmap, canvas, items):
         turn = item_turn(item)
         box = turn.mapRect(box) if turn is not None else box
         area += QRectF(box.x() * across, box.y() * down, box.width() * across, box.height() * down).toAlignedRect().adjusted(-2, -2, 2, 2)
-    if len(items) == 1 and canvas.hides_below(items[0]):
+    if len(items) == 1 and items[0].get("camera") and canvas.hides_below(items[0]):
         # Nothing under a camera shows through it: only itself and what lies over it are drawn.
         canvas.covered = next(n for n, item in enumerate(canvas.items) if item is items[0])
         area = QRegion(area.boundingRect().adjusted(3, 3, -3, -3))
@@ -187,7 +258,7 @@ class SlideMotion(QObject):
     def sync(self,items):
         self.sync_models(items)
         self.sync_cameras(items)
-        paths = {i["path"]:i for i in items if motion_item(i) and not i.get("hidden")}
+        paths = {trim.key(i):i for i in items if motion_item(i) and not i.get("hidden")}
         if paths.keys()==self.clips.keys():
             return
         for path in list(self.clips):
@@ -195,30 +266,78 @@ class SlideMotion(QObject):
                 self.clips.pop(path).dispose()
         for path in paths:
             if path not in self.clips:
-                clip = self.clips[path] = MotionClip(path,self,paths[path].get("video_autoplay",True))
-                clip.name = paths[path].get("media_name") or Path(path).stem
+                item = paths[path]
+                clip = self.clips[path] = MotionClip(item["path"],self,item.get("video_autoplay",True),trim.part(item))
+                clip.name = item.get("media_name") or Path(item["path"]).stem
                 clip.frameChanged.connect(self.request_frame)
         self.tracksChanged.emit()
         self.request_frame()
+
+
+class PlayButton(QPushButton):
+    def __init__(self, call):
+        super().__init__()
+        self.setCheckable(True)
+        self.setAutoDefault(False)
+        self.setFixedWidth(44)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        for setter in ("setToolTip", "setAccessibleName"):
+            set_caption(self, setter, msg("Play / pause video"))
+        self.clicked.connect(lambda _=False: call())
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(self.width() / 2, self.height() / 2)
+        ink = QColor(design.tokens(self)["ink"])
+        if not self.isEnabled():
+            ink.setAlphaF(.35)
+        if self.isChecked():
+            p.fillRect(QRectF(-5, -6, 3.4, 12), ink)
+            p.fillRect(QRectF(1.6, -6, 3.4, 12), ink)
+        else:
+            sign = QPainterPath(QPointF(-4, -7))
+            sign.lineTo(7, 0)
+            sign.lineTo(-4, 7)
+            sign.closeSubpath()
+            p.fillPath(sign, ink)
+        p.end()
 
 
 class VideoTransport(QFrame):
     def __init__(self,motion,canvas=None):
         super().__init__()
         self.motion = motion
-        row = QHBoxLayout(self)
-        row.setContentsMargins(8,3,8,3)
+        self.canvas = canvas
+        row = QHBoxLayout()
         self.tracks = QComboBox()
         self.tracks.setMaximumWidth(200)
-        self.play = LiveIconButton("playback",msg("Play / pause video"),self.toggle)
-        self.canvas = canvas
+        self.play = PlayButton(self.toggle) if canvas else LiveIconButton("playback",msg("Play / pause video"),self.toggle)
         self.mode = playback_mode() if canvas else None
         self.slider = ValueBar()
         self.clock = QLabel()
-        for control in (self.tracks,self.play,self.slider,self.clock):
+        # In the show a bar with every video of the slide; in the editor part of the chosen video's panel.
+        for control in (self.play,self.slider,self.clock) if canvas else (self.tracks,self.play,self.slider,self.clock):
             row.addWidget(control,1 if control is self.slider else 0)
         if self.mode:
-            row.addWidget(self.mode)
+            self.setObjectName("contextField")
+            self.tracks.setParent(self)
+            self.tracks.hide()
+            self.play.setObjectName("inspectorAction")
+            self.play.setFixedSize(34,34)
+            row.setSpacing(8)
+            self.mode.setFixedHeight(34)
+            both = QVBoxLayout(self)
+            both.setContentsMargins(0,2,0,2)
+            both.setSpacing(8)
+            both.addLayout(row)
+            both.addWidget(self.mode)
+        else:
+            row.setContentsMargins(8,3,8,3)
+            self.setLayout(row)
+        if self.mode:
             self.mode.activated.connect(self.set_start_mode)
             self.tracks.currentIndexChanged.connect(self.sync_start_mode)
         self.slider.valueChanged.connect(self.seek)
@@ -241,7 +360,7 @@ class VideoTransport(QFrame):
                 self.tracks.addItem(clip.name,path)
         self.tracks.setCurrentIndex(max(0,self.tracks.findData(last)))
         self.tracks.blockSignals(False)
-        self.setVisible(bool(self.tracks.count()))
+        self.setVisible(bool(self.tracks.count()) or bool(self.canvas))
         if self.tracks.count():
             self.poll.start()
         else:
@@ -251,40 +370,37 @@ class VideoTransport(QFrame):
 
     def sync_start_mode(self,*_):
         if self.mode:
-            item = next((i for i in self.canvas.items if i.get("path")==self.tracks.currentData()),{})
+            item = next((i for i in self.canvas.items if trim.key(i)==self.tracks.currentData()),{})
             self.mode.setCurrentIndex(0 if item.get("video_autoplay",True) else 1)
 
     def set_start_mode(self,index):
         self.canvas.push_history()
         for item in self.canvas.items:
-            if item.get("path")==self.tracks.currentData():
+            if trim.key(item)==self.tracks.currentData():
                 item["video_autoplay"] = index==0
 
+    def clip(self):
+        return self.motion.clips.get(self.tracks.currentData())
+
     def player(self):
-        clip = self.motion.clips.get(self.tracks.currentData())
+        clip = self.clip()
         return clip.player if clip else None
 
     def toggle(self):
-        player = self.player()
-        if player:
-            if player.isPlaying():
-                player.pause()
-            else:
-                if player.duration() and player.position()>=player.duration():
-                    player.setPosition(0)
-                player.play()
+        if self.player():
+            self.clip().toggle()
             self.refresh()
 
     def seek(self,position):
-        player = self.player()
-        if player and player.isSeekable():
-            player.setPosition(position)
+        if self.player() and self.player().isSeekable():
+            self.clip().seek(self.clip().first+position)
 
     def refresh(self,*_):
         player = self.player()
         if not player:
             return
-        duration,position = player.duration(),player.position()
+        clip = self.clip()
+        duration,position = clip.length(),clip.position()-clip.first       # of a trimmed video only its part
         self.slider.blockSignals(True)
         self.slider.setRange(0,duration)
         if not self.slider.isSliderDown():
@@ -292,10 +408,7 @@ class VideoTransport(QFrame):
         self.slider.blockSignals(False)
         self.slider.setEnabled(player.isSeekable())
         self.play.setChecked(player.isPlaying())
-        def timestamp(ms):
-            seconds = ms//1000
-            return f"{seconds//60}:{seconds%60:02d}"
-        self.clock.setText(f"{timestamp(position)} / {timestamp(duration)}")
+        self.clock.setText(f"{trim.clock(position)} / {trim.clock(duration)}")
 
 
 def music_path(track,folder):

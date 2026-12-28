@@ -1,10 +1,11 @@
 """Drawing helpers: vector shapes, ink paths, icons and text styling."""
 import math
+import time
 from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSizeF, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSize, QSizeF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import (
     QColor,
     QCursor,
@@ -245,6 +246,12 @@ def _vector_path(item):
     if kind == "icon":
         from app.icon_library import item_path
         return item_path(item)
+    if kind == "formula":
+        from app.formula import item_path
+        return item_path(item)
+    if kind == "outline":
+        from app.preset_shapes import item_path
+        return item_path(item)
     if kind in FORMS:
         return outline(kind, item["w"], item["h"]).translated(item["x"], item["y"])
     path = QPainterPath()
@@ -346,10 +353,10 @@ def _corner_shape(kind, item):
         c = .25 * sx
         return [(c, 0), (1, 0), (1 - c, 1), (0, 1)]
     if kind == "trapezoid":
-        c = .25 * sx
+        c = max(0.0, min(.5, float(item["slant"]))) if "slant" in item else .25 * sx
         return [(c, 0), (1 - c, 0), (1, 1), (0, 1)]
     if kind == "chevron":
-        c = .5 * sx
+        c = max(0.0, min(.9, float(item["point"]))) if "point" in item else .5 * sx
         return [(0, 0), (1 - c, 0), (1, .5), (1 - c, 1), (0, 1), (c, .5)]
     if kind == "plus":
         cx, cy = .25 * sx, .25 * sy
@@ -1146,7 +1153,7 @@ def vector_hit(item, x, y, tolerance=8):
             x, y = turn.inverted()[0].map(QPointF(x, y)).toTuple()
     path = vector_path(item)
     if item["type"] == "shape":
-        if item.get("shape") == "icon":
+        if item.get("shape") in ("icon", "formula"):
             path = QPainterPath()             # taken hold of anywhere: its lines alone are hard to meet
             path.addRect(QRectF(item["x"], item["y"], item["w"], item["h"]))
         return path.contains(QPointF(x,y))
@@ -1194,8 +1201,15 @@ def resolved_text_alignment(item):
 TRANSITIONS = {"none": "None", "morph": "Morph", "fade": "Fade", "slide": "Slide left", "push": "Push",
                "cover": "Slide in", "uncover": "Slide right", "zoom": "Zoom", "map": "Map",
                "cube": "Cube", "page": "Page turn", "shatter": "Shatter", "flash": "Light burst", "gallery": "Gallery"}
+from app.slide_changes import MS as _SIMPLE_MS, NAMES as _SIMPLE, NEEDS_NEW as _SIMPLE_NEW, USUAL as _SIMPLE_USUAL     # noqa: E402
+# The everyday ones first, those of Shine Up Pro at the end.
+TRANSITIONS = {**{key: TRANSITIONS[key] for key in ("none", "morph", "fade", "slide", "push", "cover", "uncover")}, **_SIMPLE,
+               **{key: TRANSITIONS[key] for key in ("zoom", "map", "cube", "page", "shatter", "flash", "gallery")}}
 # Styles that also draw the incoming slide on the moving layer.
-_NEEDS_NEW = {"push", "cover", "uncover", "zoom", "cube", "gallery"}
+_NEEDS_NEW = {"push", "cover", "uncover", "zoom", "cube", "gallery"} | _SIMPLE_NEW
+_ON_NEW = {"fade", "slide", "page", "shatter", "flash"} | (set(_SIMPLE) - _SIMPLE_NEW)      # drawn over the incoming slide
+_TURNING = {"cube", "page", "shatter", "gallery", "card"}            # every pixel is turned or bent
+FRAME_MS = 11                                # what drawing one frame may take, for 60 a second with the window's own work
 _EPIC = {"cube": 900, "page": 950, "shatter": 1000, "flash": 760, "gallery": 820}
 
 
@@ -1208,9 +1222,22 @@ class _TransitionLayer(QWidget):
     def __init__(self, widget, style, old):
         super().__init__(widget)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.style, self.old, self.new, self.t = style, old, None, 0.0
-        self.flight = self.morph = self.where = None
+        self.style, self.old, self.new, self.t, self.solid = style, old, None, 0.0, False
+        self.flight = self.morph = self.where = self.held = None
+        self.quality, self.buffer, self.pair = 1.0, None, None
+        self.zoom = None                        # (the slide's place, the picture's place on it, outwards?): see app/slide_zoom.py
+        self.field = None                       # the slide's place, where the view has nothing beside the slide
         self.setGeometry(widget.rect())
+
+    def ready(self, new):
+        """The incoming picture is there. Two full pictures cover everything below: Qt then leaves out drawing the
+        window underneath in every frame, which took longer than the change itself on a 4K board."""
+        self.new = new
+        whole = not self.old.hasAlphaChannel() and not new.hasAlphaChannel()
+        self.solid = whole and self.style in _ON_NEW
+        if self.style in _TURNING:              # full HD is enough for what turns; on a 4K board more only made it jerk
+            self.quality = min(1.0, 1920 / max(1, self.width() * self.devicePixelRatioF()))
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, whole and self.style != "map")
 
     def set_progress(self, value):
         self.t = float(value)
@@ -1221,7 +1248,9 @@ class _TransitionLayer(QWidget):
         ratio = self.devicePixelRatioF()
         across, down = round(self.where.width() * ratio), round(self.where.height() * ratio)
         least = min(1.0, MORPH_MOST / max(across, down, 1))
-        image = QImage(max(1, round(across * least)), max(1, round(down * least)), QImage.Format.Format_RGB32)
+        if self.t < .98:                        # almost still at the end: all its sharpness again
+            least = min(least, max(self.quality, .6))
+        image = self.canvas_of(across * least, down * least)
         inner = QPainter(image)
         self.morph.paint(inner, self.t, QRectF(image.rect()))
         inner.end()
@@ -1230,9 +1259,65 @@ class _TransitionLayer(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, least < 1)
         painter.drawImage(self.where, image, QRectF(image.rect()))
 
+    def canvas_of(self, width, height):
+        """One picture used again in every frame: a new one of this size cost several milliseconds each time."""
+        size = QSize(max(1, round(width)), max(1, round(height)))
+        if self.buffer is None or self.buffer.size() != size:
+            self.buffer = QImage(size, QImage.Format.Format_RGB32)
+        return self.buffer
+
+    def paint_small(self, painter):
+        """The turning styles on a computer that cannot keep up: drawn smaller while they move, then enlarged."""
+        ratio = self.devicePixelRatioF() * self.quality
+        image = self.canvas_of(self.width() * ratio, self.height() * ratio)
+        inner = QPainter(image)
+        inner.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        whole = QRectF(image.rect())
+        if self.pair is None:                   # both slides once at this size: turning a 4K picture takes far longer
+            self.pair = [picture.scaled(image.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                        Qt.TransformationMode.SmoothTransformation) for picture in (self.old, self.new)]
+            for picture in self.pair:
+                picture.setDevicePixelRatio(1)
+        old, new = self.pair
+        if self.solid:
+            inner.drawPixmap(whole, new, QRectF(new.rect()))
+        paint_transition(inner, self.style, self.t, old, new, whole)
+        inner.end()
+        painter.drawImage(QRectF(self.rect()), image, whole)
+
     def paintEvent(self, event):
+        began = time.perf_counter()
+        self.paint_frame()
+        if self.style == "morph" or self.style in _TURNING:
+            took = (time.perf_counter() - began) * 1000
+            least = .6 if self.style == "morph" else min(.6, 1280 / max(1, self.width() * self.devicePixelRatioF()))
+            if took > FRAME_MS and self.quality > least:       # keeps the next frames flowing
+                self.quality = max(least, self.quality * max(.7, math.sqrt(FRAME_MS / took)))
+
+    def paint_frame(self):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if self.zoom is not None and self.new is not None:
+            from app.slide_zoom import paint
+            paint(painter, self.t, self.old, self.new, QRectF(self.rect()), *self.zoom)
+            painter.end()
+            return
+        if self.field is not None:
+            painter.setClipRect(self.field)
+            if self.style == "map" and self.flight is not None:
+                painter.translate(self.field.topLeft())
+                self.flight.paint(painter, self.t)
+            else:
+                paint_transition(painter, self.style, self.t, self.old, self.new, self.field)
+            painter.end()
+            return
+        if self.style in _TURNING and self.quality < 1 and self.new is not None \
+                and not self.old.hasAlphaChannel() and not self.new.hasAlphaChannel():
+            self.paint_small(painter)
+            painter.end()
+            return
+        if self.solid and (self.style != "slide" or self.t > 0):
+            painter.drawPixmap(QRectF(self.rect()), self.new, QRectF(self.new.rect()))
         if self.style == "morph" and self.morph is not None:
             self.paint_morph(painter)
         elif self.style == "map" and self.flight is not None:
@@ -1248,6 +1333,8 @@ def transition_timing(style):
         return 900, QEasingCurve.Type.InOutCubic
     if style in _EPIC:
         return _EPIC[style], QEasingCurve.Type.InOutCubic
+    if style in _SIMPLE:
+        return _SIMPLE_MS.get(style, _SIMPLE_USUAL), QEasingCurve.Type.InOutCubic if style in ("rise", "card", "doors", "comb") else QEasingCurve.Type.InOutSine
     return (320 if style in ("fade", "slide") else 480,
             QEasingCurve.Type.OutCubic if style in ("fade", "slide", "zoom") else QEasingCurve.Type.InOutCubic)
 
@@ -1265,8 +1352,11 @@ def paint_transition(painter, style, t, old, new, rect):
             painter.drawPixmap(target, picture, QRectF(picture.rect()))
 
     w = rect.width()
+    dots = painter.device().devicePixelRatio() if painter.device() is not None else 1.0
+
     def at(x):
-        return QRectF(rect.x() + x, rect.y(), rect.width(), rect.height())
+        # On whole pixels of the screen: copied instead of blended between two, which is faster and stays sharp.
+        return QRectF(round((rect.x() + x) * dots) / dots, rect.y(), rect.width(), rect.height())
     style = style if (new is not None or style not in _NEEDS_NEW) else "hold"
     if style == "fade":
         painter.save()
@@ -1295,6 +1385,9 @@ def paint_transition(painter, style, t, old, new, rect):
         painter.restore()
     elif style in _EPIC:
         _paint_epic(painter, style, t, old, new, rect, draw)
+    elif style in _SIMPLE:
+        from app.slide_changes import paint
+        paint(painter, style, t, old, new, rect, draw)
     else:
         draw(at(0), old)
 
@@ -1426,6 +1519,24 @@ def _bare(widget):
     """What the widget shows, without the live captions: they stay in front of the change."""
     from PySide6.QtWidgets import QWidget
     captions = widget.findChild(QWidget, "captionBar")
+    bare = getattr(widget, "bare", False)
+    if type(widget) is QLabel or bare:   # its picture is there already; only a bare view has nothing beside the slide
+        shown = widget.pixmap()
+        others = any(not child.isHidden() and child is not captions
+                     for child in widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly))
+        if not shown.isNull() and not shown.hasAlphaChannel() and not others:
+            ratio = widget.devicePixelRatioF()
+            size = QSize(round(widget.width() * ratio), round(widget.height() * ratio))
+            if shown.size() == size:
+                return QPixmap(shown)
+            whole = QPixmap(size)
+            whole.fill(QColor(0, 0, 0, 0) if bare else QColor("#000000"))
+            painter = QPainter(whole)
+            painter.drawPixmap(QRectF((size.width() - shown.width()) // 2, (size.height() - shown.height()) // 2,
+                                      shown.width(), shown.height()), shown, QRectF(shown.rect()))
+            painter.end()
+            whole.setDevicePixelRatio(ratio)
+            return whole
     if captions is None or captions.isHidden():
         return widget.grab()
     captions.hide()
@@ -1441,7 +1552,7 @@ def _captions_first(widget):
         captions.raise_()
 
 
-def transition_overlay(widget, style, atlas=None, morph=None):
+def transition_overlay(widget, style, atlas=None, morph=None, entrances=None, zoom=None):
     """Animate from what the widget shows now to what it shows after this call returns.
 
     Call it right before the widget changes its picture: the old picture is taken now and the
@@ -1450,13 +1561,23 @@ def transition_overlay(widget, style, atlas=None, morph=None):
     The map transition needs the whole deck: atlas is (count, from, to, picture) with picture(i) giving
     slide i's picture. Without it, or between a slide and itself, the map transition zooms instead.
 
-    morph is an app.morph.ShowMorph made from the slide shown now; without it the morph transition fades."""
+    morph is an app.morph.ShowMorph made from the slide shown now; without it the morph transition fades.
+
+    zoom is (a function giving the slide's place in the widget, the picture's place on the slide, outwards?): the view flies
+    into a slide zoom or out of it, whatever `style` is.
+
+    entrances is the animation that brings the new slide's objects in: it starts when the slide has arrived.
+    Both at once drew the whole slide again in every frame of the change."""
     previous = getattr(widget, "_transition_layer", None)
     if previous:
         previous.hide()
         previous.deleteLater()
         widget._transition_layer = None
+    if zoom is not None:
+        style, morph = "zoom", None
     if style not in TRANSITIONS or style == "none" or not widget.isVisible() or widget.width() < 2:
+        if previous and entrances is not None and entrances.state() == entrances.State.Paused:
+            entrances.resume()           # they were waiting for the change that has just been cut short
         return
     flying = None
     if style == "map":
@@ -1466,6 +1587,8 @@ def transition_overlay(widget, style, atlas=None, morph=None):
             style = "zoom"
     if style == "morph":
         style = "hold" if morph is not None else "fade"
+    bare = getattr(widget, "bare", False)
+    slide = QPixmap(widget.pixmap()) if bare else None
     layer = _TransitionLayer(widget, style, _bare(widget))
     widget._transition_layer = layer
     layer.show()
@@ -1476,22 +1599,34 @@ def transition_overlay(widget, style, atlas=None, morph=None):
         if getattr(widget, "_transition_layer", None) is not layer:
             return
         layer.hide()
-        layer.new = _bare(widget)
+        layer.ready(_bare(widget))
         layer.setGeometry(widget.rect())
         if morph is not None:
             layer.style = "morph" if morph.meet(layer) else "fade"
         duration, curve = transition_timing(layer.style)
+        if zoom is not None:
+            from app.slide_zoom import CURVE, MS
+            layer.zoom, duration, curve = (zoom[0](), *zoom[1:]), MS, CURVE
         if layer.style == "morph":
             duration = morph.ms
+        elif zoom is None and bare and not slide.isNull() and slide.size() == widget.pixmap().size() \
+                and slide.devicePixelRatio() == widget.pixmap().devicePixelRatio():
+            # Only the slide itself moves: a page turned or a cube must not cover the panel beside it.
+            layer.old, layer.new, layer.field = slide, QPixmap(widget.pixmap()), widget.picture_place()
         if flying:
             from app.deck_map import MapFlight, flight_time
             count, src, dst, picture = flying
             try:
-                layer.flight = MapFlight(widget.size(), count, src, dst, layer.old, layer.new, picture)
+                room = widget.size() if layer.field is None else layer.field.size().toSize()
+                layer.flight = MapFlight(room, count, src, dst, layer.old, layer.new, picture)
                 layer.style = "map"
                 duration = flight_time(count, src, dst)
             except Exception:                   # a slide that cannot be drawn: zoom as before
                 layer.style = "zoom"
+        if layer.field is None:
+            layer.ready(layer.new)           # the style is settled now
+        if entrances is not None and entrances.state() == entrances.State.Running:
+            entrances.pause()
         layer.show()
         layer.raise_()
         _captions_first(widget)
@@ -1507,6 +1642,8 @@ def transition_overlay(widget, style, atlas=None, morph=None):
                 widget._transition_layer = None
             if morph is not None:
                 morph.over()
+            if entrances is not None and entrances.state() == entrances.State.Paused:
+                entrances.resume()
             layer.hide()
             layer.deleteLater()
         animation.finished.connect(finish)

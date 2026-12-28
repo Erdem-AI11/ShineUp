@@ -130,7 +130,7 @@ class HelpCenter(QWidget):
         self.reader = QTextBrowser()
         self.reader.setObjectName("helpReader")
         self.reader.setOpenExternalLinks(True)
-        self.reader.document().setDocumentMargin(26)
+        self.reader.document().setDocumentMargin(22)
         body.addWidget(self.reader, 1)
         self.empty = QLabel()
         self.empty.setObjectName("helpEmpty")
@@ -194,9 +194,10 @@ class HelpCenter(QWidget):
             QListWidget#helpTopics::item:hover {{ background: {c['pick']}; }}
             QListWidget#helpTopics::item:selected {{ background: {c['pick']}; color: {c['ink']}; font-weight: 600; }}
             QTextBrowser#helpReader {{ background: {c['panel']}; border: 1px solid {c['line']}; border-radius: 12px;
-                selection-background-color: {c['accent']}; }}
-            QWidget#helpPage QScrollBar:vertical {{ background: transparent; width: 10px; margin: 6px 2px 6px 0; border: 0; }}
-            QWidget#helpPage QScrollBar::handle:vertical {{ background: {c['line']}; border-radius: 4px; min-height: 32px; }}
+                padding: 4px; selection-background-color: {c['accent']}; }}
+            QWidget#helpPage QScrollBar:vertical {{ background: {c['panel']}; width: 10px; margin: 0; border: 0; }}
+            QWidget#helpPage QScrollBar::handle:vertical {{ background: {c['line']}; border-radius: 4px; min-height: 32px;
+                margin: 4px 2px 4px 0; }}
             QWidget#helpPage QScrollBar::handle:vertical:hover {{ background: {c['muted']}; }}
             QWidget#helpPage QScrollBar::add-line, QWidget#helpPage QScrollBar::sub-line {{ height: 0; width: 0; border: 0; }}
             QWidget#helpPage QScrollBar::add-page, QWidget#helpPage QScrollBar::sub-page {{ background: transparent; }}

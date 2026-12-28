@@ -13,9 +13,85 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 
+from app import vault
 from app.core import IMAGE_DIR, IMAGE_EXTENSIONS, msg, write_text_atomic
 from app.graphics import motion_item, studio_action_icon
 from app.widgets.media import music_path
+
+
+class SlidePictures:
+    """The slides' pictures of a save. A slide that is as it was at the last save keeps its picture; the others are drawn
+    here one after another and written by a few helpers at once, since packing a PNG takes longer than drawing it."""
+
+    def __init__(self, folder, manifest):
+        import os
+        from concurrent.futures import ThreadPoolExecutor
+        self.folder = folder / "slides"
+        self.known = dict(zip(manifest.get("design_keys") or [], manifest.get("design_files") or []))
+        self.keys, self.names, self.stamps = [], [], {}
+        self.helpers = ThreadPoolExecutor(max(1, min(4, (os.cpu_count() or 2) - 1)))
+        self.waiting = []
+
+    def _stamp(self, path):
+        if path not in self.stamps:
+            try:
+                info = Path(path).stat()
+                self.stamps[path] = [info.st_mtime_ns, info.st_size]
+            except (OSError, ValueError):
+                self.stamps[path] = None
+        return self.stamps[path]
+
+    def key(self, design):
+        """Everything the picture depends on: the slide itself, the files on it, the app and its language."""
+        from app.core import VERSION, current_language
+        files = {value for item in design["items"] for name, value in item.items()
+                 if isinstance(value, str) and value and ("path" in name or "image" in name)}
+        files.add(design.get("background_image") or "")
+        words = json.dumps([VERSION, current_language(), design, [[path, self._stamp(path)] for path in sorted(files) if path]],
+                           sort_keys=True, ensure_ascii=False, default=str)
+        return hashlib.sha256(words.encode("utf-8", "surrogatepass")).hexdigest()[:24]
+
+    def add(self, number, design, draw):
+        key = self.key(design)
+        self.keys.append(key)
+        known = self.known.get(key)
+        if known and (self.folder / known).is_file():
+            name = f"slide-{number}-{known.rsplit('-', 1)[-1]}"
+            if not (self.folder / name).exists():        # it moved to another place in the presentation
+                write_bytes_atomic(self.folder / name, (self.folder / known).read_bytes())
+            self.names.append(name)
+            return
+        from PySide6.QtGui import QImage
+        image = draw().convertToFormat(QImage.Format.Format_RGB32)
+        self.names.append(self.helpers.submit(self._write, number, image))
+        self.waiting.append(self.names[-1])
+        if len(self.waiting) > 8:                        # a drawn slide takes 8 MB until it is written
+            self.waiting.pop(0).result()
+
+    def _write(self, number, image):
+        from PySide6.QtCore import QBuffer, QIODevice
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        if not image.save(buffer, "PNG"):
+            raise OSError("PNG")
+        data = bytes(buffer.data())
+        name = f"slide-{number}-{hashlib.sha256(data).hexdigest()[:20]}.png"
+        if not (self.folder / name).exists():
+            write_bytes_atomic(self.folder / name, data)
+        return name
+
+    def finish(self):
+        try:
+            return [name if isinstance(name, str) else name.result() for name in self.names]
+        finally:
+            self.helpers.shutdown()
+
+
+def write_bytes_atomic(path, data):
+    from PySide6.QtCore import QIODevice, QSaveFile
+    output = QSaveFile(str(path))
+    if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
+        raise OSError(output.errorString())
 
 
 class ProjectsMixin:
@@ -245,6 +321,8 @@ class ProjectsMixin:
         folder = folder.resolve()
         if folder.parent!=base or not (folder/"project.json").is_file():
             raise OSError(msg("Select a project to open."))
+        if not vault.lock(folder):
+            raise OSError(msg("A file of this presentation is still in use. Close it first."))
         trash = self.trash_root()
         trash.mkdir(exist_ok=True)
         entry = trash/(datetime.now().strftime("%Y%m%d%H%M%S%f")+"-"+uuid.uuid4().hex)
@@ -346,6 +424,8 @@ class ProjectsMixin:
     def open_project(self, folder, destination="create", _from_tab=False, _animate=True, screens=None):
         try:
             folder = Path(folder).resolve()
+            if destination == "live" and folder.parent == self.projects_dir.resolve() and not self.unlock_presentation(folder):
+                return None
             if destination == "live" and not _from_tab and self.live_window:
                 self.select_live_tab()
             if destination == "live" and not self.live_window:
@@ -369,6 +449,8 @@ class ProjectsMixin:
                 self._save_active_project_tab_state()
             if folder.parent != self.projects_dir.resolve():
                 raise ValueError(msg("Select a folder inside Projects."))
+            if not self.unlock_presentation(folder):
+                return
             if _animate:
                 self.show_menu_loading("Opening presentation")
                 self.loading_checkpoint()
@@ -438,6 +520,16 @@ class ProjectsMixin:
         return " ".join(_html.unescape(text).split())[:80]
 
     def save_design_project(self):
+        if self.__dict__.get("_saving"):
+            return False
+        self._saving = True
+        try:
+            return self._save_design_project()
+        finally:
+            self._saving = False
+            self.hide_menu_loading()
+
+    def _save_design_project(self):
         recovery_key = str(self._active_workspace_tab_data)
         self.slide_canvas.finish_inline_edit()
         self.finish_tab_rename()
@@ -461,11 +553,16 @@ class ProjectsMixin:
                 folder = self.projects_dir / f"{safe}_{count}"
                 count += 1
         try:
+            vault.before_save(folder)
             (folder / "slides").mkdir(parents=True, exist_ok=True)
             manifest = self._project_manifest(folder)
-            from PySide6.QtCore import QSaveFile, QIODevice, QBuffer
+            before = {key: manifest.get(key) for key in ("design_pages", "presentation_playlist", "edited_at")}
+            from app.window.zoom_link import refresh_all
+            refresh_all(self)
             pages = self.capture_design_page()
             designs, filenames, stored = [], [], {}
+            pictures = SlidePictures(folder, manifest)
+            self.show_menu_loading("Saving")             # seen only when it takes a while
             stored_playlist = deepcopy(self.project_playlist)
             for entry in stored_playlist:
                 wrapper = {"music":entry}
@@ -480,23 +577,14 @@ class ProjectsMixin:
                 designs[-1].pop("playlist",None)
                 self.store_page_music(designs[-1],folder,stored)
                 self.store_motion_paths(designs[-1],folder,stored)
-                buffer = QBuffer()
-                buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-                if not self.render_design_page(page,1920,1920).save(buffer,"PNG"):
-                    raise OSError("PNG")
-                data = bytes(buffer.data())
-                filename = f"slide-{number}-{hashlib.sha256(data).hexdigest()[:20]}.png"
-                target = folder / "slides" / filename
-                if not target.exists():
-                    output = QSaveFile(str(target))
-                    if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data)!=len(data) or not output.commit():
-                        raise OSError(output.errorString())
-                filenames.append(filename)
+                pictures.add(number, designs[-1], lambda page=page: self.render_design_page(page,1920,1920))
+                self.loading_checkpoint()
+            filenames = pictures.finish()
             old = manifest.get("design_files",[])
             extra = [name for name in manifest.get("slides",[]) if name not in old] if "design" in manifest else []
             playback = [name for name,page in zip(filenames,pages) if not page.get("skipped")]
             manifest["edited_at"] = time.time()
-            manifest.update(design=designs[0],design_pages=designs,design_files=filenames,
+            manifest.update(design=designs[0],design_pages=designs,design_files=filenames,design_keys=pictures.keys,
                             slides=playback+extra,presentation_playlist=stored_playlist)
             if new:
                 manifest["name"] = name
@@ -506,6 +594,8 @@ class ProjectsMixin:
             data = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
             if not out.open(QIODevice.OpenModeFlag.WriteOnly) or out.write(data)!=len(data) or not out.commit():
                 raise OSError(out.errorString())
+            from app import deck_history
+            deck_history.saved(folder, before, manifest)
             self.project_playlist = stored_playlist
             for page,design in zip(pages,designs):
                 page.pop("music",None)
@@ -527,6 +617,7 @@ class ProjectsMixin:
             self.remember_home_project(folder)
             self.slides = [folder/"slides"/name for name in manifest["slides"]]
             self.remove_stale_slide_images(folder, set(manifest["slides"]) | set(filenames))
+            vault.sealed(folder)
             self.selected_index = min(sum(not p.get("skipped") for p in pages[:self.design_index]),max(0,len(self.slides)-1))
             self.refresh_slide_list()
             self.update_interface()

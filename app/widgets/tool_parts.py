@@ -27,13 +27,13 @@ def tool_style(c):
         QCheckBox::indicator {{width:16px;height:16px;border:1px solid {c['muted']};border-radius:{CORNER}px;background:transparent;}}
         QCheckBox::indicator:checked {{background:{c['accent']};border-color:{c['accent']};image:url({tick});}}
         QCheckBox::indicator:disabled {{border-color:{faint};}}
-        QListWidget,QTextEdit,QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox {{background:{c['field']};color:{c['ink']};border:1px solid {c['field']};
+        QListWidget,QTextEdit,QPlainTextEdit,QLineEdit,QComboBox,QAbstractSpinBox {{background:{c['field']};color:{c['ink']};border:1px solid {c['field']};
             border-radius:{CORNER}px;font-size:13px;selection-background-color:{c['accent']};selection-color:#ffffff;}}
-        QListWidget,QTextEdit {{padding:6px;outline:0;}}
+        QListWidget,QTextEdit,QPlainTextEdit {{padding:6px;outline:0;}}
         QLineEdit,QComboBox {{padding:0 10px;min-height:32px;}}
         QSpinBox,QDoubleSpinBox {{padding:0 4px 0 10px;min-height:32px;}}
         QSpinBox QLineEdit,QDoubleSpinBox QLineEdit {{padding:0;min-height:0;border:0;background:transparent;}}
-        QLineEdit:focus,QTextEdit:focus,QSpinBox:focus,QDoubleSpinBox:focus {{border-color:{c['accent']};}}
+        QLineEdit:focus,QTextEdit:focus,QPlainTextEdit:focus,QAbstractSpinBox:focus,QComboBox:focus {{border-color:{c['accent']};}}
         QListWidget::item {{padding:6px;border-radius:{CORNER}px;color:{c['ink']};}}
         QListWidget::item:selected {{background:{c['field_over']};color:{c['ink']};}}
         QSpinBox::up-button,QDoubleSpinBox::up-button,QSpinBox::down-button,QDoubleSpinBox::down-button {{border:0;
@@ -57,7 +57,7 @@ def tool_style(c):
         QScrollArea,QWidget#toolPlain {{background:transparent;border:0;}}
         {SCROLL}
         QScrollBar:vertical,QScrollBar:horizontal {{background:{c['panel']};}}
-        QListWidget QScrollBar,QTextEdit QScrollBar {{background:{c['field']};}}
+        QListWidget QScrollBar,QTextEdit QScrollBar,QPlainTextEdit QScrollBar {{background:{c['field']};}}
         QAbstractScrollArea::corner {{background:transparent;border:0;}}
         QScrollBar:horizontal {{border:0;height:10px;margin:0;}}
         QScrollBar::handle:horizontal {{background:rgba(134,140,150,110);border:0;border-radius:3px;min-width:36px;margin:2px 2px;}}
@@ -132,6 +132,11 @@ class IconButton(QPushButton):
         ink = tokens(self)["ink"]
         self.setIcon(QIcon(ui_icon_pixmap("close", ink, 18, self.devicePixelRatioF())) if self.kind == "close"
                      else menu_icon(self.kind, ink))
+        if self.kind != "close":
+            faint = "#a9aeb5" if tokens(self)["light"] else "#62676f"
+            icon = self.icon()
+            icon.addPixmap(menu_icon(self.kind, faint).pixmap(QSize(18, 18), self.devicePixelRatioF()), QIcon.Mode.Disabled)
+            self.setIcon(icon)
         self.setIconSize(QSize(18, 18))
 
 

@@ -32,10 +32,19 @@ from app.window.deck_tools import DeckToolsMixin
 from app.window.editor_alltext import AllTextMixin
 from app.window.editor_charts import EditorChartsMixin
 from app.window.editor_table import EditorTableMixin
+from app.window.editor_table_import import EditorTableImportMixin
+from app.window.editor_photos import EditorPhotosMixin
 from app.window.editor_poll import EditorPollMixin
+from app.window.editor_comments import EditorCommentsMixin
 from app.window.editor_countdown import EditorCountdownMixin
+from app.window.passwords import PasswordMixin
+from app.window.editor_diagram import EditorDiagramMixin
+from app.window.editor_wheel import EditorWheelMixin
 from app.window.editor_models import EditorModelsMixin
 from app.window.editor_tools import EditorToolsMixin
+from app.window.editor_formula import EditorFormulaMixin
+from app.window.editor_trim import EditorTrimMixin
+from app.window.table_watch import TableWatchMixin
 from app.window.editor_icons import EditorIconsMixin
 from app.window.editor_code import EditorCodeMixin
 from app.window.editor_web import EditorWebMixin
@@ -44,18 +53,20 @@ from app.window.slide_look import SlideLookMixin
 from app.window.signatures import SignaturesMixin
 from app.window.pen_palette import PenPaletteMixin
 from app.window.export import ExportMixin
+from app.window.print_deck import PrintMixin
 from app.window.projects import ProjectsMixin
 from app.window.library import LibraryMixin
 from app.window.market import MarketMixin
 from app.window.home import HomeMixin
 from app.window.live import LiveMixin
+from app.window.live_desk import LiveDeskMixin
 from app.window.update_tab import UpdateTabMixin
 from app.window.account_link import AccountMixin
 from app.window.notify_link import NotificationsMixin
 from app.window.together_link import TogetherMixin
 
 
-class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, DeckToolsMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorPollMixin, EditorCountdownMixin, EditorModelsMixin, EditorIconsMixin, EditorCodeMixin, EditorWebMixin, ExportMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, TogetherMixin, QMainWindow):
+class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, DeckToolsMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorTableImportMixin, TableWatchMixin, EditorPollMixin, EditorCountdownMixin, EditorWheelMixin, EditorDiagramMixin, PasswordMixin, EditorCommentsMixin, EditorModelsMixin, EditorIconsMixin, EditorPhotosMixin, EditorFormulaMixin, EditorTrimMixin, EditorCodeMixin, EditorWebMixin, ExportMixin, PrintMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, TogetherMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
@@ -114,6 +125,9 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         )
 
         last_project_file = PROJECTS_DIR / "last_active.json"
+        if not secondary and not live_window:
+            from app.vault import sweep
+            sweep(PROJECTS_DIR)            # what a crash left readable of presentations with a password
         if self.settings.get("reopen_last_project", True) and last_project_file.is_file():
             try:
                 last_data = json.loads(
@@ -136,8 +150,9 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
                         and Path(entry).name == entry
                         and (slide_dir / entry).is_file()
                     ]
-                    self.active_project_path = project_path
-                    self.slides = loaded
+                    if not manifest.get("locked"):
+                        self.active_project_path = project_path
+                        self.slides = loaded
             except (OSError, ValueError, TypeError):
                 self.active_project_path = None
 
@@ -201,8 +216,8 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
             ("B", lambda: self.blank_screen(False)), ("H", self.toggle_hold), ("Escape", self.restore_output),
             ("Ctrl+N", self.open_create_hub), ("Ctrl+Shift+N", self.start_blank_slide), ("Ctrl+T", self.start_blank_slide),
             ("Ctrl+O", self.open_projects), ("Ctrl+Shift+O", self.import_presentation),
-            ("Ctrl+S", self.save_project_from_page), ("Ctrl+F", lambda: self.open_all_text(find=True)),
-            ("Ctrl+Shift+S", self.save_created_slide),
+            ("Ctrl+S", self.save_project_from_page), ("Ctrl+P", self.open_print), ("Ctrl+F", lambda: self.open_all_text(find=True)),
+            ("Ctrl+Shift+S", self.save_created_slide), ("Ctrl+Shift+M", self.new_comment),
             ("Ctrl+1", lambda: self.workspace_tabs.setCurrentIndex(0)),
             ("Ctrl+2", self.open_projects), ("Ctrl+3", self.open_live_control),
             ("Ctrl+4", self.open_media_studio), ("Ctrl+,", self.open_settings),
@@ -261,6 +276,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
         self.projector.redraw = self.draw_live_motion
         if hasattr(self, "live_link_clicks"):
             self.live_link_clicks.watch(self.projector.label)
+            self.live_hand.watch(self.projector.label)
         from app.remote import remote_filter
         remote_filter()  # presenter remote keys reach the running show from any Shine Up window
         app = QApplication.instance()
@@ -277,6 +293,7 @@ class StageOne(ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMi
             self.finish_projector_loading
         )
 
+        self.start_table_watch()
         self.refresh_slide_list()
         self.update_interface()
         self.apply_language()

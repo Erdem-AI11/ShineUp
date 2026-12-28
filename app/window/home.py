@@ -474,7 +474,7 @@ class HomeMixin:
             thumbs = self._home_thumbs = {}
         manifest = self._project_manifest(folder)
         names = manifest.get("design_files") or manifest.get("slides",[])
-        page_count = max(1,len(manifest.get("design_pages",[])),len(names))
+        page_count = max(1,len(manifest.get("design_pages",[])),len(names),int(manifest.get("count",0)) if manifest.get("locked") else 0)
         last = min(self.last_pages.get(folder.name,0),page_count-1)+1
         modified = manifest.get("edited_at",(folder/"project.json").stat().st_mtime)
         # The first slide's picture, read again only when the presentation changed.
@@ -522,6 +522,12 @@ class HomeMixin:
             manifest = self._project_manifest(folder)
             names = manifest.get("design_files") or manifest.get("slides",[])
             paths = [folder/"slides"/name for name in names]
+            if manifest.get("locked"):
+                self.continue_folder = folder
+                self.home_continue.show_presentation(str(manifest.get("name",folder.name)),
+                    f"{msg('{0} slides',manifest.get('count',0))}  ·  {short_time(manifest.get('edited_at',0))}", [folder/"project.json"], 0)
+                self.home_continue.picture = self.locked_thumbnail(QSize(960,540))
+                return folder
         if not paths:
             self.home_continue.show_presentation("", "", [], 0)
             return None

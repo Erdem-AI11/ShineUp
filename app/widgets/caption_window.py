@@ -1,4 +1,5 @@
 """The settings of the live captions: the microphone, the languages, how the strip looks, and fetching the files once."""
+import functools
 import importlib.util
 from pathlib import Path
 
@@ -20,9 +21,11 @@ PROBLEMS = {"disk": "There is not enough space for the files, or they could not 
             "damaged": "A file arrived damaged. Try again."}
 
 
+@functools.cache
 def available():
     """Whether this Shine Up came with what the captions run on. Sherpa is only for spoken languages that are not
-    offered yet, so the setup leaves it out."""
+    offered yet, so the setup leaves it out. Looked up once: a show asks each time it draws, and searching the disk
+    took longer than the drawing."""
     return all(importlib.util.find_spec(name) for name in ("numpy", "ctranslate2", "sentencepiece"))
 
 

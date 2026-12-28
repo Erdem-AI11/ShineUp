@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 from app import pro
+from app.formula import plain
 from app.sounds import Sounds
 
 SECONDS = (10, 20, 30, 60, 0)              # 0: no time limit
@@ -390,7 +391,8 @@ class ContestHub(QObject):
         """Who answered what, for the presenter to keep (app/contest_results.py); None when nobody answered anything."""
         over = sorted((s for s in self.asked.values() if s["counts"] is not None and (s["typed"] or len(s["counts"]) == len(s["options"]))),
                       key=lambda s: s["q"])
-        results = {"questions": [{key: s[key] for key in ("question", "options", "correct", "typed", "counts")} for s in over],
+        results = {"questions": [{**{key: s[key] for key in ("correct", "typed", "counts")}, "question": plain(s["question"]),
+                                  "options": [plain(text) for text in s["options"]]} for s in over],       # formulas on one line
                    "players": [{"name": p["name"], "score": p["score"], "answers": [self.given.get((p["id"], s["q"])) for s in over],
                                 "shares": [self.shares.get((p["id"], s["q"]), 0) for s in over]} for p in self.players]}
         if all(given is None for p in results["players"] for given in p["answers"]):

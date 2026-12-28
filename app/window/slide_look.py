@@ -130,7 +130,7 @@ class GlowPad(QWidget):
         painter.end()
 
 
-LOOK_DRAWERS = "background_drawer", "entrance_drawer", "icon_drawer"
+LOOK_DRAWERS = "background_drawer", "entrance_drawer", "icon_drawer", "photo_drawer"
 
 
 class SlideLookMixin:
@@ -310,6 +310,8 @@ class SlideLookMixin:
                 drawer.setStyleSheet(self.effects_drawer.styleSheet() + self._look_extra_style())
         if getattr(self, "icon_drawer", None) is not None:
             self.icon_picker.restyle()
+        if getattr(self, "photo_drawer", None) is not None:
+            self.photo_picker.restyle()
 
     # ===== Background ========================================================================
     def build_background_drawer(self):
@@ -405,11 +407,12 @@ class SlideLookMixin:
             action.triggered.connect(lambda _=False: callback())
             return action
 
-        if canvas.clipboard_item is not None:
+        if canvas.can_paste():
             menu.addSeparator()
-            item("paste", "Paste", lambda: (canvas.paste_items(canvas.clipboard_item, x, y), canvas.setFocus()),
+            item("paste", "Paste", lambda: (canvas.paste_at(x, y), canvas.setFocus()),
                  "Ctrl+V")
         menu.addSeparator()
+        item("speech", "Add comment", lambda: self.new_comment((x, y)), "Ctrl+Shift+M")
         item("background", "Background", self.open_background_drawer)
         item("image", "Change background image" if canvas.background_image else "Background image",
              self.choose_background_image)

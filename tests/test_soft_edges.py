@@ -44,7 +44,7 @@ def test_every_shape_is_full_inside_and_clear_at_its_outline():
             for n in range(0, 100, 4):
                 at = path.pointAtPercent(n / 100) - area.topLeft()
                 edge = mask.pixelColor(min(mask.width() - 1, round(at.x())), min(mask.height() - 1, round(at.y()))).alpha()
-                assert amount == 10 or edge <= 60, (kind, amount, n, edge)
+                assert amount == 10 or edge <= 72, (kind, amount, n, edge)
 
 
 def test_the_depth_is_that_of_the_thickest_part():

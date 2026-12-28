@@ -61,6 +61,7 @@ class EditorPageMixin:
         from app.core import IMAGE_EXTENSIONS, MOTION_SUFFIXES, VIDEO_SUFFIXES
         from app.code_colours import SUFFIXES as CODE_SUFFIXES
         from app.models import SUFFIXES as MODEL_SUFFIXES
+        from app.table_data import OLD_SUFFIXES as OLD_TABLE_SUFFIXES, SUFFIXES as TABLE_SUFFIXES
         from app.widgets.media import SlidePlaylist
         x, y = self.slide_canvas.scene_position(position)
         audio_extensions = SlidePlaylist.extensions - VIDEO_SUFFIXES - MOTION_SUFFIXES
@@ -72,6 +73,8 @@ class EditorPageMixin:
                 self.design_pages[self.design_index]["slide_audio"] = {"name": path.name, "path": str(path)}
                 self.refresh_music_badge()
                 self.save_recovery_copy()
+            elif path.suffix.lower() in TABLE_SUFFIXES | OLD_TABLE_SUFFIXES:
+                self.import_table_file(str(path), (x, y))
             elif path.suffix.lower() in MODEL_SUFFIXES:
                 self.add_model(str(path), (x, y))
             elif path.suffix.lower() in CODE_SUFFIXES:
@@ -193,6 +196,10 @@ class EditorPageMixin:
         action_row(self.chart_data_button, "chart")
         header.addWidget(self.chart_data_button)
         self.chart_data_button.hide()
+        self.chart_kind_button = self.make_button(msg("Chart type"),"secondary",self.open_chart_kinds)
+        action_row(self.chart_kind_button, "chart-pie")
+        header.addWidget(self.chart_kind_button)
+        self.chart_kind_button.hide()
         self.poll_button = self.make_button(msg("Edit poll…"),"secondary",lambda: self.edit_canvas_poll())
         action_row(self.poll_button, "poll")
         header.addWidget(self.poll_button)
@@ -204,6 +211,10 @@ class EditorPageMixin:
         self.countdown_panel.hide()
         header.addWidget(self.build_model_panel(action_row))
         header.addWidget(self.build_icon_panel(action_row))
+        header.addWidget(self.build_formula_button(action_row))
+        header.addWidget(self.build_wheel_button(action_row))
+        header.addWidget(self.build_diagram_button(action_row))
+        header.addWidget(self.build_video_panel(action_row))
         header.addWidget(self.build_code_panel())
         header.addWidget(self.build_web_panel(action_row))
         self.camera_panel = None
@@ -389,7 +400,7 @@ class EditorPageMixin:
             grid.setSpacing(4)
             columns, places = 4, {}
             if options is SHAPES:
-                columns, row = 8, 0
+                columns, row = 14, 0
                 for title,kinds in SHAPE_GROUPS:
                     heading = localized_widget(QLabel,msg(title))
                     heading.setObjectName("actionButtonsHeading")
@@ -401,7 +412,7 @@ class EditorPageMixin:
                 tool.setText(symbol)
                 set_caption(tool,"setToolTip",msg(kind.title()))
                 set_caption(tool,"setAccessibleName",msg(kind.title()))
-                tool.setFixedSize(*((38,34) if places else (44,42)))
+                tool.setFixedSize(*((36,32) if places else (44,42)))
                 tool.setIcon(workshop_icon("eraser:stroke" if kind == "eraser" else kind))
                 tool.setIconSize(QSize(24,24) if places else QSize(28,28))
                 tool.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -445,7 +456,11 @@ class EditorPageMixin:
                     self.dock_tools.append((key,None))        # an action button shows its own sign
                     grid.addWidget(key,row,column*2,1,2)
             holder = QWidgetAction(menu)
-            holder.setDefaultWidget(grid_host)
+            if options is SHAPES:
+                from app.widgets.shape_scroll import ShapeScroll
+                holder.setDefaultWidget(ShapeScroll(grid_host,menu))
+            else:
+                holder.setDefaultWidget(grid_host)
             menu.addAction(holder)
             button.setMenu(menu)
             button.setPopupMode(QToolButton.InstantPopup)
@@ -456,11 +471,14 @@ class EditorPageMixin:
         insert_button("code","Code",lambda: self.add_canvas_code())
         tool_menu(insert_button("shape","Shapes"),SHAPES)
         insert_button("icon","Icons",self.toggle_icon_drawer).setCheckable(True)
+        insert_button("formula","Formula",self.add_canvas_formula)
         self.draw_menu_button = insert_button("draw","Drawing")
         self.draw_menu_button.setCheckable(True)
         tool_menu(self.draw_menu_button,PENS,pens=True)
         tool_menu(insert_button("line","Lines"),LINES)
-        self.import_image_button = insert_button("media","Media",self.add_canvas_image)
+        self.import_image_button = insert_button("media","Media")
+        self.import_image_button.setMenu(self.media_menu(self.import_image_button))
+        self.import_image_button.setPopupMode(QToolButton.InstantPopup)
         set_caption(self.import_image_button,"setToolTip",msg("Import media"))
         insert_button("model","3D model",self.choose_model)
         if pro.there():
@@ -469,6 +487,7 @@ class EditorPageMixin:
         chart_button = insert_button("chart","Chart")
         chart_button.setMenu(self.chart_menu(chart_button))
         chart_button.setPopupMode(QToolButton.InstantPopup)
+        insert_button("diagram","Diagram",self.add_canvas_diagram)
         table_button = insert_button("table","Table")
         table_button.setMenu(self.table_menu(table_button))
         table_button.setPopupMode(QToolButton.InstantPopup)
@@ -479,6 +498,7 @@ class EditorPageMixin:
         countdown_button = insert_button("countdown","Countdown")
         countdown_button.setMenu(self.countdown_menu(countdown_button))
         countdown_button.setPopupMode(QToolButton.InstantPopup)
+        insert_button("wheel","Name wheel",self.add_canvas_wheel)
         self.slide_music_button = insert_button("music","Music")
         music_menu = presentation_menu(self.slide_music_button)
         for caption,callback in (("Slide music",self.edit_slide_music),("Presentation music",self.edit_playlist)):
@@ -493,8 +513,10 @@ class EditorPageMixin:
         self.shape_effect_button = insert_button("animation","Animation",self.choose_shape_animation)
         self.shape_effect_button.setEnabled(False)
         # Where a click on the selected object goes during the show: a slide or a web page.
-        self.link_button = insert_button("link","Link",lambda: self.edit_canvas_link())
-        self.link_button.setEnabled(False)
+        self.link_button = insert_button("link","Link")
+        from app.window.zoom_link import open_link_menu
+        self.link_button.clicked.connect(lambda _=False: open_link_menu(self))
+        insert_button("comment","Comment",lambda: self.new_comment())
 
         # RIGHT: INSPECTOR. "Properties" adjusts what is selected (or the slide); "Layers" lists objects.
         # The page switches sit at the left, side by side, like the document tabs above.
@@ -503,10 +525,10 @@ class EditorPageMixin:
         tab_host.setObjectName("inspectorTabRow")
         tab_row = QHBoxLayout(tab_host)
         tab_row.setContentsMargins(0, 0, 0, 0)
-        tab_row.setSpacing(18)
+        tab_row.setSpacing(12)
         self.inspector_tabs = QButtonGroup(tools_panel)
         self.inspector_tabs.setExclusive(True)
-        for number, caption in enumerate(("Properties", "Layers")):
+        for number, caption in enumerate(("Properties", "Layers", "Comments")):
             tab = localized_widget(PanelTab, msg(caption))
             tab.setObjectName("inspectorTab")
             tab.setCheckable(True)
@@ -536,6 +558,7 @@ class EditorPageMixin:
         layer_layout = QVBoxLayout(layer_panel)
         layer_layout.setContentsMargins(0, 4, 0, 0)
         self.inspector_stack.addWidget(layer_panel)
+        self.inspector_stack.addWidget(self.build_comment_panel())
         self.inspector_tabs.idClicked.connect(self.show_inspector_page)
         self.inspector_tabs.button(0).setChecked(True)
         self.layer_list = LayerList()
@@ -588,6 +611,7 @@ class EditorPageMixin:
         self.slide_canvas.motion.changed.connect(self.slide_canvas.editor_media_frame)
         self.slide_canvas.motion.failed.connect(lambda message:self.show_status(message,8000))
         self.editor_transport = VideoTransport(self.slide_canvas.motion,self.slide_canvas)
+        self.video_panel.layout().insertWidget(0,self.editor_transport)
         self.slide_canvas.selectionChanged.connect(self.select_editor_video)
         self.slide_canvas.motion.tracksChanged.connect(lambda:self.select_editor_video(self.slide_canvas.selected))
         bar = preview_panel.music_badge = QFrame(page)
@@ -620,11 +644,20 @@ class EditorPageMixin:
         self.slide_canvas.pollRequested.connect(self.edit_canvas_poll)
         self.slide_canvas.countdownRequested.connect(self.edit_canvas_countdown)
         self.slide_canvas.iconRequested.connect(self.change_icon)
+        self.slide_canvas.formulaRequested.connect(self.edit_canvas_formula)
+        self.slide_canvas.wheelRequested.connect(self.edit_canvas_wheel)
+        self.slide_canvas.diagramRequested.connect(self.edit_canvas_diagram)
+        self.slide_canvas.commentPressed.connect(self.choose_comment)
+        self.slide_canvas.commentRequested.connect(self.new_comment)
+        self.slide_canvas.selectionChanged.connect(self.refresh_comments)
+        self.slide_canvas.trimRequested.connect(self.trim_canvas_video)
         self.slide_canvas.iconDropped.connect(self.drop_icon)
+        self.slide_canvas.photoDropped.connect(self.drop_photo)
         self.slide_canvas.linkRequested.connect(lambda index: self.edit_canvas_link(index))
         self.slide_canvas.masterAction.connect(self.master_action)
         self.slide_canvas.setAcceptDrops(True)
         self.slide_canvas.mediaDropped.connect(self.import_dropped_media)
+        self.slide_canvas.tablePasted.connect(self.paste_table)
         self.slide_canvas.backgroundRequested.connect(self.choose_slide_background)
         self.slide_canvas.slide_menu_handler = self.open_slide_area_menu
         self.slide_canvas.pair_host = self             # knows the slides before and after this one
@@ -719,6 +752,7 @@ class EditorPageMixin:
         self.slide_strip.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.slide_strip.setIconSize(QSize(128,72))
         self.slide_strip.setItemDelegate(SlideThumbDelegate(self.slide_strip))
+        self.slide_strip.itemDelegate().comments = self.comments_on
         self.slide_strip.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.slide_strip.setUniformItemSizes(True)
         self.slide_strip.setMouseTracking(True)
@@ -900,8 +934,30 @@ class EditorPageMixin:
         self.property_alignment_button.clicked.connect(
             self.cycle_text_alignment
         )
-        field('Style', self.property_bold, self.property_italic, self.property_underline,
-              self.property_strikeout, None, self.property_alignment_button)
+        # High and low letters: of what is marked while writing, or of what is typed next.
+        self.property_scripts = {}
+        for kind, name, keys in (("up", "Superscript", "Ctrl++"), ("down", "Subscript", "Ctrl+=")):
+            button = self.property_scripts[kind] = localized_widget(QPushButton, msg(name))
+            button.setCheckable(True)
+            button.setObjectName("textEmphasisToggle")
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)       # the letters stay marked
+            set_caption(button, "setText", "")
+            set_caption(button, "setToolTip", msg("{0} ({1})", msg(name), keys))
+            set_caption(button, "setAccessibleName", msg(name))
+            button.setIconSize(QSize(20, 20))
+            button.clicked.connect(lambda _=False, kind=kind: self.use_script(kind))
+        self.slide_canvas.scriptChanged.connect(self.show_script)
+        self.refresh_script_icons()
+        letters = QWidget()                        # six close together, so the panel stays as wide as it is
+        letters.setObjectName("contextField")
+        row = QHBoxLayout(letters)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(1)
+        for button in (self.property_bold, self.property_italic, self.property_underline, self.property_strikeout,
+                       *self.property_scripts.values()):
+            button.setFixedSize(29, 34)
+            row.addWidget(button)
+        field('Style', letters, None, self.property_alignment_button)
 
         # Lists, as PowerPoint's Paragraph group has them: a toggle and its styles for each kind,
         # and the list level.
@@ -1074,7 +1130,6 @@ class EditorPageMixin:
         self.inspector_layout.addStretch()
 
         root.addLayout(workspace, 1)
-        root.addWidget(self.editor_transport)
 
 
 
@@ -1745,6 +1800,13 @@ class EditorPageMixin:
             p.drawPolyline([QPointF(12, 9), QPointF(12, 13), QPointF(14.8, 14.8)])
             p.drawLine(QPointF(9.8, 2.2), QPointF(14.2, 2.2))
 
+        def wheel(p):
+            # A wheel in six slices with its pointer on the right.
+            p.drawEllipse(QPointF(10.8, 12), 8.3, 8.3)
+            for x, y in ((8.3, 0), (4.15, 7.19), (-4.15, 7.19)):
+                p.drawLine(QPointF(10.8 - x, 12 - y), QPointF(10.8 + x, 12 + y))
+            p.drawPolyline([QPointF(22.6, 9.8), QPointF(20.2, 12), QPointF(22.6, 14.2)])
+
         def code(p):
             # </>
             p.drawPolyline([QPointF(7.5, 6.5), QPointF(2.5, 12), QPointF(7.5, 17.5)])
@@ -1758,6 +1820,20 @@ class EditorPageMixin:
             p.drawLine(QPointF(9.2, 5), QPointF(9.2, 19))
             p.drawLine(QPointF(14.8, 5), QPointF(14.8, 19))
 
+        def diagram(p):
+            # One box above two.
+            p.drawRect(QRectF(8, 3.5, 8, 6))
+            p.drawRect(QRectF(2.5, 14.5, 8, 6))
+            p.drawRect(QRectF(13.5, 14.5, 8, 6))
+            p.drawPolyline([QPointF(6.5, 14.5), QPointF(6.5, 12), QPointF(17.5, 12), QPointF(17.5, 14.5)])
+            p.drawLine(QPointF(12, 9.5), QPointF(12, 12))
+
+        def formula(p):
+            # √x
+            p.drawPolyline([QPointF(2.5, 13), QPointF(5, 12), QPointF(8.2, 19), QPointF(12, 5), QPointF(21.5, 5)])
+            p.drawLine(QPointF(13.5, 10.5), QPointF(19.5, 18))
+            p.drawLine(QPointF(19.5, 10.5), QPointF(13.5, 18))
+
         def link(p):
             # Two links of a chain.
             p.translate(12, 12)
@@ -1765,22 +1841,31 @@ class EditorPageMixin:
             p.drawRoundedRect(QRectF(-9, -3.5, 10, 7), 3.5, 3.5)
             p.drawRoundedRect(QRectF(-1, -3.5, 10, 7), 3.5, 3.5)
 
-        return {"text": draw(text), "shape": draw(shape), "icon": draw(icon), "draw": draw(draw_tool), "line": draw(line),
+        def comment(p):
+            # A speech bubble with two lines in it.
+            p.drawPolygon([QPointF(3.5, 4.5), QPointF(20.5, 4.5), QPointF(20.5, 16.5), QPointF(11, 16.5), QPointF(6.5, 20.5),
+                           QPointF(6.5, 16.5), QPointF(3.5, 16.5)])
+            p.drawLine(QPointF(7.5, 8.7), QPointF(16.5, 8.7))
+            p.drawLine(QPointF(7.5, 12.3), QPointF(13.5, 12.3))
+
+        return {"comment": draw(comment), "text": draw(text), "shape": draw(shape), "icon": draw(icon), "draw": draw(draw_tool), "line": draw(line),
                 "chart": draw(chart), "media": draw(media), "model": draw(model), "camera": draw(camera), "music": music_action_icon("slide", ink),
                 "animation": draw(animation), "link": draw(link), "table": draw(table), "poll": draw(poll),
-                "countdown": draw(countdown), "code": draw(code)}
+                "countdown": draw(countdown), "wheel": draw(wheel), "code": draw(code), "formula": draw(formula), "diagram": draw(diagram)}
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""
         from app import pro
         from app.widgets.caption_window import available
+        from app import vault
         from app.window.together_link import available as can_share
         return [*((("Edit together", self.share_together), (None, None)) if can_share() else ()),
                 ("Slide master", self.open_slide_master), ("Show settings", self.show_settings),
                 ("Match layouts", self.edit_master_layout), ("Slide versions", self.slide_versions),
+                ("Version history", self.open_deck_history),
                 ("Compare slides", self.compare_slides), (None, None),
                 ("All text", self.open_all_text), ("Find and replace", self.deck_replace), ("Inspect presentation", self.inspect_deck),
-                ("Contest results", self.contest_results), (None, None),
+                ("Contest results", self.contest_results), *((("Password", self.edit_password),) if vault.available() else ()), (None, None),
                 *((("Voice recording", self.record_narration),) if pro.there() else ()),
                 *((("Live captions", self.caption_settings),) if available() else ()),
                 ("Import presentation", self.import_presentation)]
@@ -1806,6 +1891,7 @@ class EditorPageMixin:
             set_caption(self.slide_position_label, "setToolTip", msg("Slide {0} of {1}", here + 1, total))
             for button, enabled in zip(getattr(self, "slide_step_buttons", ()), (here > 0, here < total - 1)):
                 button.setEnabled(enabled)
+        self.refresh_comments()
 
     def style_inspector(self, light, surface, field, ink, muted, edge, hover):
         """Right panel: tabs, section titles and controls in one calm, flat style: square fields with a
@@ -1813,18 +1899,19 @@ class EditorPageMixin:
         from app.widgets.bar_colour import blend, glow
         accent = glow(self).name()
         accent_ink = blend(accent, "#16191d" if light else "#ffffff", .25).name()
-        for tab in self.inspector_tabs.buttons():
-            tab.setStyleSheet(f"""
+        if self.inspector_tabs.buttons():
+            row = self.inspector_tabs.buttons()[0].parentWidget()
+            row.sheet = f"""
                 QPushButton {{background:transparent;color:{muted};border:0;border-radius:0;
-                              font-size:14px;font-weight:600;padding:0 2px;}}
+                              font-size:{{size}}px;font-weight:600;padding:0 2px;}}
                 QPushButton:hover {{color:{ink};}}
                 QPushButton:checked {{color:{ink};}}
-            """)
-            tab.update()
-        if self.inspector_tabs.buttons():
-            self.inspector_tabs.buttons()[0].parentWidget().update()
+            """
+            row.fit()
+            row.update()
         sheet = f"""
-            QScrollArea#inspectorScroll, QWidget#qt_scrollarea_viewport, QWidget#inspectorBody, QWidget#slideSection {{background:transparent;border:0;}}
+            QCheckBox, QRadioButton {{background:transparent;}}
+            QScrollArea#inspectorScroll, QWidget#qt_scrollarea_viewport, QWidget#qt_scrollarea_vcontainer, QWidget#inspectorBody, QWidget#slideSection, QWidget#tablePanel {{background:transparent;border:0;}}
             QFrame#inspectorSection, QWidget#contextField {{background:transparent;border:0;}}
             QWidget {{color:{ink};}}
             QLabel {{background:transparent;color:{ink};border:0;}}
@@ -1832,8 +1919,7 @@ class EditorPageMixin:
             QLabel#presentationNameCaption {{font-size:13px;}}
             QLabel#sectionTitle {{color:{muted};font-size:12px;font-weight:500;padding:0;letter-spacing:0px;}}
             QLabel#toolbarValuePill,QLabel#fieldValue {{color:{ink};font-size:12px;font-weight:600;}}
-            QLabel#inspectorHint {{color:{muted};font-size:12px;background:transparent;border:0;border-left:2px solid {edge};
-                                   border-radius:0;padding:4px 10px;}}
+            QLabel#inspectorHint {{color:{muted};font-size:12px;background:transparent;border:0;padding:4px 0;}}
             QPushButton,QToolButton,QComboBox,QSpinBox {{color:{ink};background:transparent;border:1px solid {edge};
                                                          border-radius:3px;padding:2px 6px;font-size:13px;}}
             QPushButton:hover,QToolButton:hover,QComboBox:hover,QSpinBox:hover {{background:{hover};border-color:{muted};}}
@@ -1870,6 +1956,7 @@ class EditorPageMixin:
         self.inspector_stack.setStyleSheet("QStackedWidget#inspectorStack {background:transparent;border:0;}")
         self.inspector_stack.widget(0).setStyleSheet(sheet)
         self.countdown_panel.restyle()
+        self.comment_panel.restyle()
         self.code_panel.restyle(light)
         self.typography_toolbar.setStyleSheet("")
         self.context_bar.setStyleSheet("")

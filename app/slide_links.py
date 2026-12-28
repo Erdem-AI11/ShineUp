@@ -144,14 +144,17 @@ def action_button(kind, slide_w, slide_h, order=0):
 
 def edit_link(parent, link, pages, current):
     """Ask where an object should link to. Returns the new link, {} to remove it, or None if cancelled."""
-    from app.import_dialogs import _Card
+    from app.import_dialogs import _Card, combo_arrow
 
     dialog = _Card(parent, 420)
     c = dialog.colors
+    arrow = combo_arrow(c)
     dialog.setStyleSheet(dialog.styleSheet() + f"""
         QComboBox, QLineEdit {{ background: {c['card']}; color: {c['ink']}; border: 1px solid {c['line']};
             border-radius: 3px; padding: 0 8px; min-height: 28px; max-height: 28px; font-size: 9.5pt; }}
         QComboBox:focus, QLineEdit:focus {{ border-color: {c['accent_hi']}; }}
+        QComboBox::drop-down {{ border: 0; width: 26px; background: transparent; }}
+        QComboBox::down-arrow {{ image: url({arrow}); width: 12px; height: 12px; }}
         QComboBox QAbstractItemView {{ background: {c['back']}; color: {c['ink']}; border: 1px solid {c['line']};
             selection-background-color: {c['pick']}; selection-color: {c['ink']}; outline: 0; }}
         QLabel#linkError {{ color: #d9534f; font-size: 9pt; }}

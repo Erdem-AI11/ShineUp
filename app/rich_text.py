@@ -1,12 +1,12 @@
 """Styled stretches ("runs") inside one text box: a word in another colour, a bold phrase.
 
-item["runs"] is a list of [start, end, {"color": "#rrggbb", "bold": bool, "italic": bool, "size": px}],
+item["runs"] is a list of [start, end, {"color": "#rrggbb", "bold": bool, "italic": bool, "size": px, "script": "up" or "down"}],
 character positions in item["text"]. Only what differs from the box's own style is stored."""
 import difflib
 
 from PySide6.QtGui import QColor, QFont, QTextCharFormat, QTextFormat, QTextLayout
 
-RUN_KEYS = ("color", "bold", "italic", "size", "highlight")
+RUN_KEYS = ("color", "bold", "italic", "size", "highlight", "script", "underline", "strikeout")
 
 
 def clean_runs(runs, length):
@@ -39,8 +39,15 @@ def run_formats(item, text, base_format=None):
             fmt.setFontWeight(QFont.Weight.Bold if style["bold"] else QFont.Weight.Normal)
         if "italic" in style:
             fmt.setFontItalic(bool(style["italic"]))
+        if "underline" in style:
+            fmt.setFontUnderline(bool(style["underline"]))
+        if "strikeout" in style:
+            fmt.setFontStrikeOut(bool(style["strikeout"]))
         if "size" in style:
             fmt.setProperty(QTextFormat.Property.FontPixelSize, max(1, round(float(style["size"]))))
+        if style.get("script") in ("up", "down"):
+            place = QTextCharFormat.VerticalAlignment
+            fmt.setVerticalAlignment(place.AlignSuperScript if style["script"] == "up" else place.AlignSubScript)
         if style.get("highlight"):
             fmt.setBackground(QColor(style["highlight"]))
         piece = QTextLayout.FormatRange()

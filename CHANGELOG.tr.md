@@ -1,5 +1,29 @@
 # Sürüm geçmişi
 
+## 3.0
+
+### Yeni
+- Parola: parolalı sunum gerçekten şifrelenir, yalnızca parolasıyla açılır.
+- Slaytlara ve nesnelere yorum, kişi adlarıyla. PowerPoint'e gider, oradan da gelir.
+- Sürüm geçmişi: sunumun önceki hâline dön.
+- Yazdırma: slaytlar, dinleyici sayfaları ve notlar.
+- Formüller: slaytta, tabloda ve sorularda üst ve alt simge, denklem; el yazısından da olur.
+- Diyagramlar: listeden hazırlanan on iki tür; adımlar, döngü, piramit gibi.
+- İnternetten fotoğraf, Shine Up'tan çıkmadan bulunur.
+- İsim çarkı, geri sayımın yanında.
+- Excel'den yapıştırarak ya da sürükleyerek tablo. Dosya değişince tablo da güncellenir.
+- Video kırpma ve sunumu video olarak kaydederken 4K.
+- 150 şekil, 30 geçiş, 30 tema ve 12 hazır sunum.
+- Slayt yakınlaştırma: küçük resminden bir slayda gir, sonra geri dön.
+- Asıl şablonda birden çok düzen, tablo hücrelerinde madde işareti ve numara, daha çok grafik türü.
+
+### Değişen
+- PowerPoint dosyaları aslına çok daha yakın açılıp kaydediliyor: şekiller, SmartArt, tablolar, yazılar, gruplar ve videolar.
+- Canlı kontrol yenilendi, tek ekranlı sunumdaki araçların hepsi onda da var.
+- Slaytlar daha çabuk geçiyor.
+- Yazım aynı anda birden çok dilde denetleniyor.
+- Bir sunumda 1000 slayt olabiliyor.
+
 ## 2712.26
 
 ### Değişen

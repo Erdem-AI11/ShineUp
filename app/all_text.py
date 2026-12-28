@@ -7,6 +7,7 @@ slide's objects is enough to come back to.
 """
 from copy import deepcopy
 
+from app.formula import has_formula
 from app.rich_text import clean_runs, remap_runs
 
 NOTES = (-1, "notes")
@@ -26,7 +27,9 @@ def item_places(item):
         from app.table_items import visible_cells
         return [("cell", row, col) for row, col in visible_cells(item)]
     if kind == "poll":
-        return ["question", *(("option", n) for n in range(len(item.get("options") or [])))]
+        # What holds a formula is changed in the question's own window, not as a row of signs.
+        return [place for place, words in (("question", item.get("question")), *((("option", n), text) for n, text in enumerate(item.get("options") or [])))
+                if not has_formula(words or "")]
     return []
 
 

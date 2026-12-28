@@ -107,6 +107,10 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .choice.picked .letter { background: var(--accent); color: #fff; }
 .choice span:last-child, .tile span:last-child { min-width: 0; overflow-wrap: anywhere; }
 
+/* A formula in a question or an answer */
+math { font-family: "Cambria Math", "STIX Two Math", "Noto Sans Math", math; font-size: 1.12em; font-weight: 400; overflow-wrap: normal; }
+.cases mtd { text-align: left; text-align: -webkit-left; padding-left: 0; }
+
 /* A contest question: tiles that fill the phone */
 .time { height: 8px; border-radius: 4px; background: var(--field); overflow: hidden; }
 .time i { display: block; height: 100%; width: 100%; background: var(--accent); border-radius: 4px; transform-origin: left; }

@@ -170,8 +170,8 @@ def test_choosing_morph_for_the_slide_makes_all_flow():
 
     class Menu(QMenu):
         def exec(self, *_):
-            seen.extend(a for a in self.actions() if a.text() == "Morph")
-            seen[0].trigger()
+            seen.append(self.transition_grid.tiles["morph"])
+            seen[0].click()
     editor.presentation_menu = Menu
     try:
         window.open_transition_menu()

@@ -7,13 +7,17 @@
 #ifndef AppRelease
 #define AppRelease "0.2.5-beta.1"
 #endif
+; The version as people read it (3.0); the real number (3000.0.0) stays in the file name and the exe.
+#ifndef AppShown
+#define AppShown AppRelease
+#endif
 #ifndef AppNumeric
 #define AppNumeric "0.2.5.1"
 #endif
 AppId={{2E49A52A-CBCB-4E8D-B0DF-B3E546EE1A61}
 AppName=Shine Up
-AppVersion={#AppRelease}
-AppVerName=Shine Up {#AppRelease}
+AppVersion={#AppShown}
+AppVerName=Shine Up {#AppShown}
 AppPublisher=Berkay Erdem
 AppPublisherURL=https://github.com/Erdem-AI11/ShineUp
 AppSupportURL=https://github.com/Erdem-AI11/ShineUp/issues

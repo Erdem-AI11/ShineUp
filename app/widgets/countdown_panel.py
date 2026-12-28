@@ -720,7 +720,7 @@ class CountdownStrip(QFrame):
         state = next(iter(here.values()))
         view = self.hub.view(state)
         self.time.setText(clock_text(0 if state["over"] else -(-self.hub.left(state) // 1)))
-        self.setStyleSheet(f"QFrame#countdownStrip {{background:{c['card']};border:0;border-top:1px solid {c['line']};}}"
+        self.setStyleSheet(f"QFrame#countdownStrip {{background:transparent;border:0;}}"
                            f"QLabel {{background:transparent;color:{c['muted']};}}")
         self.time.setStyleSheet(f"color:{'#e5484d' if view['warn'] else c['ink']};background:transparent;")
         running = self.hub.running()

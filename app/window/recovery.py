@@ -74,11 +74,13 @@ class RecoveryMixin:
                     continue
                 path = window.recovery_paths.setdefault(str(key), window.recovery_dir / (uuid.uuid4().hex + ".json"))
                 window.recovery_dir.mkdir(parents=True, exist_ok=True)
-                data = json.dumps({"title": window.workspace_tabs.tabText(index),
+                draft = {"title": window.workspace_tabs.tabText(index),
                     "index": state.get("design_index", 0),
                     "pages": [window.page_metadata(p) | window.snapshot_page(p) for p in state["design_pages"]],
                     "presentation_playlist": state.get("project_playlist", []),
-                    "folder": "" if str(key).startswith("__scratch__:") else str(key)}, ensure_ascii=False).encode("utf-8")
+                    "folder": "" if str(key).startswith("__scratch__:") else str(key)}
+                data = json.dumps(draft, ensure_ascii=False).encode("utf-8")
+                data = window.protected_draft(draft, data) or data
                 output = QSaveFile(str(path))
                 if not output.open(QIODevice.WriteOnly) or output.write(data) != len(data) or not output.commit():
                     raise OSError("Could not back up presentation")
@@ -174,9 +176,13 @@ class RecoveryMixin:
         if self.recovery_last.get(key) == written:
             return
         path = self.recovery_paths.setdefault(key, self.recovery_dir / (uuid.uuid4().hex + ".json"))
-        pieces = json_pieces({"title": title, "index": self.design_index,
-                              "pages": [self.page_metadata(p) | self.snapshot_page(p) for p in pages],
-                              "presentation_playlist": self.project_playlist, "folder": folder}, self._json_value)
+        draft = {"title": title, "index": self.design_index,
+                 "pages": [self.page_metadata(p) | self.snapshot_page(p) for p in pages],
+                 "presentation_playlist": self.project_playlist, "folder": folder}
+        pieces = json_pieces(draft, self._json_value)
+        locked = self.protected_draft(draft, b"".join(pieces))
+        if locked is not None:
+            pieces = [locked]
         from PySide6.QtCore import QSaveFile, QIODevice
         try:
             self.recovery_dir.mkdir(parents=True, exist_ok=True)
@@ -205,12 +211,14 @@ class RecoveryMixin:
                 continue
             try:
                 draft = json.loads(path.read_text(encoding="utf8"))
-                if self._draft_is_empty(draft):
+                if "sealed" not in draft and self._draft_is_empty(draft):
                     path.unlink(missing_ok=True)
                     continue
-                pages = [self.unpack_page(p) for p in draft["pages"]]
                 index = int(draft["index"])
-                page = pages[index]
+                pages = page = None                # a protected presentation's stay unread until its password is written
+                if "sealed" not in draft:
+                    pages = [self.unpack_page(p) for p in draft["pages"]]
+                    page = pages[index]
                 title = str(draft["title"])
                 modified = path.stat().st_mtime
                 signature = json.dumps(draft, sort_keys=True)
@@ -295,6 +303,9 @@ class RecoveryMixin:
 
     def restore_draft(self, entry, candidates, copies):
         _, path, draft, pages, index, page, _ = entry
+        if pages is None:
+            self.restore_protected_draft(path, draft)
+            return
         folder = draft.get("folder")
         self.create_scratch_tab({"design_pages":pages,"design_index":index,"canvas_items":page["items"],
             "canvas_background":page["background"],"canvas_background_image":page.get("background_image",""),

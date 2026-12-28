@@ -6,6 +6,7 @@ import math
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen, QPolygonF
 
+from app import formula
 from app.contest import (
     BOARD_ROWS, BOARD_TIMES, CONFETTI_END, MANY, PODIUM_STEPS, TEAM_COUNTS, TEAMS, choices_of, kind_of, rights_of, seconds_of,
 )
@@ -62,6 +63,10 @@ def number(value):
 
 def write(p, box, text, font, colour, align=FLAG.AlignCenter, wrap=False):
     text = str(text)
+    if formula.has_formula(text):
+        across = 1 if align & FLAG.AlignRight else .5 if align & FLAG.AlignHCenter else 0
+        formula.Sentence.inside(text, font, box, wrap=wrap).draw(p, box, colour, across, 0 if align & FLAG.AlignTop else .5)
+        return
     p.setFont(font)
     p.setPen(QColor(colour))
     if not wrap:
@@ -74,6 +79,12 @@ def fitted(family, text, box, largest, weight=600, smallest=.45):
     size = largest
     while size > largest * smallest:
         font = face(family, size, weight)
+        if formula.has_formula(text):
+            made = formula.Sentence(text, font, box.width())
+            if made.height <= box.height() and made.widest <= box.width():
+                return font
+            size *= .93
+            continue
         metrics = QFontMetricsF(font)
         area = metrics.boundingRect(QRectF(0, 0, box.width(), 1e5), int(Qt.TextFlag.TextWordWrap), text)
         if area.height() <= box.height() and max((metrics.horizontalAdvance(word) for word in text.split()), default=0) <= box.width():

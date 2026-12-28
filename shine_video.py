@@ -16,11 +16,11 @@ FPS = 30
 RATE, CHANNELS = 48000, 2
 CHUNK = RATE // 10      # sound goes to the recorder a tenth of a second at a time
 AHEAD = 8               # frames handed over before the recorder has written them: it holds about ten
-SIZES = {"720": (1280, 720), "1080": (1920, 1080)}
+SIZES = {"720": (1280, 720), "1080": (1920, 1080), "2160": (3840, 2160)}
 
 
 def video_size(page, quality):
-    """Width and height of the video: the slide's own shape, 720 or 1080 pixels on its short side."""
+    """Width and height of the video: the slide's own shape, 720, 1080 or 2160 pixels on its short side."""
     wide, short = SIZES.get(str(quality), SIZES["1080"])
     from app.slide_size import fit, slide_size
     w, h = slide_size(page)

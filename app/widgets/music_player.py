@@ -285,6 +285,12 @@ class _Transport(QWidget):
         button.clicked.connect(slot)
         return button
 
+    def ink(self, colors):
+        self.c = colors
+        for button, kind in ((self.back, "back10"), (self.forward, "forward10"), (self.quieter, "minus"), (self.louder, "plus"),
+                             (self.speaker, "muted" if self.volume_value == 0 else "volume")):
+            button.setIcon(transport_icon(kind, colors["ink"]))
+
     def skip(self, delta):
         player = self.player
         if player is not None and player.isSeekable():
@@ -545,9 +551,12 @@ class SlideMusicBar(QFrame):
         self.hide()
 
     def apply_colors(self, colors):
+        """On the live desk, with no box of its own; the symbols are drawn anew in the theme's ink."""
         self.c = colors
-        self.setStyleSheet(f"QFrame#slideMusicBar {{ background: {colors['card']}; border: 1px solid {colors['line']};"
-                           f" border-radius: 12px; }}" + _style(colors))
+        self.setStyleSheet("QFrame#slideMusicBar { background: transparent; border: 0; }" + _style(colors))
+        if hasattr(self, "transport"):
+            self.note.setPixmap(transport_icon("note", colors["accent"], 22).pixmap(22, 22))
+            self.transport.ink(colors)
 
     @property
     def key(self):

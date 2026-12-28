@@ -115,12 +115,13 @@ def test_the_keys_work_in_the_list():
 
 def test_the_menu_has_it_all():
     deck(3)
-    seen = []
+    seen, grids = [], []
     import app.window.editor_deck as editor
     real = editor.presentation_menu
 
     class Menu(QMenu):
         def exec(self, *_):
+            grids.append(getattr(self, "transition_grid", None)) if getattr(self, "transition_grid", None) else None
             seen.append([(a.text().split("\t")[0], a) for a in self.actions() if a.text()])
 
     editor.presentation_menu = Menu
@@ -129,7 +130,7 @@ def test_the_menu_has_it_all():
         strip.doItemsLayout()
         window.open_slide_menu(strip.visualItemRect(strip.item(1)).center())
         entries = dict(seen[0])
-        assert list(entries) == ["New slide", "Duplicate slide", "Duplicate with Morph", "Transition", "Slide music", "Slide settings",
+        assert list(entries) == ["New slide", "Duplicate slide", "Duplicate with Morph", "Transition", "Slide music", "Slide settings", "Slide layout",
                                  "Skip in presentation", "Pin as reference", "Delete slide"]
         assert window.design_index == 1
         entries["Skip in presentation"].trigger()
@@ -141,7 +142,7 @@ def test_the_menu_has_it_all():
         entries["Delete slide"].trigger()
         assert names() == ["0", "2"]
         window.open_transition_menu()
-        assert [name for name, _a in seen[1]][-1] == "Duplicate with Morph" and "Morph" in dict(seen[1])
+        assert [name for name, _a in seen[1]][-1] == "Duplicate with Morph" and "morph" in grids[0].tiles
         window.open_slide_menu(QPoint(5, 100000))
         assert [name for name, _a in seen[2]] == ["New slide"]
     finally:

@@ -74,7 +74,7 @@ def outline(item, rect):
         return path
     if shape and shape != "rectangle":
         from app.graphics import _vector_path
-        path = _vector_path({"type": "shape", "shape": shape, "x": rect.x(), "y": rect.y(),
+        path = _vector_path({"type": "shape", "shape": shape, "outline_path": item.get("outline_path"), "x": rect.x(), "y": rect.y(),
                              "w": rect.width(), "h": rect.height()})
         if not path.isEmpty():
             return path

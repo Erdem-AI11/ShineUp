@@ -96,6 +96,10 @@ def inspector_icon(kind, color, size=18):
         p.scale(18 / 24, 18 / 24)
         p.setPen(QPen(QColor(color), 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         p.drawPath(drawing("star")[0])
+    elif kind == "formula":
+        p.drawPolyline([QPointF(1.5, 10), QPointF(3.5, 9), QPointF(6, 15), QPointF(9, 3.5), QPointF(16.5, 3.5)])
+        p.drawLine(QPointF(10, 8), QPointF(15, 14.5))
+        p.drawLine(QPointF(15, 8), QPointF(10, 14.5))
     elif kind == "effects":
         # A square with a shadow falling to its lower right.
         p.drawRect(QRectF(2.5, 2.5, 10, 10))
@@ -153,6 +157,21 @@ def inspector_icon(kind, color, size=18):
     elif kind == "group":
         p.drawRoundedRect(QRectF(2.5, 2.5, 8, 8), 1.5, 1.5)
         p.drawRoundedRect(QRectF(7.5, 7.5, 8, 8), 1.5, 1.5)
+    elif kind == "wheel":
+        p.drawEllipse(QPointF(8, 9), 6, 6)
+        for x, y in ((6, 0), (3, 5.2), (-3, 5.2)):
+            p.drawLine(QPointF(8 - x, 9 - y), QPointF(8 + x, 9 + y))
+        p.drawPolyline([QPointF(17, 7.4), QPointF(15.3, 9), QPointF(17, 10.6)])
+    elif kind == "diagram":
+        p.drawRect(QRectF(6, 2.5, 6, 4.5))
+        p.drawRect(QRectF(2, 11, 6, 4.5))
+        p.drawRect(QRectF(10, 11, 6, 4.5))
+        p.drawPolyline([QPointF(5, 11), QPointF(5, 9), QPointF(13, 9), QPointF(13, 11)])
+        p.drawLine(QPointF(9, 7), QPointF(9, 9))
+    elif kind == "chart-pie":
+        p.drawEllipse(QRectF(2.5, 2.5, 13, 13))
+        p.drawLine(QPointF(9, 2.5), QPointF(9, 9))
+        p.drawLine(QPointF(9, 9), QPointF(15.5, 9))
     elif kind == "chart":
         p.drawLine(QPointF(2.5, 15.5), QPointF(15.5, 15.5))
         for x, top in ((4.5, 9), (8.5, 4.5), (12.5, 7)):
@@ -192,6 +211,10 @@ def inspector_icon(kind, color, size=18):
         for x, dx in ((2, 2.8), (16, -2.8)):
             p.drawLine(QPointF(x, 2), QPointF(x + dx, 2))
             p.drawLine(QPointF(x, 2), QPointF(x, 4.8))
+    elif kind == "trim":
+        for side in (-1, 1):
+            p.drawEllipse(QPointF(4.4, 9 + side * 3.8), 2.3, 2.3)
+            p.drawLine(QPointF(6.3, 9 + side * 2.5), QPointF(15.8, 9 - side * 4.4))
     elif kind == "crop":
         p.drawLine(QPointF(5, 1.5), QPointF(5, 13))
         p.drawLine(QPointF(5, 13), QPointF(16.5, 13))

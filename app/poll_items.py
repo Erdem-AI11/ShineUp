@@ -22,6 +22,7 @@ from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
 
 from app.core import msg
+from app.formula import Sentence, has_formula
 
 VOTE_PAGE = "https://erdem-ai11.github.io/ShineUp/v/"
 API = "https://fiykzrspqpibppsijkvk.supabase.co/rest/v1/rpc/"
@@ -147,10 +148,15 @@ def paint_poll(painter, item, rect=None, live=False, contest=None):
     title_font = _font(family, unit * .82, True)
     painter.setFont(title_font)
     metrics = QFontMetricsF(title_font)
-    title_box = metrics.boundingRect(QRectF(0, 0, left.width(), h), int(Qt.TextFlag.TextWordWrap), question)
-    title_h = min(title_box.height(), h * .34)
-    painter.drawText(QRectF(left.x(), left.y(), left.width(), title_h),
-                     Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, question)
+    if has_formula(question):
+        made = Sentence.inside(question, title_font, QRectF(0, 0, left.width(), h * .34))
+        title_h = min(made.height, h * .34)
+        made.draw(painter, QRectF(left.x(), left.y(), left.width(), title_h), ink, 0, 0)
+    else:
+        title_box = metrics.boundingRect(QRectF(0, 0, left.width(), h), int(Qt.TextFlag.TextWordWrap), question)
+        title_h = min(title_box.height(), h * .34)
+        painter.drawText(QRectF(left.x(), left.y(), left.width(), title_h),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, question)
     foot_h = unit * .7
     rows_top = left.y() + title_h + unit * .45
     rows_h = left.bottom() - foot_h - rows_top
@@ -185,9 +191,12 @@ def paint_poll(painter, item, rect=None, live=False, contest=None):
         number = f"{counts[i]}  ·  {round(100 * counts[i] / total)}%" if total else ("0" if state else "")
         number_w = QFontMetricsF(label_font).horizontalAdvance(number) + unit * .3 if number else 0
         text_box = track.adjusted(unit * .25, 0, -number_w - unit * .1, 0)
-        shown = QFontMetricsF(label_font).elidedText(("✓ " if reveal and i == correct else "") + label,
-                                                     Qt.TextElideMode.ElideRight, max(1.0, text_box.width()))
-        painter.drawText(text_box, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, shown)
+        words = ("✓ " if reveal and i == correct else "") + label
+        if has_formula(words):
+            Sentence.inside(words, label_font, text_box.adjusted(0, unit * .03, 0, -unit * .03), wrap=False).draw(painter, text_box, ink)
+        else:
+            shown = QFontMetricsF(label_font).elidedText(words, Qt.TextElideMode.ElideRight, max(1.0, text_box.width()))
+            painter.drawText(text_box, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, shown)
         if number:
             painter.drawText(track.adjusted(0, 0, -unit * .25, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, number)
     painter.setFont(_font(family, unit * .36))

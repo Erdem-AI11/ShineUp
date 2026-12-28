@@ -273,6 +273,8 @@ class Bar(QWidget):
         p.setBrush(QColor(c["panel"]))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 6, 6)
         for button in self.gaps:
+            if button.isHidden():
+                continue
             x = button.geometry().right() + 7.5
             p.drawLine(QPointF(x, 13), QPointF(x, self.height() - 13))
         p.end()
@@ -408,7 +410,17 @@ class Board(QWidget):
                          QPointF(spot.x(), self.bar.y() - 8))
 
     def place_bar(self):
-        size = self.bar.sizeHint()
+        """In the middle at the foot. Where the bar does not fit, what is needed least steps aside, in this order."""
+        spare = (*self.dyes[:3:-1], self.thickness, self.redo_key, *self.dyes[3:1:-1], self.look_key, self.back_key, self.count,
+                 self.next_key, self.kit_key, self.dyes[1], self.dyes[0], self.clear_key)
+        for part in spare:
+            part.setVisible(True)
+        for part in spare:
+            self.bar.line.invalidate()
+            if self.bar.line.sizeHint().width() <= self.width() - 8:
+                break
+            part.setVisible(False)
+        size = self.bar.line.sizeHint()
         self.bar.setGeometry(round((self.width() - size.width()) / 2), self.height() - size.height() - 14, size.width(), size.height())
 
     def take(self, tool):
@@ -929,3 +941,54 @@ def open_board(window):
     board.showFullScreen()
     board.setFocus()
     return board
+
+
+class BoardMirror(QWidget):
+    """The same board on the audience's screen, drawn there at that screen's own sharpness. It follows whatever
+    the board paints; the bar with the tools stays with the presenter."""
+
+    fit, view, to_screen, reach = Board.fit, Board.view, Board.to_screen, Board.reach
+    paint_paper, paint_item, paint_all = Board.paint_paper, staticmethod(Board.paint_item), Board.paintEvent
+
+    def __init__(self, host, board):
+        super().__init__(host)
+        self.board, self.paper, self.seen = board, None, None
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        board.installEventFilter(self)
+        host.installEventFilter(self)
+        self.setGeometry(host.rect())
+
+    book, lines, rubs = (property(lambda self, name=name: getattr(self.board, name)) for name in ("book", "lines", "rubs"))
+    kit, hover, tool = (property(lambda self, name=name: getattr(self.board, name)) for name in ("kit", "hover", "tool"))
+    size_at = property(lambda self: self.board.size_at)
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if watched is self.board and kind == QEvent.Type.Paint and self.isVisible():
+            self.follow(QRectF(event.region().boundingRect()))
+        elif watched is not self.board and kind == QEvent.Type.Resize:
+            self.setGeometry(watched.rect())
+        return False
+
+    def follow(self, painted):
+        """The board painted this part of itself: the same part here."""
+        scale, left, top = self.board.fit()
+        area = QRectF((painted.x() - left) / scale, (painted.y() - top) / scale, painted.width() / scale, painted.height() / scale)
+        page = self.book.now
+        now = (page, page.ground, page.lines, list(map(id, page.items)))
+        if self.seen is None or self.seen[0] is not page or self.seen[1:3] != now[1:3]:
+            self.paper = None
+            self.update()
+        else:
+            if self.paper is not None and (self.seen[3] != now[3] or not self.lines):
+                self.paint_paper(area)
+            self.update(self.to_screen(area).toAlignedRect().adjusted(-2, -2, 2, 2))
+        self.seen = now
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.paper = None
+
+    def paintEvent(self, event):
+        self.paint_all(event)

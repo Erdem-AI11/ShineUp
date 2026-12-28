@@ -1,13 +1,16 @@
-"""Spell checking while typing, with the checker Windows itself has (Windows 8 and later).
+"""Spell checking while typing, with the checkers Windows itself has (Windows 8 and later).
 
-No dictionaries come with Shine Up: Windows checks in the languages installed on the computer, and words
-added here go to the Windows user dictionary, so other apps know them too. Elsewhere (and where Windows has
-no checker for the language) nothing is underlined and nothing is said.
+Every language with a dictionary on the computer counts at the same time: a word is wrong only when it is wrong in all of
+them, so a Turkish slide may hold English words. English comes with Shine Up (app/word_book.py) where Windows has none.
+Words added here go to the Windows user dictionary, so other apps know them too. Text in a language without a dictionary
+is not underlined.
 
 Misspelled words get a red wavy line only in the box being typed in: the line is a highlighter's mark on the
 editor's own text, never part of the slide, so a show, a thumbnail or an export never has it."""
 import ctypes
+import re
 import sys
+import unicodedata
 from ctypes import POINTER, byref, c_int, c_uint, c_ulong, c_void_p, c_wchar_p
 
 from PySide6.QtCore import Qt
@@ -16,10 +19,15 @@ from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat, QTextCurs
 TAGS = {"tr": "tr-TR", "en": "en-US", "de": "de-DE", "fr": "fr-FR", "es": "es-ES", "it": "it-IT",
         "pt_BR": "pt-BR", "nl": "nl-NL", "az": "az-Latn-AZ", "ru": "ru-RU", "pl": "pl-PL", "id": "id-ID"}
 SUGGESTIONS = 5
+MOST = 8                     # languages looked at together
+WORDS = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
+ALPHABETS = {**dict.fromkeys(("ru", "uk", "bg", "be", "mk", "sr", "kk", "ky", "mn", "tt"), "CYRILLIC"), "el": "GREEK", "ar": "ARABIC", "fa": "ARABIC",
+             "ur": "ARABIC", "he": "HEBREW", "hi": "DEVANAGARI", "mr": "DEVANAGARI", "ko": "HANGUL", "ka": "GEORGIAN", "hy": "ARMENIAN"}
 
 enabled = True               # the setting; editors look here
 _ignored = set()             # "Ignore all", for this session
-_checker = None              # (tag, Checker or None)
+_checkers = None             # (tag, [Checker])
+_english = None              # the dictionary of our own, once read; False when it is not there
 
 
 # ----- the Windows checker through COM, with ctypes alone --------------------------------------------------
@@ -132,47 +140,136 @@ def _utf16_to_index(text):
     return lambda u: marks.get(u, len(text))
 
 
-def _make(tag):
-    if sys.platform != "win32":
-        return None
-    try:
+class _Factory:
+    """The spell checkers of this Windows."""
+
+    def __enter__(self):
         ole = ctypes.oledll.ole32
         try:
             ole.CoInitializeEx(None, 2)            # apartment threaded, as Qt's own thread already is
         except OSError:
             pass
-        factory = c_void_p()
+        self.pointer = c_void_p()
         ole.CoCreateInstance(byref(_GUID("{7AB36653-1796-484B-BDFA-E74F1DB7C1DC}")), None, 1,
-                             byref(_GUID("{8E018A9D-2415-4677-BF08-794EA61F94BB}")), byref(factory))
+                             byref(_GUID("{8E018A9D-2415-4677-BF08-794EA61F94BB}")), byref(self.pointer))
+        return self
+
+    def __exit__(self, *_problem):
+        _release(self.pointer)
+
+    def languages(self):
+        enum = c_void_p()
+        _call(self.pointer, 3, POINTER(c_void_p))(self.pointer, byref(enum))
         try:
-            tags = [tag]
-            # The UI language first; else the language Windows itself is set to.
-            name = ctypes.create_unicode_buffer(85)
-            if ctypes.windll.kernel32.GetUserDefaultLocaleName(name, 85):
-                tags.append(name.value)
-            for one in tags:
-                supported = c_int()
-                _call(factory, 4, c_wchar_p, POINTER(c_int))(factory, one, byref(supported))
-                if supported.value:
-                    checker = c_void_p()
-                    _call(factory, 5, c_wchar_p, POINTER(c_void_p))(factory, one, byref(checker))
-                    if checker:
-                        return Checker(checker, one)
+            return _strings(enum)
         finally:
-            _release(factory)
-    except (OSError, AttributeError, ValueError):
-        return None
-    return None
+            _release(enum)
+
+    def checker(self, tag):
+        made = c_void_p()
+        _call(self.pointer, 5, c_wchar_p, POINTER(c_void_p))(self.pointer, tag, byref(made))
+        return Checker(made, tag) if made else None
 
 
-def checker():
-    """The checker for the UI language, made once per language."""
-    global _checker
+def base(tag):
+    return tag.split("-")[0].lower()
+
+
+def _chosen(have, wanted):
+    """One dictionary for each language Windows has one for: the wanted regions first, then as Windows lists them."""
+    out = []
+    for tag in [*[one for one in wanted if one in have], *[one for want in wanted for one in have if base(one) == base(want)], *have]:
+        if base(tag) not in map(base, out):
+            out.append(tag)
+    return out[:MOST]
+
+
+def _make(tag):
+    found = []
+    if sys.platform == "win32":
+        try:
+            name = ctypes.create_unicode_buffer(85)
+            here = name.value if ctypes.windll.kernel32.GetUserDefaultLocaleName(name, 85) else ""
+            with _Factory() as factory:
+                for one in _chosen(factory.languages(), [tag, *([here] if here else []), "en-US"]):
+                    try:
+                        found.append(factory.checker(one))
+                    except OSError:
+                        pass
+        except (OSError, AttributeError, ValueError):
+            pass
+    found = [one for one in found if one is not None]
+    if not any(base(one.tag) == "en" for one in found):
+        book = _own_english()
+        if book is not None:
+            found.insert(1 if found and tag != "en-US" else 0, book)
+    return found
+
+
+def _own_english():
+    global _english
+    if _english is None:
+        from app.core import APP_DIR
+        stems = [APP_DIR / "assets" / "spelling" / name for name in ("en_US", "en_GB")]
+        stems = [stem for stem in stems if stem.with_suffix(".dic").is_file() and stem.with_suffix(".aff").is_file()]
+        try:
+            from app.word_book import BookChecker
+            _english = BookChecker(stems) if stems else False
+        except (OSError, ValueError, KeyError, IndexError):
+            _english = False
+    return _english or None
+
+
+def checkers():
+    """The checkers of every language that has a dictionary here, the UI language's first; made once per UI language."""
+    global _checkers
     from PySide6.QtWidgets import QApplication
     tag = TAGS.get(getattr(QApplication.instance(), "_shine_language", "tr"), "en-US")
-    if _checker is None or _checker[0] != tag:
-        _checker = (tag, _make(tag))
-    return _checker[1]
+    if _checkers is None or _checkers[0] != tag:
+        _checkers = (tag, _make(tag))
+    return _checkers[1]
+
+
+def script(word):
+    """The alphabet a word is written in, by the name of its first letter: LATIN, CYRILLIC, GREEK…"""
+    letter = next((one for one in word if one.isalpha()), "")
+    return unicodedata.name(letter, "").split(" ")[0]
+
+
+def errors(text):
+    """(start, length) of the words that are wrong in every language there is a dictionary for.
+
+    A sentence in a language without one is left alone: there nearly every word would be marked."""
+    able = checkers()
+    if not able:
+        return []
+    lists = [one.errors(text) for one in able]
+    first = min(lists, key=len)
+    alphabets = {ALPHABETS.get(base(one.tag), "LATIN") for one in able}
+    wrong = [(a, n) for a, n in first if script(text[a:a + n]) in alphabets
+             and all(any(b < a + n and a < b + m for b, m in other) for other in lists if other is not first)]
+    words = len([one for one in WORDS.findall(text) if len(one) > 1 and script(one) in alphabets])
+    if len(wrong) >= 3 and len(wrong) > words * .6:
+        return []
+    known = getattr(_app(), "_shine_language", "tr") in {base(one.tag) for one in able} | {"pt_BR"}
+    return [] if wrong and not known and len(wrong) >= words else wrong
+
+
+def _app():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance()
+
+
+def suggest(word, text=""):
+    """What may have been meant; first in the language the words around it are in."""
+    able = checkers()
+    fit = {one: len(one.errors(text)) for one in able} if text else {}
+    out = []
+    lists = [one.suggest(word) for one in sorted(able, key=lambda one: fit.get(one, 0))]
+    for place in range(SUGGESTIONS):
+        out += [one[place] for one in (lists if place else lists) if place < len(one) and one[place] not in out]
+    first = [one for one in (lists[0] if lists else [])[:3]]
+    return list(dict.fromkeys(first + out))[:SUGGESTIONS]
 
 
 # ----- in the editors --------------------------------------------------------------------------------------
@@ -190,8 +287,7 @@ class SpellHighlighter(QSyntaxHighlighter):
         if not enabled or not text.strip():
             return []
         if text not in self.cache:
-            check = checker()
-            found = check.errors(text) if check is not None else []
+            found = errors(text)
             if len(self.cache) > 400:
                 self.cache.clear()
             self.cache[text] = found
@@ -219,7 +315,7 @@ class SpellHighlighter(QSyntaxHighlighter):
 
 def attach(editor):
     """Spell checking in a QTextEdit or QPlainTextEdit; returns its highlighter."""
-    if getattr(editor, "_spelling", None) is None and sys.platform == "win32":
+    if getattr(editor, "_spelling", None) is None:
         highlighter = editor._spelling = SpellHighlighter(None)
         highlighter.setParent(editor.document())
         highlighter.editor = editor
@@ -256,10 +352,10 @@ def fill_menu(editor, menu, pos):
     if found is None:
         return False
     cursor, word = found
-    check = checker()
+    check = next(iter(checkers()), None)
     first = menu.actions()[0] if menu.actions() else None
     added = []
-    for suggestion in (check.suggest(word) if check is not None else []):
+    for suggestion in suggest(word, cursor.block().text()):
         action = menu.addAction(suggestion)
         font = action.font()
         font.setBold(True)

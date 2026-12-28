@@ -383,6 +383,7 @@ class DesignPreview(QDialog):
     def __init__(self,editor,pages,start):
         super().__init__(editor)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)       # paintEvent covers all of it
         self.editor,self.pages,self.index = editor,pages,start
         self.renderer = SlideCanvas()
         self.renderer.live_polls = True            # polls take votes in the show
@@ -404,11 +405,15 @@ class DesignPreview(QDialog):
             from app.morph import ShowMorph, page_of, style_of
             shown = getattr(self, "shown_index", self.index)
             style, morph = style_of(self.pages, shown, self.index), None
+            zoom, self.zoom_move = self.__dict__.get("zoom_move"), None
+            if zoom is not None:
+                style = "zoom"
             if style == "morph" and self.isVisible() and shown != self.index:
                 morph = ShowMorph(self.renderer, self.slide_place, self.devicePixelRatioF(), self.render_frame,
                                   page_of(self.pages, shown, self.index))
                 before = morph.morph and morph.morph.old.items
-            transition_overlay(self, style, (len(self.pages), shown, self.index, self.map_picture), morph)
+            transition_overlay(self, style, (len(self.pages), shown, self.index, self.map_picture), morph,
+                               self.renderer.shape_animation, zoom and (self.slide_place, *zoom))
         self.shown_index = self.index
         self.renderer.set_slide_size(page)
         self.renderer.motion.sync([])
@@ -462,18 +467,23 @@ class DesignPreview(QDialog):
 
     def render_camera(self):
         """A camera's next frame: drawn at once, and only where the camera is."""
+        began = time.perf_counter()
+        if self.render_part([i for i in self.renderer.items if i.get("camera")]):
+            self.renderer.motion.camera_drawn((time.perf_counter() - began) * 1000)
+
+    def render_part(self, items):
+        """Only these objects' part of the slide, drawn anew."""
         renderer = self.renderer
         if self.pixmap.isNull() or renderer.shape_animation.state() == renderer.shape_animation.State.Running \
                 or getattr(renderer, "contest", None) is not None and renderer.contest.scene:
-            return
+            return False
         from app.widgets.media import paint_area
-        began = time.perf_counter()
-        area = paint_area(self.pixmap, renderer, [i for i in renderer.items if i.get("camera")])
+        area = paint_area(self.pixmap, renderer, items)
         target, ratio = self.picture_rect(), self.devicePixelRatioF()
         shown = QRectF(target).width() / self.pixmap.width()
         self.repaint(QRectF((target.x() + area.x() * shown) / ratio, (target.y() + area.y() * shown) / ratio,
                             area.width() * shown / ratio, area.height() * shown / ratio).toAlignedRect().adjusted(-1, -1, 1, 1))
-        renderer.motion.camera_drawn((time.perf_counter() - began) * 1000)
+        return True
 
     def render_frame(self):
         # Drawn at the screen's real resolution, so a 4K smart board shows a sharp slide. Only
@@ -537,10 +547,7 @@ class DesignPreview(QDialog):
         if event.key()==Qt.Key_V:
             for clip in self.renderer.motion.clips.values():
                 if clip.player:
-                    if clip.player.isPlaying():
-                        clip.player.pause()
-                    else:
-                        clip.player.play()
+                    clip.toggle()
             return
         if event.key() in (Qt.Key.Key_Right,Qt.Key.Key_Space,Qt.Key.Key_PageDown):
             self.step(1)
@@ -584,6 +591,7 @@ class SlideThumbDelegate(QStyledItemDelegate):
         return max(60, view.viewport().width() - self.NUMBER - 14)
 
     slide = (960, 540)
+    comments = None               # row -> how many comments are open on that slide
 
     def thumb_box(self, rect):
         width, (wide, tall) = self.thumb_width(), self.slide
@@ -632,6 +640,21 @@ class SlideThumbDelegate(QStyledItemDelegate):
         else:
             painter.setPen(QPen(self.colors["muted"] if hovered else self.colors["edge"], 1))
             painter.drawPath(frame)
+        count = self.comments(index.row()) if self.comments else 0
+        if count:
+            # A small bubble under the slide's number, as on the slide itself.
+            box = QRectF(rect.left() + 5, thumb.top() + 20, 17, 13)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(self.colors["accent"])
+            painter.drawRoundedRect(box, 3, 3)
+            painter.drawPolygon([QPointF(box.left() + 3, box.bottom() - 1), QPointF(box.left() + 3, box.bottom() + 4),
+                                 QPointF(box.left() + 8, box.bottom() - 1)])
+            font.setPixelSize(10)
+            font.setBold(True)
+            font.setStrikeOut(False)
+            painter.setFont(font)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, str(min(count, 99)))
         painter.restore()
 
 

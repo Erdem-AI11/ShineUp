@@ -1,8 +1,11 @@
 """Charts in the editor: inserting one and editing its data table."""
-from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
+import re
+
+from PySide6.QtCore import QLocale, QPoint, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialogButtonBox,
@@ -14,8 +17,11 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
 )
 
-from app.charts import CHART_KINDS, CHART_NAMES, clean_values, draw_chart, number_text, sample_chart
+from app.charts import CHART_KINDS, CHART_NAMES, FIRST_ONLY, NO_LEGEND, clean_values, draw_chart, number_text, sample_chart
 from app.core import localized_widget, msg, presentation_menu, set_caption
+from app.widgets.slide_menu import menu_colours
+from app.widgets.chart_picker import PICTURE, add_chart_grid, chart_picture
+from app.table_data import from_clipboard, has_header
 from app.themes import THEMES, derived_theme
 
 
@@ -34,6 +40,19 @@ def parse_number(text):
         return None
 
 
+def parse_cell(text):
+    """A copied cell's number without its currency, percent sign or thousands marks: '1.234,50 TL' -> 1234.5."""
+    words = str(text).strip()
+    minus = words.startswith("(") and words.endswith(")")
+    words = re.sub(r"[^\d.,+-]", "", words)
+    marks = [mark for mark in words if mark in ".,"]
+    here = QLocale.system()
+    if len(set(marks)) == 1 and (len(marks) > 1 or marks[0] == here.groupSeparator() and re.fullmatch(r"[+-]?\d{1,3}[.,]\d{3}", words)):
+        words = words.replace(marks[0], "")
+    value = parse_number(words)
+    return -value if minus and value else value
+
+
 class EditorChartsMixin:
     def chart_theme(self):
         page = self.design_pages[self.design_index] if getattr(self, "design_pages", None) else {}
@@ -42,11 +61,22 @@ class EditorChartsMixin:
 
     def chart_menu(self, parent):
         menu = presentation_menu(parent)
-        for kind in CHART_KINDS:
-            action = menu.addAction(msg(CHART_NAMES[kind]))
-            set_caption(action, "setText", msg(CHART_NAMES[kind]))
-            action.triggered.connect(lambda checked=False, name=kind: self.add_canvas_chart(name))
+        self.chart_grid = add_chart_grid(menu, self.add_canvas_chart)
         return menu
+
+    def chart_kind_menu(self, parent):
+        """The same pictures for the chosen chart, with its present type marked."""
+        menu = presentation_menu(parent)
+        add_chart_grid(menu, self.slide_canvas.change_chart_kind, self.slide_canvas.chart_kind)
+        return menu
+
+    def open_chart_kinds(self):
+        button = self.chart_kind_button
+        menu = self.chart_kind_menu(button)
+        menu.aboutToHide.connect(menu.deleteLater)
+        # The grid is wider than the panel: it opens to the left, over the slide.
+        corner = button.mapToGlobal(button.rect().bottomRight())
+        menu.popup(QPoint(corner.x() - menu.sizeHint().width(), corner.y() + 4))
 
     def add_canvas_chart(self, kind):
         canvas = self.slide_canvas
@@ -101,8 +131,10 @@ class EditorChartsMixin:
         options.setSpacing(12)
         kind_box = QComboBox()
         kind_box.setObjectName("chartKind")
+        kind_box.setIconSize(PICTURE * .6)
+        colours = menu_colours(self)
         for kind in CHART_KINDS:
-            kind_box.addItem(msg(CHART_NAMES[kind]), kind)
+            kind_box.addItem(QIcon(chart_picture(kind, colours, self.devicePixelRatioF())), str(msg(CHART_NAMES[kind])), kind)
         kind_box.setCurrentIndex(max(0, kind_box.findData(item.get("chart", "column"))))
         values_box = localized_widget(QCheckBox, msg("Show values"))
         values_box.setChecked(item.get("show_values", True))
@@ -134,7 +166,7 @@ class EditorChartsMixin:
         body.addWidget(table, 1)
         body.addWidget(preview, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(body)
-        note = localized_widget(QLabel, msg("Pie and donut charts use the first series."))
+        note = localized_widget(QLabel, msg("This chart uses the first series."))
         note.setObjectName("chartNote")
         layout.addWidget(note)
 
@@ -182,7 +214,12 @@ class EditorChartsMixin:
         def refresh():
             chart = draft()
             preview.setPixmap(self.chart_preview(chart))
-            note.setVisible(chart["chart"] in ("pie", "donut") and len(series) > 1)
+            scatter = chart["chart"] == "scatter"
+            set_caption(note, "setText", msg("The first series runs along the bottom, the others go up.") if scatter
+                        else msg("This chart uses the first series."))
+            note.setVisible(len(series) > 1 and (scatter or chart["chart"] in FIRST_ONLY))
+            legend_box.setEnabled(chart["chart"] not in NO_LEGEND)
+            set_caption(values_box, "setText", msg("Show names") if scatter else msg("Show values"))
             remove_row.setEnabled(len(labels) > 1)
             remove_series.setEnabled(len(series) > 1)
 
@@ -221,6 +258,47 @@ class EditorChartsMixin:
             fill()
             refresh()
 
+        def paste():
+            """Cells copied in Excel, from the chosen cell on; from the corner they take the place of all."""
+            sheet = from_clipboard(QApplication.clipboard().mimeData())
+            if sheet is None:
+                cell = table.currentItem()
+                if cell is not None and cell.flags() & Qt.ItemFlag.ItemIsEditable:
+                    cell.setText(QApplication.clipboard().text().strip())
+                return
+            sheet = sheet.part(0, 0, min(sheet.rows, 61) - 1, min(sheet.cols, 21) - 1)
+            read()
+            row, column = max(0, table.currentRow()), max(0, table.currentColumn())
+            whole = sheet.rows > 1 and sheet.cols > 1 and not any(parse_number(word) is not None for word in [r[0] for r in sheet.cells[1:]])
+            if whole and row <= 1 and column <= 1:
+                # A whole table, names included: it becomes the chart's data.
+                top = has_header(sheet)
+                lines = sheet.cells[1:] if top else sheet.cells
+                labels[:] = [line[0] for line in lines]
+                series[:] = [{"name": sheet.cells[0][c] if top else str(msg("Series {0}", c)), "values": [parse_cell(line[c]) for line in lines]}
+                             for c in range(1, sheet.cols)]
+            else:
+                while len(labels) < row + sheet.rows - 1:
+                    labels.append(str(msg("Category {0}", len(labels) + 1)))
+                    for entry in series:
+                        entry["values"].append(None)
+                while len(series) < column + sheet.cols - 1:
+                    series.append({"name": str(msg("Series {0}", len(series) + 1)), "values": [None] * len(labels)})
+                for r, line in enumerate(sheet.cells, row):
+                    for c, word in enumerate(line, column):
+                        if r and c:
+                            series[c - 1]["values"][r - 1] = parse_cell(word)
+                        elif r:
+                            labels[r - 1] = word
+                        elif c:
+                            series[c - 1]["name"] = word
+            fill()
+            refresh()
+
+        shortcut = QShortcut(QKeySequence(QKeySequence.StandardKey.Paste), table)
+        shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        shortcut.activated.connect(paste)
+
         actions = QHBoxLayout()
         actions.setSpacing(8)
         add_row_button = localized_widget(QPushButton, msg("Add category"))
@@ -232,6 +310,10 @@ class EditorChartsMixin:
             button.clicked.connect(callback)
             actions.addWidget(button)
         actions.addStretch()
+        paste_button = localized_widget(QPushButton, msg("Paste from Excel"))
+        paste_button.setObjectName("chartPaste")
+        paste_button.clicked.connect(paste)
+        actions.addWidget(paste_button)
         layout.addLayout(actions)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)

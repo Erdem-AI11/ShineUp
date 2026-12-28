@@ -9,6 +9,8 @@ A table is one slide object:
      "border": "#9a9ea6", "border_width": 1,
      "cell_fills": {"1,2": "#ffeeaa"},                        # cells coloured on their own
      "cell_texts": {"0,1": "#e5484d"},                        # cells whose text has its own colour
+     "cell_aligns": {"1,2": "right"},                         # "center" or "right"; the rest stand on the left
+     "cell_lists": {"1,2": "-bb"},                            # one letter a line: b bullet, n number, - neither
      "text_chosen": True,          # the text colour was picked for the whole table: header too
      "font": 14, "font_family": "Segoe UI", "color": QColor (the text colour), "opacity": 100}
 """
@@ -16,7 +18,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPen, QTextLayout, QTextOption
 from app.font_fallback import qfont
 
-MAX_ROWS, MAX_COLS = 30, 12
+MAX_ROWS, MAX_COLS = 50, 20
+CELL_LOOKS = ("cell_fills", "cell_texts", "cell_aligns", "cell_lists")      # what a cell has of its own, by "row,col"
 PADDING = 6
 MIN_COL, MIN_ROW = 16, 10          # the narrowest column and lowest row a drag leaves, in slide units
 
@@ -28,7 +31,7 @@ def new_table(rows, cols, x, y, w, h):
             "rows": rows, "cols": cols, "cells": [["" for _ in range(cols)] for _ in range(rows)],
             "col_widths": [1 / cols] * cols, "row_heights": [1 / rows] * rows, "merges": [],
             "fill": "#ffffff", "header": True, "header_fill": "#2a2d31",
-            "border": "#9a9ea6", "border_width": 1, "cell_fills": {}, "cell_texts": {},
+            "border": "#9a9ea6", "border_width": 1, "cell_fills": {}, "cell_texts": {}, "cell_aligns": {}, "cell_lists": {},
             "font": 14, "font_family": "Segoe UI", "color": QColor("#1f2328"), "opacity": 100}
 
 
@@ -75,6 +78,8 @@ def normalize(item):
                 row_heights=_shares(item.get("row_heights"), rows))
     item.setdefault("cell_fills", {})
     item.setdefault("cell_texts", {})
+    item.setdefault("cell_aligns", {})
+    item.setdefault("cell_lists", {})
     _clean_merges(item)
     return item
 
@@ -210,34 +215,104 @@ def cell_font(item, row, size=None):
     return font
 
 
-def text_layout(item, row, text, width):
+def cell_align(item, row, col):
+    row, col = origin(item, row, col)
+    return (item.get("cell_aligns") or {}).get(f"{row},{col}", "left")
+
+
+def line_kinds(text, kinds):
+    """The letters of `kinds`, one for every line of the text; lines beyond them go on like the last."""
+    count = text.count("\n") + 1
+    kinds = str(kinds or "")
+    return (kinds + (kinds[-1:] or "-") * count)[:count]
+
+
+def cell_list(item, row, col):
+    row, col = origin(item, row, col)
+    kinds = (item.get("cell_lists") or {}).get(f"{row},{col}")
+    return line_kinds(item["cells"][row][col], kinds) if kinds else ""
+
+
+def set_cell_list(item, row, col, kinds):
+    lists = item.setdefault("cell_lists", {})
+    if kinds and set(kinds) != {"-"}:
+        lists[f"{row},{col}"] = kinds
+    else:
+        lists.pop(f"{row},{col}", None)
+
+
+def carry_kinds(before, after, kinds):
+    """The letters after the text was changed: every line that stayed keeps its own, a new one follows the line above."""
+    import difflib
+    old, new = before.split("\n"), after.split("\n")
+    kinds = line_kinds(before, kinds)
+    out = []
+    for step, a0, a1, b0, b1 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        for number in range(b1 - b0):
+            if a0 + number < a1:
+                out.append(kinds[a0 + number])
+            else:
+                out.append(out[-1] if out else kinds[0])
+    return "".join(out)
+
+
+def list_marks(text, kinds):
+    """What stands before each line: a dot, "1." and so on, or nothing. Empty lines have none."""
+    marks, number = [], 0
+    for line, kind in zip(text.split("\n"), line_kinds(text, kinds)):
+        if kind == "n" and line.strip():
+            number += 1
+        elif kind != "n":
+            number = 0
+        marks.append("" if not line.strip() else "•" if kind == "b" else f"{number}." if kind == "n" else "")
+    return marks
+
+
+def list_indent(item, kinds):
+    """The room for the marks (slide units)."""
+    return float(item.get("font", 14)) * (1.45 if "n" in kinds else 1.0)
+
+
+def text_layout(item, row, text, width, align="left", kinds=""):
     """The cell's lines, broken in slide units: the same lines whatever the zoom, so the height
-    measured for a row is the height drawn."""
+    measured for a row is the height drawn. `marks` of the layout: (x, base line, words) of a list's marks."""
     font = cell_font(item, row)
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     option = QTextOption()
+    option.setAlignment({"center": Qt.AlignmentFlag.AlignHCenter, "right": Qt.AlignmentFlag.AlignRight}.get(align, Qt.AlignmentFlag.AlignLeft))
     option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
     layout = QTextLayout(text.replace("\n", "\u2028"), font)
     layout.setTextOption(option)
     layout.setCacheEnabled(True)
     layout.beginLayout()
     top, inner = 0.0, max(1.0, width - 2 * PADDING)
+    listed = line_kinds(text, kinds) if kinds else ""
+    words, indent = list_marks(text, listed) if listed else [], list_indent(item, listed) if listed else 0
+    layout.marks, paragraph = [], -1
     while True:
         line = layout.createLine()
         if not line.isValid():
             break
-        line.setLineWidth(inner)
-        line.setPosition(QPointF(0, top))
+        shift = 0
+        if listed:
+            here = text.count("\n", 0, line.textStart())
+            shift = min(indent, inner / 2) if listed[here] != "-" else 0
+        line.setLineWidth(inner - shift)
+        line.setPosition(QPointF(shift, top))
+        if shift and here != paragraph and words[here]:
+            layout.marks.append((line.naturalTextRect().left() - shift, top + line.ascent(), words[here]))
+        if listed:
+            paragraph = here
         top += line.height()
     layout.endLayout()
     return layout, top
 
 
-def text_height(item, row, text, width):
+def text_height(item, row, text, width, kinds=""):
     """How tall a cell must be for its text, padding included (slide units)."""
     if not text:
         return 0.0
-    return text_layout(item, row, text, width)[1] + 6
+    return text_layout(item, row, text, width, kinds=kinds)[1] + 6
 
 
 def fit_rows(item):
@@ -249,7 +324,7 @@ def fit_rows(item):
     cells = sorted(visible_cells(item), key=lambda rc: span(item, *rc)[0])
     for row, col in cells:
         rs, cs = span(item, row, col)
-        need = text_height(item, row, item["cells"][row][col], xs[col + cs] - xs[col])
+        need = text_height(item, row, item["cells"][row][col], xs[col + cs] - xs[col], cell_list(item, row, col))
         have = sum(heights[row:row + rs])
         if need > have + .5:
             heights[row + rs - 1] += need - have
@@ -310,12 +385,17 @@ def paint_table(painter, item, rect=None, hide_cell=None):
         text = item["cells"][row][col]
         if not text or hide_cell == (row, col):
             continue
-        layout, height = text_layout(item, row, text, box.width())
+        layout, height = text_layout(item, row, text, box.width(), cell_align(item, row, col), cell_list(item, row, col))
         painter.setPen(text_color(item, row, col))
         painter.save()
         painter.setClipRect(box.adjusted(PADDING - 1, 1, -PADDING + 1, -1), Qt.ClipOperation.IntersectClip)
         # Centred top to bottom, as the cell editor and PowerPoint show it.
-        layout.draw(painter, QPointF(box.x() + PADDING, box.y() + max(3.0, (box.height() - height) / 2)))
+        spot = QPointF(box.x() + PADDING, box.y() + max(3.0, (box.height() - height) / 2))
+        layout.draw(painter, spot)
+        if layout.marks:
+            painter.setFont(layout.font())
+            for x, base, words in layout.marks:
+                painter.drawText(spot + QPointF(x, base), words)
         painter.restore()
     painter.restore()
 
@@ -323,7 +403,7 @@ def paint_table(painter, item, rect=None, hide_cell=None):
 # ----- changes ---------------------------------------------------------------------------------
 def _move_cell_fills(item, axis, at, step):
     """Keeps a coloured cell on its row/column when one is added (+1) or taken out (-1) before it."""
-    for name in ("cell_fills", "cell_texts"):
+    for name in CELL_LOOKS:
         moved = {}
         for key, value in (item.get(name) or {}).items():
             row, col = (int(n) for n in key.split(","))
@@ -432,7 +512,7 @@ def _keep_merged_text(item, axis, at):
         if start == at and length > 1:
             new = (r + 1, c) if axis == "row" else (r, c + 1)
             item["cells"][new[0]][new[1]] = item["cells"][r][c]
-            for name in ("cell_fills", "cell_texts"):
+            for name in CELL_LOOKS:
                 value = (item.get(name) or {}).get(f"{r},{c}")
                 if value:
                     item[name][f"{new[0]},{new[1]}"] = value
@@ -446,15 +526,18 @@ def merge_cells(item, r0, c0, r1, c1):
         return False
     texts = [item["cells"][r][c] for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)
              if item["cells"][r][c].strip() and not covered(item, r, c)]
+    kinds = "".join(cell_list(item, r, c) or "-" * (item["cells"][r][c].count("\n") + 1) for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)
+                    if item["cells"][r][c].strip() and not covered(item, r, c))
     item["merges"] = [m for m in item.get("merges") or []
                       if not (r0 <= m[0] <= r1 and c0 <= m[1] <= c1)]
     for r in range(r0, r1 + 1):
         for c in range(c0, c1 + 1):
             item["cells"][r][c] = ""
             if (r, c) != (r0, c0):
-                for name in ("cell_fills", "cell_texts"):
+                for name in CELL_LOOKS:
                     (item.get(name) or {}).pop(f"{r},{c}", None)
     item["cells"][r0][c0] = "\n".join(texts)
+    set_cell_list(item, r0, c0, kinds)
     item["merges"].append([r0, c0, r1 - r0 + 1, c1 - c0 + 1])
     return True
 

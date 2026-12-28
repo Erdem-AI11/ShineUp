@@ -18,11 +18,15 @@ def _colours(light):
 
 def ask_presentation_name(parent, suggested):
     """The name typed for the presentation, or None when the window was closed without saving."""
+    return ask_name(parent, suggested, "Save project", "Presentation name")
+
+
+def ask_name(parent, suggested, heading, caption):
     light = bool(getattr(parent.window(), "_theme_is_light", False))
     paper, ink, muted, rule, sheet, accent = _colours(light)
     dialog = QDialog(parent)
     dialog.setObjectName("nameDialog")
-    dialog.setWindowTitle(str(msg("Save project")))
+    dialog.setWindowTitle(str(msg(heading)))
     dialog.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
     dialog.setMinimumWidth(420)
     dialog.setStyleSheet(f"""
@@ -43,11 +47,11 @@ def ask_presentation_name(parent, suggested):
     layout = QVBoxLayout(dialog)
     layout.setContentsMargins(26, 22, 26, 22)
     layout.setSpacing(0)
-    title = QLabel(str(msg("Save project")))
+    title = QLabel(str(msg(heading)))
     title.setObjectName("nameTitle")
     layout.addWidget(title)
     layout.addSpacing(18)
-    label = QLabel(str(msg("Presentation name")).upper())
+    label = QLabel(str(msg(caption)).upper())
     label.setObjectName("nameLabel")
     layout.addWidget(label)
     layout.addSpacing(6)

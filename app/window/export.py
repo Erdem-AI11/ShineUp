@@ -85,6 +85,8 @@ class ExportMixin:
         self.show_menu_loading("Exporting presentation")
         try:
             from shine_export import write_presentation
+            from app.window.zoom_link import refresh_all
+            refresh_all(self)
             pages = self.capture_design_page()
             temporary = path.with_name(path.name + ".part")
             write_presentation(temporary, pages, self.export_item_png, self.export_shape_caption)
@@ -110,11 +112,8 @@ class ExportMixin:
         elif google_button is not None and clicked is google_button:
             QDesktopServices.openUrl(QUrl("https://docs.google.com/presentation/"))
 
-    def write_pdf(self, path, pages, title=""):
-        """One PDF page per slide, exactly the slide's shape. Text and shapes stay vector."""
-        from PySide6.QtCore import QMarginsF, QSizeF
-        from PySide6.QtGui import QPageSize, QPdfWriter
-        from app.slide_size import slide_size
+    def pdf_canvas(self):
+        """A canvas of its own for drawing into a PDF: the editor's page renderer keeps drawing thumbnails meanwhile."""
         from app import font_fallback
         from app.widgets.canvas import SlideCanvas
 
@@ -131,12 +130,37 @@ class ExportMixin:
                     font_fallback.separate_letters = True
                 return apart if breaks(apart) == breaks(usual) else usual
 
-        # A canvas of its own: the editor's page renderer keeps drawing thumbnails meanwhile.
         renderer = PdfCanvas()
         renderer.setParent(self)
         renderer.hide()
         renderer.image_cache = self.slide_canvas.image_cache
         renderer.blends_as_picture = True
+        return renderer
+
+    @staticmethod
+    def paint_pdf_slide(painter, renderer, page, place):
+        """The slide at `place`; text and shapes stay vector."""
+        renderer.set_slide_size(page)
+        renderer.items = page["items"]
+        renderer.background = page["background"]
+        renderer.background_image = page.get("background_image", "")
+        renderer.background_style = page.get("background_style")
+        painter.save()
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing
+                               | QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setClipRect(place)
+        painter.translate(place.topLeft())
+        painter.scale(place.width() / renderer.slide_w, place.height() / renderer.slide_h)
+        renderer.draw_scene(painter, False, still=True)
+        painter.restore()
+
+    def write_pdf(self, path, pages, title=""):
+        """One PDF page per slide, exactly the slide's shape. Text and shapes stay vector."""
+        from PySide6.QtCore import QMarginsF, QRectF, QSizeF
+        from PySide6.QtGui import QPageSize, QPdfWriter
+        from app.slide_size import slide_size
+        from app import font_fallback
+        renderer = self.pdf_canvas()
         writer = QPdfWriter(str(path))
         writer.setCreator("Shine Up")
         writer.setTitle(title)
@@ -154,17 +178,7 @@ class ExportMixin:
                         raise OSError(str(path))
                 elif not writer.newPage():
                     raise OSError(str(path))
-                renderer.set_slide_size(page)
-                renderer.items = page["items"]
-                renderer.background = page["background"]
-                renderer.background_image = page.get("background_image", "")
-                renderer.background_style = page.get("background_style")
-                painter.save()
-                painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing
-                                       | QPainter.RenderHint.SmoothPixmapTransform)
-                painter.scale(writer.width() / renderer.slide_w, writer.height() / renderer.slide_h)
-                renderer.draw_scene(painter, False, still=True)
-                painter.restore()
+                self.paint_pdf_slide(painter, renderer, page, QRectF(0, 0, writer.width(), writer.height()))
             if not painter.end():
                 raise OSError(str(path))
         finally:
@@ -179,6 +193,8 @@ class ExportMixin:
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
         self.slide_canvas.finish_inline_edit()
+        from app.window.zoom_link import refresh_all
+        refresh_all(self)
         pages = [page for page in self.capture_design_page() if not page.get("skipped")]
         if not pages:
             QMessageBox.information(self, msg("Export to PDF"), msg("All slides are skipped."))
@@ -234,7 +250,7 @@ class ExportMixin:
             QMessageBox.information(self, msg("Export video"), msg("All slides are skipped."))
             return
         quality = QComboBox()
-        for key, caption in (("1080", "Full HD (1080p)"), ("720", "HD (720p)")):
+        for key, caption in (("2160", "4K (2160p)"), ("1080", "Full HD (1080p)"), ("720", "HD (720p)")):
             quality.addItem(str(msg(caption)), key)
         quality.setCurrentIndex(max(0, quality.findData(str(self.settings.get("video_quality", "1080")))))
         layout.addWidget(QLabel(str(msg("Quality"))))
@@ -303,6 +319,8 @@ class ExportMixin:
             return draw(page, entry_plan(page["items"], True)[0] if entry is not None else {}, entry, size)
         error = self.write_video(path, shine_video.frames(slides, render, motion.isChecked()), total, size, sound, progress)
         renderer.deleteLater()
+        if error and error != "cancelled" and quality.currentData() == "2160":
+            error = str(msg("This computer may not manage 4K. Try Full HD.")) + "\n\n" + error
         self.video_written(self, path, error)
 
     def video_canvas(self):
@@ -412,6 +430,8 @@ class ExportMixin:
 
     def show_export_menu(self, anchor=None):
         menu = presentation_menu(self)
+        menu_caption(menu, "addAction", msg("Print")).triggered.connect(self.open_print)
+        menu.addSeparator()
         menu_caption(menu, "addAction", msg("Export to PowerPoint")).triggered.connect(lambda: self.export_presentation(False))
         menu_caption(menu, "addAction", msg("Export to Google Slides")).triggered.connect(lambda: self.export_presentation(True))
         menu_caption(menu, "addAction", msg("Export to PDF")).triggered.connect(self.export_pdf)

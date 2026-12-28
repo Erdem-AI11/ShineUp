@@ -51,6 +51,11 @@ def entry(value):
         size = 100
     if size != 100:
         out["size"] = max(25, min(400, size))
+    try:
+        left, hang = (max(0.0, min(40.0, float(part))) for part in value.get("indent") or ())        # its own, as shares of the letters' size
+        out["indent"] = [round(left, 3), round(hang, 3)]
+    except (TypeError, ValueError):
+        pass
     return out
 
 
@@ -157,6 +162,8 @@ def labels(entries):
 def indents(item, value):
     """(left margin of the text, hanging width of the mark) in slide px, for a paragraph."""
     font = float(item.get("font", 36) or 36)
+    if value.get("indent"):
+        return value["indent"][0] * font, value["indent"][1] * font
     hang = max(12.0, font * (1.25 if value["kind"] == "number" else 0.85))
     return hang + value["lvl"] * font * 1.0, hang
 
@@ -219,7 +226,7 @@ def lay_out(item, layout, width, line_spacing):
     entries = paragraphs(item)
     starts = paragraph_starts(text)
     marks = labels(entries)
-    firsts = {}
+    firsts, apart = {}, float(item.get("para_spacing", 0) or 0)
     layout.beginLayout()
     y = 0.0
     while True:
@@ -229,6 +236,8 @@ def lay_out(item, layout, width, line_spacing):
         number = max(0, bisect.bisect_right(starts, line.textStart()) - 1)
         value = entries[number] if number < len(entries) else None
         left = indents(item, value)[0] if value else 0.0
+        if apart and line.textStart() and line.textStart() == starts[number] and not (value and value.get("cont")):
+            y += apart
         line.setLineWidth(max(1.0, width - left))
         line.setPosition(QPointF(left, y))
         if value and number not in firsts:
@@ -347,6 +356,7 @@ def change_level(editor, step):
     for block in blocks:
         value = block_entry(block)
         value["lvl"] = max(0, min(LEVELS - 1, value["lvl"] + step))
+        value.pop("indent", None)
         set_block(editor, block, value)
     cursor.endEditBlock()
     return True

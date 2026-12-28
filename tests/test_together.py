@@ -1,4 +1,4 @@
-"""Two people editing one presentation: the code, the changes, and who is let in, over this computer's own network.
+"""People editing one presentation: the code, the changes, and who is let in, over this computer's own network.
 Run: python tests/test_together.py, or pytest."""
 import os
 import random
@@ -115,9 +115,62 @@ def test_changes_arrive_and_objects_in_hand_are_named():
     guest.view.held = {(guest.view.slides[0]["uid"], theirs[0]["uid"])}
     assert until(lambda: mine[0]["x"] == 77 and theirs[0]["text"] == "b" and host.view.names)
     assert list(host.view.names.values()) == ["Ayşe"]
-    assert refused(host.code) == "full"
     host.end()
     assert until(lambda: guest.status == "ended") and guest.why == "bye"
+
+
+def join(host, name):
+    guest = together.Guest(View(), name, host.code, FOLDER / f"guest {name}")
+    guest.arrived.connect(lambda _title, slides: guest.view.slides.extend(slides))
+    guest.open()
+    assert until(lambda: guest.status == "together")
+    return guest
+
+
+def test_ten_people():
+    host, first = meet(slide(thing(), thing()))
+    others = [join(host, f"P{number}") for number in range(together.MOST - 2)]
+    guests = [first, *others]
+    assert until(lambda: all(len(one.people) == together.MOST - 1 for one in (host, *guests)))
+    assert refused(host.code) == "full"
+    film = FOLDER / "film.png"
+    film.write_bytes(random.randbytes(900_000))
+    first.view.slides[0]["items"].append(thing(type="image", path=str(film)))
+    for number, one in enumerate(others):
+        one.view.slides[0]["items"][0][("x", "y", "w", "h")[number % 4]] = 100 + number
+        one.view.slides.append(slide(thing(text=one.name)))
+    assert until(lambda: all(same(host, one) and not one.unsure for one in guests), 9000)
+    assert len(host.view.slides) == together.MOST - 1
+    # A file one guest brought reaches the others by way of the host.
+    assert until(lambda: all(Path(one.view.slides[0]["items"][2]["path"]).is_file() for one in others), 9000)
+    assert Path(others[-1].view.slides[0]["items"][2]["path"]).read_bytes() == film.read_bytes()
+    # Two take the same object: who had it first keeps it, and the other one hears whose it is.
+    hold = host.view.slides[0]["uid"], host.view.slides[0]["items"][1]["uid"]
+    first.view.held = {hold}
+    assert until(lambda: others[0].view.names == {hold: "Ayşe"} == host.view.names and not first.view.names)
+    others[0].view.held = {hold}
+    wait(200)
+    assert others[1].view.names == {hold: "Ayşe"} and not first.view.names
+    first.view.held = set()
+    assert until(lambda: first.view.names == {hold: "P0"})
+    others[0].end()
+    assert until(lambda: not first.view.names and len(host.people) == together.MOST - 2 == len(first.people))
+    assert host.status == "together" and first.status == "together"
+    host.end()
+    assert until(lambda: all(one.status == "ended" for one in guests))
+
+
+def test_a_file_cut_off_on_its_way_comes_after_all():
+    host, guest = meet(slide(thing()))
+    big = FOLDER / "big.png"
+    big.write_bytes(random.randbytes(30_000_000))
+    guest.view.slides[0]["items"].append(thing(type="image", path=str(big)))
+    assert until(lambda: len(host.view.slides[0]["items"]) == 2)
+    arrived = Path(host.view.slides[0]["items"][1]["path"])
+    if not arrived.is_file():
+        guest.line.socket.abort()
+    assert until(lambda: guest.status == "together" and arrived.is_file(), 12000)
+    host.end()
 
 
 def test_only_the_right_code_lets_in():
@@ -134,6 +187,7 @@ def test_only_the_right_code_lets_in():
 def test_both_end_with_the_same_slides():
     rnd = random.Random(7)
     host, guest = meet(slide(thing(), thing()), slide())
+    third = join(host, "Can")
 
     def edit(slides):
         page, luck = rnd.choice(slides), rnd.random()
@@ -159,10 +213,11 @@ def test_both_end_with_the_same_slides():
     for step in range(200):
         edit(host.view.slides)
         edit(guest.view.slides)
+        edit(third.view.slides)
         wait(rnd.choice((0, 3, 20)))
         if step == 100:
             guest.line.socket.abort()           # the Wi-Fi drops for a moment
-    assert until(lambda: guest.status == "together" and not guest.unsure and same(host, guest), 9000)
+    assert until(lambda: guest.status == "together" and not guest.unsure and not third.unsure and same(host, guest) and same(host, third), 12000)
     host.end()
 
 

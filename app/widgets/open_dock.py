@@ -87,7 +87,7 @@ class OpenKey(QAbstractButton):
             self.paint_trial(p, trial, state)
             return
         face = paint_key(p, QRectF(0, 0, self.width(), KEY_HEIGHT + SHADE), light, state, False, 11)
-        sink = 1 if state == "down" else 0
+        sink = 0
         ink = QColor("#1f2328" if light else "#eceef2")
         if self.more:
             p.setFont(_font(13, True))

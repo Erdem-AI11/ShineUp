@@ -257,6 +257,33 @@ class SoloShow(DesignPreview):
             QRectF(item["x"], item["y"], item["w"], item["h"]).contains(QPointF(*spot))
             for item in (self.renderer.items[number] for number in hub.here if number < len(self.renderer.items)))
 
+    # ----- name wheels -------------------------------------------------------------------------
+    @property
+    def wheels(self):
+        hub = self.__dict__.get("_wheels")
+        if hub is None:
+            from app.wheel import WheelHub
+            hub = self._wheels = WheelHub(self.renderer, lambda items: self.render_part(items) or self.render_frame(), parent=self)
+            self.finished.connect(lambda _: hub.close())
+        return hub
+
+    def wheel_shown(self):
+        hub = self.__dict__.get("_wheels")
+        return hub if hub is not None and hub.here and not (self.screen_mode or self.at_end or self.board_shown()) else None
+
+    def tap_wheel(self, point):
+        """A tap on a wheel turns it; while it turns the tap does nothing, so the slide stays."""
+        hub = self.wheel_shown()
+        if hub is None or self.pixmap.isNull():
+            return False
+        from app.slide_links import slide_point
+        spot = slide_point(self.slide_rect(), self.renderer.slide_w, self.renderer.slide_h, point)
+        number = hub.at(*spot) if spot is not None else None
+        if number is None:
+            return False
+        hub.spin(number)
+        return True
+
     # ----- a page of HTML ----------------------------------------------------------------------
     web = None
 
@@ -311,11 +338,15 @@ class SoloShow(DesignPreview):
             DesignPreview.step(self, step)
             self.schedule_advance()
             return
+        if self.leave_zoom():
+            return
         target = self.index + step
         if target >= len(self.pages):
             self.polls.leave()
             if self.__dict__.get("_countdowns"):
                 self.countdowns.enter(None)
+            if self.__dict__.get("_wheels"):
+                self.wheels.enter(None)
             self.at_end = True
             self.renderer.motion.sync([])
             self.place_web()
@@ -325,6 +356,16 @@ class SoloShow(DesignPreview):
         if 0 <= target != self.index:
             self.index = target
             self.show_page(built=step < 0)
+
+    def leave_zoom(self):
+        """From a slide that was zoomed into, back out to the slide with its picture."""
+        trail = self.__dict__.get("zoom_trail")
+        back = trail.leave(self.index) if trail is not None else None
+        if back is None:
+            return False
+        self.index, self.zoom_move = back
+        self.show_page(built=True)
+        return True
 
     def go_to(self, index):
         if self.board_shown():
@@ -360,7 +401,7 @@ class SoloShow(DesignPreview):
     def auto_advance(self):
         if self.screen_mode or self.at_end or not self.isVisible():
             return
-        if self.index >= len(self.pages) - 1 and not self.loop:
+        if self.index >= len(self.pages) - 1 and not self.loop and not (self.__dict__.get("zoom_trail") and self.zoom_trail.steps):
             return       # the last slide stays; a click ends the show as usual
         self.go(1)
 
@@ -586,7 +627,7 @@ class SoloShow(DesignPreview):
                 return
             if self.tap_contest(event.position()):
                 return
-            if self.follow_link(event.position()) or self.tap_countdown(event.position()):
+            if self.follow_link(event.position()) or self.tap_wheel(event.position()) or self.tap_countdown(event.position()):
                 return
             if self.kiosk:
                 return     # a kiosk turns its pages by itself
@@ -655,6 +696,10 @@ class SoloShow(DesignPreview):
         if where and where[0] == "url":
             open_address(where[1])
         elif where:
+            if item.get("slide_zoom"):
+                from app.slide_zoom import Trail
+                trail = self.__dict__.setdefault("zoom_trail", Trail())
+                self.zoom_move = trail.enter(self.index, where[1], item, (self.renderer.slide_w, self.renderer.slide_h))
             self.go_to(where[1])
         return True     # a link to nowhere (a deleted slide) does nothing rather than turn the page
 
@@ -717,20 +762,17 @@ class SoloShow(DesignPreview):
             count.addAction(str(msg("Pause" if hub.running() else "Start")) + "\tT", hub.toggle)
             count.addAction(str(msg("+{0} min", 1)) + "\t+", hub.add)
             count.addAction(str(msg("Start again")) + "\tR", hub.restart)
+        hub = self.wheel_shown()
+        if hub is not None:
+            wheel = submenu("Name wheel")
+            wheel.addAction(str(msg("Spin the wheel")) + "\tS", hub.spin)
+            wheel.addAction(str(msg("All names back")), hub.reset)
         contest = getattr(self.__dict__.get("_polls"), "contest", None)
+        from app.widgets.contest_strip import fill_names, fill_teams
         if contest is not None and contest.scene == "lobby":
-            from app.contest import TEAM_COUNTS
-            teams = submenu("Teams")
-            for number in TEAM_COUNTS:
-                mark(teams.addAction(str(number or msg("Off")), lambda n=number: contest.set_teams(n)), number == contest.team_count)
-            if contest.team_count:
-                teams.addSeparator()
-                teams.addAction(str(msg("Shuffle teams")), contest.shuffle_teams)
-                mark(teams.addAction(str(msg("Lock teams")), contest.lock_teams), contest.team_lock)
+            fill_teams(submenu("Teams"), contest)
         if contest is not None and contest.players:
-            names = submenu("Take out of the contest")
-            for player in sorted(contest.players, key=lambda one: one["name"].casefold()):
-                names.addAction(player["name"].replace("&", "&&"), lambda one=player["id"]: contest.remove(one))
+            fill_names(submenu("Take out of the contest"), contest)
         tools = getattr(self, "tools", None)
         if tools is not None and tools.is_open():
             menu.addAction(str(msg("Close toolbox")), self.close_toolbox)
@@ -886,6 +928,8 @@ class SoloShow(DesignPreview):
             self.set_screen_mode("black")
         elif key in (Qt.Key.Key_W, Qt.Key.Key_Comma):
             self.set_screen_mode("white")
+        elif key == Qt.Key.Key_S and not event.modifiers() and self.wheel_shown() is not None:
+            self.wheels.spin()
         elif self.countdown_shown() and key in (Qt.Key.Key_T, Qt.Key.Key_R, Qt.Key.Key_Plus):
             self.countdown_command({Qt.Key.Key_T: "toggle", Qt.Key.Key_R: "again"}.get(key, "more"))
         elif key == Qt.Key.Key_D and not event.modifiers() and not event.isAutoRepeat():
@@ -914,6 +958,8 @@ class SoloShow(DesignPreview):
             if self.loop:
                 self.countdowns.forget_over(self.index)     # the next round counts again
             self.countdowns.enter(self.index, self.renderer.items)
+        if any(item.get("type") == "wheel" for item in self.renderer.items) or self.__dict__.get("_wheels"):
+            self.wheels.enter(self.index, self.renderer.items)
         self.sync_slide_music()
         QTimer.singleShot(0, self, self.place_web)           # once the show has its size
         if self.advance_timer is not None or self.loop or self.kiosk or any(
