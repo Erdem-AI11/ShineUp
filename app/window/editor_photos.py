@@ -7,7 +7,8 @@ from app.core import msg, presentation_menu, set_caption
 class EditorPhotosMixin:
     def media_menu(self, button):
         menu = presentation_menu(button)
-        for caption, call in (("From this computer…", self.add_canvas_image), ("Search on the internet", self.open_photo_drawer)):
+        for caption, call in (("From this computer…", self.add_canvas_image), ("Search on the internet", self.open_photo_drawer),
+                              ("YouTube video…", self.add_web_video)):
             entry = menu.addAction(str(msg(caption)))
             set_caption(entry, "setText", msg(caption))
             entry.triggered.connect(lambda _=False, fn=call: fn())

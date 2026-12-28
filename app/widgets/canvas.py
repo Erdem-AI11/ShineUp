@@ -7,6 +7,8 @@ from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import (
+    QBuffer,
+    QIODevice,
     QEasingCurve,
     QEvent,
     QPoint,
@@ -30,6 +32,7 @@ from PySide6.QtGui import (
     QPainterPathStroker,
     QPen,
     QPixmap,
+    QTextCursor,
     QTextLayout,
     QTextOption,
     QTransform,
@@ -75,7 +78,7 @@ from app.backgrounds import (base_color, blur_image, glass_settings, paint_glows
 from app.rich_text import remap_runs, run_formats
 from app.widgets.canvas_touch import CanvasTouchMixin
 from app.widgets.canvas_marking import TextMarkMixin
-from app.widgets.canvas_script import ScriptMixin, keep_scripts, show_scripts
+from app.widgets.canvas_script import ScriptMixin, keep_looks, keep_scripts, look_of, show_looks, show_scripts
 from app.widgets.canvas_crop import CropModeMixin
 from app.widgets.canvas_comments import CommentMarks
 from app.widgets.canvas_camera import CameraMixin
@@ -192,9 +195,12 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
     formulaRequested = Signal(int)
     wheelRequested = Signal(int)
     diagramRequested = Signal()
+    placeRequested = Signal(int)              # an empty picture place of a diagram
     commentPressed = Signal(str)
     commentRequested = Signal()
     trimRequested = Signal(int)
+    looksChanged = Signal()             # other letters are marked in the text being written, or they look different
+    lookAsked = Signal(str)             # Ctrl+B, Ctrl+I, Ctrl+U: "bold", "italic", "underline"
     scriptChanged = Signal(str)         # "up", "down" or "": how the letters at the caret stand
     countdownRequested = Signal(int)
     iconRequested = Signal()
@@ -204,6 +210,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
     pair_host = None                    # the editor, on its own canvas
     masterAction = Signal(str, str)     # "remove" / "edit" / "hide", the object's master_ref
     mediaDropped = Signal(object, object)
+    linkPasted = Signal(str)                 # the address of a YouTube video
     tablePasted = Signal(object)              # cells copied in Excel
     backgroundRequested = Signal()
     backgroundImageRequested = Signal()
@@ -260,6 +267,8 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.snap_distance = 8
         self.hovered = -1
         self.empty_timers = {}
+        self.snug_text = False
+        self.fresh_text = None          # (box, how it was) of a new text while nothing is written in it
         self.selectionChanged.connect(self.sync_empty_timers)
         self.drag_frame = QTimer(self)
         self.drag_frame.setTimerType(Qt.PreciseTimer)
@@ -527,7 +536,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         box["h"] -= offset
         return box,layout
 
-    def start_inline_edit(self, item, point):
+    def start_inline_edit(self, item, point, new=False):
         self.finish_inline_edit()
         if item.get("countdown"):
             # Its time is set in the panel, not typed on the slide.
@@ -537,6 +546,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         from app.spelling import attach
         attach(editor)
         self.inline_editor, self.edited_item = editor, item
+        self.edit_began = item["x"], item["y"], item["w"], item["h"]
         editor.setAcceptRichText(False)
         editor.setFrameShape(QFrame.Shape.NoFrame)
         editor.document().setDocumentMargin(0)
@@ -551,7 +561,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.position_inline_editor()
         show_scripts(editor, item)
         editor.setTextCursor(editor.cursorForPosition(editor.mapFrom(self, point)))
-        recorded = False
+        recorded = new                               # putting a box there and writing in it is one step back
         def update_text():
             nonlocal recorded
             if self.edited_item is not item:
@@ -564,25 +574,73 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                 item["runs"] = remap_runs(item.get("text", ""), text, item["runs"])
             item["text"] = text
             keep_scripts(editor, item)
-            from app.lists import editor_entries, store
+            keep_looks(editor, item)
+            from app.lists import editor_entries, has_lists, store
+            listed = has_lists(item)
             store(item, editor_entries(editor))
+            if not listed and has_lists(item) and item.get("type", "text") == "text" and item.get("alignment", "center") in ("auto", "center"):
+                item["alignment"] = "left"               # as the list button does: marks stand under each other
+                self.position_inline_editor()
+                self.selectionChanged.emit(self.selected)
             if item.get("type")=="shape":
                 self.position_inline_editor()
                 self.update()
                 return
             self.sync_empty_timers()
+            if item.get("_grows") and not item.get("rotation"):
+                self.widen_text(item)
+                self.position_inline_editor()
             required = max(self.required_text_height(item), editor.document().size().height() * self.slide_h / max(1, self.height()))
             if max(50, math.ceil(required)) != item["h"]:
                 item["h"] = max(50, math.ceil(required))
                 editor.resize(editor.width(), math.ceil(item["h"] * self.height() / self.slide_h))
+            if item.get("_grows") and not item.get("rotation") and item["y"] + item["h"] > self.slide_h:
+                item["y"] = max(0, self.slide_h - item["h"])        # what is written stays in sight at the foot of the slide
+                self.position_inline_editor()
             editor.verticalScrollBar().setValue(0)
             self.update()
         editor.textChanged.connect(update_text)
         editor.currentCharFormatChanged.connect(lambda _form: self.scriptChanged.emit(self.script_here()))
+        editor.selectionChanged.connect(self.looksChanged)
         self.scriptChanged.emit(self.script_here())
         editor.show()
         editor.setFocus()
         self.update()
+
+    def unbroken_width(self, item):
+        """The width in which no line of it is broken, the marks of a list counted in."""
+        from app.lists import has_lists, indents, paragraphs
+        room = self.required_text_width(item)
+        if has_lists(item):
+            room += max((indents(item, value)[0] if value else 0) for value in paragraphs(item))
+        return room
+
+    def widen_text(self, item):
+        """A box that was put down with a click is as wide as its longest line, up to the edge of the slide."""
+        room = max(item["_grows"], self.slide_w - item["x"] - 20)
+        wanted, least = self.unbroken_width(item), .45 * self.slide_w
+        if room < min(wanted, least):                    # put down by the right edge: it goes to the left for more room
+            room = min(wanted, least)
+            item["x"] = max(0, self.slide_w - 20 - room)
+        item["w"] = max(item["_grows"], min(room, wanted))
+        item["_auto_base_w"], item["_auto_base_x"] = item["w"], item["x"]
+
+    def settle_turned_text(self, item):
+        """A turned box that became taller while it was written in keeps its first line where it was."""
+        angle, began = float(item.get("rotation", 0) or 0), self.edit_began
+        now = item["x"], item["y"], item["w"], item["h"]
+        if not angle or now[2:] == began[2:] or now[:2] != began[:2]:
+            return
+
+        def corner(x, y, w, h):
+            middle = QPointF(x + w / 2, y + h / 2)
+            return QTransform().translate(middle.x(), middle.y()).rotate(angle).translate(-middle.x(), -middle.y()).map(QPointF(x, y))
+        shift = corner(*began) - corner(*now)
+        item["x"], item["y"] = item["x"] + shift.x(), item["y"] + shift.y()
+
+    def tight_text_height(self, item):
+        """How low the last line reaches: a box is never made shorter than its words."""
+        return min(self.required_text_height(item), self.text_layout(item).boundingRect().bottom() + 2)
 
     def position_inline_editor(self):
         editor, item = self.inline_editor, self.edited_item
@@ -600,24 +658,42 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         font.setItalic(item.get("italic", False))
         font.setUnderline(item.get("underline", False))
         font.setStrikeOut(item.get("strikeout", False))
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, item.get("letter_spacing", 0) * scale_x)
+        # Letters come in whole pixel sizes only. Spaced by what the rounding took or gave, every line is as long
+        # as it is drawn on the slide, so words do not move or wrap elsewhere when the writing ends.
+        exact = item["font"] * scale
+        if item.get("letter_spacing"):
+            loose = (exact / font.pixelSize() - 1) * QFontMetricsF(font).averageCharWidth()
+            font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, item["letter_spacing"] * scale_x + loose)
+        else:
+            font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 100 * exact / font.pixelSize())
         from PySide6.QtGui import QTextCursor, QTextCharFormat, QTextBlockFormat
+        ink = QColor(item["color"])
+        ink.setAlphaF(item.get("opacity", 100) / 100.0)
+        look = (font.toString(), font.letterSpacing(), ink.name(QColor.NameFormat.HexArgb), item.get("outline_width"), item.get("outline_color"),
+                resolved_text_alignment(item), scale_x, item["font"], item.get("line_spacing"), item.get("para_spacing"),
+                [style for _start, _end, style in item.get("runs") or []])
+        if getattr(editor, "shown_look", None) == look and editor.toPlainText():
+            return                                   # only its place is new: the steps back in the typing stay whole
+        editor.shown_look = look
         blocked = editor.blockSignals(True)
         cursor = editor.textCursor()
         editor.document().setDefaultFont(font)
         fmt = QTextCharFormat()
         fmt.setFont(font)
-        ink = QColor(item["color"])
-        ink.setAlphaF(item.get("opacity", 100) / 100.0)
         fmt.setForeground(ink)
         fmt.setTextOutline(glyph_outline(item,scale,ink.alphaF()))
         all_text = QTextCursor(editor.document())
         all_text.select(QTextCursor.SelectionType.Document)
         all_text.mergeCharFormat(fmt)
+        editor.base_look = look_of(fmt)
+        show_looks(editor, self.edited_item)
         block = QTextBlockFormat()
         block.setAlignment({"left": Qt.AlignmentFlag.AlignLeft, "right": Qt.AlignmentFlag.AlignRight, "justify": Qt.AlignmentFlag.AlignJustify}
                            .get(resolved_text_alignment(item), Qt.AlignmentFlag.AlignHCenter))
-        line_height = QFontMetricsF(font).height()
+        drawn = qfont(item.get("font_family"))
+        drawn.setPixelSize(max(1, round(item["font"])))
+        drawn.setWeight(font.weight())
+        line_height = QFontMetricsF(drawn).height() * scale
         block.setLineHeight(max(line_height * 0.55, line_height + item.get("line_spacing", 0) * scale),
                             QTextBlockFormat.LineHeightTypes.FixedHeight.value)
         block.setTopMargin(item.get("para_spacing", 0) * scale)
@@ -679,7 +755,6 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         index = next((i for i, obj in enumerate(self.items) if obj is item), -1)
         if index < 0 or index==self.selected or index in self.selection_group or item["text"].strip():
             return
-        self.push_history()
         if self.edited_item is item:
             self.finish_inline_edit()
         self.selection_group = []
@@ -720,6 +795,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         editor = self.inline_editor
         if editor is None:
             return
+        self.settle_turned_text(self.edited_item)
         self.inline_editor = self.edited_item = None
         editor.hide()
         editor.deleteLater()
@@ -1005,16 +1081,44 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.selectionChanged.emit(self.selected)
 
     def undo(self):
+        self.finish_inline_edit()                    # what is being written in would no longer be on the slide
         if not self.undo_stack:
             return
         self.redo_stack.append(self._snapshot())
         self._restore_history_snapshot(self.undo_stack.pop())
 
     def redo(self):
+        self.finish_inline_edit()
         if not self.redo_stack:
             return
         self.undo_stack.append(self._snapshot())
         self._restore_history_snapshot(self.redo_stack.pop())
+
+    def keep_words_readable(self, background, before=None, start=0):
+        """Black words turn white when the slide becomes dark, and back. A colour somebody chose stays, and so do words
+        that stand on something else than the slide."""
+        plain = {"#000000": "#ffffff", "#1f2328": "#ffffff", "#ffffff": "#000000"}
+        was, wanted = self._auto_text_color(before).name(), self._auto_text_color(background).name()
+        if was == wanted:
+            return
+        for index, item in enumerate(self.items):
+            if index < start:
+                continue
+            words, chart = item.get("type", "text") in ("text", "poll"), item.get("type") == "chart"
+            if not words and not chart and item.get("shape") != "formula" or item.get("fill"):
+                continue
+            colour = QColor(item.get("color", "#000000"))
+            if chart and (colour.lightnessF() < .5) != (wanted == "#ffffff") or not chart and plain.get(colour.name()) != wanted:
+                continue
+            middle = QPointF(item["x"] + item["w"] / 2, item["y"] + item["h"] / 2)
+            if any(QRectF(below["x"], below["y"], below["w"], below["h"]).contains(middle) for below in self.items[:index]
+                   if below.get("type", "text") not in ("text", "stroke", "line") and below.get("shape") != "formula"
+                   and not below.get("hidden")):
+                continue
+            ink = QColor({"#ffffff": "#d5dae2", "#000000": "#4a515b"}[wanted] if chart else wanted)
+            ink.setAlphaF(colour.alphaF())
+            item["color"] = ink
+        self.position_inline_editor()
 
     def _auto_text_color(self, background=None):
         """Choose black or white for the strongest contrast with the slide background."""
@@ -1185,7 +1289,42 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         if 0 <= self.selected < len(self.items):
             indices = self.selection_group or self.layer_members(self.selected)
             self.clipboard_item = deepcopy([self.items[i] for i in indices])
+            self.clipboard_ground = QColor(self.background)
             self.copied_elsewhere = False
+
+    def cut_selected(self):
+        self.copy_selected()
+        self.delete_selected()
+
+    def select_all(self):
+        if self.items:
+            self.finish_inline_edit()
+            self.set_selection(list(range(len(self.items))))
+            self.selectionChanged.emit(self.selected)
+
+    def type_into_selected(self, event):
+        """Letters typed while a text or shape is chosen go into it, at its end."""
+        words = event.text()
+        if (not words.strip() or not words.isprintable() or self.draw_tool or self.selection_group or not 0 <= self.selected < len(self.items)
+                or event.modifiers() & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)
+                and not event.modifiers() & Qt.KeyboardModifier.ControlModifier or self.layer_locked(self.selected)):
+            return False
+        item = self.items[self.selected]
+        cell = self.chosen_table_cell() if item.get("type") == "table" else None
+        if cell is not None and getattr(self, "table_cell_end", None) is None:
+            self.start_table_edit(self.selected, *cell)
+            self.table_editor.moveCursor(QTextCursor.MoveOperation.End)
+            self.table_editor.insertPlainText(words)
+            return True
+        if item.get("type", "text") not in ("text", "shape") or item.get("shape") in ("icon", "formula") or item.get("countdown") or item.get("group"):
+            return False
+        self.start_inline_edit(item, QPoint(round((item["x"] + item["w"] / 2) * self.width() / self.slide_w),
+                                            round((item["y"] + item["h"] / 2) * self.height() / self.slide_h)))
+        if self.inline_editor is None:
+            return False
+        self.inline_editor.moveCursor(QTextCursor.MoveOperation.End)
+        self.inline_editor.insertPlainText(words)
+        return True
 
     def paste_items(self,source,x,y):
         if not source or not self.has_room(source):
@@ -1222,17 +1361,78 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
     def can_paste(self):
         from app.table_data import looks_copied
         mime = QApplication.clipboard().mimeData()
-        return self.clipboard_item is not None or self.copied_elsewhere and mime is not None and looks_copied(mime)
+        return self.clipboard_item is not None or self.copied_elsewhere and mime is not None and (
+            looks_copied(mime) or mime.hasImage() or mime.hasText() and bool(mime.text().strip())
+            or any(url.isLocalFile() for url in mime.urls()))
 
     def paste_at(self, x, y):
         sheet = self.copied_table()
         if sheet is not None:
             self.tablePasted.emit(sheet)
-        else:
+        elif not (self.copied_elsewhere and self.paste_foreign(QApplication.clipboard().mimeData(), x, y)):
+            start = len(self.items)
             self.paste_items(self.clipboard_item, x, y)
+            self.keep_words_readable(self.background, getattr(self, "clipboard_ground", self.background), start)
+
+    def paste_foreign(self, mime, x, y):
+        """Words, a picture or files that were copied in another program. False when there is nothing of these."""
+        if mime is None:
+            return False
+        files = [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
+        if files:
+            self.mediaDropped.emit(files, QPoint(round((x + 180) * self.width() / self.slide_w), round((y + 120) * self.height() / self.slide_h)))
+            return True
+        words = mime.text().replace("\r\n", "\n").replace("\x00", "").strip("\n") if mime.hasText() else ""
+        if words.strip():
+            from app.video_links import read
+            if read(words):
+                self.linkPasted.emit(words.strip())
+            elif self.chosen_table_cell() is not None:
+                from app.table_data import Sheet
+                self.tablePasted.emit(Sheet("", [[words]]))
+            else:
+                self.paste_words(words[:20000], x, y)
+            return True
+        return mime.hasImage() and self.paste_picture(mime.imageData())
+
+    def paste_words(self, words, x, y):
+        """A text box that holds all of it: wider for more words, and smaller letters when they would not fit."""
+        long = len(words) > 40 or "\n" in words
+        width = round(self.slide_w * .7) if long else 320
+        size = 28
+        while size > 12 and self.required_text_height(self.text_item(words, 0, 0, width, 40, size)) > self.slide_h * .8:
+            size -= 2
+        high = self.required_text_height(self.text_item(words, 0, 0, width, 40, size))
+        self.add_text(words, max(0, min(x, self.slide_w - width)), max(0, min(y, self.slide_h - high)), width, 40, size)
+
+    def paste_picture(self, image):
+        """A picture without a file, such as a piece cut out of the screen: it gets one."""
+        import hashlib
+        from app import core
+        image = image.toImage() if isinstance(image, QPixmap) else image
+        if not isinstance(image, QImage) or image.isNull():
+            return False
+        data = QBuffer()
+        data.open(QIODevice.OpenModeFlag.WriteOnly)
+        if not image.save(data, "PNG"):
+            return False
+        path = core.MEDIA_DIR.parent / "pasted" / (hashlib.sha256(bytes(data.data())).hexdigest()[:24] + ".png")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(bytes(data.data()))
+        except OSError:
+            return False
+        return self.add_image(str(path)) or self.image_refused
 
     def paste_clipboard(self):
-        self.paste_at(320,200)
+        x, y = 320, 200
+        if self.clipboard_item and not self.copied_elsewhere:       # on another slide the same place; beside it where that is taken
+            x, y = min(item["x"] for item in self.clipboard_item), min(item["y"] for item in self.clipboard_item)
+            x, y = max(0, min(x, self.slide_w - 60)), max(0, min(y, self.slide_h - 60))
+            taken = {(round(item["x"]), round(item["y"])) for item in self.items}
+            while (round(x), round(y)) in taken:
+                x, y = x + 18, y + 18
+        self.paste_at(x, y)
 
     def duplicate_selected(self):
         if self.selected >= 0:
@@ -1382,6 +1582,12 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         for name, (hx, hy) in self.get_resize_handles(item).items():
             half_w, half_h = (5, 9) if name in ("e", "w") else (9, 5) if name in ("n", "s") else                 (11, 11) if name == "rotate" else (7, 7)
             if abs(x - hx) <= half_w * unit and abs(y - hy) <= half_h * unit:
+                return name
+        if self.by_finger:
+            # A finger is broad: the nearest handle, unless the object's own middle is nearer.
+            far = lambda p: math.hypot(x - p[0], y - p[1])                              # noqa: E731
+            near, name = min((far(at), name) for name, at in self.get_resize_handles(item).items()) if not item.get("locked") else (1e9, None)
+            if near <= 20 * unit and near < far((item["x"] + item["w"] / 2, item["y"] + item["h"] / 2)):
                 return name
         return None
 
@@ -1731,7 +1937,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
 
         layout = QTextLayout(item["text"].replace("\n", "\u2028"), font)
         layout.setTextOption(option)
-        if any("script" in run[2] for run in item.get("runs") or []):       # high and low letters are narrower
+        if item.get("runs"):                                                # high and low letters are narrower, bold ones wider
             layout.setFormats(run_formats(item, layout.text()))
 
         spacing = float(item.get("line_spacing", 0.0))
@@ -2366,6 +2572,9 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
 
     def paint_shape_item(self, painter, item, show_selection):
         self.paint_shape_words(painter, item, self.paint_shape_body(painter, item), show_selection)
+        if show_selection and "picture" in (item.get("diagram") or ()):
+            from app.diagrams import paint_place
+            paint_place(painter, item)
 
     def paint_shape_body(self, painter, item, soft=False):
         backdrop = None
@@ -2787,6 +2996,19 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.stroke_points = steady + raw[len(steady):]
 
     def paintEvent(self, event):
+        # What is being written in stands upright, frame and all, and turns back when that is done.
+        item = self.edited_item
+        turned = item.get("rotation") if item is not None else None
+        if not turned:
+            self.paint_slide(event)
+            return
+        item["rotation"] = 0
+        try:
+            self.paint_slide(event)
+        finally:
+            item["rotation"] = turned
+
+    def paint_slide(self, event):
         if self.motion and not getattr(self,"media_suspended",False):
             self.motion.sync(self.items)
         painter = QPainter(self)
@@ -3342,7 +3564,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             add("edit", "Edit poll…", lambda: self.pollRequested.emit(index))
             menu.addSeparator()
         if not self.selection_group and item.get("web") and not item.get("locked") and self.edit_web is not None:
-            add("edit", "Edit code", lambda: self.edit_web())
+            add("edit", "Change the video…" if "video" in item["web"] else "Edit code", lambda: self.edit_web())
             menu.addSeparator()
         if not self.selection_group and item.get("type") == "code" and not item.get("locked"):
             add("edit", "Edit code", lambda: self.start_code_edit(index))
@@ -3350,6 +3572,8 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         if not self.selection_group and item.get("countdown") and not item.get("locked"):
             add("clock", "Set the countdown…", lambda: self.countdownRequested.emit(index))
             menu.addSeparator()
+        if "picture" in (item.get("diagram") or ()) and item.get("type") == "shape" and not item.get("locked"):
+            add("image", "Add image", lambda: self.placeRequested.emit(index))
         if self.diagram_parts() and not item.get("locked"):
             add("edit", "Edit diagram", self.diagramRequested.emit)
             menu.addSeparator()
@@ -3416,7 +3640,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                     self.push_history()
                     self.image_cache[path] = pix
                     item["path"] = path
-                    for key in ("image_colors","poster","uncut","trim","slide_zoom"):     # they belong to the picture that was here
+                    for key in ("image_colors","poster","media_name","uncut","trim","slide_zoom"):     # they belong to the picture that was here
                         item.pop(key,None)
                     item.pop("crop",None)
             if trim.is_video(item) and not item.get("locked"):
@@ -3479,6 +3703,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             add("speech", "Add comment", self.commentRequested.emit)
         menu.addSeparator()
         add("copy", "Copy", self.copy_selected, "Ctrl+C")
+        add("cut", "Cut", self.cut_selected, "Ctrl+X")
         paste = add("paste", "Paste", lambda: self.paste_at(x+18,y+18), "Ctrl+V")
         paste.setEnabled(self.can_paste())
         add("duplicate", "Duplicate", self.duplicate_selected, "Ctrl+D")
@@ -3601,12 +3826,34 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             painter.setPen(QPen(QColor(90, 90, 100, 200), 1.2 * self.slide_w / max(1, self.width())))
             painter.drawEllipse(QPointF(*hover), reach, reach)
 
-    def place_text(self,x,y):
+    def drop_untouched_text(self, event):
+        """A new box in which nothing was written goes when the slide is clicked beside it."""
+        fresh, self.fresh_text = self.fresh_text, None
+        if fresh is None or not any(item is fresh[0] for item in self.items) or len(self.undo_stack) != fresh[2]:
+            return
+        item, before, _steps = fresh
+        x, y = self.scene_position(event.position())
+        if (item != before or self.hit_resize_handle(item, x, y)
+                or QRectF(item["x"], item["y"], item["w"], item["h"]).contains(x, y)):
+            self.fresh_text = fresh
+            return
+        self.finish_inline_edit()
+        self.items = [other for other in self.items if other is not item]
+        self.selected = self.hovered = -1
+        if self.undo_stack:
+            self.undo_stack.pop()                    # as if it had never been put there
+        self.update()
+        self.selectionChanged.emit(-1)
+
+    def place_text(self,x,y,wide=0):
         self.placing_text = False
         self.unsetCursor()
         # Zoomed in, a new text box comes in at a size that looks normal at that zoom, not a giant one.
         zoom = max(1.0, float(getattr(self.parentWidget(), "zoom", 1.0) or 1.0))
         width, height, size = 220 / zoom, 60 / zoom, max(4, round(36 / zoom))
+        drawn = wide >= 40 / zoom
+        if drawn:
+            width = wide
         x,y = max(0,min(self.slide_w-width,x)),max(0,min(self.slide_h-height,y))
         point = QPoint(round(x*self.width()/self.slide_w),round(y*self.height()/self.slide_h))
         sample = self.grab(QRect(point,QSize(1,1))).toImage()
@@ -3614,8 +3861,11 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         item = self.items[self.selected]
         if not sample.isNull():
             item["color"] = self._auto_text_color(sample.pixelColor(0,0))
-        self.start_inline_edit(item,point)
+        if not drawn:
+            item["_grows"] = width                   # it widens with the words until it is given a width by hand
+        self.start_inline_edit(item,point,new=True)
         self.inline_editor.selectAll()
+        self.fresh_text = (item, dict(item), len(self.undo_stack))
 
     def mousePressEvent(self, event):
         if self.path_draw is not None:
@@ -3631,6 +3881,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             return
         self.stop_entry_reveal()
         self.pending_text_edit = None
+        self.drop_untouched_text(event)
         self.finish_inline_edit()
         if event.button() == Qt.MouseButton.LeftButton and not self.draw_tool:
             # A click on a table chooses the cell under it: the panel's row, column and colour act on it.
@@ -3654,7 +3905,10 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         if self.area_press(event, x, y):
             return
         if self.placing_text and event.button()==Qt.LeftButton:
-            self.place_text(x,y)
+            # A click puts the box there; pulled open instead, it is as wide as what was drawn.
+            self.placing_text = False
+            self.area_wanted = lambda box: self.place_text(*box[:3])
+            self.area_from = self.area_to = (x,y)
             return
         if event.button() == Qt.MouseButton.RightButton:
             self.placing_text = False
@@ -3684,7 +3938,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             box = self.selection_bounds()
             for corner,anchor in ((box.topLeft(),box.bottomRight()),(box.bottomLeft(),box.topRight()),
                                   (box.topRight(),box.bottomLeft()),(box.bottomRight(),box.topLeft())):
-                if (corner-QPointF(x,y)).manhattanLength()<12*self.handle_unit():
+                if (corner-QPointF(x,y)).manhattanLength()<(24 if self.by_finger else 12)*self.handle_unit():
                     self.push_history()
                     self.group_resize = anchor,corner-anchor,[(self.items[i],dict(self.items[i])) for i in self.selection_group]
                     return
@@ -3725,6 +3979,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                     item["h"], item["font"]
                 )
                 self.resize_thickness = item.get("thickness")
+                self.snug_text = item.get("type", "text") == "text" and abs(item["h"] - self.required_text_height(item)) <= 2
                 self.resize_mouse_start = (x, y)
                 self.setCursor(self.resize_cursor(handle))
                 return
@@ -4056,9 +4311,22 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                 nw, nh = w0 * nf / f0, h0 * nf / f0
                 nx = x0 + (w0 - nw) * (1 if "w" in self.active_handle else 0 if "e" in self.active_handle else .5)
                 ny = y0 + (h0 - nh) * (1 if "n" in self.active_handle else 0 if "s" in self.active_handle else .5)
+            words = item.get("type", "text") == "text" and not item.get("countdown")
+            if words:
+                item.pop("_grows", None)
+                now = {**item, "w": nw, "font": nf}
+                if self.active_handle in ("n", "s"):
+                    fitted = max(nh, self.tight_text_height(now))
+                elif self.snug_text:
+                    fitted = self.required_text_height(now)              # the box closes round its words again
+                else:
+                    fitted = max(nh, self.tight_text_height(now))
+                if "n" in self.active_handle:
+                    ny -= fitted - nh
+                nh = fitted
             if angle:
                 fx = 1 if "w" in self.active_handle else 0 if "e" in self.active_handle else 0.5
-                fy = 1 if "n" in self.active_handle else 0 if "s" in self.active_handle else 0.5
+                fy = 1 if "n" in self.active_handle else 0 if "s" in self.active_handle or words else 0.5
                 def placed(left, top, width, height):
                     centre = QPointF(left + width / 2, top + height / 2)
                     turn = QTransform().translate(centre.x(), centre.y()).rotate(angle).translate(-centre.x(), -centre.y())
@@ -4074,11 +4342,6 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                     and (len(self.active_handle) == 2 or self.keeps_shape(item))):
                 # Grown as a whole, a drawing keeps its look: the line grows with it.
                 item["thickness"] = self.resize_thickness * nw / max(.01, sw)
-
-            if item.get("type", "text") == "text" and self.active_handle in ("e", "w") and not item.get("countdown"):
-                needed_height = self.required_text_height(item, nw)
-                if needed_height > item["h"]:
-                    item["h"] = needed_height
 
             self.guides = resize_guides
             self.update()
@@ -4259,6 +4522,10 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                 # Double-clicking a picture crops it, as in PowerPoint.
                 self.start_crop(index)
                 return
+            if index>=0 and self.items[index].get("type")=="shape" and "picture" in (self.items[index].get("diagram") or ()) \
+                    and not self.layer_locked(index):
+                self.placeRequested.emit(index)
+                return
             if index>=0 and self.items[index].get("type")=="chart" and not self.layer_locked(index):
                 # Double-clicking a chart opens its data, as in other presentation apps.
                 self.chartRequested.emit(index)
@@ -4341,7 +4608,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             Qt.Key.Key_Backspace
         ):
             self.delete_selected()
-        else:
+        elif not self.type_into_selected(event):
             super().keyPressEvent(event)
 
 

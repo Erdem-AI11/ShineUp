@@ -293,6 +293,7 @@ class Board(QWidget):
         self.setObjectName("whiteboard")
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
+        self.touch_way = "own"
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.book = Notebook(folder or FOLDER)

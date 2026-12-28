@@ -28,6 +28,11 @@ from app.window.settings import SettingsMixin
 from app.window.editor_page import EditorPageMixin
 from app.window.editor_text import EditorTextMixin
 from app.window.editor_deck import EditorDeckMixin
+from app import deck_file
+from app.window.deck_backups import DeckBackupMixin
+from app.window.deck_care import DeckCareMixin
+from app.window.deck_slides import DeckSlidesMixin
+from app.window.deck_files import DeckFilesMixin
 from app.window.deck_tools import DeckToolsMixin
 from app.window.editor_alltext import AllTextMixin
 from app.window.editor_charts import EditorChartsMixin
@@ -66,13 +71,17 @@ from app.window.notify_link import NotificationsMixin
 from app.window.together_link import TogetherMixin
 
 
-class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, DeckToolsMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorTableImportMixin, TableWatchMixin, EditorPollMixin, EditorCountdownMixin, EditorWheelMixin, EditorDiagramMixin, PasswordMixin, EditorCommentsMixin, EditorModelsMixin, EditorIconsMixin, EditorPhotosMixin, EditorFormulaMixin, EditorTrimMixin, EditorCodeMixin, EditorWebMixin, ExportMixin, PrintMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, TogetherMixin, QMainWindow):
+class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, DeckToolsMixin, DeckFilesMixin, DeckCareMixin, DeckBackupMixin, DeckSlidesMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorTableImportMixin, TableWatchMixin, EditorPollMixin, EditorCountdownMixin, EditorWheelMixin, EditorDiagramMixin, PasswordMixin, EditorCommentsMixin, EditorModelsMixin, EditorIconsMixin, EditorPhotosMixin, EditorFormulaMixin, EditorTrimMixin, EditorCodeMixin, EditorWebMixin, ExportMixin, PrintMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, TogetherMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):
         super().__init__()
         from app.message_style import install_message_cards
         install_message_cards()
+        from app.touch import watch_fingers
+        watch_fingers()
+        from app.awake import watch
+        watch()
         self.live_window = live_window
         if secondary:
             self.setAttribute(Qt.WA_DeleteOnClose)
@@ -83,6 +92,7 @@ class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixi
         self.setWindowIcon(brand_icon())
         self.resize(1450, 850)
         self.setMinimumSize(330, 270)
+        self.setAcceptDrops(True)
 
         IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -128,6 +138,7 @@ class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixi
         if not secondary and not live_window:
             from app.vault import sweep
             sweep(PROJECTS_DIR)            # what a crash left readable of presentations with a password
+            deck_file.sweep(PROJECTS_DIR)
         if self.settings.get("reopen_last_project", True) and last_project_file.is_file():
             try:
                 last_data = json.loads(
@@ -215,6 +226,7 @@ class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixi
             ("PageDown", self.next_slide), ("PageUp", self.previous_slide),
             ("B", lambda: self.blank_screen(False)), ("H", self.toggle_hold), ("Escape", self.restore_output),
             ("Ctrl+N", self.open_create_hub), ("Ctrl+Shift+N", self.start_blank_slide), ("Ctrl+T", self.start_blank_slide),
+            ("Ctrl+M", self.new_slide_by_key),
             ("Ctrl+O", self.open_projects), ("Ctrl+Shift+O", self.import_presentation),
             ("Ctrl+S", self.save_project_from_page), ("Ctrl+P", self.open_print), ("Ctrl+F", lambda: self.open_all_text(find=True)),
             ("Ctrl+Shift+S", self.save_created_slide), ("Ctrl+Shift+M", self.new_comment),
@@ -227,14 +239,15 @@ class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixi
             ("Ctrl+Shift+T", self.reopen_last_workspace_tab),
             ("Ctrl+W", lambda: self.close_workspace_tab(self.workspace_tabs.currentIndex())),
             ("Ctrl+Shift+W", self.close_other_workspace_tabs),
-            ("F5", self.open_live_control), ("F11", self.toggle_window_fullscreen),
+            ("F5", self.start_show), ("Shift+F5", lambda: self.start_show(True)), ("F11", self.toggle_window_fullscreen),
         ]
         canvas_shortcuts = [
             ("Ctrl+G", self.slide_canvas.group_selection), ("Ctrl+Shift+G",lambda:self.slide_canvas.group_selection(True)),
             ("Ctrl+Z", self.undo_design), ("Ctrl+Y", self.slide_canvas.redo),
             ("Ctrl+Shift+Z", self.slide_canvas.redo), ("Ctrl+C", self.slide_canvas.copy_selected),
             ("Ctrl+V", self.slide_canvas.paste_clipboard), ("Ctrl+D", self.slide_canvas.duplicate_selected),
-            ("Delete", self.slide_canvas.delete_selected),
+            ("Delete", self.slide_canvas.delete_selected), ("Ctrl+X", self.slide_canvas.cut_selected), ("Ctrl+A", self.slide_canvas.select_all),
+            ("Ctrl+B", lambda: self.look_by_key("bold")), ("Ctrl+I", lambda: self.look_by_key("italic")), ("Ctrl+U", lambda: self.look_by_key("underline")),
             ("Ctrl+0", self.preview_panel.reset_zoom),
             ("Ctrl+=", lambda: self.preview_panel.zoom_at(self.preview_panel.zoom*1.2)),
             ("Ctrl++", lambda: self.preview_panel.zoom_at(self.preview_panel.zoom*1.2)),
@@ -250,6 +263,8 @@ class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixi
             self.shortcuts.append(shortcut)
             if sequence in ("Right", "Left", "PageDown", "PageUp", "B", "H"):
                 self.live_key_shortcuts.append(shortcut)
+        # With a key or a value of the panel in use they work too: what such a part has no use for comes to the window.
+        self.editor_keys = [(QKeySequence(sequence)[0], callback) for sequence, callback in canvas_shortcuts]
         for sequence, callback in canvas_shortcuts:
             shortcut = QShortcut(QKeySequence(sequence), self.slide_canvas)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -304,15 +319,16 @@ class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixi
         if not secondary:
             QTimer.singleShot(0, self.open_startup_page)
             QTimer.singleShot(700, self.show_whats_new_once)
+            self.schedule_backup(30000)
             if getattr(sys, "frozen", False):
                 from app import startup_update
                 before = startup_update.outcome
                 if before is None:
-                    # Not answered on the start-up card (no internet then, or a very slow line):
-                    # a new version found now is downloaded and installed at once.
-                    QTimer.singleShot(1500, lambda: self.updater.check(manual=False, at_start=True))
+                    # Not answered on the start-up card (no internet then, or a very slow line): said now,
+                    # and never installed by itself, since the lesson may have begun.
+                    QTimer.singleShot(1500, lambda: self.updater.check(manual=False))
                 elif before != "current":
-                    # Found on the card but not installed (download failed, or No in Windows' prompt).
+                    # Found on the card but not installed (put off, the download failed, or No in Windows' prompt).
                     QTimer.singleShot(1500, lambda: self.notify_update(*before))
                 # Looked for again now and then, so a long-open Shine Up hears about new versions too.
                 self.update_poll = QTimer(self)

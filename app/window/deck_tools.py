@@ -455,7 +455,7 @@ class DeckToolsMixin:
         words.setSpacing(3)
         name = localized_widget(QLabel, msg(ISSUES[what]))
         name.setStyleSheet("font-weight:600;")
-        about = " ".join(str(item.get("text") or (Path(item["path"]).name if item.get("path") else "")).split())
+        about = " ".join(str(item.get("text") or item.get("media_name") or (Path(item["path"]).name if item.get("path") else "")).split())
         detail = QLabel()
         detail.setObjectName("toolMuted")
         detail.setTextFormat(Qt.TextFormat.PlainText)

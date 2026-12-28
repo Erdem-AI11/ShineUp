@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QSize, QTimer, Qt
-from PySide6.QtGui import QGuiApplication, QColor, QCursor, QIcon, QPixmap
+from PySide6.QtGui import QGuiApplication, QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -212,8 +212,9 @@ class EditorDeckMixin:
         self.save_recovery_copy()
 
     def choose_slide_size(self):
+        from app.touch import pointer
         from app.widgets.size_choice import size_menu
-        size_menu(self, self.deck_size(), self.set_deck_size).exec(QCursor.pos())
+        size_menu(self, self.deck_size(), self.set_deck_size).exec(pointer())
 
     def capture_design_page(self):
         if getattr(self, "master_editing", False):
@@ -519,7 +520,10 @@ class EditorDeckMixin:
             self.show_master_bar(False)
         self.slide_canvas.stop_entry_reveal()
         c = self.slide_canvas
+        listed = self.slide_strip.hasFocus() or self.focusWidget() is self.slide_strip
         c.release_selection()
+        if listed:
+            self.slide_strip.setFocus()              # Delete, Ctrl+D and the arrows go on meaning the slide that was clicked
         c.motion.sync([])
         self.design_index = index
         state = self.design_pages[index]
@@ -582,7 +586,8 @@ class EditorDeckMixin:
             action.triggered.connect(lambda on=False: callback(on))
             return action
 
-        item("New slide", lambda _on: self.insert_design_page())
+        item("New slide", lambda _on: self.insert_design_page(), "Ctrl+M")
+        item("Slides from another presentation", lambda _on: self.take_slides())
         if row >= 0:
             self.slide_strip.setCurrentRow(row)             # what is chosen here is for this slide
             page = self.design_pages[row]
@@ -973,7 +978,27 @@ class EditorDeckMixin:
         self.rebuild_slide_strip()
         self.save_recovery_copy()
 
-    def preview_design(self):
+    def start_show(self, from_here=False):
+        """F5: the presentation being edited from its first slide, Shift+F5 from the slide that is open. With a second screen
+        the question which screen shows what comes first, as everywhere. On the other pages: the list to choose from."""
+        if self.pages.currentWidget() is not self.create_page:
+            if self.pages.currentWidget() is not self.live_page:
+                self.open_live_control()
+            return
+        if from_here or len(QGuiApplication.screens()) < 2:
+            self.show_edited(from_here)
+            return
+        self.close_slide_master()
+        self.slide_canvas.finish_inline_edit()
+        # The show on two screens takes the saved presentation.
+        if (self.active_project_path is None or self._tab_differs()) and not self.save_design_project():
+            return
+        self.present_home_project(self.active_project_path)
+
+    def preview_design(self, *_):
+        self.show_edited(True)
+
+    def show_edited(self, from_here):
         self.close_slide_master()
         self.slide_canvas.finish_inline_edit()
         pages = self.capture_design_page()
@@ -985,7 +1010,7 @@ class EditorDeckMixin:
             QMessageBox.information(self,msg("Preview"),msg("All slides are skipped."))
             return
         # Start at the slide being edited (or the next one shown).
-        start = next((n for n,i in enumerate(visible) if i >= self.design_index), 0)
+        start = next((n for n,i in enumerate(visible) if i >= self.design_index), 0) if from_here else 0
         from app.show_timing import show_options
         self.run_solo_show([pages[i] for i in visible], start, playlist=self.project_playlist,
                            folder=self.active_project_path, options=show_options(pages))
@@ -1061,7 +1086,7 @@ class EditorDeckMixin:
         return pages
 
     def present_on_this_screen(self, folder, screen=None):
-        if not self.unlock_presentation(folder):
+        if not self.unlock_presentation(folder) or not self.presentation_whole(folder):
             return
         pages = self.project_show_pages(folder)
         if not pages:
@@ -1071,6 +1096,10 @@ class EditorDeckMixin:
         manifest = self._project_manifest(Path(folder))
         self.run_solo_show(pages, 0, screen, playlist=self.presentation_tracks(manifest),
                            folder=Path(folder), options=show_options(manifest.get("design_pages") or []))
+
+    def new_slide_by_key(self):
+        if self.pages.currentWidget() is self.create_page and not getattr(self, "master_editing", False) and not self.all_text_open():
+            self.insert_design_page()
 
     def insert_design_page(self):
         from app.limits import room_for_slides
@@ -1196,6 +1225,9 @@ class EditorDeckMixin:
         path = Path(path)
         if not path.is_file():
             return False
+        if path.suffix.lower() == ".shineup":
+            self.open_shineup(path)
+            return True
         if path.suffix.lower() in (".pdf", ".pptx"):
             # A PDF or PowerPoint file opened from Windows comes in like Import does.
             self.import_presentation([str(path)])

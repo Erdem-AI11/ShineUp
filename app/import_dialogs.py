@@ -30,7 +30,7 @@ def colors_for(parent):
 
 def file_kind(path):
     suffix = str(path).rsplit(".", 1)[-1].lower() if "." in str(path) else ""
-    return {"pdf": ("PDF", "#E5484D"), "pptx": ("PPTX", "#E8743B"), "mp4": ("MP4", "#DE5E3E")}.get(
+    return {"pdf": ("PDF", "#E5484D"), "pptx": ("PPTX", "#E8743B"), "mp4": ("MP4", "#DE5E3E"), "shineup": ("SHINE", "#ea3d14")}.get(
         suffix, (suffix.upper()[:4] or "FILE", "#F2552D"))
 
 
@@ -395,10 +395,13 @@ class _Worker(QThread):
             self.error = error
 
 
-def run_with_progress(parent, path, job):
+def run_with_progress(parent, path, job, title=""):
     """Run job() off the window thread while the loading card shows; returns its result or raises.
     Returns None when the person cancels (the job finishes in the background and is dropped)."""
     card = ImportProgress(parent, path)
+    if title:
+        card.title.setText(str(msg(title)))
+        card.status.clear()
     worker = _Worker(job)
     card.show()
     card.pump()

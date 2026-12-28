@@ -182,6 +182,10 @@ class SlideCodeEdit(QTextEdit):
         if event.type() == event.Type.KeyPress and event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
             self.keyPressEvent(event)
             return True
+        if event.type() == event.Type.ShortcutOverride:
+            from app.widgets.common import keeps_key
+            event.setAccepted(keeps_key(event))
+            return True
         return super().event(event)
 
     def contextMenuEvent(self, event):

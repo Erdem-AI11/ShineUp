@@ -366,6 +366,7 @@ class LookTile(_Painted):
 
 class ColorDots(QWidget):
     """Colours that suit a countdown, and at the end any other one."""
+    touch_way = "pass"                   # see app.touch
     chosen = Signal(QColor)
     more = Signal()
     COLORS = ("#000000", "#ffffff", "#ea3d14", "#de522f", "#2b8a57", "#e8a33d")

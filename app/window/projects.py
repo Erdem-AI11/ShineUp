@@ -13,9 +13,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 
-from app import vault
+from app import deck_file, vault
 from app.core import IMAGE_DIR, IMAGE_EXTENSIONS, msg, write_text_atomic
-from app.graphics import motion_item, studio_action_icon
+from app.graphics import studio_action_icon
 from app.widgets.media import music_path
 
 
@@ -97,63 +97,35 @@ def write_bytes_atomic(path, data):
 class ProjectsMixin:
     @staticmethod
     def load_motion_paths(design,folder):
+        """Pictures, videos and 3D models of the presentation's own folder get their full place, wherever on the page they are."""
         for page in [design,*[v["page"] for v in design.get("versions",[])]]:
             if page.get("slide_audio"):
                 page["slide_audio"]["path"] = str(music_path(page["slide_audio"],folder))
-            for item in page.get("items",[]):
-                if motion_item(item):
-                    path = Path(item["path"])
-                    if len(path.parts)==2 and path.parts[0]=="media":
-                        item["path"] = str(folder/path)
-                elif item.get("model"):
-                    path = Path(item["model"]["path"])
-                    if len(path.parts)==2 and path.parts[0]=="media":
-                        item["model"] = {**item["model"],"path":str(folder/path)}
+        full = lambda path,_holder: str(folder/path) if deck_file.inside(path) else path
+        for key in list(design):
+            design[key] = deck_file.repath(design[key],full)
 
     @staticmethod
-    def store_motion_paths(design,folder,stored):
+    def store_motion_paths(design,folder,_stored=None):
+        """Copies of the pictures, videos and 3D models go with the presentation, so it stays whole when the file they came
+        from is moved, or the presentation goes to another computer."""
+        def keep(path,holder):
+            source = Path(path)
+            if not source.is_absolute() or source.suffix.lower() not in deck_file.MEDIA:
+                return path
+            return deck_file.take_in(folder,source) or path
+
+        def name(value):
+            """What a picture is called stays with it; the copy's name says nothing."""
+            if isinstance(value,list):
+                return [name(one) for one in value]
+            if isinstance(value,dict) and value.get("type")=="image" and "media_name" not in value and Path(value.get("path") or "x").is_absolute():
+                return {**value,"media_name":Path(value["path"]).stem}
+            return value
         for page in [design,*[v["page"] for v in design.get("versions",[])]]:
-            for item in page.get("items",[]):
-                if item.get("model"):
-                    # A copy of the 3D model goes with the presentation; its picture is in the item already.
-                    if not Path(item["model"]["path"]).is_file():
-                        continue
-                    copy = {"type":"image","path":item["model"]["path"]}
-                    ProjectsMixin.store_media(copy,folder,stored)
-                    item["model"] = {**item["model"],"path":copy["path"]}
-                elif motion_item(item):
-                    ProjectsMixin.store_media(item,folder,stored)
-
-    @staticmethod
-    def store_media(item,folder,stored):
-        """Copy the file of one item into the presentation's folder, under a name made of its content."""
-        import tempfile
-        source = Path(item["path"])
-        media = folder/"media"
-        if source.parent==media and source.is_file():
-            item["path"] = "media/"+source.name
-            return
-        key = ("media",source)
-        if key not in stored:
-            media.mkdir(exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=media,delete=False) as output:
-                temp = Path(output.name)
-                try:
-                    digest = hashlib.sha256()
-                    with source.open("rb") as stream:
-                        while chunk:=stream.read(1024*1024):
-                            digest.update(chunk)
-                            output.write(chunk)
-                    output.close()
-                    target = media/(digest.hexdigest()+source.suffix.lower())
-                    if not target.exists():
-                        temp.replace(target)
-                    stored[key] = "media/"+target.name
-                finally:
-                    output.close()
-                    temp.unlink(missing_ok=True)
-        item["media_name"] = item.get("media_name",source.stem)
-        item["path"] = stored[key]
+            page["items"] = name(page.get("items",[]))
+        for key in list(design):
+            design[key] = deck_file.repath(design[key],keep)
 
     def store_page_music(self,design,folder,stored):
         import tempfile
@@ -175,6 +147,8 @@ class ProjectsMixin:
                 relative = "audio/"+source.name
             elif source in stored:
                 relative = stored[source]
+            elif not source.is_file():
+                continue                         # on a stick that was taken out: the rest is saved all the same
             else:
                 audio = folder/"audio"
                 audio.mkdir(exist_ok=True)
@@ -284,8 +258,10 @@ class ProjectsMixin:
         path = folder / "project.json"
         if path.is_file():
             try:
-                return json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+                manifest = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(manifest, dict):
+                    return manifest
+            except (OSError, ValueError, RecursionError):
                 pass
         return {"name": folder.name, "slides": []}
 
@@ -298,7 +274,11 @@ class ProjectsMixin:
                 path.name for path in self.slides
                 if path.is_file() and path.parent.resolve() == slide_dir.resolve()
             ]
-            manifest = self._project_manifest(self.active_project_path)
+            from app.window.deck_care import read_manifest
+            manifest = read_manifest(self.active_project_path)
+            if manifest is None:
+                return                           # damaged: nothing is written over it (see presentation_whole)
+            manifest = manifest or self._project_manifest(self.active_project_path)
             if not (self.active_project_path/"project.json").is_file() or manifest.get("slides")!=names:
                 manifest.update(slides=names,edited_at=time.time())
                 write_text_atomic(self.active_project_path/"project.json",
@@ -424,7 +404,7 @@ class ProjectsMixin:
     def open_project(self, folder, destination="create", _from_tab=False, _animate=True, screens=None):
         try:
             folder = Path(folder).resolve()
-            if destination == "live" and folder.parent == self.projects_dir.resolve() and not self.unlock_presentation(folder):
+            if destination == "live" and folder.parent == self.projects_dir.resolve() and not (self.unlock_presentation(folder) and self.presentation_whole(folder)):
                 return None
             if destination == "live" and not _from_tab and self.live_window:
                 self.select_live_tab()
@@ -449,7 +429,7 @@ class ProjectsMixin:
                 self._save_active_project_tab_state()
             if folder.parent != self.projects_dir.resolve():
                 raise ValueError(msg("Select a folder inside Projects."))
-            if not self.unlock_presentation(folder):
+            if not self.unlock_presentation(folder) or not self.presentation_whole(folder):
                 return
             if _animate:
                 self.show_menu_loading("Opening presentation")
@@ -635,6 +615,7 @@ class ProjectsMixin:
         self.discard_recovery_copy(saved_key)
         self.save_feedback_timer.start(1000)
         self.schedule_cloud_backup(folder)
+        self.schedule_backup()
         return True
 
     def remove_stale_slide_images(self, folder, keep):

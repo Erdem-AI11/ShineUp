@@ -640,6 +640,9 @@ class SettingsMixin:
 
         self.build_remote_settings(section, row)
 
+        category("backup", "save", "Backup", "")
+        self.build_backup_settings(section, row, button)
+
         category("about", "info", "About", "The version you have, updates and your privacy.")
         group = section()
         from app.about import release_label
@@ -678,6 +681,8 @@ class SettingsMixin:
             tab.setChecked(name == key)
             part.setVisible(name == key)
         self.settings_scroll.verticalScrollBar().setValue(0)
+        if key == "backup":
+            self.refresh_backup_settings()
         if key == "account":
             self.say_account()
             self.refresh_account_settings(ask_plan=True)

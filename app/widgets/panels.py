@@ -560,6 +560,13 @@ class DesignPreview(QDialog):
 class SlideStrip(QListWidget):
     moved = Signal(int,int)
 
+    def keyPressEvent(self, event):
+        # The list's own Ctrl keys (it would copy a slide's number as text) are left to the slide: paste, copy, select all.
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            event.ignore()
+            return
+        super().keyPressEvent(event)
+
     def dropEvent(self,event):
         if event.source() is not self:
             event.ignore()
@@ -746,6 +753,7 @@ class LayerList(QListWidget):
     def startDrag(self,actions):
         from PySide6.QtGui import QDrag
         from PySide6.QtCore import QPersistentModelIndex
+        from app.touch import pointer
         index = self.currentIndex()
         if not index.isValid(): return
         tracked = QPersistentModelIndex(index)
@@ -753,7 +761,7 @@ class LayerList(QListWidget):
         drag = QDrag(self)
         drag.setMimeData(self.model().mimeData([index]))
         drag.setPixmap(self.viewport().grab(rect))
-        drag.setHotSpot(self.viewport().mapFromGlobal(QCursor.pos())-rect.topLeft())
+        drag.setHotSpot(self.viewport().mapFromGlobal(pointer())-rect.topLeft())
         self.model().setData(index,True,Qt.UserRole+10)
         try:
             drag.exec(actions,Qt.MoveAction)

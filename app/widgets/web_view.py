@@ -10,9 +10,11 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from app import core, design, web_slides
 from app.core import msg
+from app.video_links import valid
 
 NEEDS_NET = "This page needs the internet. Parts of it could not be loaded."
 NO_VIEW = "This computer has no Microsoft Edge WebView2, which shows web pages. Install it from Microsoft and try again."
+VIDEO_NET = "This video needs the internet."
 FAILED = "This page could not be shown."
 _ready = False
 
@@ -51,6 +53,15 @@ class WebBox(QWidget):
         if self.view is not None:
             self.fill()
             return
+        self.open(lambda view: view.loadHtml(web_slides.SHELL))
+
+    def play(self, web, quiet=False):
+        """A YouTube video (app/video_links.py) in place of a page."""
+        from PySide6.QtCore import QUrl
+        from app import video_links
+        self.open(lambda view: view.setUrl(QUrl(video_links.host().address(web, quiet))))
+
+    def open(self, load):
         if not web_slides.available():
             self.failed.emit(str(msg(NO_VIEW)))
             return
@@ -66,7 +77,7 @@ class WebBox(QWidget):
             self.view.loadingChanged.connect(self.loading)
             self.holder = QWidget.createWindowContainer(self.view, self)
             self.whole.addWidget(self.holder)
-            self.view.loadHtml(web_slides.SHELL)
+            load(self.view)
         except (ImportError, RuntimeError):
             self.stop()
             self.failed.emit(str(msg(FAILED)))
@@ -246,6 +257,8 @@ class WebStage(QObject):
 
     `step(way)` is asked for when the page has nothing more to show that way; `leave()` when Esc is pressed in it."""
 
+    film = quiet = False         # a YouTube video; without sound
+
     def __init__(self, host, place, step, leave, menu, more):
         super().__init__(host)
         self.host, self.place, self.step, self.leave, self.menu, self.more = host, place, step, leave, menu, more
@@ -255,8 +268,9 @@ class WebStage(QObject):
 
     def enter(self, items, size):
         """The slide on show has these objects now. Only one page runs at a time: the one that lies on top."""
-        item = next((i for i in reversed(items) if i.get("web") and not i.get("hidden")), None)
+        item = next((i for i in reversed(items) if i.get("web") and not i.get("hidden") and ("video" not in i["web"] or valid(i["web"]))), None)
         self.size = size
+        self.film = item is not None and "video" in item["web"]
         if item is not None and self.item is not None and item["web"].get("id") == self.item["web"].get("id") and self.box is not None:
             self.item = item
             self.arrange()
@@ -265,7 +279,7 @@ class WebStage(QObject):
         self.item = item
         if item is None:
             return
-        if web_slides.trusted(item["web"].get("html", "")):
+        if self.film or web_slides.trusted(item["web"].get("html", "")):
             self.start()
         else:
             self.key = design.WorkButton("main", self.host)
@@ -290,7 +304,10 @@ class WebStage(QObject):
         self.box.said.connect(self.heard)
         self.box.failed.connect(self.tell)
         self.arrange()
-        self.box.run(self.item["web"].get("html", ""), 0, True, bool(self.more()))
+        if self.film:
+            self.box.play(self.item["web"], self.quiet)
+        else:
+            self.box.run(self.item["web"].get("html", ""), 0, True, bool(self.more()))
 
     def running(self):
         return self.box is not None and self.box.ready and not self.hidden
@@ -310,7 +327,7 @@ class WebStage(QObject):
         elif word == "menu" and self.menu is not None:
             QTimer.singleShot(0, self, self.menu)
         elif word == "missing":
-            self.tell(str(msg(NEEDS_NET)))
+            self.tell(str(msg(VIDEO_NET if self.film else NEEDS_NET)))
 
     def press(self, way):
         """A step from a remote or a key of the show's window goes to the page. False when none runs."""

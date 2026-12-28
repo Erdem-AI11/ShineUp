@@ -2,7 +2,7 @@
 from PySide6.QtCore import QRectF
 
 from app import web_slides
-from app.core import msg
+from app.core import msg, set_caption
 
 
 class EditorWebMixin:
@@ -21,6 +21,8 @@ class EditorWebMixin:
     def refresh_web_panel(self):
         item = self.chosen_web()
         self.web_code_button.setVisible(item is not None)
+        if item is not None:
+            set_caption(self.web_code_button, "setText", msg("Change the video…" if "video" in item["web"] else "Edit code"))
         self.web_code_button.setEnabled(bool(item and not item.get("locked")))
 
     def edit_web(self):
@@ -28,11 +30,44 @@ class EditorWebMixin:
         item, tabs = self.chosen_web(), self.workspace_tabs
         if item is None or item.get("locked"):
             return
+        if "video" in item["web"]:
+            self.add_web_video(change=item)
+            return
         about = {"tab": tabs.tabData(tabs.currentIndex()), "id": item["web"].get("id")}
         html, size = item["web"].get("html", ""), self.deck_size()
         tabs.setCurrentIndex(0)
         self.open_code_page()
         self.code_page.edit_web(html, size, about)
+
+    def add_web_video(self, link="", change=None):
+        """A YouTube video by its address; `change`: the one on the slide that gives its place to it."""
+        from app import video_links
+        from app.widgets.video_link_window import VideoLinkWindow
+        canvas = self.slide_canvas
+        canvas.finish_inline_edit()
+        canvas.draw_tool = None
+        window = VideoLinkWindow(self, link or (video_links.address(change["web"]) if change and video_links.valid(change["web"]) else ""),
+                                 at_once=bool(link))
+        try:
+            if not window.exec():
+                return
+            sign, start, title, picture = window.answer
+        finally:
+            window.deleteLater()
+        new = video_links.new_item(sign, start, title, picture, (canvas.slide_w, canvas.slide_h))
+        if change is not None:
+            if not any(item is change for item in canvas.items):
+                return
+            canvas.push_history()
+            change.update(path=new["path"], poster=new["poster"], web={**new["web"], "id": change["web"].get("id") or new["web"]["id"]})
+        elif canvas.has_room([new]):
+            canvas.push_history()
+            canvas.items.append(new)
+            canvas.set_selection([len(canvas.items) - 1])
+        canvas.selectionChanged.emit(canvas.selected)
+        canvas.update()
+        self.queue_thumbnail()
+        self.refresh_layer_list()
 
     def save_web(self, about):
         tabs = self.workspace_tabs

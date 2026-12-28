@@ -46,7 +46,16 @@
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Shine Up" />
       </uap:VisualElements>
       <Extensions>
-        <!-- "Open with Shine Up" for the same files the regular installer offers it for. -->
+        <!-- Shine Up's own files, then "Open with Shine Up" for the same files the regular installer offers it for. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="shineup.deck">
+            <uap:DisplayName>Shine Up presentation</uap:DisplayName>
+            <uap:Logo>Assets\FileLogo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.shineup</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
         <uap:Extension Category="windows.fileTypeAssociation">
           <uap:FileTypeAssociation Name="shineup.presentation">
             <uap:DisplayName>PowerPoint presentation</uap:DisplayName>

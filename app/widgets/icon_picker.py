@@ -48,6 +48,7 @@ def paint_icon(painter, box, name, filled, color):
 
 
 class IconGrid(QAbstractScrollArea):
+    touch_way = "lift"                   # see app.touch
     picked = Signal(str)
     subjectChanged = Signal(str)
 
@@ -266,6 +267,7 @@ class IconGrid(QAbstractScrollArea):
 
 class SubjectRow(QWidget):
     """The subjects as small signs in one line; the one in view stands in full ink over a short line."""
+    touch_way = "pass"                   # see app.touch
     chosen = Signal(str)
 
     def __init__(self):

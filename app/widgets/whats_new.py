@@ -1,14 +1,12 @@
-"""The "What's new" page: what changed in this version, and the versions before it folded away.
+"""The "What's new" page: what changed in this version, and nothing of the versions before it.
 
 The words come from CHANGELOG.md (CHANGELOG.tr.md when Shine Up speaks Turkish; a version missing there is
 taken from the English file). The window opens it in a tab of its own once after each update."""
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractButton, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout,
-                               QWidget)
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from app import design
 from app.core import APP_DIR, localized_widget, msg, set_caption
@@ -115,55 +113,8 @@ def groups_widget(groups):
     return body
 
 
-class Fold(QAbstractButton):
-    """An earlier version's line: its name and a chevron that turns when it opens."""
-
-    def __init__(self, text):
-        super().__init__()
-        self.setText(text)
-        self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
-        self.setFixedHeight(42)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-
-    def sizeHint(self):
-        return QSize(200, 42)
-
-    def paintEvent(self, event):
-        light = design.tokens(self)["light"]
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        if self.underMouse() or self.isChecked():
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(23, 130, 196, 18) if light else QColor(111, 202, 245, 20))
-            p.drawRoundedRect(box, 10, 10)
-        ink = QColor(design.tokens(self)["ink"])
-        p.setPen(ink)
-        p.setFont(design.face(design.TEXT, True))
-        p.drawText(box.adjusted(14, 0, -40, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
-        chevron = QPainterPath()
-        middle = QPointF(box.right() - 20, box.center().y())
-        if self.isChecked():
-            chevron.moveTo(middle + QPointF(-5, 2.5))
-            chevron.lineTo(middle + QPointF(0, -2.5))
-            chevron.lineTo(middle + QPointF(5, 2.5))
-        else:
-            chevron.moveTo(middle + QPointF(-5, -2.5))
-            chevron.lineTo(middle + QPointF(0, 2.5))
-            chevron.lineTo(middle + QPointF(5, -2.5))
-        pen = QPen(QColor(design.tokens(self)["muted"]), 1.8)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(chevron)
-        p.end()
-
-
 class WhatsNewPage(QWidget):
-    """The page in the tab: the newest version open, the earlier ones folded."""
+    """The page in the tab: the newest version."""
 
     def __init__(self, language="en", parent=None):
         from app.widgets.common import FrostedSidebar, StudioBackdrop
@@ -217,25 +168,8 @@ class WhatsNewPage(QWidget):
         head.addStretch(1)
         layout.addLayout(head)
         layout.addSpacing(26)
-        self.folds = []
         if versions:
             layout.addWidget(groups_widget(versions[0][1]))
-        if len(versions) > 1:
-            layout.addSpacing(36)
-            earlier = localized_widget(QLabel, msg("Earlier versions"))
-            earlier.setObjectName("whatsEarlier")
-            layout.addWidget(earlier)
-            layout.addSpacing(8)
-            for name, groups in versions[1:]:
-                fold = Fold(label(name))
-                body = groups_widget(groups)
-                body.setContentsMargins(14, 6, 14, 14)
-                body.layout().setContentsMargins(14, 6, 14, 14)
-                body.hide()
-                fold.toggled.connect(body.setVisible)
-                layout.addWidget(fold)
-                layout.addWidget(body)
-                self.folds.append((fold, body))
         layout.addStretch(1)
         self.apply_colors()
 
@@ -243,7 +177,6 @@ class WhatsNewPage(QWidget):
         c = design.tokens(self)
         light = c["light"]
         ink = "#1f2328" if light else "#eef0f3"
-        muted = "#5f6670" if light else "#a2a8b2"
         sky = SKY[light]
         self.backdrop.setStyleSheet(f"""
             QWidget#whatsNewPage QLabel, QWidget#whatsHolder, QWidget#whatsColumn, QScrollArea#whatsScroll,
@@ -254,7 +187,6 @@ class WhatsNewPage(QWidget):
                 border:1px solid {sky};}}
             QLabel#whatsGroup {{color:{sky};font:700 11px 'Segoe UI';letter-spacing:1.6px;padding-bottom:2px;}}
             QLabel#whatsItem {{color:{ink};font:14px 'Segoe UI';}}
-            QLabel#whatsEarlier {{color:{muted};font:700 11px 'Segoe UI';letter-spacing:1.6px;}}
             QWidget#whatsDot {{background:{sky};border-radius:3px;}}
             {design.SCROLL}
         """)

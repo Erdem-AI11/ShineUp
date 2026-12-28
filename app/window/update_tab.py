@@ -3,7 +3,7 @@ version and the changelog laid out in the middle of the page, plus Update now / 
 from PySide6.QtWidgets import QApplication
 
 from app.core import UPDATE_TAB, msg
-from updater import UpdatePage
+from updater import UpdatePage, shown_version
 
 
 class UpdateTabMixin:
@@ -14,7 +14,7 @@ class UpdateTabMixin:
     def update_tab_title(self):
         if self.update_kind == "notes":
             return msg("What's new")
-        return msg("Update {0}", (self.update_tag or "").lstrip("v"))
+        return msg("Update {0}", shown_version(self.update_tag or ""))
 
     def update_tab_index(self):
         tabs = self.workspace_tabs
@@ -30,7 +30,7 @@ class UpdateTabMixin:
         return self.place_update_page(page)
 
     def show_whats_new_tab(self, front=True):
-        """What changed in this version (and before it), in the same kind of tab. `front`: brought
+        """What changed in this version, in the same kind of tab. `front`: brought
         forward; otherwise it waits beside the presentation that is open."""
         from app.widgets.whats_new import WhatsNewPage
         self.discard_update_page()

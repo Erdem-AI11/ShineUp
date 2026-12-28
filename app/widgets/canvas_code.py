@@ -68,13 +68,7 @@ class CanvasCodeMixin:
         item, editor.item = editor.item, None
         editor.hide()
         editor.closing = False
-        index = next((n for n, other in enumerate(self.items) if other is item), -1)
-        if index >= 0 and not item.get("text", "").strip():
-            self.items.pop(index)                    # nothing was written
-            self.selected = -1 if self.selected == index else self.selected - (self.selected > index)
-            self.selection_group = []
-            self.selectionChanged.emit(self.selected)
-        self.update()
+        self.update()                                # an empty box stays: it was put there on purpose
         self.previewChanged.emit()
 
     def leave_code_edit(self):

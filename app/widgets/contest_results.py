@@ -57,6 +57,7 @@ class Sheet(QWidget):
 class Players(Sheet):
     """Place, name, right answers, points, and a square for each answer: its letter, green when right and amber when
     partly right; a tick or a cross for words. The whole answer is in its tooltip."""
+    touch_way = "pass"                   # see app.touch
     HEAD, NAME, CELL, FIGURE = 30, 200, 26, 74
     opened = Signal(int)                       # a tap on a line: that player's report
 

@@ -104,6 +104,23 @@ class ToolWindow(QDialog):
             frame = self.parentWidget().window().frameGeometry()
             self.move(frame.center().x() - self.width() // 2, max(frame.top(), frame.center().y() - self.height() // 2))
 
+    def focusNextPrevChild(self, onward):
+        """Tab goes as the eye does, from the top down and from left to right, also over parts put in later; the cross is last."""
+        stops = [part for part in self.findChildren(QWidget)
+                 if part.focusPolicy() & Qt.FocusPolicy.TabFocus and part.isVisible() and part.isEnabled()
+                 and part.focusProxy() is None and part.window() is self]
+        here = self.focusWidget()
+        if here not in stops or len(stops) < 2:
+            return super().focusNextPrevChild(onward)
+
+        def place(part):
+            middle = part.mapTo(self, part.rect().center())
+            return part is self.cross, middle.y() // 12, middle.x()
+        stops.sort(key=place)
+        stops[(stops.index(here) + (1 if onward else -1)) % len(stops)].setFocus(
+            Qt.FocusReason.TabFocusReason if onward else Qt.FocusReason.BacktabFocusReason)
+        return True
+
     def mousePressEvent(self, event):
         if event.position().y() < self.TOP and event.button() == Qt.MouseButton.LeftButton and self.windowHandle():
             self.windowHandle().startSystemMove()

@@ -395,6 +395,8 @@ class HomeMixin:
         for label, callback in (("Edit", lambda: self.open_home_project(folder)),
                                 ("Present", lambda: self.present_home_project(folder)),
                                 ("Unpin" if pinned else "Pin", lambda: self.toggle_pin(folder)),
+                                ("Duplicate", lambda: self.duplicate_presentation(folder)),
+                                ("Export as Shine Up file", lambda: self.export_shineup(folder)),
                                 ("Delete", lambda: self.confirm_project_removal(folder))):
             menu_caption(menu, "addAction", msg(label)).triggered.connect(
                 lambda checked=False, fn=callback: QTimer.singleShot(0, fn))

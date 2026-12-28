@@ -130,7 +130,7 @@ def test_the_menu_has_it_all():
         strip.doItemsLayout()
         window.open_slide_menu(strip.visualItemRect(strip.item(1)).center())
         entries = dict(seen[0])
-        assert list(entries) == ["New slide", "Duplicate slide", "Duplicate with Morph", "Transition", "Slide music", "Slide settings", "Slide layout",
+        assert list(entries) == ["New slide", "Slides from another presentation", "Duplicate slide", "Duplicate with Morph", "Transition", "Slide music", "Slide settings", "Slide layout",
                                  "Skip in presentation", "Pin as reference", "Delete slide"]
         assert window.design_index == 1
         entries["Skip in presentation"].trigger()
@@ -144,7 +144,7 @@ def test_the_menu_has_it_all():
         window.open_transition_menu()
         assert [name for name, _a in seen[1]][-1] == "Duplicate with Morph" and "morph" in grids[0].tiles
         window.open_slide_menu(QPoint(5, 100000))
-        assert [name for name, _a in seen[2]] == ["New slide"]
+        assert [name for name, _a in seen[2]] == ["New slide", "Slides from another presentation"]
     finally:
         editor.presentation_menu = real
 

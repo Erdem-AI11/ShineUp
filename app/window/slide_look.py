@@ -425,8 +425,7 @@ class SlideLookMixin:
         self.add_transition_menu(menu, canvas)
         if canvas.items:
             menu.addSeparator()
-            item("select", "Select all", lambda: (canvas.set_selection(list(range(len(canvas.items)))),
-                                                  canvas.selectionChanged.emit(canvas.selected)), "Ctrl+A")
+            item("select", "Select all", canvas.select_all, "Ctrl+A")
             if not all(entry.get("locked") for entry in canvas.items):
                 item("lock", "Lock all positions", lambda: canvas.lock_all(True))
             if any(entry.get("locked") for entry in canvas.items):
@@ -540,10 +539,13 @@ class SlideLookMixin:
         self._remember_background(key)
         style = clean_style(style)
         canvas.background_style = style
+        colour = QColor(canvas.background)
         if ground is not None:
-            canvas.background = QColor(ground)
+            colour = QColor(ground)
         elif style and style.get("colors"):
-            canvas.background = base_color(style, canvas.background)
+            colour = QColor(base_color(style, canvas.background))
+        canvas.keep_words_readable(colour)
+        canvas.background = colour
         canvas._glass_cache.clear()
         canvas.update()
         canvas.previewChanged.emit()

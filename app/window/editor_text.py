@@ -1,6 +1,6 @@
 """Text toolbar: typography, alignment, colours and outlines."""
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QTextCursor
 
 from app.color_pick import get_color
 from app.core import SHAPES, msg, set_caption
@@ -219,6 +219,34 @@ class EditorTextMixin:
         self.slide_canvas.set_script(kind)
         self.show_script(self.slide_canvas.script_here())
 
+    def apply_look(self, key, wanted):
+        """Bold, italic…: for the marked letters when some are marked, for the whole box otherwise."""
+        if self.slide_canvas.words_marked():
+            self.slide_canvas.set_marked_look(key, wanted)
+        else:
+            self.apply_text_properties()
+
+    def look_by_key(self, key):
+        canvas = self.slide_canvas
+        if canvas.words_marked():
+            canvas.set_marked_look(key, not canvas.marked_look().get(key))
+        elif not canvas.selection_group and 0 <= canvas.selected < len(canvas.items) and not canvas.layer_locked(canvas.selected) \
+                and canvas.items[canvas.selected].get("type", "text") == "text":
+            getattr(self, "property_" + key).toggle()
+
+    def show_looks(self):
+        """The buttons tell how the marked letters look, or the box when none are marked."""
+        canvas = self.slide_canvas
+        if canvas.edited_item is None or canvas.edited_item.get("type", "text") != "text":
+            return
+        look = canvas.marked_look() if canvas.words_marked() else {}
+        for key in ("bold", "italic", "underline", "strikeout"):
+            button = getattr(self, "property_" + key)
+            blocked = button.blockSignals(True)
+            button.setChecked(bool(look.get(key, canvas.edited_item.get(key, False))))
+            button.blockSignals(blocked)
+        self.update_text_color_swatch(QColor(look.get("color", canvas.edited_item.get("color", "#FFFFFF"))))
+
     def show_script(self, name):
         for kind, button in self.property_scripts.items():
             button.setChecked(kind == name)
@@ -233,7 +261,10 @@ class EditorTextMixin:
             button.blockSignals(blocked)
 
     def _apply_list(self, change):
-        self.slide_canvas.apply_list(change)
+        canvas = self.slide_canvas
+        canvas.apply_list(change)
+        if 0 <= canvas.selected < len(canvas.items) and canvas.items[canvas.selected].get("type", "text") == "text":
+            self.refresh_text_properties(canvas.selected)        # a first list turns centred words to the left
         self.refresh_list_controls()
 
     @staticmethod
@@ -420,7 +451,7 @@ class EditorTextMixin:
             float(item.get("line_spacing", 0.0))
         )
 
-        old_required_width = canvas.required_text_width(dict(item))
+        old_required_width = canvas.unbroken_width(item)
         old_required_height = canvas.required_text_height(dict(item))
 
         item["font_family"] = font_family or item.get("font_family", "Segoe UI")
@@ -428,12 +459,15 @@ class EditorTextMixin:
         item["font_weight"] = self.weight_slider.value()*100
         item["outline_width"] = self.outline_width.value()/2
         self.refresh_glyph_controls(item)
-        for key, value in (("bold", self.property_bold.isChecked()), ("italic", self.property_italic.isChecked())):
+        # With letters marked, these buttons tell how those look; the box keeps its own.
+        chosen = {key: bool(item.get(key, False)) if canvas.words_marked() else getattr(self, "property_" + key).isChecked()
+                  for key in ("bold", "italic", "underline", "strikeout")}
+        for key, value in (("bold", chosen["bold"]), ("italic", chosen["italic"])):
             if bool(item.get(key, False)) != value and item.get("runs"):
                 # Turning the whole box bold (or not) overrides bold words inside it.
                 item["runs"] = strip_run_key(item["runs"], key)
             item[key] = value
-        for key, value in (("underline", self.property_underline.isChecked()), ("strikeout", self.property_strikeout.isChecked())):
+        for key, value in (("underline", chosen["underline"]), ("strikeout", chosen["strikeout"])):
             if bool(item.get(key, False)) != value and item.get("runs"):
                 item["runs"] = strip_run_key(item["runs"], key)
             item[key] = value
@@ -473,12 +507,17 @@ class EditorTextMixin:
             base_width = item["_auto_base_w"]
             base_center = item["_auto_base_x"] + base_width / 2
 
-            new_required_width = canvas.required_text_width(item)
-            new_width = max(base_width, new_required_width)
-
-            item["w"] = new_width
-            if not item.get("locked"):
-                item["x"] = base_center - new_width / 2
+            new_required_width = canvas.unbroken_width(item)
+            room = max(base_width, canvas.slide_w - 40)
+            if old_required_width <= item["w"] and new_required_width <= room:
+                # Lines that stood unbroken stay so. Words that are wrapped keep the width they were given.
+                new_width = max(base_width, new_required_width)
+                left = base_center - new_width / 2
+                if 0 <= item["x"] and item["x"] + item["w"] <= canvas.slide_w:
+                    left = max(0, min(left, canvas.slide_w - new_width))
+                item["w"] = new_width
+                if not item.get("locked"):
+                    item["x"] = left
 
         if new_height_signature != old_height_signature and not item.get("countdown"):
             new_required_height = canvas.required_text_height(item)
@@ -529,11 +568,28 @@ class EditorTextMixin:
             "color", QColor("#FFFFFF")
         )
 
+        canvas, item = self.slide_canvas, self.slide_canvas.items[index]
+        marked = None
+        if canvas.words_marked() and item.get("type", "text") == "text":
+            cursor = canvas.inline_editor.textCursor()
+            marked = cursor.selectionStart(), cursor.selectionEnd()
+            current_color = QColor(canvas.marked_look().get("color", current_color))
+
         color = get_color(
             current_color, self, msg('Text color')
         )
 
-        if color.isValid():
+        if marked:
+            if canvas.inline_editor is None and any(one is item for one in canvas.items):    # the window with the colours ended the writing
+                canvas.start_inline_edit(item, QPoint())
+            if canvas.inline_editor is not None:
+                cursor = canvas.inline_editor.textCursor()
+                cursor.setPosition(marked[0])
+                cursor.setPosition(marked[1], QTextCursor.MoveMode.KeepAnchor)
+                canvas.inline_editor.setTextCursor(cursor)
+                if color.isValid():
+                    canvas.set_marked_look("color", color.name())
+        elif color.isValid():
             self.slide_canvas.push_history()
             self.slide_canvas.items[index]["color"] = color
             if self.slide_canvas.items[index].get("runs"):

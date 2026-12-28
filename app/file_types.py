@@ -1,4 +1,5 @@
-"""Puts Shine Up in Windows' "Open with" list for pictures (JPEG, PNG, GIF), PDF and PowerPoint files.
+"""Puts Shine Up in Windows' "Open with" list for pictures (JPEG, PNG, GIF), PDF and PowerPoint files,
+and opens its own files (.shineup) with a double click.
 
 Only the current user's part of the registry is touched (HKEY_CURRENT_USER\\Software\\Classes), so
 no administrator rights are needed and Windows' own default apps stay as they are: Shine Up is
@@ -11,12 +12,14 @@ from pathlib import Path
 APP_NAME = "Shine Up"
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".gif")
 DOCUMENT_SUFFIXES = (".pdf", ".pptx")
-OPEN_SUFFIXES = IMAGE_SUFFIXES + DOCUMENT_SUFFIXES
+OWN_SUFFIX = ".shineup"
+OPEN_SUFFIXES = IMAGE_SUFFIXES + DOCUMENT_SUFFIXES + (OWN_SUFFIX,)
 # ProgID: (description, icon file, suffixes)
 KINDS = {
     "ShineUp.Image": ("Shine Up picture", "ShineUp-file.ico", IMAGE_SUFFIXES),
     "ShineUp.PDF": ("PDF document", "ShineUp-pdf.ico", (".pdf",)),
     "ShineUp.Presentation": ("PowerPoint presentation", "ShineUp-pptx.ico", (".pptx",)),
+    "ShineUp.Deck": ("Shine Up presentation", "ShineUp-file.ico", (OWN_SUFFIX,)),
 }
 PROG_ID = "ShineUp.Image"
 
@@ -56,6 +59,8 @@ def wanted_values():
         ]
         for suffix in suffixes:
             values.append((suffix + r"\OpenWithProgids", prog_id, ""))
+            if suffix == OWN_SUFFIX:
+                values.append((suffix, "", prog_id))        # nobody else's kind: a double click opens it here
     return values
 
 

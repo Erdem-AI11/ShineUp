@@ -68,6 +68,7 @@ def signature_item(signature, width=260.0, centre=(480.0, 300.0)):
 
 class SavedSignature(QAbstractButton):
     """A saved signature on its white card: a tap puts it on the slide, the cross (or Delete) removes it."""
+    touch_way = "pass"                   # see app.touch
     removeAsked = Signal()
     CROSS = 24
 

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 from app.widgets.canvas_turn import line_angle, settled, turn_item
 
 HOLD_MS = 600
-HOLD_SLOP = 12
+HOLD_SLOP = 14          # a finger on a large board trembles about this much
 ROTATE_AFTER = 7.0      # degrees a pinch must turn before the shape starts turning with it
 MIN_SIDE = 8.0
 
@@ -22,8 +22,11 @@ class CanvasTouchMixin:
     def setup_touch(self):
         self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
         self.pinch = None
-        self.touch_mode = None          # None, "mouse", "pinch", "spent"
-        self.touch_start = None
+        self.touch_mode = None          # None, "mouse", "pinch", "spent", "child"
+        self.touch_start = self.touch_at = None
+        self.touch_ids, self.touch_moved = [], False
+        self.undo_mark = None           # the newest undo step before the fingers came
+        self.by_finger = False
         self.last_tap = (0.0, QPointF())
         self.touch_hold = QTimer(self)
         self.touch_hold.setSingleShot(True)
@@ -37,7 +40,21 @@ class CanvasTouchMixin:
 
     def touch_event(self, event):
         kind = event.type()
-        down = [point for point in event.points() if point.state() != QEventPoint.State.Released]
+        points = event.points()
+        down = [point for point in points if point.state() != QEventPoint.State.Released]
+        if kind == QEvent.Type.TouchBegin:
+            # Whatever the last fingers left behind (their end may have gone to a menu) is over now.
+            self.touch_hold.stop()
+            self.pinch = None
+            over = self.childAt(self.touch_spot(points[0]).toPoint())
+            self.touch_mode = "child" if over is not None else None
+        if self.touch_mode == "child":
+            # Text, code or a cell being written in lies there: the touch is for it, not for the slide under it.
+            if kind in (QEvent.Type.TouchEnd, QEvent.Type.TouchCancel):
+                self.touch_mode = None
+            event.ignore()
+            return False
+        event.accept()
         if kind == QEvent.Type.TouchCancel:
             self.touch_hold.stop()
             if self.touch_mode == "pinch":
@@ -45,51 +62,69 @@ class CanvasTouchMixin:
             elif self.touch_mode == "mouse":
                 self.cancel_pointer()
             self.touch_mode = None
-            event.accept()
-            return True
-        if len(down) >= 2 and self.touch_mode != "spent":
-            self.touch_hold.stop()
-            if self.touch_mode != "pinch":
-                if self.touch_mode == "mouse":
-                    self.cancel_pointer()
-                self.touch_mode = "pinch"
-                self.begin_pinch(self.touch_spot(down[0]), self.touch_spot(down[1]))
-            else:
-                self.update_pinch(self.touch_spot(down[0]), self.touch_spot(down[1]))
-            event.accept()
             return True
         if self.touch_mode == "pinch":
+            two = [point for point in down if point.id() in self.touch_ids]
+            if len(two) == 2:
+                two.sort(key=lambda point: self.touch_ids.index(point.id()))
+                self.update_pinch(self.touch_spot(two[0]), self.touch_spot(two[1]))
+                return True
             # A finger lifted: the gesture is over; the other finger does nothing until it lifts too.
             self.end_pinch()
             self.touch_mode = "spent"
-        if kind == QEvent.Type.TouchEnd or not down:
-            if self.touch_mode == "mouse" and event.points():
-                self.touch_mouse(QEvent.Type.MouseButtonRelease, self.touch_spot(event.points()[0]))
-            self.touch_hold.stop()
-            self.touch_mode = None
-            event.accept()
-            return True
-        if self.touch_mode == "spent":
-            event.accept()
-            return True
-        spot = self.touch_spot(down[0])
-        if kind == QEvent.Type.TouchBegin or self.touch_mode is None:
-            self.touch_mode = "mouse"
-            self.touch_start = spot
-            now = time.monotonic()
-            then, where = self.last_tap
-            double = ((now - then) * 1000 <= QApplication.doubleClickInterval()
-                      and (spot - where).manhattanLength() < 30)
-            self.last_tap = (0.0, QPointF()) if double else (now, spot)
-            self.touch_mouse(QEvent.Type.MouseButtonDblClick if double else QEvent.Type.MouseButtonPress, spot)
-            if not self.draw_tool:
-                self.touch_hold.start()
         elif self.touch_mode == "mouse":
-            if (spot - self.touch_start).manhattanLength() > HOLD_SLOP:
+            mine = next((point for point in points if point.id() == self.touch_ids[0]), None)
+            resting = mine is None or mine.state() == QEventPoint.State.Stationary
+            spot = self.touch_at if resting else self.touch_spot(mine)
+            if kind == QEvent.Type.TouchEnd or mine is None or mine.state() == QEventPoint.State.Released:
                 self.touch_hold.stop()
-            self.touch_mouse(QEvent.Type.MouseMove, spot)
-        event.accept()
+                self.touch_mode = "spent"
+                self.touch_mouse(QEvent.Type.MouseButtonRelease, spot if self.touch_moved else self.touch_start)
+            elif len(down) >= 2 and not self.touch_moved:
+                self.touch_hold.stop()
+                self.last_tap = (0.0, QPointF())
+                self.cancel_pointer()
+                other = next(point for point in down if point.id() != mine.id())
+                self.touch_ids = [mine.id(), other.id()]
+                self.touch_mode = "pinch"
+                self.begin_pinch(spot, self.touch_spot(other))
+            else:
+                # Once one finger is drawing or carrying, a palm or another finger does not take over.
+                self.touch_at = spot
+                way = spot - self.touch_start
+                if not self.touch_moved and math.hypot(way.x(), way.y()) > (0 if self.draw_tool else HOLD_SLOP):
+                    self.touch_moved = True
+                    self.last_tap = (0.0, QPointF())
+                    self.touch_hold.stop()
+                if self.touch_moved:
+                    self.touch_mouse(QEvent.Type.MouseMove, spot)
+        elif self.touch_mode is None and down:
+            if len(down) >= 2:
+                self.touch_ids = [down[0].id(), down[1].id()]
+                self.touch_mode = "pinch"
+                self.undo_mark = self.undo_stack[-1] if self.undo_stack else None
+                self.begin_pinch(self.touch_spot(down[0]), self.touch_spot(down[1]))
+            else:
+                self.touch_press(down[0].id(), self.touch_spot(down[0]))
+        if kind == QEvent.Type.TouchEnd or not down:
+            self.touch_mode = None
         return True
+
+    def touch_press(self, finger, spot):
+        self.touch_mode, self.touch_ids, self.touch_moved = "mouse", [finger], False
+        self.touch_start = self.touch_at = spot
+        self.undo_mark = self.undo_stack[-1] if self.undo_stack else None
+        now = time.monotonic()
+        then, where = self.last_tap
+        double = ((now - then) * 1000 <= QApplication.doubleClickInterval()
+                  and (spot - where).manhattanLength() < 40)
+        self.last_tap = (0.0, QPointF()) if double else (now, spot)
+        self.touch_mouse(QEvent.Type.MouseButtonDblClick if double else QEvent.Type.MouseButtonPress, spot)
+        busy = (self.draw_tool or self.path_draw is not None or self.area_wanted is not None or self.crop_alive()
+                or self.inline_editor is not None or self.code_writing() is not None or self.table_editing)
+        # A tap may have opened a window and come back only now, long after the finger left.
+        if self.touch_mode == "mouse" and time.monotonic() - now < .3 and not busy:
+            self.touch_hold.start()
 
     def touch_mouse(self, kind, position):
         pressed = kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove)
@@ -97,29 +132,46 @@ class CanvasTouchMixin:
         event = QMouseEvent(kind, QPointF(position), self.mapToGlobal(QPointF(position)), button,
                             Qt.MouseButton.LeftButton if pressed else Qt.MouseButton.NoButton,
                             Qt.KeyboardModifier.NoModifier)
-        QApplication.sendEvent(self, event)
+        self.by_finger = True
+        try:
+            QApplication.sendEvent(self, event)
+        finally:
+            self.by_finger = False
 
     def touch_held(self):
         """Press and hold: the right-click menu, as on a phone or a smart board."""
-        if self.touch_mode != "mouse" or self.touch_start is None:
+        if self.touch_mode != "mouse" or self.touch_moved or not self.isVisible() or QApplication.activePopupWidget() is not None:
+            return
+        modal = QApplication.activeModalWidget()
+        if modal is not None and modal is not self.window():
             return
         position = self.touch_start
-        self.touch_mouse(QEvent.Type.MouseButtonRelease, position)
+        self.last_tap = (0.0, QPointF())
+        self.cancel_pointer()
         self.touch_mode = "spent"
         x, y = self.scene_position(position)
+        from app.touch import menu_by_hold
+        menu_by_hold()
         self.open_item_menu(x, y, self.mapToGlobal(position).toPoint(), self.item_at_point(x, y, locked=True))
 
     def cancel_pointer(self):
-        """Drop whatever one finger had started, so the second finger can take over."""
-        if self.stroke_points:
-            self.stroke_points = []
-            self.ink_backdrop = None
-        self.erasing = False
-        self.dragging = self.resizing = False
-        self.drag_origin = None
-        self.resize_start = None
-        self.active_handle = None
+        """Drop whatever one finger had started, and put back what it had moved."""
+        self.stroke_points = []
+        self.ink_backdrop = None
+        self.erasing = self.dragging = self.resizing = False
+        self.drag_origin = self.resize_start = self.active_handle = self.marquee_start = None
+        self.group_drag = self.group_resize = self.group_turn = self.pending_text_edit = None
+        self.table_line_drag = self.text_mark = self.path_grab = None
+        self.area_from = self.area_to = None
+        self.hover_slide.stop()
+        self.transfer_row = -1
+        if self.orbit is not None:
+            self.drop_model()
+        if self.crop_alive():
+            self.crop_edit["drag"] = None
         self.guides = []
+        if self.undo_stack and self.undo_stack[-1] is not self.undo_mark:
+            self._restore_history_snapshot(self.undo_stack.pop())
         self.update()
 
     # ---- pinch -------------------------------------------------------------------------------

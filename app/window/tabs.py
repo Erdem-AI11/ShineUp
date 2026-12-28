@@ -712,7 +712,7 @@ class TabsMixin:
             path = Path(path_text)
             if not path.is_dir() or not (path / "project.json").is_file():
                 continue
-            if not self.unlock_presentation(path):
+            if not self.unlock_presentation(path) or not self.presentation_whole(path):
                 self._closed_project_tabs.append((path_text, state))
                 return
             self._project_tab_states[str(path.resolve())] = state

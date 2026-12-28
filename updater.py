@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "3000.0.0"         # shown as 3.0 (see shown_version); the update check needs three numbers
+VERSION = "3000.1.0"         # shown as 3.1 (see shown_version); the update check needs three numbers
 
 
 def shown_version(value):
@@ -478,9 +478,8 @@ class UpdateController:
             self.job.requestInterruption()
             self.job.wait()
 
-    def check(self, manual=True, at_start=False):
-        """Looks for a newer version. `at_start`: Shine Up is just opening, so a new version
-        is downloaded and installed right away, and Shine Up opens again on it."""
+    def check(self, manual=True):
+        """Looks for a newer version."""
         from app.packaged import STORE_UPDATES_URL, store_package
         if store_package():
             # The Microsoft Store updates a Store copy; asked by hand, open its updates page.
@@ -496,7 +495,7 @@ class UpdateController:
             return
         job = UpdateJob(parent=self.owner)
         self.job = job
-        job.result.connect(lambda release: self.offer_download(release, manual, at_start))
+        job.result.connect(lambda release: self.offer_download(release, manual))
         job.failed.connect(lambda _: self.error() if manual else None)
         job.finished.connect(job.deleteLater)
         # Retain a Python reference, but never access the deleted Qt object.
@@ -510,7 +509,7 @@ class UpdateController:
     def error(self):
         QMessageBox.warning(self.owner, self.translate("Updates"), self.translate("Update failed. Please try again."))
 
-    def offer_download(self, release, manual, at_start=False):
+    def offer_download(self, release, manual):
         if not release:
             if manual:
                 QMessageBox.information(self.owner, self.translate("Updates"), self.translate("Shine Up is up to date."))
@@ -518,10 +517,6 @@ class UpdateController:
         if self.live_active() and not manual:
             return
         _, tag, asset, notes = release
-        if at_start and not manual and getattr(sys, "frozen", False):
-            # Opening Shine Up: the new version comes in before any work starts.
-            self.start_download(asset, install=True, fallback=(tag, notes))
-            return
         announce = getattr(self.owner, "notify_update", None)
         if announce and not manual:
             # Found on its own: a notification (bell and notice), not a tab opening by itself.

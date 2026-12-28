@@ -14,6 +14,7 @@ GAP, KEEP = 6, 240              # between photos; how many small pictures stay i
 
 
 class PhotoGrid(QAbstractScrollArea):
+    touch_way = "lift"                   # see app.touch
     picked = Signal(dict)
     wanted = Signal(dict)       # a small picture that came into view
     ended = Signal()            # the end is near: more, please
