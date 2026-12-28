@@ -432,6 +432,7 @@ class ExportMixin:
         menu = presentation_menu(self)
         menu_caption(menu, "addAction", msg("Print")).triggered.connect(self.open_print)
         menu.addSeparator()
+        menu_caption(menu, "addAction", msg("Export as Shine Up file")).triggered.connect(lambda: self.export_shineup())
         menu_caption(menu, "addAction", msg("Export to PowerPoint")).triggered.connect(lambda: self.export_presentation(False))
         menu_caption(menu, "addAction", msg("Export to Google Slides")).triggered.connect(lambda: self.export_presentation(True))
         menu_caption(menu, "addAction", msg("Export to PDF")).triggered.connect(self.export_pdf)

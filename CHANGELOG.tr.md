@@ -1,5 +1,32 @@
 # Sürüm geçmişi
 
+## 3.1
+
+### Yeni
+- Parmakla ve akıllı tahtada kullanım: basılı tutunca sağ tık menüsü, parmakla kaydırma ve sürükleme, daha büyük dokunma yerleri.
+- Bütün sunum tek dosyada: .shineup dosyası çift tıklayınca açılır; resimleri, videoları ve müziği içindedir.
+- 41 diyagram: zihin haritası, organizasyon şeması, zaman çizelgesi, Venn ve balık kılçığı gibi.
+- Yedek: her sunum, seçtiğin bir klasörde de durur; USB bellek de olur.
+- Başka bir sunumdan slayt alma, oradaki görünüşüyle.
+- Slaytta YouTube videosu.
+- Listeden sunumun kopyasını çıkarma.
+- Başka programlardan yazı, resim ve tablo yapıştırma.
+- Kalın, italik, altı çizili ve renk yalnızca işaretlediğin sözcüklere uygulanabiliyor.
+
+### Değişen
+- F5 düzenlerken de sunumu başlatıyor, ekran sunum bitene kadar kararmıyor.
+- Ders beklerken güncelleme Sonra ile ertelenebiliyor.
+- Bozulan sunum önceki sürümlerinden geri geliyor.
+- Yenilikler'de yalnızca en son sürüm yazıyor.
+- Her biçimdeki resim slayt arka planı olabiliyor.
+
+### Düzelen
+- Metin kutuları yazarken boyutunu, satırlarını ve yerini koruyor.
+- Arka plan koyulaşınca siyah yazılar okunuyor, grafiklerde ve sorularda da.
+- Ctrl+A, Ctrl+X ve slayt listesinde Delete çalışıyor.
+- Kopyalanan nesne öteki slaytta aynı yere yapışıyor.
+- Grafikler ve tablolar virgüllü sayıları doğru okuyor.
+
 ## 3.0
 
 ### Yeni

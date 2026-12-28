@@ -12,6 +12,7 @@ from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QColor, QImage
 
 from app.shape_forms import MORE, PLACES
+from app.video_links import address, valid
 
 EMU = 12700  # one canvas unit
 NATIVE_SHAPES = {"rectangle": "RECTANGLE", "square": "RECTANGLE", "ellipse": "OVAL", "circle": "OVAL",
@@ -1232,6 +1233,8 @@ def write_presentation(path, pages, render_item, shape_caption):
             before, drawn_before = len(slide.shapes), pictures
             if isinstance(item.get("link"), dict):
                 linked.append((slide, before, item["link"]))
+            elif valid(item.get("web")):
+                linked.append((slide, before, {"kind": "url", "url": address(item["web"])}))
             kind = item.get("type", "text")
             x, y, w, h = (float(item.get(k, 0)) for k in ("x", "y", "w", "h"))
             w, h = max(1.0, w), max(1.0, h)

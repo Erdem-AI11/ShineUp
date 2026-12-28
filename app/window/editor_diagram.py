@@ -39,6 +39,33 @@ class EditorDiagramMixin:
         self.put_diagram(made, indices[0], group)
         return True
 
+    def fill_diagram_place(self, index):
+        """A picture for an empty place on the slide; several chosen at once fill the empty ones after it as well."""
+        from app.widgets.diagram_window import ask_pictures
+        canvas = self.slide_canvas
+        place = canvas.items[index]
+        paths = ask_pictures(self)
+        if not paths or all(one is not place for one in canvas.items):
+            return False
+        group = place.get("group")
+        free = [n for n, one in enumerate(canvas.items) if diagrams.empty_place(one) and (one is place or group and one.get("group") == group)
+                and one["diagram"]["picture"] >= place["diagram"]["picture"] and not canvas.layer_locked(n)]
+        free.sort(key=lambda n: canvas.items[n]["diagram"]["picture"])
+        filled = [(n, diagrams.pictured(canvas.items[n], path)) for n, path in zip(free, paths)]
+        filled = [(n, item) for n, item in filled if item]
+        if not filled:
+            return False
+        canvas.finish_inline_edit()
+        canvas.push_history()
+        for n, item in filled:
+            was = canvas.items[n]
+            item.update({key: was[key] for key in ("group", "uid", "anims", "entry_effect", "hidden", "name", "rotation") if key in was})
+            canvas.items[n] = item
+        canvas.update()
+        canvas.selectionChanged.emit(canvas.selected)
+        self.refresh_layer_list()
+        return True
+
     def diagram_theme(self):
         """The slide's theme, or one made for its colour when that was changed by hand: the words must be readable."""
         from app.themes import derived_theme

@@ -7,7 +7,7 @@ place, because undo snapshots share them.
 """
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QLocale, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainterPath, QPainterPathStroker, QPen, QPolygonF, QTransform
 from app.font_fallback import qfont
 
@@ -73,12 +73,12 @@ def chart_colors(item, count=0):
 
 
 def number_text(value):
-    """Short numbers: 1200 -> 1.2K style is avoided; whole values lose their '.0'."""
+    """Short numbers: 1200 -> 1.2K style is avoided; whole values lose their '.0'. Written as the language does: 23,1 in Turkish."""
     if value is None:
         return ""
     if abs(value - round(value)) < 1e-9:
         return f"{int(round(value)):,}".replace(",", " ")
-    return f"{value:.2f}".rstrip("0").rstrip(".")
+    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", QLocale().decimalPoint())
 
 
 def nice_ticks(low, high, count=5, zero=True):

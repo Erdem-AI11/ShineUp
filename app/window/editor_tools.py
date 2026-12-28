@@ -201,7 +201,7 @@ class EditorToolsMixin:
     def import_presentation(self, filenames=None):
         if not filenames:
             filenames, _ = QFileDialog.getOpenFileNames(self, msg("Import presentation"), "",
-                                                        "PowerPoint, Google Slides, PDF, MP4 (*.pptx *.pdf *.mp4)")
+                                                        "Shine Up, PowerPoint, Google Slides, PDF, MP4 (*.shineup *.pptx *.pdf *.mp4)")
         if not filenames:
             return
         paths = [Path(name) for name in filenames]
@@ -212,6 +212,9 @@ class EditorToolsMixin:
                     self.import_presentation([str(path)])
             if films:
                 self.import_presentation([str(path) for path in films])
+            return
+        if len(paths) == 1 and paths[0].suffix.lower() == ".shineup":
+            self.open_shineup(paths[0])
             return
         warnings = []
         try:
@@ -478,13 +481,14 @@ class EditorToolsMixin:
         target = self.tool_target()
         name = pen or ("countdown" if item and item.get("countdown") else "3D model" if item and item.get("model") else
                        "camera" if item and item.get("camera") else
+                       "YouTube video" if item and "video" in (item.get("web") or ()) else
                        "web page" if item and item.get("web") else
                        "video" if item and is_video(item) else
                        item.get("shape") or item.get("tool") or kind if item else "slide")
         if canvas.selection_group and item is None and not pen:
             set_caption(self.context_title,"setText",msg("Group"))
         else:
-            set_caption(self.context_title,"setText",msg(name if name == "3D model" else "Name wheel" if name == "wheel" else "Web page" if name == "web page" else name.title()))
+            set_caption(self.context_title,"setText",msg(name if name in ("3D model", "YouTube video") else "Name wheel" if name == "wheel" else "Web page" if name == "web page" else name.title()))
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
         self.shape_effect_button.setEnabled(not pen)
@@ -545,6 +549,8 @@ class EditorToolsMixin:
         self.refresh_layer_list()
 
     def show_inspector_page(self, page):
+        self.close_look_drawers()                        # they lie over the pages of the panel
+        self.close_effects_drawer()
         self.inspector_stack.setCurrentIndex(page)
         self.inspector_tabs.button(page).setChecked(True)
         if page == 1:
@@ -741,7 +747,7 @@ class EditorToolsMixin:
             elif item.get("web"):
                 yield "▧", item["web"].get("title") or str(msg("Web page"))
             elif kind == "image":
-                yield "▧", Path(item.get("path", "Image")).name
+                yield "▧", item.get("media_name") or Path(item.get("path", "Image")).name
             elif kind == "table":
                 from app.table_items import label
                 yield "▦", f"{msg('Table')} {label(item)}"
@@ -879,13 +885,15 @@ class EditorToolsMixin:
         if image.isNull():
             QMessageBox.warning(self,msg("Background image"),msg("This image could not be opened."))
             return
-        if image.width()*9 != image.height()*16:
-            QMessageBox.warning(self,msg("Background image"),
-                                msg("Choose a 16:9 image. This image is {0} × {1}.",image.width(),image.height()))
-            return
+        # The middle of the picture in the shape of the slide, so that nothing in it is stretched.
+        shape = self.slide_canvas.slide_w / self.slide_canvas.slide_h
+        wide, high = min(image.width(), round(image.height()*shape)), min(image.height(), round(image.width()/shape))
+        image = image.copy((image.width()-wide)//2, (image.height()-high)//2, max(1, wide), max(1, high))
+        if image.width() > 3840:
+            image = image.scaledToWidth(3840, Qt.TransformationMode.SmoothTransformation)
         buffer = QBuffer()
         buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-        if not image.save(buffer,"PNG"):
+        if not (image.save(buffer,"PNG") if image.hasAlphaChannel() else image.save(buffer,"JPEG",92)):
             QMessageBox.warning(self,msg("Background image"),msg("This image could not be opened."))
             return
         self.slide_canvas.push_history()
@@ -902,6 +910,7 @@ class EditorToolsMixin:
         if color.isValid():
             self.slide_canvas.push_history()
             self.slide_canvas.background_image = ""
+            self.slide_canvas.keep_words_readable(color)
             self.slide_canvas.background = color
             style = dict(self.slide_canvas.background_style or {})
             for key in ("kind", "colors", "angle"):     # one colour now; pattern and lights stay

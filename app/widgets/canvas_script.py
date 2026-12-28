@@ -3,7 +3,7 @@
 While a text is written its editor holds the formats, and what it shows is what is kept: app/rich_text.py puts them on the
 slide. A formula of its own is an object of the slide (`shape` "formula", app/formula.py) and is opened from here."""
 from PySide6.QtCore import QPoint
-from PySide6.QtGui import QTextCharFormat, QTextCursor
+from PySide6.QtGui import QColor, QFont, QTextCharFormat, QTextCursor
 
 from app.rich_text import set_run_key, strip_run_key
 
@@ -47,7 +47,98 @@ def keep_scripts(editor, item):
         item.pop("runs", None)
 
 
+LOOKS = ("bold", "italic", "underline", "strikeout", "color")
+
+
+def look_of(form):
+    return {"bold": form.fontWeight() >= 600, "italic": form.fontItalic(), "underline": form.fontUnderline(),
+            "strikeout": form.fontStrikeOut(), "color": form.foreground().color().name()}
+
+
+def show_looks(editor, item):
+    """Words with a look of their own, over the look of the whole box."""
+    text = item.get("text", "")
+    if editor.toPlainText() != text:
+        return
+    for start, end, style in item.get("runs") or []:
+        if any(key in style for key in LOOKS):
+            cursor = QTextCursor(editor.document())
+            cursor.setPosition(len(text[:start].encode("utf-16-le")) // 2)
+            cursor.setPosition(len(text[:end].encode("utf-16-le")) // 2, QTextCursor.MoveMode.KeepAnchor)
+            cursor.mergeCharFormat(look_form({key: style[key] for key in LOOKS if key in style}))
+
+
+def look_form(style):
+    form = QTextCharFormat()
+    if "bold" in style:
+        form.setFontWeight(QFont.Weight.Bold if style["bold"] else QFont.Weight.Normal)
+    if "italic" in style:
+        form.setFontItalic(bool(style["italic"]))
+    if "underline" in style:
+        form.setFontUnderline(bool(style["underline"]))
+    if "strikeout" in style:
+        form.setFontStrikeOut(bool(style["strikeout"]))
+    if "color" in style:
+        form.setForeground(QColor(style["color"]))
+    return form
+
+
+def keep_looks(editor, item):
+    """What differs from the box in the editor, into the text box."""
+    base = getattr(editor, "base_look", None)
+    if base is None:
+        return
+    runs, text, at = item.get("runs") or [], item.get("text", ""), 0
+    for key in LOOKS:
+        runs = strip_run_key(runs, key)
+    block = editor.document().begin()
+    while block.isValid():
+        walk = block.begin()
+        while not walk.atEnd():
+            part = walk.fragment()
+            words = part.text()
+            long = len(words.encode("utf-16-le", "surrogatepass")) // 2
+            start = len(text.encode("utf-16-le")[:at * 2].decode("utf-16-le", "ignore"))
+            end = len(text.encode("utf-16-le")[:(at + long) * 2].decode("utf-16-le", "ignore"))
+            for key, value in look_of(part.charFormat()).items():
+                if value != base[key]:
+                    runs = set_run_key(runs, len(text), start, end, key, value)
+            at += long
+            walk += 1
+        at += 1
+        block = block.next()
+    if runs:
+        item["runs"] = runs
+    else:
+        item.pop("runs", None)
+
+
 class ScriptMixin:
+    def words_marked(self):
+        return self.inline_editor is not None and self.inline_editor.textCursor().hasSelection()
+
+    def marked_look(self):
+        """How all the marked letters look; a look only some of them have counts as not there."""
+        cursor = self.inline_editor.textCursor()
+        first, last = cursor.selectionStart(), cursor.selectionEnd()
+        shown = []
+        block = self.inline_editor.document().findBlock(first)
+        while block.isValid() and block.position() < last:
+            walk = block.begin()
+            while not walk.atEnd():
+                part = walk.fragment()
+                if part.position() < last and part.position() + part.length() > first:
+                    shown.append(look_of(part.charFormat()))
+                walk += 1
+            block = block.next()
+        return {key: all(look[key] for look in shown) if key != "color" else shown[0][key] for key in LOOKS} if shown else {}
+
+    def set_marked_look(self, key, value):
+        """Only the marked letters become bold, slanted, coloured…"""
+        self.inline_editor.mergeCurrentCharFormat(look_form({key: value}))
+        self.inline_editor.setFocus()
+        self.looksChanged.emit()
+
     def script_here(self):
         """"up", "down" or "": how the letters at the caret stand, or all those of the chosen text."""
         editor = self.inline_editor

@@ -16,7 +16,7 @@ SYMBOLS = {
     "Voice recording": "mic", "Import presentation": "import", "Import PowerPoint, Google Slides or PDF": "import",
     "Recover draft": "restore", "Presentation history": "history", "New presentation": "slide-plus",
     "New project": "slide-plus", "Open presentation": "folder", "Save project": "save", "Save current": "save",
-    "Presentation music": "music", "Slide music": "music", "Print": "printer", "Export to PowerPoint": "screen",
+    "Presentation music": "music", "Slide music": "music", "Print": "printer", "Export to PowerPoint": "screen", "Export as Shine Up file": "slide-plus",
     "Export to Google Slides": "cloud", "Export to PDF": "page", "Export video (MP4)": "film",
     "This slide as image (PNG)": "image", "Rename": "edit", "Move to new window": "window",
     "Edit": "edit", "Present": "play", "Start presentation": "play", "Pin": "pin", "Unpin": "pin-off",
@@ -24,7 +24,7 @@ SYMBOLS = {
     # the slide
     "Add answer choices": "choices", "Add question": "question", "Slide settings": "settings",
     "Presentation theme": "palette", "Slide size": "size", "New slide": "slide-plus", "Duplicate": "duplicate",
-    "Duplicate slide": "duplicate", "Duplicate with Morph": "transition", "Separate the pair": "link-off", "Delete slide": "delete", "Pin as reference": "pin", "Preview": "play",
+    "Duplicate slide": "duplicate", "Slides from another presentation": "slide-plus", "Duplicate with Morph": "transition", "Separate the pair": "link-off", "Delete slide": "delete", "Pin as reference": "pin", "Preview": "play",
     # its layouts
     "Blank": "layout-blank", "Title slide": "layout-title", "Section header": "layout-section",
     "Title and content": "layout-content", "Two columns": "layout-two_columns", "Chart": "layout-chart",
@@ -93,6 +93,10 @@ def draw_symbol(p, kind, colour):
     elif kind == "layout":
         frame(p, 3, 4, 18, 16)
         lines(p, (3, 9, 21, 9), (10, 9, 10, 20))
+    elif kind == "cut":
+        p.drawEllipse(QPointF(7, 18), 2.8, 2.8)
+        p.drawEllipse(QPointF(17, 18), 2.8, 2.8)
+        lines(p, (8.6, 15.7, 16.5, 3.5), (15.4, 15.7, 7.5, 3.5))
     elif kind == "history":
         p.drawArc(QRectF(4, 4, 16, 16), 215 * 16, 290 * 16)
         lines(p, (3.2, 13.2, 5.4, 16.6, 8.8, 14.6), (12, 7.8, 12, 12.2, 15, 14))

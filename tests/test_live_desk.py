@@ -272,6 +272,32 @@ def test_the_desk_fits_every_window():
         window.leave_live_board()
 
 
+def test_fingers_on_the_desk():
+    from PySide6.QtTest import QTest
+    from app import touch
+    window = desk()
+    touch.watch_fingers()
+    screen, handle, asked = QTest.createTouchDevice(), window.windowHandle(), []
+    window.show_live_output_menu = lambda *_: asked.append(1)
+    window.current_view.customContextMenuRequested.disconnect()
+    window.current_view.customContextMenuRequested.connect(lambda spot: asked.append(spot))
+    spot = window.mapFromGlobal(window.current_view.mapToGlobal(window.current_view.rect().center()))
+
+    def hold():
+        sequence = QTest.touchEvent(handle, screen, False)
+        sequence.press(0, spot, handle).commit()
+        QTest.qWait(touch.HOLD_MS + 150)
+        sequence.release(0, spot, handle).commit()
+        QTest.qWait(50)
+    hold()
+    assert len(asked) == 1
+    window.open_live_toolbox().state.set_tool("pen")
+    QTest.qWait(50)
+    hold()
+    assert len(asked) == 1                               # a pen that rests asks for no menu
+    window.close_live_toolbox()
+
+
 def test_the_end_closes_the_window():
     window = desk()
     window.open_live_board()

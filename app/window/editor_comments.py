@@ -161,7 +161,7 @@ class EditorCommentsMixin:
         """Opens one comment, from its mark on the slide or in the panel."""
         self.slide_canvas.finish_inline_edit()
         self.comment_chosen = number
-        if number is not None and self.inspector_stack.currentIndex() != 2:
+        if number is not None:
             self.show_inspector_page(2)
         self.refresh_comments()
         self.comment_panel.show_chosen(focus)

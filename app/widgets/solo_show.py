@@ -38,6 +38,7 @@ class SoloShow(DesignPreview):
         self.setObjectName("soloShow")
         self.setMouseTracking(True)
         self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
+        self.touch_way = "own"                  # holding opens the show's own menu
         self.hold_timer = QTimer(self)
         self.hold_timer.setSingleShot(True)
         self.hold_timer.setInterval(HOLD_MS)

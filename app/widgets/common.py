@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QIcon, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -59,6 +59,7 @@ class StartupSplash(QWidget):
         self.percent = None       # that download's progress, 0-100
         self.coming = None        # the version coming in and its size, for the update card
         self.question = None      # (words, again, go on) when the update could not come in
+        self.later = None         # (words, what it does): the key that puts the update off
         # The look the window will open with: glow() and bar_colours() read these from the window.
         self.settings = self.saved_settings()
         self._theme_is_light = self.wants_light()
@@ -128,6 +129,14 @@ class StartupSplash(QWidget):
             self.motion.start()            # the caret on the sheet keeps blinking while it comes in
         self.repaint()
 
+    def offer_later(self, words="", call=None):
+        """A key that opens this version now and leaves the new one for another time; without words it goes."""
+        if bool(words) != bool(self.later):
+            self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, not words)
+            self.show()
+        self.later = (words, call) if words else None
+        self.update()
+
     def ask_again(self, question, again, go_on):
         """The update could not come in: the question and two keys on the card. True for again."""
         from PySide6.QtCore import QEventLoop
@@ -165,6 +174,8 @@ class StartupSplash(QWidget):
                 self.answer_with(True)
             elif go_on.contains(point):
                 self.answer_with(False)
+        elif self.later and self.coming and self.key_rects()[1].contains(event.position() / self.zoom):
+            self.later[1]()
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event):
@@ -263,8 +274,20 @@ class StartupSplash(QWidget):
                 speed = (seen[-1][1] - seen[0][1]) / (seen[-1][0] - seen[0][0]) / mb
                 amount += f"  ·  {speed:.1f} MB/s"
             p.drawText(QRectF(x, track.bottom() + 10, 300, 16), left, amount)
+        edge = track.right()
+        if self.later:
+            box = self.key_rects()[1]
+            edge = box.left() - 16
+            p.save()
+            p.setPen(QPen(rule, 1))
+            p.setBrush(paper)
+            p.drawRoundedRect(box.adjusted(.5, .5, -.5, -.5), 3, 3)
+            p.setPen(ink)
+            p.setFont(text_font(12, QFont.Weight.DemiBold))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, self.later[0])
+            p.restore()
         if self.percent is not None:
-            p.drawText(QRectF(track.right() - 80, track.bottom() + 10, 80, 16),
+            p.drawText(QRectF(edge - 80, track.bottom() + 10, 80, 16),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{int(done * 100)}%")
         p.end()
 
@@ -1487,6 +1510,15 @@ class CanvasSurface(QFrame):
             painter.drawRoundedRect(rect.adjusted(-spread, -spread, spread, spread), spread, spread)
 
 
+# While typing on the slide these still go to the window; every other key stays with the text.
+WINDOW_KEYS = {"Ctrl+S", "Ctrl+Shift+S", "Ctrl+P", "Ctrl+F", "Ctrl+M", "F5", "Shift+F5", "F11"}
+
+
+def keeps_key(event):
+    """Whether a text being typed on the slide takes this key before the window's shortcuts do."""
+    return QKeySequence(event.keyCombination()).toString() not in WINDOW_KEYS
+
+
 class InlineTextEdit(QTextEdit):
     def wheelEvent(self,event):
         if event.modifiers() & Qt.ControlModifier:
@@ -1496,18 +1528,26 @@ class InlineTextEdit(QTextEdit):
 
     def event(self, event):
         if event.type() == QEvent.Type.ShortcutOverride:
-            event.accept()
+            event.setAccepted(keeps_key(event))
             return True
         return super().event(event)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
-            self.parentWidget().release_selection()
+            canvas = self.parentWidget()             # the object stays chosen, as after a click; Esc once more lets go of it
+            canvas.fresh_text = None
+            canvas.finish_inline_edit()
+            canvas.setFocus()
             return
         held = event.modifiers()
         if event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal) and held & Qt.KeyboardModifier.ControlModifier \
                 and not held & Qt.KeyboardModifier.AltModifier and hasattr(self.parentWidget(), "set_script"):
             self.parentWidget().set_script("up" if event.key() == Qt.Key.Key_Plus else "down")
+            event.accept()
+            return
+        look = {Qt.Key.Key_B: "bold", Qt.Key.Key_I: "italic", Qt.Key.Key_U: "underline"}.get(event.key())
+        if look and held == Qt.KeyboardModifier.ControlModifier and hasattr(self.parentWidget(), "lookAsked"):
+            self.parentWidget().lookAsked.emit(look)
             event.accept()
             return
         from app import lists
@@ -1546,6 +1586,11 @@ class InlineTextEdit(QTextEdit):
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
+        taken = self.window().focusWidget()
+        if event.reason() == Qt.FocusReason.MouseFocusReason and taken is not None and taken.objectName() == "inspectorScroll":
+            # B, I, x²… take no focus, so Qt gives it to the panel they lie on. The writing goes on, its marked words stay marked.
+            QTimer.singleShot(0, self, self.setFocus)
+            return
         if (event.reason() != Qt.FocusReason.PopupFocusReason
                 and getattr(self.parentWidget(), 'inline_editor', None) is self):
             self.parentWidget().finish_inline_edit()

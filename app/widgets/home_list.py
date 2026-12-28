@@ -204,6 +204,7 @@ class Words(QWidget):
 
 class Pressable(QWidget):
     """Something painted by hand that can be clicked, reached with Tab and opened with Enter."""
+    touch_way = "pass"                   # see app.touch
     opened = Signal()
     menuAsked = Signal(object)                 # the place on the screen
     moved = Signal(int, int)                   # an arrow key: across, down
@@ -240,6 +241,7 @@ class Pressable(QWidget):
 
 class SlideStrip(QWidget):
     """The slides around the one you left off at, small, in one line. A click opens the presentation there."""
+    touch_way = "pass"                   # see app.touch
     chosen = Signal(int)
     TALL, SPACE = 58, 8
 

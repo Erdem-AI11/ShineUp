@@ -42,7 +42,7 @@ for _line in (APP_DIR / "assets" / "ui_languages.tsv").read_text(encoding="utf-8
         LANGUAGE_TABLE[_key] = (_key, *_translations)
 
 _language_column = 0
-_qt_translator = None
+_qt_translator = _key_names = None
 
 
 # Faces without the letter ə, and the one that lends it. Windows would pick one of another kind.
@@ -75,6 +75,21 @@ class _QtWords(QTranslator):
         return self.words.get(text)
 
 
+# What is printed on a Turkish keyboard; Qt's own Turkish says "Kontrol" for Ctrl and "Seçenek" for Alt.
+KEY_NAMES = {name: name for name in ("Ctrl", "Shift", "Alt", "Esc", "Del", "Tab", "PgUp", "PgDown", "Home", "End", "Backspace")}
+KEY_NAMES.update({"Return": "Enter", "Ins": "Insert", "Meta": "Windows"})
+
+
+class _KeyNames(QTranslator):
+    def isEmpty(self):
+        return False
+
+    def translate(self, context, text, _disambiguation=None, _n=-1):
+        if text == "Discard":
+            return "Kaydetme"                    # Qt says "At"
+        return KEY_NAMES.get(text) if context == "QShortcut" else None
+
+
 def saved_language():
     """The language chosen in Settings, read before the window loads them (for the start-up card)."""
     import json
@@ -86,7 +101,7 @@ def saved_language():
 
 
 def set_ui_language(code):
-    global _language_column, _qt_translator
+    global _language_column, _qt_translator, _key_names
     code = code if code in LANGUAGE_NAMES else "tr"
     column = LANGUAGE_COLUMNS.index(code)
     app = QApplication.instance()
@@ -111,6 +126,12 @@ def set_ui_language(code):
         _qt_translator.deleteLater()
         _qt_translator = _QtWords(QT_WORDS[code], app)
         app.installTranslator(_qt_translator)
+    if _key_names:
+        app.removeTranslator(_key_names)
+        _key_names = None
+    if code == "tr":
+        _key_names = _KeyNames(app)
+        app.installTranslator(_key_names)         # asked before Qt's own, as the last one put in
 
 
 def current_language():

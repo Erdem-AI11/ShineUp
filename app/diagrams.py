@@ -6,17 +6,32 @@ and the list is read back from the parts themselves: words changed on the slide 
 import math
 import re
 
+from PySide6.QtGui import QColor, QPainterPath
+
+from app.diagram_kinds import MORE, WHOLE, around as _around, edge as _edge, rows_of as _rows
 from app.themes import _block, _text
 
-KINDS = ("process", "steps", "stairs", "timeline", "list", "grid", "cycle", "radial", "tree", "pyramid", "venn", "matrix")
 NAMES = {"process": "Process", "steps": "Steps", "stairs": "Stairs", "timeline": "Timeline", "list": "List", "grid": "Boxes",
          "cycle": "Cycle", "radial": "Centre and around", "tree": "Organisation chart", "pyramid": "Pyramid", "venn": "Venn diagram",
          "matrix": "Matrix"}
 MOST = {"process": 10, "steps": 10, "stairs": 7, "timeline": 7, "list": 7, "grid": 12, "cycle": 8, "radial": 9, "tree": 24,
         "pyramid": 6, "venn": 4, "matrix": 4}
+NAMES.update({kind: name for kind, (_, name, _, _) in MORE.items()})
+MOST.update({kind: most for kind, (_, _, most, _) in MORE.items()})
+GROUPS = (
+    ("Process", ("process", "steps", "zigzag", "stairs", "rising", "bigarrow", "snake", "timeline", "milestones", "funnel")),
+    ("List", ("list", "grid", "cards", "honeycomb", "curved", "arrows", "checklist")),
+    ("Cycle", ("cycle", "ring", "slices", "gears")),
+    ("Relationship", ("radial", "venn", "target", "versus", "balance", "merging", "fishbone", "matrix", "centred")),
+    ("Hierarchy", ("tree", "sidetree", "mindmap", "layers", "pyramid")),
+    ("Pictures", ("piccards", "piclist", "picround", "picwords", "picturns", "picbig")))
+KINDS = tuple(kind for _, kinds in GROUPS for kind in kinds)
+PICTURED = set(GROUPS[-1][1])
+STYLES = {"theme": "Theme", "colours": "Colourful", "shades": "Shades", "blend": "Gradient", "light": "Light", "lines": "Outlines", "dark": "Dark"}
 LARGEST, SMALLEST = 26, 9
 BULLET = re.compile(r"^(?:[•▪‣●○◦]\s*|[-–*]\s+)")
-STYLE = ("color", "role", "fill_style", "fill2", "effect", "outline_width", "outline_color", "radius", "opacity", "soft_edge",
+PAINT = ("color", "fill_style", "fill2", "outline_width", "outline_color")
+STYLE = ("effect", "radius", "opacity", "soft_edge",
          "font_family", "font_weight", "entry_effect", "anims", "link", "uid", "morph_id")
 
 
@@ -49,7 +64,7 @@ def heads(lines):
 
 
 def count(kind, lines):
-    return len(lines) if kind == "tree" else len(heads(lines))
+    return len(lines) if kind in WHOLE else len(heads(lines))
 
 
 def lines_of(items):
@@ -60,7 +75,7 @@ def lines_of(items):
         words = [w.strip() for w in str(item.get("text", "")).split("\n") if w.strip()]
         level = int(item["diagram"].get("level", 0))
         for n, one in enumerate(words):
-            out.append((level + (1 if n else 0), one))
+            out.append((level + (1 if n and not item["diagram"].get("flat") else 0), one))
     return out
 
 
@@ -82,8 +97,13 @@ class _Sheet:
     def __init__(self, theme, kind):
         self.theme, self.kind, self.items = theme, kind, []
 
-    def _keep(self, item, line, level):
+    def _keep(self, item, line, level, of=None, flat=False, keep=""):
+        """`of`: which heading's colour it takes; `flat`: every line in it is of this one level; `keep`: where the words stand in the room."""
         item["diagram"] = {"kind": self.kind, "line": line, "level": level}
+        of = of if of is not None else int(line) if line >= 0 else None
+        for key, value in (("of", of), ("flat", flat), ("keep", keep)):
+            if value or value == 0 and key == "of":
+                item["diagram"][key] = value
         self.items.append(item)
         return item
 
@@ -93,32 +113,71 @@ class _Sheet:
             item["font_weight"] = 400
             item["runs"] = [[0, len(words), {"bold": True}]]
 
-    def shape(self, shape, x, y, w, h, words="", under=(), line=-1, level=0, role="accent", **more):
+    def shape(self, shape, x, y, w, h, words="", under=(), line=-1, level=0, role="accent", of=None, flat=False, **more):
         item = _block(self.theme, role, x, y, w, h, size=LARGEST, shape=shape)
         item["font_weight"] = 700
         if words:
             self._words(item, words, under)
         item.update(more)
-        return self._keep(item, line, level)
+        return self._keep(item, line, level, of, flat)
 
-    def text(self, x, y, w, h, words, under=(), line=-1, align="center", role="title"):
+    def path(self, path, words="", under=(), **more):
+        """A shape of its own form, given where it lies on the slide."""
+        from app.preset_shapes import to_text
+        box = path.boundingRect()
+        return self.shape("outline", box.x(), box.y(), box.width(), box.height(), words, under,
+                          outline_path=to_text(path.translated(-box.x(), -box.y()), box.width(), box.height()), **more)
+
+    def body(self, x, y, w, h, under, n, text_box=None):
+        """The field of a heading's own lines."""
+        told = {"line": n + .5, "level": 1, "flat": True} if under else {}
+        return self.shape("rectangle", x, y, w, h, "\n".join(under), of=n, role="soft", font_weight=400, text_side="left",
+                          text_box=text_box or [.07, .07, .86, .86], **told)
+
+    def line(self, a, b, thick):
+        """A straight bar from one point to the other."""
+        far = math.dist(a, b)
+        if far < .5:
+            return
+        turn = round(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 180, 2)
+        x, y = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        if turn == 90:
+            self.shape("rectangle", x - thick / 2, y - far / 2, thick, far, role="body")
+        else:
+            self.shape("rectangle", x - far / 2, y - thick / 2, far, thick, role="body", **({"rotation": turn} if turn else {}))
+
+    def link(self, a, b, thick, of=None):
+        """A bar that leaves level and arrives level, bent in between."""
+        half, t = (a[0] + b[0]) / 2, thick / 2
+        path = QPainterPath()
+        path.moveTo(a[0], a[1] - t)
+        path.cubicTo(half, a[1] - t, half, b[1] - t, b[0], b[1] - t)
+        path.lineTo(b[0], b[1] + t)
+        path.cubicTo(half, b[1] + t, half, a[1] + t, a[0], a[1] + t)
+        path.closeSubpath()
+        self.path(path, role="body")
+
+    def picture(self, n, x, y, w, h, shape="rectangle", seen=1):
+        """A place for a picture. It is a plain field until one is chosen."""
+        place = self.shape(shape, x, y, w, h, role="soft", of=n)
+        place["diagram"]["picture"] = n
+        if seen < 1:                                # the share of its height that no words cover
+            place["diagram"]["seen"] = seen
+        place["color"] = mixed(self.theme["soft"], self.theme["title"], .09)       # apart from the fields beside it
+
+    def text(self, x, y, w, h, words, under=(), line=-1, align="center", role="title", keep="", level=0, flat=False):
         item = _text(self.theme, role, "", x, y, w, h, LARGEST, align=align)
         item["font_weight"] = 700
+        if flat:
+            item["font_weight"] = 400
         self._words(item, words, under)
-        return self._keep(item, line, 0)
+        return self._keep(item, line, level, None, flat, keep)
 
     def arrow(self, a, b, size):
         """A small block arrow in the middle between two points, pointing at the second."""
         x, y = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
         turn = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 360
         self.shape("arrow", x - size / 2, y - size * .45, size, size * .9, role="body", rotation=round(turn, 2))
-
-
-def _rows(number, most):
-    """How many go on each row, as even as can be."""
-    rows = math.ceil(number / most)
-    base, more = divmod(number, rows)
-    return [base + (row < more) for row in range(rows)]
 
 
 def _process(s, parts, x, y, w, h):
@@ -168,7 +227,7 @@ def _timeline(s, parts, x, y, w, h):
     s.shape("rectangle", x, rail - dot * .09, w, dot * .18, role="body")
     for n, (words, under) in enumerate(parts):
         middle = x + step * (n + .5)
-        s.shape("circle", middle - dot / 2, rail - dot / 2, dot, dot)
+        s.shape("circle", middle - dot / 2, rail - dot / 2, dot, dot, of=n)
         s.text(middle - step * .46, rail + dot, step * .92, h * .68 - dot, words, under, n)
 
 
@@ -179,7 +238,7 @@ def _list(s, parts, x, y, w, h):
     top = y + (h - tall * many - gap * (many - 1)) / 2
     for n, (words, under) in enumerate(parts):
         up = top + n * (tall + gap)
-        s.shape("rectangle", x, up, tall, tall, str(n + 1))
+        s.shape("rectangle", x, up, tall, tall, str(n + 1), of=n)
         s.shape("rectangle", x + tall + gap * .6, up, w - tall - gap * .6, tall, words, under, n, role="soft")
 
 
@@ -194,12 +253,6 @@ def _grid(s, parts, x, y, w, h):
         for column in range(on):
             s.shape("rectangle", left + column * (box + gap), top + row * (tall + gap), box, tall, *parts[n], line=n, radius=.06)
             n += 1
-
-
-def _around(many, x, y, w, h, box, tall):
-    """The middles of `many` boxes round an oval, the first one on top."""
-    return [(x + w / 2 + (w - box) / 2 * math.sin(2 * math.pi * n / many),
-             y + h / 2 - (h - tall) / 2 * math.cos(2 * math.pi * n / many)) for n in range(many)]
 
 
 def _cycle(s, parts, x, y, w, h):
@@ -220,13 +273,6 @@ def _cycle(s, parts, x, y, w, h):
             s.arrow(a, b, max(tall * .16, min(tall * .4, space * .7)))
     for n, (words, under) in enumerate(parts):
         s.shape("rectangle", spots[n][0] - box / 2, spots[n][1] - tall / 2, box, tall, words, under, n, radius=.14)
-
-
-def _edge(a, b, box, tall):
-    """Where the line from the middle of box `a` to `b` leaves that box."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    share = min(box / 2 / abs(dx) if dx else 9, tall / 2 / abs(dy) if dy else 9, 1)
-    return a[0] + dx * share, a[1] + dy * share
 
 
 def _radial(s, parts, x, y, w, h):
@@ -313,7 +359,7 @@ def _tree(s, lines, x, y, w, h):
         place(node, left, 0)
         left += wide * column
     for node, at, up, wide in sorted(boxes, key=lambda one: one[0]["line"]):
-        s.shape("rectangle", at, up, wide, tall, node["words"], (), node["line"], node["level"], "accent" if node["level"] < 2 else "soft", radius=.08)
+        s.shape("rectangle", at, up, wide, tall, node["words"], (), node["line"], node["level"], "accent" if node["level"] < 2 else "soft", radius=.08, of=node["level"])
 
 
 def _pyramid(s, parts, x, y, w, h):
@@ -324,10 +370,10 @@ def _pyramid(s, parts, x, y, w, h):
     for n, (words, under) in enumerate(parts):
         up = n * (tall + gap)
         above, below = base * up / h, base * (up + tall) / h
-        s.shape("trapezoid", middle - below / 2, y + up, below, tall, slant=(below - above) / 2 / below)
+        s.shape("trapezoid", middle - below / 2, y + up, below, tall, slant=(below - above) / 2 / below, of=n)
         edge = middle + (above + below) / 4
         s.shape("rectangle", edge, y + up + tall / 2 - 1, right - edge, 2, role="body")
-        s.text(right + w * .01, y + up, x + w - right - w * .01, tall, words, under, n, "left")
+        s.text(right + w * .01, y + up, x + w - right - w * .01, tall, words, under, n, "left", keep="middle")
 
 
 def _venn(s, parts, x, y, w, h):
@@ -337,12 +383,12 @@ def _venn(s, parts, x, y, w, h):
     reach_x, reach_y = 1 + max(abs(a) for a, _ in spots), 1 + (max(b for _, b in spots) - min(b for _, b in spots)) / 2
     r = min(w / 2 / reach_x, h / 2 / reach_y)
     cx, cy = x + w / 2, y + h / 2 - r * (max(b for _, b in spots) + min(b for _, b in spots)) / 2
-    for a, b in spots:
-        s.shape("circle", cx + a * r - r, cy + b * r - r, 2 * r, 2 * r, opacity=38)
+    for n, (a, b) in enumerate(spots):
+        s.shape("circle", cx + a * r - r, cy + b * r - r, 2 * r, 2 * r, opacity=38, of=n)
     for n, ((words, under), (a, b)) in enumerate(zip(parts, spots)):
         out = (1.6 if many == 4 else 1.42) if many > 1 else 0          # away from where the circles meet
         wide, tall = r * (1.0 if many > 1 else 1.4), r * (.62 if many > 2 else .9)
-        s.text(cx + a * r * out - wide / 2, cy + b * r * out - tall / 2, wide, tall, words, under, n)
+        s.text(cx + a * r * out - wide / 2, cy + b * r * out - tall / 2, wide, tall, words, under, n, keep="middle")
 
 
 def _matrix(s, parts, x, y, w, h):
@@ -354,27 +400,159 @@ def _matrix(s, parts, x, y, w, h):
 
 
 LAYOUT = {"process": _process, "steps": _steps, "stairs": _stairs, "timeline": _timeline, "list": _list, "grid": _grid, "cycle": _cycle,
-          "radial": _radial, "pyramid": _pyramid, "venn": _venn, "matrix": _matrix}
+          "radial": _radial, "pyramid": _pyramid, "venn": _venn, "matrix": _matrix,
+          **{kind: layout for kind, (_, _, _, layout) in MORE.items() if kind not in WHOLE}}
 
 
-def build(kind, lines, theme, box, canvas=None, before=()):
+def build(kind, lines, theme, box, canvas=None, before=(), style="theme", pictures=None):
     """The parts of the diagram inside `box` (x, y, w, h). With a canvas the writing gets one size that fits every part;
-    `before` are the parts it had: colours and effects chosen by hand stay when only the words changed."""
+    `before` are the parts it had: colours and effects chosen by hand stay when only the words changed.
+    `pictures`: {place: the picture's item, or its file}."""
     sheet = _Sheet(theme, kind)
     if not lines:
         return []
     if kind == "tree":
         _tree(sheet, lines[:MOST[kind]], *box)
+    elif kind in WHOLE:
+        MORE[kind][3](sheet, lines[:MOST[kind]], *box)
     else:
         LAYOUT[kind](sheet, heads(lines)[:MOST[kind]], *box)
     items = sheet.items
     if canvas is not None:
         fit_words(items, canvas)
+    paint(items, style, theme)
     keep_style(items, before)
     x, y, w, h = bounds(items)
-    for item in items:
-        item["diagram"]["room"] = [round(v, 4) for v in ((box[0] - x) / w, (box[1] - y) / h, box[2] / w, box[3] / h)]
+    room = [round(v, 4) for v in ((box[0] - x) / w, (box[1] - y) / h, box[2] / w, box[3] / h)]
+    for n, item in enumerate(items):
+        keep = item["diagram"].pop("keep", None)
+        if keep and canvas is None:
+            item["diagram"]["way"] = keep            # for the small pictures of the kinds
+        item["diagram"]["room"] = room
+        chosen = (pictures or {}).get(item["diagram"].get("picture"))
+        if chosen:
+            items[n] = pictured(item, chosen) or item
     return items
+
+
+def pictured(place, chosen):
+    """The picture item that fills a picture place, or None when the file is no picture."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QImageReader
+    from app.crop import fill
+    path = str(chosen if not isinstance(chosen, dict) else chosen.get("path", ""))
+    reader = QImageReader(path)
+    reader.setAutoTransform(True)
+    size = reader.size()
+    if size.isEmpty():
+        size = reader.read().size()
+    elif reader.transformation().value & 4:                    # a photo kept on its side
+        size = QSize(size.height(), size.width())
+    if size.isEmpty():
+        return None
+    was = chosen if isinstance(chosen, dict) else {}
+    item = {**was, "type": "image", "path": path, "font": 36, "color": QColor("#FFFFFF"), "opacity": was.get("opacity", 100),
+            **{key: place[key] for key in ("x", "y", "w", "h")}, "diagram": dict(place["diagram"])}
+    if place["shape"] == "circle":
+        item["crop_shape"] = "circle"
+    elif was.get("crop_shape") == "circle":
+        item.pop("crop_shape")
+    same = was.get("w") and abs(was["w"] / was["h"] - item["w"] / item["h"]) < .01
+    if not same:                                               # a cut made by hand stays while the place keeps its form
+        fill(item, size)
+    return item
+
+
+def paint_place(painter, item):
+    """The sign on a place still without its picture; only the editor shows it."""
+    from PySide6.QtCore import Qt
+    from app.icon_library import item_path
+    high = item["h"] * item["diagram"].get("seen", 1)
+    size = max(8, min(44, min(item["w"], high) * .42))
+    ink = QColor("#000000" if QColor(item["color"]).lightnessF() > .5 else "#FFFFFF")
+    ink.setAlpha(150)
+    painter.fillPath(item_path({"icon": "photo-plus", "icon_style": "outline", "icon_weight": 80, "w": size, "h": size,
+                                "x": item["x"] + (item["w"] - size) / 2, "y": item["y"] + (high - size) / 2}), ink)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+
+def empty_place(item):
+    return item.get("type") == "shape" and "picture" in (item.get("diagram") or {})
+
+
+def follow(pictures, before, now):
+    """The pictures at the headings they belonged to, after lines were added, removed or moved."""
+    from difflib import SequenceMatcher
+    if before == now or not pictures:
+        return pictures
+    out, left = {}, dict(pictures)
+    for kind, a, b, c, d in SequenceMatcher(None, before, now, False).get_opcodes():
+        for n in range(b - a):
+            if a + n in left and (kind == "equal" or kind == "replace" and n < d - c):
+                out[c + n] = left.pop(a + n)
+    for place, one in left.items():                  # a heading written somewhere else takes its picture along
+        words = before[place] if place < len(before) else None
+        spot = next((n for n, other in enumerate(now) if other == words and n not in out), None)
+        if spot is not None:
+            out[spot] = one
+    return out
+
+
+# ----- colours ----------------------------------------------------------------------------------------------
+def mixed(a, b, share):
+    a, b = QColor(a), QColor(b)
+    return QColor(*(round(p + (q - p) * share) for p, q in zip(a.getRgb()[:3], b.getRgb()[:3])))
+
+
+def paint(items, style, theme):
+    """The colours of a style on every part that has a heading's colour. Rails, arrows and words stay as they are."""
+    from app.charts import theme_chart_colors
+    accent, ground, ink = QColor(theme["accent"]), QColor(theme["background"]), QColor(theme["title"])
+    colours = [QColor(one) for one in theme_chart_colors(theme)]
+    many = max((item["diagram"].get("of") or 0 for item in items), default=0) + 1
+    for item in items:
+        mark = item["diagram"]
+        mark.pop("look", None)
+        mark.pop("style", None)
+        if style != "theme":
+            mark["style"] = style
+        if item["type"] != "shape" or item.get("role") not in ("accent", "soft") or style == "theme" or "picture" in mark:
+            continue
+        strong, n = item["role"] == "accent", mark.get("of")
+        colour, more = accent if strong else QColor(theme["soft"]), {}
+        if style == "colours" and n is not None:
+            own = colours[n % len(colours)]
+            colour = own if strong else mixed(own, ground, .8)
+        elif style == "shades" and n is not None and strong:
+            colour = mixed(accent, ground, .62 * n / max(1, many - 1))
+        elif style == "blend":
+            colour = accent if strong else mixed(accent, ground, .82)
+            more = {"fill_style": "linear", "fill2": (mixed(accent, ink, .45) if strong else mixed(accent, ground, .6)).name()}
+        elif style == "light":
+            colour = mixed(accent, ground, .72 if strong else .88)
+        elif style == "lines":
+            colour = ground
+            more = {"outline_width": 2.5 if strong else 1.5, "outline_color": (accent if strong else mixed(accent, ground, .4)).name()}
+        elif style == "dark":
+            colour = mixed(ink, ground, .12) if strong else mixed(ink, ground, .8)
+        if item.get("outline_color"):               # a line that parts it from what is behind
+            item["outline_color"] = ground.name()
+        item.update(color=colour, **more)
+        mark["look"] = _look(item)
+
+
+def _look(item):
+    return [QColor(item["color"]).name(), *(str(item.get(key, "")) for key in PAINT[1:])]
+
+
+def repaint(items, theme):
+    """The parts of diagrams with a style of their own, in another theme's colours."""
+    groups = {}
+    for item in items:
+        if (item.get("diagram") or {}).get("style"):
+            groups.setdefault((item.get("group"), item["diagram"]["style"]), []).append(item)
+    for (_, style), parts in groups.items():
+        paint(parts, style, theme)
 
 
 def fit_words(items, canvas):
@@ -383,11 +561,11 @@ def fit_words(items, canvas):
     size = min((fitted(item, canvas) for item in main), default=LARGEST)
     for item in written:
         item["font"] = size
-        if item["type"] == "text":               # beside its pyramid step in the middle of the height, as in the shapes
-            if item["diagram"]["kind"] in ("pyramid", "venn"):
-                tall = min(item["h"], canvas.text_layout(item).boundingRect().height())
-                item["y"] += (item["h"] - tall) / 2
-                item["h"] = tall
+        where = item["diagram"].get("keep")
+        if item["type"] == "text" and where:     # in the middle of its place, or on its lower edge
+            tall = min(item["h"], canvas.text_layout(item).boundingRect().height())
+            item["y"] += (item["h"] - tall) * (.5 if where == "middle" else 1)
+            item["h"] = tall
 
 
 def fitted(item, canvas):
@@ -435,6 +613,7 @@ def keep_style(items, before):
                 used.add(id(found))
                 pairs.append((item, found))
     pairs += zip([item for item in items if item["diagram"]["line"] < 0], rest)
+    restyled = old[0]["diagram"].get("style", "theme") != items[0]["diagram"].get("style", "theme")
     for item, was in pairs:
         if item["type"] != was["type"] or item.get("shape") != was.get("shape"):
             continue
@@ -443,5 +622,14 @@ def keep_style(items, before):
                 continue
             if key in was:
                 item[key] = was[key]
-            elif key not in ("color", "font_family", "font_weight"):
+            elif key not in ("font_family", "font_weight"):
+                item.pop(key, None)
+        # Colours: those of the style unless they were changed by hand since, and those of a newly chosen style always.
+        look = was["diagram"].get("look")
+        if restyled or look and look == _look(was):
+            continue
+        for key in (*PAINT, "role"):
+            if key in was:
+                item[key] = was[key]
+            elif key not in ("color", "role"):
                 item.pop(key, None)

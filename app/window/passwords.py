@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from app import vault
+from app import deck_file, vault
 from app.core import LIVE_TAB, msg
 
 SETTLE = 8           # seconds a presentation stays open after it was unlocked, while its tab or show is being made
@@ -31,6 +31,12 @@ class PasswordMixin:
         def attempt(password):
             try:
                 vault.unlock(folder, password)
+                try:
+                    deck_file.opened(folder)
+                except Exception:
+                    vault.KEYS.pop(vault._name(folder), None)
+                    vault._hide(folder)
+                    raise
             except vault.WrongPassword:
                 return msg("This password is not right.")
             except vault.Damaged:

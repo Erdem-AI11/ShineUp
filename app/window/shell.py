@@ -73,7 +73,7 @@ class ShellMixin:
         for icon, caption, shortcut, callback in (
                 ("plus", "New presentation", "", self.open_create_hub),
                 ("import", "Import", "Ctrl+Shift+O", self.import_presentation),
-                ("play", "Start presentation", "F5", self.open_live_control)):
+                ("play", "Start presentation", "F5", self.start_show)):
             row = MenuRow(icon, caption, shortcut)
             row.clicked.connect(run(callback))
             outer.addWidget(row)
@@ -522,6 +522,7 @@ class ShellMixin:
             ("Presentation music", self.edit_playlist, True),
             ("Save project", self.save_design_project, True),
             ("Print", self.open_print, True),
+            ("Export as Shine Up file", lambda: self.export_shineup(), True),
             ("Export to PowerPoint", lambda: self.export_presentation(False), True),
             ("Export to Google Slides", lambda: self.export_presentation(True), True),
             ("Export to PDF", self.export_pdf, True),
@@ -536,6 +537,7 @@ class ShellMixin:
             ("Presentation theme", self.choose_deck_palette, True),
             ("Slide size", self.choose_slide_size, True),
             ("New slide", self.insert_design_page, True),
+            ("Slides from another presentation", self.take_slides, True),
             ("Duplicate", lambda: self.duplicate_design_page(self.design_index), True),
             ("Delete slide", self.delete_design_page, True),
             ("Preview", self.preview_design, True),

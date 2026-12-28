@@ -69,7 +69,9 @@ class EditorPageMixin:
             path = Path(filename)
             if not path.is_file():
                 continue
-            if path.suffix.lower() in audio_extensions:
+            if path.suffix.lower() in (".shineup", ".pptx", ".pdf"):
+                self.open_dropped_presentations([str(path)])
+            elif path.suffix.lower() in audio_extensions:
                 self.design_pages[self.design_index]["slide_audio"] = {"name": path.name, "path": str(path)}
                 self.refresh_music_badge()
                 self.save_recovery_copy()
@@ -647,6 +649,7 @@ class EditorPageMixin:
         self.slide_canvas.formulaRequested.connect(self.edit_canvas_formula)
         self.slide_canvas.wheelRequested.connect(self.edit_canvas_wheel)
         self.slide_canvas.diagramRequested.connect(self.edit_canvas_diagram)
+        self.slide_canvas.placeRequested.connect(self.fill_diagram_place)
         self.slide_canvas.commentPressed.connect(self.choose_comment)
         self.slide_canvas.commentRequested.connect(self.new_comment)
         self.slide_canvas.selectionChanged.connect(self.refresh_comments)
@@ -658,6 +661,7 @@ class EditorPageMixin:
         self.slide_canvas.setAcceptDrops(True)
         self.slide_canvas.mediaDropped.connect(self.import_dropped_media)
         self.slide_canvas.tablePasted.connect(self.paste_table)
+        self.slide_canvas.linkPasted.connect(self.add_web_video)
         self.slide_canvas.backgroundRequested.connect(self.choose_slide_background)
         self.slide_canvas.slide_menu_handler = self.open_slide_area_menu
         self.slide_canvas.pair_host = self             # knows the slides before and after this one
@@ -947,6 +951,10 @@ class EditorPageMixin:
             button.setIconSize(QSize(20, 20))
             button.clicked.connect(lambda _=False, kind=kind: self.use_script(kind))
         self.slide_canvas.scriptChanged.connect(self.show_script)
+        self.slide_canvas.looksChanged.connect(self.show_looks)
+        self.slide_canvas.lookAsked.connect(self.look_by_key)
+        for button in (self.property_bold, self.property_italic, self.property_underline, self.property_strikeout, self.property_color_button):
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.refresh_script_icons()
         letters = QWidget()                        # six close together, so the panel stays as wide as it is
         letters.setObjectName("contextField")
@@ -1046,16 +1054,16 @@ class EditorPageMixin:
             lambda family: self.apply_text_properties(font_family=family)
         )
         self.property_bold.toggled.connect(
-            lambda checked: self.apply_text_properties()
+            lambda checked: self.apply_look("bold", checked)
         )
         self.property_italic.toggled.connect(
-            lambda checked: self.apply_text_properties()
+            lambda checked: self.apply_look("italic", checked)
         )
         self.property_underline.toggled.connect(
-            lambda checked: self.apply_text_properties()
+            lambda checked: self.apply_look("underline", checked)
         )
         self.property_strikeout.toggled.connect(
-            lambda checked: self.apply_text_properties()
+            lambda checked: self.apply_look("strikeout", checked)
         )
         self.property_opacity.valueChanged.connect(
             lambda value: set_caption(self.property_opacity_value, 'setText', f"{value}%")

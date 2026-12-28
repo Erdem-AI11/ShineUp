@@ -3,7 +3,7 @@
 Tab goes to the next cell (a new row after the last cell), Shift+Tab to the one before,
 Esc or a click elsewhere finishes. Enter starts a new line in the cell.
 """
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, Qt, Signal
 from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import QFrame, QPlainTextEdit, QWidget
 
@@ -115,6 +115,10 @@ class TableCellEditor(QPlainTextEdit):
         if event.type() == event.Type.KeyPress and event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
             self.keyPressEvent(event)
             return True
+        if event.type() == QEvent.Type.ShortcutOverride:
+            from app.widgets.common import keeps_key
+            event.setAccepted(keeps_key(event))
+            return True
         return super().event(event)
 
     def focusOutEvent(self, event):
@@ -125,6 +129,7 @@ class TableCellEditor(QPlainTextEdit):
 
 class TablePicker(QFrame):
     """A grid of squares: hover to choose rows and columns, click to add the table."""
+    touch_way = "drag"                   # see app.touch
     chosen = Signal(int, int)
     COLS, ROWS, CELL, GAP = 10, 8, 18, 3
 

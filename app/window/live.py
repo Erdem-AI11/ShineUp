@@ -162,7 +162,8 @@ class LiveMixin:
     def launch_card_clicked(self, item):
         """A click on a card's play button starts it; anywhere else on the card just selects it."""
         grid = self.live_project_list
-        point = grid.viewport().mapFromGlobal(QCursor.pos())
+        from app.touch import pointer
+        point = grid.viewport().mapFromGlobal(pointer())
         if self.launch_delegate.badge_rect(grid.visualItemRect(item)).contains(QPointF(point)):
             self.open_live_project_item(item)
 
@@ -257,7 +258,7 @@ class LiveMixin:
             return
         from app.widgets.screens_window import ScreensWindow, first_slide
         folder = Path(item.data(Qt.UserRole))
-        if not self.unlock_presentation(folder):
+        if not self.unlock_presentation(folder) or not self.presentation_whole(folder):
             return
         manifest = self._project_manifest(folder)
         dialog = ScreensWindow(self, manifest.get("name", folder.name), first_slide(folder, manifest))
@@ -1689,6 +1690,15 @@ class LiveMixin:
             return
 
         key = event.key()
+        if self.pages.currentWidget() is self.create_page:
+            # These drive a show; the editor has keys of its own.
+            call = next((call for keys, call in self.editor_keys if keys == event.keyCombination()), None)
+            if call is not None:
+                call()
+                event.accept()
+            else:
+                super().keyPressEvent(event)
+            return
 
         live = self.pages.currentWidget() is self.live_page and not event.modifiers()
         if key == Qt.Key.Key_Right or live and key == Qt.Key.Key_Space:

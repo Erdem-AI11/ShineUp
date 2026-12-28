@@ -17,7 +17,7 @@ EN = [
          ("list", [
              "<b>Home</b> (Ctrl+1): your recent presentations, and buttons to create, open or import one.",
              "<b>All slides</b> (Ctrl+2): every saved presentation, with search, pinning and the recycle bin.",
-             "<b>Launch Slide</b> (Ctrl+3 or F5): Live Control, where you present.",
+             "<b>Launch Slide</b> (Ctrl+3): Live Control, where you present.",
              "<b>Logo menu</b>: click the Shine Up logo in the middle of the bar below for every command, settings, help and updates.",
          ]),
          ("h", "Make your first presentation"),
@@ -26,7 +26,7 @@ EN = [
              "Choose <b>Blank</b>, pick a ready-made <b>template</b>, or <b>import</b> a PowerPoint, Google Slides or PDF file.",
              "Edit the slides: click an object to select it, double-click text to type.",
              "Press <b>Ctrl+S</b> and give the presentation a name. Later saves keep the same name.",
-             "Press <b>F5</b> to present it.",
+             "Press <b>F5</b> to present it, or <b>Shift+F5</b> to start from the open slide.",
          ]),
          ("tip", "Every presentation opens in its own tab, like a web browser. Ctrl+Tab moves to the next tab, "
                  "Ctrl+W closes one and Ctrl+Shift+T reopens the last one you closed."),
@@ -37,7 +37,7 @@ EN = [
                "<b>Properties / Layers</b> panel on the right. The <b>insert bar</b> sits right under the canvas."),
          ("h", "Slides"),
          ("list", [
-             "Add a blank slide with <b>Ctrl+Shift+N</b> or the add button in the slide list.",
+             "Add a blank slide with <b>Ctrl+M</b> or the add button in the slide list.",
              "Click a slide in the list to edit it. Its menu lets you duplicate, delete or skip it in the show.",
              "A skipped slide stays in the file but is not shown while presenting: handy for drafts and spare slides.",
          ]),
@@ -72,6 +72,8 @@ EN = [
              "The <b>Layers</b> panel changes the stacking order and unlocks objects you cannot click on the slide.",
              "<b>Ctrl+G</b> groups the selection, <b>Ctrl+Shift+G</b> ungroups it.",
              "<b>Ctrl+C</b>, <b>Ctrl+V</b> and <b>Ctrl+D</b> copy, paste and duplicate. <b>Delete</b> removes the selection.",
+             "Words and pictures copied in another program come onto the slide with <b>Ctrl+V</b>, and so does the link of a YouTube video.",
+             "Right-click the slide list and choose <b>Slides from another presentation</b> to bring slides you made before.",
              "<b>Ctrl+Z</b> undoes, <b>Ctrl+Y</b> or <b>Ctrl+Shift+Z</b> redoes.",
          ]),
          ("h", "Precise placement"),
@@ -179,8 +181,10 @@ EN = [
     {"id": "diagram", "title": "Diagrams", "summary": "Steps, a cycle, a pyramid or an organisation chart made from a list.",
      "blocks": [
          ("steps", [
-             "Choose <b>Diagram</b> in the insert bar and pick a kind.",
+             "Choose <b>Diagram</b> in the insert bar and pick a kind: there are 41, in six groups.",
              "Write one item on each line. <b>Tab</b> puts a line under the one above, <b>Shift+Tab</b> takes it back.",
+             "The small boxes under the list change the colours.",
+             "For the kinds under <b>Pictures</b>, click an empty place in the preview and choose a picture. On the slide a double click does the same.",
              "Press <b>Add to slide</b>.",
          ]),
          ("p", "To change it later, select it and choose <b>Edit diagram</b>; another kind can be picked with the same list. If a text box with a list "
@@ -250,7 +254,7 @@ EN = [
          ("h", "Start a show"),
          ("steps", [
              "Connect the projector, TV or second monitor. In Windows, set the screens to <b>Extend</b> (Windows key + P).",
-             "Press <b>F5</b> (or <b>Start presentation</b>). Live Control opens.",
+             "Press <b>F5</b> while you edit to start right away. For your own controls beside the show, open <b>Launch Slide</b> (Ctrl+3).",
              "Choose the saved presentation and the <b>audience screen</b>. Shine Up shows the real names of your screens; "
              "a screen plugged in later appears in the list too.",
              "The slides appear full screen on the audience screen; your screen shows the controls and the next slide.",
@@ -293,7 +297,7 @@ EN = [
          ("h", "Import"),
          ("steps", [
              "Press <b>Ctrl+Shift+O</b> (or <b>PowerPoint / Google Slides / PDF</b> on Home).",
-             "Choose a <b>.pptx</b> file, a Google Slides presentation downloaded as PowerPoint, or a <b>PDF</b>.",
+             "Choose a <b>.shineup</b> file, a <b>.pptx</b> file, a Google Slides presentation downloaded as PowerPoint, or a <b>PDF</b>.",
              "Shine Up turns it into a new presentation: text stays editable, and pictures, shapes, charts and notes come along.",
          ]),
          ("warn", "If a font used in the file is not installed on your computer, Windows shows a similar font, so lines can wrap a little differently."),
@@ -308,6 +312,9 @@ EN = [
          ]),
          ("h", "Export"),
          ("list", [
+             "<b>Settings › Backup</b> keeps a copy of every presentation in a folder you choose, such as one on a USB stick.",
+             "<b>Export as Shine Up file</b> puts the whole presentation, with its pictures, videos, music and notes, in one <b>.shineup</b> file. "
+             "On another computer with Shine Up, a double click opens it. A presentation with a password stays encrypted.",
              "<b>Export to PowerPoint</b> saves a .pptx file, with charts, videos, groups and transitions.",
              "<b>Export to Google Slides</b> saves a .pptx file for Google: in Google Slides choose <i>File › Import slides</i>, "
              "or upload the file to Google Drive and open it with Google Slides.",
@@ -365,7 +372,9 @@ EN = [
              ("Ctrl+S", "Save"),
              ("Ctrl+1", "Home"),
              ("Ctrl+2", "All slides"),
-             ("Ctrl+3  ·  F5", "Start presenting (Live Control)"),
+             ("F5", "Start the show from the first slide"),
+             ("Shift+F5", "Start from the open slide"),
+             ("Ctrl+3", "Live Control"),
              ("Ctrl+,", "Settings"),
              ("Ctrl+H", "Help"),
              ("Ctrl+Tab  ·  Ctrl+Shift+Tab", "Next / previous tab"),
@@ -375,11 +384,13 @@ EN = [
          ]),
          ("h", "Editing"),
          ("keys", [
-             ("Ctrl+Shift+N", "New slide"),
+             ("Ctrl+M", "New slide"),
              ("Ctrl+Z  ·  Ctrl+Y", "Undo / redo"),
-             ("Ctrl+C  ·  Ctrl+V  ·  Ctrl+D", "Copy / paste / duplicate"),
+             ("Ctrl+X  ·  Ctrl+C  ·  Ctrl+V  ·  Ctrl+D", "Cut / copy / paste / duplicate"),
+             ("Ctrl+A", "Select everything on the slide"),
              ("Delete", "Delete the selection"),
              ("Ctrl+F", "All text: find, replace and edit on one page"),
+             ("Ctrl+B  ·  Ctrl+I  ·  Ctrl+U", "Bold / italic / underline: the marked words, or the whole text"),
              ("Ctrl+G  ·  Ctrl+Shift+G", "Group / ungroup"),
              ("Shift + drag", "Move along one axis"),
              ("Alt + drag", "Move without snapping"),
@@ -411,7 +422,7 @@ EN = [
          ("h", "Keys or the remote do nothing"),
          ("list", [
              "Check Settings › Editing › <b>Enable keyboard shortcuts</b>.",
-             "Shortcuts do not run while you are typing in a text box: press Esc first.",
+             "While you are typing in a text box only saving, printing, finding, a new slide and starting the show work by key; for the others press Esc first.",
              "Remote keys act only on the Live Control page. Test the remote in Settings › <b>Presenting</b>.",
          ]),
          ("h", "An imported file looks a little different"),
@@ -434,7 +445,7 @@ TR = [
          ("list", [
              "<b>Ana ekran</b> (Ctrl+1): son sunumların ve sunum oluşturma, açma ya da içe aktarma düğmeleri.",
              "<b>Tüm slaytlar</b> (Ctrl+2): kayıtlı tüm sunumlar; arama, sabitleme ve geri dönüşüm kutusu.",
-             "<b>Sunumu başlat</b> (Ctrl+3 ya da F5): sunum yaptığın Canlı Kontrol.",
+             "<b>Sunumu başlat</b> (Ctrl+3): sunum yaptığın Canlı Kontrol.",
              "<b>Logo menüsü</b>: alttaki barın ortasındaki Shine Up logosuna tıkla; tüm komutlar, ayarlar, yardım ve güncellemeler buradadır.",
          ]),
          ("h", "İlk sunumunu hazırla"),
@@ -443,7 +454,7 @@ TR = [
              "<b>Boş</b> başla, hazır bir <b>şablon</b> seç ya da bir PowerPoint, Google Slaytlar veya PDF dosyasını <b>içe aktar</b>.",
              "Slaytları düzenle: bir nesneyi seçmek için tıkla, yazı yazmak için metne çift tıkla.",
              "<b>Ctrl+S</b>'ye bas ve sunuma bir ad ver. Sonraki kayıtlar aynı adı kullanır.",
-             "Sunmak için <b>F5</b>'e bas.",
+             "Sunmak için <b>F5</b>'e, açık slayttan başlamak için <b>Shift+F5</b>'e bas.",
          ]),
          ("tip", "Her sunum, tarayıcıdaki gibi kendi sekmesinde açılır. Ctrl+Tab sonraki sekmeye geçer, Ctrl+W sekmeyi kapatır, "
                  "Ctrl+Shift+T son kapattığın sekmeyi yeniden açar."),
@@ -454,7 +465,7 @@ TR = [
                "paneli. <b>Ekleme çubuğu</b> tuvalin hemen altındadır."),
          ("h", "Slaytlar"),
          ("list", [
-             "<b>Ctrl+Shift+N</b> ya da slayt listesindeki ekle düğmesiyle boş bir slayt ekle.",
+             "<b>Ctrl+M</b> ya da slayt listesindeki ekle düğmesiyle boş bir slayt ekle.",
              "Düzenlemek için listedeki slayta tıkla. Slaytın menüsünden kopyalayabilir, silebilir ya da sunumda atlayabilirsin.",
              "Atlanan slayt dosyada kalır ama sunumda gösterilmez: taslaklar ve yedek slaytlar için kullanışlıdır.",
          ]),
@@ -488,6 +499,8 @@ TR = [
              "<b>Özellikler</b> paneli seçimin rengini, çerçevesini, boyutunu, yazı tipini, efektlerini ve daha fazlasını değiştirir.",
              "<b>Katmanlar</b> paneli üst üste sırayı değiştirir ve slaytta tıklayamadığın nesnelerin kilidini açar.",
              "<b>Ctrl+G</b> seçimi gruplar, <b>Ctrl+Shift+G</b> grubu çözer.",
+             "Başka programda kopyaladığın yazı ve resim <b>Ctrl+V</b> ile slayta gelir; YouTube videosunun bağlantısı da öyle.",
+             "Slayt listesine sağ tıklayıp <b>Başka sunumdan slayt al</b>'ı seç: daha önce yaptığın slaytları getirir.",
              "<b>Ctrl+C</b>, <b>Ctrl+V</b> ve <b>Ctrl+D</b> kopyalar, yapıştırır ve çoğaltır. <b>Delete</b> seçimi siler.",
              "<b>Ctrl+Z</b> geri alır, <b>Ctrl+Y</b> ya da <b>Ctrl+Shift+Z</b> yineler.",
          ]),
@@ -595,8 +608,10 @@ TR = [
     {"id": "diagram", "title": "Diyagramlar", "summary": "Bir listeden adımlar, döngü, piramit ya da kuruluş şeması yapar.",
      "blocks": [
          ("steps", [
-             "Ekleme çubuğunda <b>Diyagram</b>'ı seç ve türünü belirle.",
+             "Ekleme çubuğunda <b>Diyagram</b>'ı seç ve türünü belirle: altı grupta 41 tür var.",
              "Her satıra bir madde yaz. <b>Tab</b> satırı üsttekinin altına alır, <b>Shift+Tab</b> geri çıkarır.",
+             "Listenin altındaki küçük kutular renkleri değiştirir.",
+             "<b>Resimli</b> türlerde önizlemedeki boş yere tıklayıp resmi seç. Slaytta boş yere çift tıklamak da aynı işi yapar.",
              "<b>Slayta ekle</b>'ye bas.",
          ]),
          ("p", "Sonradan değiştirmek için diyagramı seçip <b>Diyagramı düzenle</b>'ye bas; aynı listeyle başka bir tür de seçebilirsin. "
@@ -663,7 +678,7 @@ TR = [
          ("h", "Sunumu başlat"),
          ("steps", [
              "Projeksiyonu, televizyonu ya da ikinci monitörü bağla. Windows'ta ekranları <b>Genişlet</b> olarak ayarla (Windows tuşu + P).",
-             "<b>F5</b>'e bas (ya da <b>Sunumu başlat</b>'a tıkla). Canlı Kontrol açılır.",
+             "Düzenlerken <b>F5</b>'e basınca sunum hemen başlar. Gösterinin yanında kendi denetimlerin için <b>Sunumu başlat</b>'ı (Ctrl+3) aç.",
              "Kayıtlı sunumu ve <b>seyirci ekranını</b> seç. Shine Up ekranlarının gerçek adlarını gösterir; sonradan takılan ekran da listede çıkar.",
              "Slaytlar seyirci ekranında tam ekran görünür; senin ekranında kontroller ve sıradaki slayt bulunur.",
          ]),
@@ -705,7 +720,7 @@ TR = [
          ("h", "İçe aktarma"),
          ("steps", [
              "<b>Ctrl+Shift+O</b>'ya bas (ya da Ana ekranda <b>PowerPoint / Google Slides / PDF</b>'e tıkla).",
-             "Bir <b>.pptx</b> dosyası, PowerPoint olarak indirilmiş bir Google Slaytlar sunumu ya da bir <b>PDF</b> seç.",
+             "Bir <b>.shineup</b> dosyası, <b>.pptx</b> dosyası, PowerPoint olarak indirilmiş bir Google Slaytlar sunumu ya da bir <b>PDF</b> seç.",
              "Shine Up onu yeni bir sunuma çevirir: metinler düzenlenebilir kalır; resimler, şekiller, grafikler ve notlar da gelir.",
          ]),
          ("warn", "Dosyadaki bir yazı tipi bilgisayarında yüklü değilse Windows benzer bir yazı tipi gösterir; satırlar biraz farklı kırılabilir."),
@@ -720,6 +735,9 @@ TR = [
          ]),
          ("h", "Dışa aktarma"),
          ("list", [
+             "<b>Ayarlar › Yedekleme</b>, her sunumun bir kopyasını seçtiğin klasörde (örneğin bir USB bellekte) tutar.",
+             "<b>Shine Up dosyası olarak dışa aktar</b> sunumun tamamını resimleri, videoları, müziği ve notlarıyla tek bir <b>.shineup</b> dosyasına koyar. "
+             "Shine Up olan başka bir bilgisayarda çift tıklayınca açılır. Parolalı sunum şifreli kalır.",
              "<b>PowerPoint olarak dışa aktar</b> grafikler, videolar, gruplar ve geçişlerle birlikte bir .pptx dosyası kaydeder.",
              "<b>Google Slides için dışa aktar</b> Google için bir .pptx dosyası kaydeder: Google Slaytlar'da <i>Dosya › Slayt içe aktar</i>'ı "
              "seç ya da dosyayı Google Drive'a yükleyip Google Slaytlar ile aç.",
@@ -778,7 +796,9 @@ TR = [
              ("Ctrl+S", "Kaydet"),
              ("Ctrl+1", "Ana ekran"),
              ("Ctrl+2", "Tüm slaytlar"),
-             ("Ctrl+3  ·  F5", "Sunumu başlat (Canlı Kontrol)"),
+             ("F5", "Gösteriyi ilk slayttan başlat"),
+             ("Shift+F5", "Açık slayttan başlat"),
+             ("Ctrl+3", "Canlı Kontrol"),
              ("Ctrl+,", "Ayarlar"),
              ("Ctrl+H", "Yardım"),
              ("Ctrl+Tab  ·  Ctrl+Shift+Tab", "Sonraki / önceki sekme"),
@@ -788,11 +808,13 @@ TR = [
          ]),
          ("h", "Düzenleme"),
          ("keys", [
-             ("Ctrl+Shift+N", "Yeni slayt"),
+             ("Ctrl+M", "Yeni slayt"),
              ("Ctrl+Z  ·  Ctrl+Y", "Geri al / yinele"),
-             ("Ctrl+C  ·  Ctrl+V  ·  Ctrl+D", "Kopyala / yapıştır / çoğalt"),
+             ("Ctrl+X  ·  Ctrl+C  ·  Ctrl+V  ·  Ctrl+D", "Kes / kopyala / yapıştır / çoğalt"),
+             ("Ctrl+A", "Slayttaki her şeyi seç"),
              ("Delete", "Seçimi sil"),
              ("Ctrl+F", "Tüm yazılar: tek sayfada bul, değiştir ve düzenle"),
+             ("Ctrl+B  ·  Ctrl+I  ·  Ctrl+U", "Kalın / italik / altı çizili: işaretli sözcükler ya da bütün yazı"),
              ("Ctrl+G  ·  Ctrl+Shift+G", "Grupla / grubu çöz"),
              ("Shift + sürükle", "Tek eksende taşı"),
              ("Alt + sürükle", "Yapışmadan taşı"),
@@ -825,7 +847,7 @@ TR = [
          ("h", "Tuşlar ya da kumanda bir şey yapmıyor"),
          ("list", [
              "Ayarlar › Düzenleme › <b>Klavye kısayollarını etkinleştir</b> açık mı, kontrol et.",
-             "Bir metin kutusuna yazarken kısayollar çalışmaz: önce Esc'ye bas.",
+             "Bir metin kutusuna yazarken yalnızca kaydetme, yazdırma, bulma, yeni slayt ve gösteriyi başlatma tuşları çalışır; diğerleri için önce Esc'ye bas.",
              "Kumanda tuşları yalnızca Canlı Kontrol sayfasında çalışır. Kumandayı Ayarlar › <b>Sunum yapma</b> bölümünde dene.",
          ]),
          ("h", "İçe aktarılan dosya biraz farklı görünüyor"),

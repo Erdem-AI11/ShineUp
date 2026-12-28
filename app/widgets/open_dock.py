@@ -28,6 +28,7 @@ def _font(size, strong=False):
 
 class OpenKey(QAbstractButton):
     """One open presentation: picture, name, and a close mark while pointed at."""
+    touch_way = "pass"                   # see app.touch
     closeRequested = Signal()
 
     def __init__(self, title, picture, more=0):

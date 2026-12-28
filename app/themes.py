@@ -296,4 +296,7 @@ def restyle_page(page_data, theme_id):
             keep_words_whole(item)
         elif item.get("type") == "shape":
             item["font_family"] = t["body_font"]
+    if any((item.get("diagram") or {}).get("style") for item in page_data["items"]):
+        from app.diagrams import repaint
+        repaint(page_data["items"], t)
     return page_data

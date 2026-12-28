@@ -88,7 +88,7 @@ class CropModeMixin:
                 "bl": frame.bottomLeft(), "l": QPointF(frame.left(), c.y())}
 
     def crop_handle_at(self, point):
-        reach = 12 * self.handle_unit()
+        reach = (22 if self.by_finger else 12) * self.handle_unit()
         for name, spot in self.crop_handles().items():
             if abs(point.x() - spot.x()) <= reach and abs(point.y() - spot.y()) <= reach:
                 return name

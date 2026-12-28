@@ -389,6 +389,10 @@ class WorkspaceTabBar(QTabBar):
         self.held, self.carried = None, False
         self.settle()
 
+    def finger_cancel(self):
+        if self.held is not None:
+            self.let_go()
+
     def mouseReleaseEvent(self, event):
         held, at = self.held, event.position().toPoint()
         super().mouseReleaseEvent(event)

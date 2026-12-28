@@ -172,6 +172,21 @@ def test_in_the_editor():
     assert not seen["column"][0] and seen["pie"][0] and seen["scatter"][0] and seen["pie"][1] != seen["scatter"][1], seen
 
 
+def test_numbers_as_the_language_writes_them():
+    from PySide6.QtCore import QLocale
+    from app.charts import number_text
+    from app.window.editor_charts import parse_number
+    before = QLocale()
+    try:
+        for code, words in (("tr", "23,1"), ("en", "23.1")):
+            QLocale.setDefault(QLocale(code))
+            assert number_text(23.1) == words and number_text(9.0) == "9" and number_text(-0.25) == "-0" + words[2] + "25"
+            for value in (23.1, 1234.5, -0.25, 12000):
+                assert parse_number(number_text(value)) == value            # the data window reads back what it shows
+    finally:
+        QLocale.setDefault(before)
+
+
 def test_words_are_translated():
     known = {line.split("\t")[0] for line in (Path(core.__file__).parents[1] / "assets/ui_languages.tsv").read_text("utf8").splitlines()}
     assert set(CHART_NAMES.values()) <= known, set(CHART_NAMES.values()) - known
