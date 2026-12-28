@@ -245,11 +245,13 @@ class AirSign(QWidget):
 
 
 class LiveHand(QObject):
-    """Turns a 3D model on the live slide with the mouse, a finger or the pen, as in the show on one screen."""
+    """The mouse, a finger or the pen on the live slide, as in the show on one screen: carries the objects marked for it
+    and turns 3D models."""
 
     def __init__(self, desk):
         super().__init__(desk)
         self.desk, self.item, self.start, self.last = desk, None, None, None
+        self.carry = None
 
     def watch(self, view):
         view.installEventFilter(self)
@@ -257,7 +259,22 @@ class LiveHand(QObject):
     def eventFilter(self, view, event):
         kind = event.type()
         if kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+            self.item = self.carry = None
+            taken = self.desk.live_movable_at(view, event.position())
+            if taken is not None:
+                from app.show_move import Carry
+                self.carry = Carry(self.desk.live_moves, taken, event.position(), self.desk.shown_slide_rect(view), self.desk.draw_carried)
+                return False
             self.item, self.start, self.last = self.desk.live_model_at(view, event.position()), event.position(), None
+        elif kind == QEvent.Type.MouseMove and self.carry is not None:
+            if self.carry.alive():
+                return self.carry.pull(event.position())
+            self.carry = None                       # another slide came up under the hand
+        elif kind == QEvent.Type.MouseButtonRelease and self.carry is not None:
+            carry, self.carry = self.carry, None
+            if carry.let_go():
+                self.desk.draw_live_motion()
+                return True                         # it was carried: no click
         elif kind == QEvent.Type.MouseMove and self.item is not None:
             turning = self.desk.live_renderer.motion.turning
             if not any(self.item is one for one in self.desk.live_renderer.items):

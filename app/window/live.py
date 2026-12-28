@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from app.core import LIVE_TAB, localized_widget, menu_caption, msg, presentation_menu, set_caption
 from app.displays import (displays_mirrored, extend_displays, open_cast_panel, open_display_settings,
                           screen_label, screen_name)
+from app.poll_items import asks_phones
 from app.graphics import animated_shape, motion_item, transition_overlay, ui_icon_pixmap
 from app.widgets.panels import LaunchCardDelegate
 
@@ -451,6 +452,7 @@ class LiveMixin:
     def start_live_session(self):
         from PySide6.QtCore import QSettings
         self.end_live_session()
+        self.live_moves.places.clear()                 # a new show: everything where the presentation has it
         self.session_started = time.monotonic()
         self.session_wall_start = time.time()
         first = self.stopwatches[0]
@@ -491,6 +493,8 @@ class LiveMixin:
         hub = self.__dict__.pop("_live_polls", None)
         if hub is not None:
             hub.shutdown()
+            if self.__dict__.get("cloud_strip") is not None:
+                self.cloud_strip.refresh(None)
             from app.widgets.contest_results import keep_results
             folder = self.active_project_path
             results = keep_results(hub, self._project_manifest(folder).get("name", folder.name) if folder else "")
@@ -1179,7 +1183,8 @@ class LiveMixin:
         if getattr(self, "_live_before", None) is not None and not getattr(self, "_live_arrive_built", False):
             from app.morph import settle
             renderer.items = settle(self._live_before[0], renderer.items, self._live_before[1])
-        if any(i.get("type") == "poll" for i in renderer.items):
+        renderer.items = self.live_moves.enter(str(path), renderer.items)
+        if any(asks_phones(i) for i in renderer.items):
             renderer.live_polls = True
             self.live_polls.enter(renderer.items)
             QTimer.singleShot(0, self.draw_live_motion)
@@ -1254,7 +1259,7 @@ class LiveMixin:
             self.projector.pixmap = frame
             self.projector.refresh()
         waited = any(i.get("type") == "wheel" for i in items) and not self.live_wheels.moving()
-        if not projected or waited or began - getattr(self, "camera_seen", 0) > .1:
+        if not projected or waited or self.live_hand.carry is not None or began - getattr(self, "camera_seen", 0) > .1:
             self.camera_seen = began                # beside a projector the presenter's small view can take its time
             self.current_view.refresh()
         return True
@@ -1370,7 +1375,10 @@ class LiveMixin:
         contest = getattr(renderer, "contest", None)
         if contest is not None and contest.scene:      # its page covers the slide's objects
             return bool(spot) and view is self.current_view and contest.tap(*spot, board=True)
-        item = linked_item_at(renderer.items, *spot) if spot else None
+        clouds = getattr(self.__dict__.get("_live_polls"), "clouds", None)
+        if clouds is not None and spot and clouds.tap(*spot):
+            return True
+        item = linked_item_at([one for _n, one in renderer.layered()], *spot) if spot else None
         if item is None:
             hub = self.__dict__.get("_live_wheels")
             wheel = hub.at(*spot) if spot and hub is not None and hub.here else None
@@ -1427,8 +1435,24 @@ class LiveMixin:
         if hub is None:
             from app.poll_items import PollHub
             hub = self._live_polls = PollHub(self.draw_live_motion, self, renderer=self.live_renderer,
-                                             order=self.live_contest_order)
+                                             order=self.live_contest_order, part=self.draw_live_cloud, changed=self.show_cloud_strip)
         return hub
+
+    def draw_live_cloud(self, items):
+        if not self.draw_live_part(items):
+            self.draw_live_motion()
+
+    def show_cloud_strip(self):
+        """How many sent words, and the way back for those taken out, under the slide."""
+        self.refresh_step_buttons()
+        strip = self.__dict__.get("cloud_strip")
+        if strip is None:
+            from app.widgets.cloud_strip import CloudStrip
+            strip = self.cloud_strip = CloudStrip()
+            page = self.live_music_bar.parentWidget().layout()
+            page.insertWidget(page.indexOf(self.live_music_bar), strip)
+        hub = self.__dict__.get("_live_polls")
+        strip.refresh(hub.clouds if hub is not None else None)
 
     @property
     def live_countdowns(self):

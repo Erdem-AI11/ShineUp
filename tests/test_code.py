@@ -177,6 +177,27 @@ def test_a_code_file_dropped_on_a_slide_and_kept():
     assert all(kept[key] == item[key] for key in ("text", "lang", "look", "font"))
 
 
+def test_code_that_is_being_written_is_not_drawn_twice():
+    from PySide6.QtGui import QImage, QPainter
+    import app.code_items as code_items
+    window.start_blank_slide()
+    canvas = window.slide_canvas
+    canvas.items[:] = [new_code(40, 60, 400, 200, "a = 1", "python", "light"), new_code(40, 300, 400, 200, "b = 2", "python", "light")]
+    told, paint = [], code_items.paint_code
+    code_items.paint_code = lambda painter, item, rect, focus=0.0, writing=False: told.append((item["text"], writing))
+    try:
+        canvas.start_code_edit(1)
+        told.clear()
+        picture = QImage(960, 540, QImage.Format.Format_RGB32)
+        painter = QPainter(picture)
+        canvas.draw_scene(painter, True)
+        painter.end()
+    finally:
+        code_items.paint_code = paint
+        canvas.finish_inline_edit()
+    assert told == [("a = 1", False), ("b = 2", True)], told
+
+
 def test_lines_to_highlight():
     assert read_focus("1-3, 5") and not read_focus("abc")
 

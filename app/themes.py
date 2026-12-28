@@ -270,7 +270,7 @@ def restyle_page(page_data, theme_id):
             item["color"] = QColor(t["body"])
             item["font_family"] = t["body_font"]
             continue
-        if item.get("type") == "wheel":
+        if item.get("type") in ("wheel", "cloud"):
             item.update(colors=theme_chart_colors(t), font_family=t["body_font"])
             continue
         if item.get("type") == "table":

@@ -733,6 +733,8 @@ class ShellMixin:
         self.live_renderer = SlideCanvas()
         self.live_renderer.setParent(central)
         self.live_renderer.hide()
+        from app.show_move import ShowMoves
+        self.live_moves = ShowMoves(self.live_renderer)
         self.live_renderer.motion = SlideMotion(self.live_renderer)
         self.live_renderer.motion.changed.connect(self.draw_live_motion)
         self.live_renderer.motion.cameraFrame.connect(self.draw_live_camera)

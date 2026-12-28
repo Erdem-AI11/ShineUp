@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPainter, QPolyg
 from PySide6.QtWidgets import QWidget
 
 from app.core import msg
+from app.poll_items import asks_phones
 from app.widgets.common import real_size
 from app.widgets.panels import DesignPreview
 
@@ -98,7 +99,8 @@ class SoloShow(DesignPreview):
             from app.poll_items import PollHub
             from app.contest import contest_order
             hub = self._polls = PollHub(self.render_frame, self, renderer=self.renderer,
-                                        order=lambda: contest_order(self.pages))
+                                        order=lambda: contest_order(self.pages),
+                                        part=lambda items: self.render_part(items) or self.render_frame())
             self.finished.connect(lambda _: hub.shutdown())
         return hub
 
@@ -578,7 +580,9 @@ class SoloShow(DesignPreview):
         self._press = event.position()
         self._held = False
         self._model = self.model_at(event.position())
-        self.hold_timer.start()
+        self._carry = self.carry_from(event.position())
+        if self._carry is None:
+            self.hold_timer.start()             # resting on something that can be carried opens no menu
 
     def mouseMoveEvent(self, event):
         self.wake_hint()
@@ -587,6 +591,13 @@ class SoloShow(DesignPreview):
             return
         if self._press is not None and (event.position() - self._press).manhattanLength() > TAP_SLOP:
             self.hold_timer.stop()
+        if self._carry is not None:
+            if self._carry.alive():
+                self._carry.pull(event.position())
+                return
+            self._carry = None                  # another slide came up under the hand
+        elif self._press is None:
+            self.show_hand(event.position())
         if self._model is not None and not self._held:
             self.turn_model(event.position())
 
@@ -598,6 +609,13 @@ class SoloShow(DesignPreview):
             return
         start, self._press = self._press, None
         held, self._held = self._held, False
+        carry, self._carry = self._carry, None
+        if carry is not None:
+            if carry.let_go():
+                return
+            if (event.position() - start).manhattanLength() <= TAP_SLOP:
+                self.follow_link(event.position())
+            return      # a tap on it does not turn the page: the hand only missed
         if self.let_go_model():
             return      # a model was turned, not the page
         if event.button() != Qt.MouseButton.LeftButton or start is None or held:
@@ -626,13 +644,44 @@ class SoloShow(DesignPreview):
             if captions is not None and self.hint_level > .3 and captions.adjusted(-8, -8, 8, 4).contains(event.position()):
                 self.captions.toggle()
                 return
-            if self.tap_contest(event.position()):
+            if self.tap_contest(event.position()) or self.tap_cloud(event.position()):
                 return
             if self.follow_link(event.position()) or self.tap_wheel(event.position()) or self.tap_countdown(event.position()):
                 return
             if self.kiosk:
                 return     # a kiosk turns its pages by itself
             self.turn(1 if event.position().x() >= self.width() / 2 else -1, event.position())
+
+    # An object marked for it is carried about on the slide (app/show_move.py).
+    _carry = None
+
+    def movable_at(self, point):
+        if self.screen_mode or self.at_end or self.kiosk or self.pixmap.isNull():
+            return None
+        contest = getattr(self.renderer, "contest", None)
+        if contest is not None and contest.scene:
+            return None
+        from app.slide_links import slide_point
+        spot = slide_point(self.slide_rect(), self.renderer.slide_w, self.renderer.slide_h, point)
+        return self.moves.at(*spot) if spot is not None else None
+
+    def carry_from(self, point):
+        from app.show_move import Carry
+        item = self.movable_at(point)
+        return Carry(self.moves, item, point, self.slide_rect(), self.draw_carried) if item is not None else None
+
+    def draw_carried(self, area):
+        if self.renderer.glass() or not self.render_part([area]):
+            self.render_frame()
+
+    def show_hand(self, point):
+        shape = Qt.CursorShape.OpenHandCursor if self.movable_at(point) is not None else Qt.CursorShape.PointingHandCursor
+        if self.cursor().shape() != shape:
+            self.setCursor(shape)
+
+    def put_back(self):
+        self.moves.put_back()
+        self.render_frame()
 
     # A 3D model on the slide is turned with a finger, the pen or the mouse.
     _model = None
@@ -677,6 +726,20 @@ class SoloShow(DesignPreview):
         spot = slide_point(self.slide_rect(), self.renderer.slide_w, self.renderer.slide_h, point)
         return spot is not None and contest.tap(*spot)
 
+    def cloud_shown(self):
+        """The live word clouds of this slide, or None."""
+        clouds = getattr(self.__dict__.get("_polls"), "clouds", None)
+        return clouds if clouds is not None and clouds.items and not (self.screen_mode or self.at_end or self.board_shown()) else None
+
+    def tap_cloud(self, point):
+        """A tap on a word that came from a phone."""
+        clouds = self.cloud_shown()
+        if clouds is None or self.pixmap.isNull():
+            return False
+        from app.slide_links import slide_point
+        spot = slide_point(self.slide_rect(), self.renderer.slide_w, self.renderer.slide_h, point)
+        return spot is not None and clouds.tap(*spot)
+
     def follow_link(self, point):
         """A tap on a linked object goes where it links to, instead of turning the page."""
         if self.screen_mode or self.at_end:
@@ -690,7 +753,7 @@ class SoloShow(DesignPreview):
         target = QRect(QPoint(0, 0), size)
         target.moveCenter(self.rect().center())
         spot = slide_point(QRectF(target), self.renderer.slide_w, self.renderer.slide_h, point)
-        item = linked_item_at(self.renderer.items, *spot) if spot else None
+        item = linked_item_at([one for _n, one in self.renderer.layered()], *spot) if spot else None
         if item is None:
             return False
         where = resolve(item["link"], self.pages, self.index)
@@ -722,7 +785,7 @@ class SoloShow(DesignPreview):
 
     def contextMenuEvent(self, event):
         # Windows turns a touch press-and-hold into a right click as well: open the menu once.
-        if self._held or time.monotonic() - self._menu_closed < .6:
+        if self._held or self._carry is not None or time.monotonic() - self._menu_closed < .6:
             return
         self.open_menu(event.globalPos())
 
@@ -751,6 +814,8 @@ class SoloShow(DesignPreview):
             mark(jump.addAction(f"{msg('Slide')} {number + 1}", lambda n=number: self.go_to(n)),
                  number == self.index and not end)
         menu.addSeparator()
+        if self.moves.moved() and not end:
+            menu.addAction(str(msg("Put the objects back")), self.put_back)
         menu.addAction(str(msg("Whiteboard")) + "\tD", self.open_board)
         mark(menu.addAction(str(msg("Black screen")) + "\tB", lambda: self.set_screen_mode("black")),
              self.screen_mode == "black")
@@ -768,6 +833,9 @@ class SoloShow(DesignPreview):
             wheel = submenu("Name wheel")
             wheel.addAction(str(msg("Spin the wheel")) + "\tS", hub.spin)
             wheel.addAction(str(msg("All names back")), hub.reset)
+        clouds = self.cloud_shown()
+        if clouds is not None and clouds.taken_out():
+            menu.addAction(str(msg("Bring back removed words")), clouds.bring_back)
         contest = getattr(self.__dict__.get("_polls"), "contest", None)
         from app.widgets.contest_strip import fill_names, fill_teams
         if contest is not None and contest.scene == "lobby":
@@ -953,7 +1021,7 @@ class SoloShow(DesignPreview):
         if tools is not None and tools.is_open():
             tools.new_slide()
         super().show_page(built)
-        if any(item.get("type") == "poll" for item in self.renderer.items) or self.__dict__.get("_polls"):
+        if any(asks_phones(item) for item in self.renderer.items) or self.__dict__.get("_polls"):
             self.polls.enter(self.renderer.items)
         if any(item.get("countdown") for item in self.renderer.items) or self.__dict__.get("_countdowns"):
             if self.loop:

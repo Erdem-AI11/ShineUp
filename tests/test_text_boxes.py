@@ -33,8 +33,8 @@ from app.widgets.canvas import SlideCanvas                                 # noq
 from app.window.main_window import StageOne                                # noqa: E402
 
 Left, Key, No, Ctrl = Qt.MouseButton.LeftButton, Qt.Key, Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ControlModifier
-StageOne.recovery_dir = lambda self: ROOT / "recovery"
 window = StageOne()
+window.recovery_dir = ROOT / "recovery"        # at once: it looks for drafts half a second after it is made
 window.resize(1500, 850)
 window.show()
 QTest.qWait(300)

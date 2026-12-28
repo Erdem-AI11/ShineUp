@@ -7,6 +7,7 @@ Each section has an id, a title, a one-line summary and blocks:
   ("tip", text)          a highlighted tip    ("warn", text)   a highlighted warning
 Text may use <b> and <i>. Languages other than these two show the English text.
 """
+from app.cloud_live import OPEN as LIVE_CLOUD
 
 EN = [
     {"id": "start", "title": "Getting started", "summary": "What Shine Up does and how to make your first presentation.",
@@ -212,6 +213,21 @@ EN = [
          ("p", "Every name on the wheel is as likely as another. With <b>A chosen name leaves the wheel</b> on, nobody comes twice until "
                "all have had their turn. Double-click the wheel to change the names."),
      ]},
+    {"id": "cloud", "title": "Word cloud", "summary": "Words on the slide, the frequent ones bigger" + ("; also live, from phones." if LIVE_CLOUD else "."),
+     "blocks": [
+         ("steps", [
+             "Choose <b>Word cloud</b> in the insert bar and write one word on each line, or paste a text and turn on "
+             "<b>Split the text into words</b>.",
+             "Click a word in the picture to make it bigger or smaller, or to leave it out. Double-click the cloud to change it later.",
+         ] + ([
+             "For words from the audience, choose <b>From phones, live</b>, write a question and pick how many words each phone can send.",
+             "In the show, people scan the QR code or type the 7-digit code. Their words appear as they come in.",
+         ] if LIVE_CLOUD else [])),
+     ] + ([
+         ("p", "Tap a word once to mark it and again to remove it; the right-click menu brings removed words back. Obvious swear words "
+               "are left out by themselves. <b>Next</b> closes the cloud and gives it the whole width, <b>previous</b> opens it again. "
+               "Live words need an internet connection and are deleted when the show ends."),
+     ] if LIVE_CLOUD else [])},
     {"id": "countdown", "title": "Countdown", "summary": "A clock on the slide for breaks, exercises and the start.",
      "blocks": [
          ("steps", [
@@ -265,6 +281,10 @@ EN = [
                "stopwatch, <b>whiteboard</b>, black and white screen, freeze and captions. Draw straight on the slide."),
          ("p", "Click a slide on the left to look at it first, then <b>Take to air</b>. <b>Slide 2 / 10</b> above the slide jumps to any slide. "
                "The phone key at the top lets a phone move the slides. In a small window, keys that do not fit are in the <b>⋯</b> menu."),
+         ("h", "Objects to move during the show"),
+         ("p", "For matching, sorting and filling gaps: choose an object and turn on <b>Can be moved in the show</b> on the right, or with "
+               "a right click. In the show it is dragged with a finger, a pen or the mouse; what is not marked stays where it is."),
+         ("p", "The presentation itself does not change. <b>Put the objects back</b> in the show's right-click menu starts the slide again."),
          ("h", "Keys during a show"),
          ("keys", [
              ("→  ·  Page Down  ·  Space", "Next slide"),
@@ -639,6 +659,21 @@ TR = [
          ("p", "Çarktaki her adın şansı eşittir. <b>Seçilen ad çarktan çıksın</b> açıkken herkese sıra gelmeden kimse ikinci kez çıkmaz. "
                "Adları değiştirmek için çarka çift tıkla."),
      ]},
+    {"id": "cloud", "title": "Kelime bulutu", "summary": "Slaytta kelimeler, çok geçenler büyük" + ("; istersen telefondan canlı." if LIVE_CLOUD else "."),
+     "blocks": [
+         ("steps", [
+             "Ekleme çubuğundan <b>Kelime bulutu</b>'nu seç ve her satıra bir kelime yaz ya da bir metin yapıştırıp "
+             "<b>Metni kelimelere ayır</b>'ı aç.",
+             "Resimde bir kelimeye tıklayıp büyüt, küçült ya da çıkar. Sonradan değiştirmek için buluta çift tıkla.",
+         ] + ([
+             "Kelimeler sınıftan gelsin istersen <b>Telefondan canlı</b>'yı seç, soruyu yaz ve her telefonun kaç kelime yollayacağını belirle.",
+             "Sunumda herkes QR kodu okutur ya da 7 haneli kodu yazar. Kelimeler geldikçe ekranda belirir.",
+         ] if LIVE_CLOUD else [])),
+     ] + ([
+         ("p", "Bir kelimeye bir kez dokununca işaretlenir, bir daha dokununca kalkar; sağ tık menüsü kaldırılanları geri getirir. Açık "
+               "küfürler kendiliğinden gösterilmez. <b>İleri</b> alımı kapatıp bulutu genişletir, <b>geri</b> yeniden açar. "
+               "Canlı kelimeler internet ister ve sunum bitince silinir."),
+     ] if LIVE_CLOUD else [])},
     {"id": "countdown", "title": "Geri sayım", "summary": "Mola, alıştırma ve başlangıç için slaytta bir saat.",
      "blocks": [
          ("steps", [
@@ -688,6 +723,10 @@ TR = [
                "kronometre, <b>boş tahta</b>, siyah ve beyaz ekran, dondurma ve altyazı. Doğrudan slaytın üzerine çiz."),
          ("p", "Soldan bir slayta tıklayınca önce sen görürsün, <b>Yayına al</b> deyince seyirci görür. Slaytın üstündeki <b>Slayt 2 / 10</b> "
                "istediğin slayta götürür. Üstteki telefon tuşuyla slaytları telefondan değiştirirsin. Küçük pencerede sığmayan tuşlar <b>⋯</b> menüsündedir."),
+         ("h", "Sunarken taşınan nesneler"),
+         ("p", "Eşleştirme, sıralama ve boşluk doldurma için: bir nesneyi seç, sağdaki <b>Sunarken taşınabilir</b> düğmesini aç; sağ tıkla da "
+               "olur. Sunumda parmakla, kalemle ya da fareyle sürüklenir; açılmayan nesneler yerinde kalır."),
+         ("p", "Sunumun kendisi değişmez. Sunumdaki sağ tık menüsünden <b>Nesneleri yerine koy</b> slaydı baştaki hâline getirir."),
          ("h", "Sunum sırasında tuşlar"),
          ("keys", [
              ("→  ·  Page Down  ·  Boşluk", "Sonraki slayt"),

@@ -32,6 +32,7 @@ class ContestServer:
 
     def __init__(self, now=time.time):
         self.now, self.contests, self.lock, self.down = now, {}, threading.RLock(), False
+        self.clouds = {}
 
     def __call__(self, name, body):
         if self.down:
@@ -252,6 +253,66 @@ class ContestServer:
 
     def poll_info(self, code):
         return None
+
+    # -- live word clouds (tests/clouds.sql)
+    def own_cloud(self, code, secret):
+        found = self.clouds.get(code)
+        return found if found and found["secret"] == secret else None
+
+    def cloud_create(self, secret, question="", most=3):
+        assert 20 <= len(secret) <= 200 and len(question) <= 200 and 1 <= most <= 5
+        for code, c in self.clouds.items():
+            if c["secret"] == secret:
+                return code
+        code = f"{random.randrange(10 ** 7):07d}"
+        self.clouds[code] = {"secret": secret, "question": question, "most": most, "open": True, "words": []}
+        return code
+
+    def cloud_state(self, code, secret, seen=-1):
+        c = self.own_cloud(code, secret)
+        if not c:
+            return None
+        made = {"open": c["open"], "count": len(c["words"])}
+        if made["count"] == seen:
+            return made
+        often = {}
+        for _token, word, _fold in c["words"]:
+            often[word] = often.get(word, 0) + 1
+        return {**made, "people": len({token for token, _w, _f in c["words"]}),
+                "words": sorted(([w, n] for w, n in often.items()), key=lambda pair: -pair[1])[:400]}
+
+    def cloud_open(self, code, secret, open):
+        c = self.own_cloud(code, secret)
+        if not c:
+            return None
+        c["open"] = bool(open)
+        return self.cloud_state(code, secret)
+
+    def cloud_end(self, code, secret):
+        return bool(self.own_cloud(code, secret) and self.clouds.pop(code))
+
+    def cloud_info(self, code, token):
+        c = self.clouds.get(code)
+        return {"question": c["question"], "open": c["open"], "most": c["most"],
+                "mine": [word for who, word, _fold in c["words"] if who == token]} if c else None
+
+    def cloud_send(self, code, token, word):
+        c = self.clouds.get(code)
+        if not c:
+            return "gone"
+        if not c["open"]:
+            return "closed"
+        clean = " ".join(re.sub(r"[\x00-\x1f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]", "", word).split()).strip(' .,;:!?"')
+        if not 1 <= len(clean) <= 30:
+            return "bad"
+        plain = clean.translate(str.maketrans("İIı", "iii")).lower()
+        mine = [f for who, _w, f in c["words"] if who == token]
+        if plain in mine:
+            return "again"
+        if len(mine) >= c["most"]:
+            return "full"
+        c["words"].append((token, clean, plain))
+        return "ok"
 
 
 def serve(port=8791, server=None):

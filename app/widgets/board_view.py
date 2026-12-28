@@ -451,16 +451,13 @@ class Board(QWidget):
     def pop_up(self, button, fill):
         """A menu standing on a button of the bar."""
         from app.widgets.slide_menu import styled_menu
-        menu, window = styled_menu(self, 14), self.window()
+        menu = styled_menu(self, 14, is_light(self.book.now.ground))         # as light or dark as the board it stands on
         fill(menu)
         spot = button.mapToGlobal(button.rect().topLeft())
         spot.setY(spot.y() - menu.sizeHint().height() - 6)
-        # The menu takes its greys from its window: here from the board, not from the show under it.
-        kept, window._theme_is_light = getattr(window, "_theme_is_light", False), is_light(self.book.now.ground)
         try:
             self.run_menu(menu, spot)
         finally:
-            window._theme_is_light = kept
             menu.deleteLater()
 
     def open_kit(self):

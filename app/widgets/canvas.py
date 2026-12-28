@@ -194,6 +194,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
     pollRequested = Signal(int)
     formulaRequested = Signal(int)
     wheelRequested = Signal(int)
+    cloudRequested = Signal(int)
     diagramRequested = Signal()
     placeRequested = Signal(int)              # an empty picture place of a diagram
     commentPressed = Signal(str)
@@ -395,6 +396,25 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
     def toggle_item_lock(self, index):
         targets = self.lock_targets(index)
         self.set_locked(targets, not any(self.items[i].get("locked") for i in targets))
+
+    def movable_targets(self, index):
+        """What the switch "Can be moved in the show" acts on: the selection, or the object with its group."""
+        from app.show_move import can_move
+        if not 0 <= index < len(self.items):
+            return []
+        return [i for i in self.lock_targets(index) if can_move(self.items[i])]
+
+    def set_movable(self, indices, on):
+        if not indices:
+            return
+        self.push_history()
+        for i in indices:
+            if on:
+                self.items[i]["movable"] = True
+            else:
+                self.items[i].pop("movable", None)
+        self.previewChanged.emit()
+        self.selectionChanged.emit(self.selected)
 
     def set_locked(self, indices, locked):
         """Lock or unlock these objects together, so a locked set can never be pulled apart."""
@@ -1120,6 +1140,10 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             item["color"] = ink
         self.position_inline_editor()
 
+    def ground_of(self, item):
+        from app.word_cloud import ground_under
+        return ground_under(item, self.items, self.background)
+
     def _auto_text_color(self, background=None):
         """Choose black or white for the strongest contrast with the slide background."""
         color = QColor(self.background if background is None else background)
@@ -1343,7 +1367,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             item.pop("morph_id",None)                   # the pair stays with the one it was made for
             if item.get("group"):
                 item["group"] = groups.setdefault(item["group"],uuid.uuid4().hex)
-            if item.get("type") == "poll":
+            if item.get("type") == "poll" or item.get("type") == "cloud" and item.get("poll_id"):
                 item["poll_id"] = uuid.uuid4().hex      # a copy takes votes of its own
         self.items.extend(copies)
         self.set_selection(range(start,len(self.items)))
@@ -2276,6 +2300,17 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
 
     seen_area = None         # the part of the slide being painted now, when it is not all of it
 
+    raised = {}         # in a show: id of an object that was carried -> how high it lies now (app/show_move.py)
+
+    def glass(self):
+        """Something on the slide blurs what lies under it, further than an object's own place."""
+        return any(item.get("fill_style") == "glass" and not item.get("hidden") for item in self.items)
+
+    def layered(self):
+        """(number, object) from the lowest to the highest."""
+        order = list(enumerate(self.items))
+        return sorted(order, key=lambda one: self.raised.get(id(one[1]), 0)) if self.raised else order
+
     def draw_scene(self, painter, show_selection=False, upto=None, still=False):
         """The slide on a painter in slide units. `upto` stops before that item (the backdrop of
         a glass card); `still` draws every object in place, as if no entrance were playing."""
@@ -2313,11 +2348,11 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         # A locked picture that fills the slide is its background: the slide's lights and pattern
         # shine over it, as they would over a background picture.
         backdrop = self.backdrop_count()
-        drawn = self.items if upto is None else self.items[:upto]
-        for index, item in enumerate(drawn):
-            if self.covered is not None and index < self.covered:
+        drawn = self.layered() if upto is None else list(enumerate(self.items[:upto]))
+        for place, (index, item) in enumerate(drawn):
+            if self.covered is not None and index < self.covered and id(item) not in self.raised:
                 continue
-            if index == backdrop and backdrop:
+            if place == backdrop and backdrop:
                 self.paint_background_lights(painter, paper)
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
             fx_rect = group_boxes.get(item.get("group"), rect)
@@ -2433,8 +2468,8 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
 
             elif item_type == "code":
                 from app.code_items import paint_code
-                paint_code(painter, item, rect, 0.0 if still else self.code_focus(drawn[index]),
-                           show_selection and self.code_writing() is drawn[index])
+                paint_code(painter, item, rect, 0.0 if still else self.code_focus(self.items[index]),
+                           show_selection and self.code_writing() is self.items[index])
 
             elif item_type == "table":
                 from app.table_items import paint_table
@@ -2445,6 +2480,14 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             elif item_type == "wheel":
                 from app.wheel import paint_wheel
                 paint_wheel(painter, item, rect, getattr(self, "wheels", {}).get(index))
+
+            elif item_type == "cloud":
+                if item.get("live"):
+                    from app.cloud_live import paint_live_cloud
+                    paint_live_cloud(painter, item, rect, self.ground_of(item), getattr(self, "clouds", {}).get(item.get("poll_id")))
+                else:
+                    from app.word_cloud import paint_cloud
+                    paint_cloud(painter, item, rect, self.ground_of(item))
 
             elif item_type == "shape":
                 self.paint_shape_item(painter, item, show_selection)
@@ -3580,6 +3623,9 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         if not self.selection_group and item.get("type") == "wheel" and not item.get("locked"):
             add("edit", "Edit names", lambda: self.wheelRequested.emit(index))
             menu.addSeparator()
+        if not self.selection_group and item.get("type") == "cloud" and not item.get("locked"):
+            add("edit", "Edit words", lambda: self.cloudRequested.emit(index))
+            menu.addSeparator()
         if not self.selection_group and item.get("type") == "chart":
             add("edit", "Edit chart data", lambda: self.chartRequested.emit(index))
             if not item.get("locked"):
@@ -3684,6 +3730,12 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         locked = any(self.items[i].get("locked") for i in self.lock_targets(index))
         add("unlock" if locked else "lock", "Unlock position" if locked else "Lock position",
             lambda: self.toggle_item_lock(index))
+        carried = self.movable_targets(index)
+        if carried:
+            carry = menu.addAction(msg("Can be moved in the show"))
+            carry.setCheckable(True)
+            carry.setChecked(all(self.items[i].get("movable") for i in carried))
+            carry.triggered.connect(lambda on: self.set_movable(carried, on))
         from app.slide_links import valid_link
         linked = valid_link(item.get("link"))
         add("link", "Edit link…" if linked else "Add link…", lambda: self.linkRequested.emit(index))
@@ -4538,6 +4590,11 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                 if self.selected != index:
                     self.set_selection([index])
                 self.wheelRequested.emit(index)
+                return
+            if index>=0 and self.items[index].get("type")=="cloud" and not self.layer_locked(index):
+                if self.selected != index:
+                    self.set_selection([index])
+                self.cloudRequested.emit(index)
                 return
             if index>=0 and self.items[index].get("shape")=="formula" and not self.layer_locked(index):
                 if self.selected != index:

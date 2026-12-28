@@ -333,6 +333,37 @@ def test_a_slide_zoom_flies_in_and_back():
         w.navigate_live(0)
 
 
+def test_the_boards_menus_leave_the_window_and_the_phone_alone():
+    """The board's menu is as light or dark as the board; everything else, the phone too, keeps the app's theme."""
+    w = desk()
+    keep = w.settings.get("theme_mode")
+    board = w.open_live_board()
+    try:
+        for mode, light in (("dark", False), ("light", True)):
+            w.settings["theme_mode"] = mode
+            w.apply_theme()
+            for ground, surface in (("white", "#ffffff"), ("black", "#1f2125"), ("green", "#1f2125")):
+                board.look(ground=ground)
+                seen = []
+
+                def shown(menu, _spot):
+                    menu.aboutToShow.emit()
+                    seen.append((w._theme_is_light, w.phone_state()["light"], surface in menu.styleSheet()))
+                board.run_menu = shown
+                board.open_looks()
+                board.open_kit()
+                assert seen == [(light, light, True)] * 2, (mode, ground, seen)
+                assert w.phone_state()["light"] is light
+        w.leave_live_board()
+        assert w.phone_state()["light"] is light
+    finally:
+        del board.run_menu
+        board.look(ground="white")
+        w.leave_live_board()
+        w.settings["theme_mode"] = keep
+        w.apply_theme()
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):

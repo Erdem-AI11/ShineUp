@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPolygonF, QTr
 from app import trim
 
 # What says nothing about how an object looks.
-SILENT = {"uid", "morph_id", "name", "group", "link", "slide_zoom", "locked", "role", "hidden", "from_master", "master_ref", "heading", "anims", "poster", "trim",
+SILENT = {"uid", "morph_id", "name", "group", "movable", "link", "slide_zoom", "locked", "role", "hidden", "from_master", "master_ref", "heading", "anims", "poster", "trim",
           "poll_id", "entry_effect", "entry_order", "entry_start", "entry_delay", "entry_duration", "entry_direction", "alt", "alt_text"}
 PLACE = {"x", "y", "w", "h", "rotation", "opacity"}
 MOST = 4096             # pixels along one side of an object's picture
@@ -38,7 +38,7 @@ class Scene:
         if contest is not None and contest.scene:
             raise ValueError("a contest's own page")
         items, views, clocks = [], {}, getattr(canvas, "countdowns", None) or {}
-        for index, item in enumerate(canvas.items):
+        for index, item in canvas.layered():
             entered = canvas.entry_progress(item)
             if entered is not None and (entered < 1 if coming else entered <= 0):
                 continue
