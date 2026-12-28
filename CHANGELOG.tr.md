@@ -1,5 +1,14 @@
 # Sürüm geçmişi
 
+## 3.2
+
+### Yeni
+- Sunarken nesne taşıma: "Sunarken taşınabilir"i aç, nesneyi sunumda parmakla ya da fareyle sürükle. Eşleştirme ve sıralama için; slaytın kendisi değişmez.
+- Kelime bulutu, İsim çarkı'nın yanında: kelime yaz ya da metin yapıştır, çok geçenler büyük görünür. Kelimeye tıklayıp büyüt, küçült ya da çıkar.
+
+### Düzelen
+- Boş tahtanın menüsü açıkken telefondaki kumanda artık beyaza dönmüyor.
+
 ## 3.1
 
 ### Yeni

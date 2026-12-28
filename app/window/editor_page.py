@@ -46,7 +46,7 @@ from app.core import (
     set_caption,
 )
 from app.graphics import music_action_icon, page_tool_icon, workshop_icon
-from app.widgets.common import CanvasSurface, FrostedSidebar, StudioBackdrop, studio_tool
+from app.widgets.common import CanvasSurface, FrostedSidebar, StudioBackdrop, ToggleSwitch, studio_tool
 from app.widgets.media import SlideMotion, VideoTransport
 from app.widgets.canvas import SlideCanvas
 from app.widgets.inspector_controls import SliderField, inspector_icon
@@ -215,6 +215,7 @@ class EditorPageMixin:
         header.addWidget(self.build_icon_panel(action_row))
         header.addWidget(self.build_formula_button(action_row))
         header.addWidget(self.build_wheel_button(action_row))
+        header.addWidget(self.build_cloud_button(action_row))
         header.addWidget(self.build_diagram_button(action_row))
         header.addWidget(self.build_video_panel(action_row))
         header.addWidget(self.build_code_panel())
@@ -255,6 +256,18 @@ class EditorPageMixin:
         header.addWidget(self.arrange_button)
         self.group_button = action_row(self.make_button(msg("Group"),"secondary",self.toggle_active_group), "group")
         header.addWidget(self.group_button)
+        self.movable_row = QWidget()
+        self.movable_row.setObjectName("contextField")
+        line = QHBoxLayout(self.movable_row)
+        line.setContentsMargins(8,9,8,9)
+        words = localized_widget(QLabel,msg("Can be moved in the show"))
+        words.setWordWrap(True)
+        self.movable_switch = ToggleSwitch(msg("Can be moved in the show"))
+        self.movable_switch.clicked.connect(lambda on: self.slide_canvas.set_movable(self.movable_chosen(),on))
+        line.addWidget(words,1)
+        line.addWidget(self.movable_switch)
+        header.addWidget(self.movable_row)
+        self.movable_row.hide()
         self.arrange_button.hide()
         self.group_button.hide()
         self.build_shape_effects(context_layout)
@@ -501,6 +514,7 @@ class EditorPageMixin:
         countdown_button.setMenu(self.countdown_menu(countdown_button))
         countdown_button.setPopupMode(QToolButton.InstantPopup)
         insert_button("wheel","Name wheel",self.add_canvas_wheel)
+        insert_button("cloud","Word cloud",self.add_canvas_cloud)
         self.slide_music_button = insert_button("music","Music")
         music_menu = presentation_menu(self.slide_music_button)
         for caption,callback in (("Slide music",self.edit_slide_music),("Presentation music",self.edit_playlist)):
@@ -648,6 +662,7 @@ class EditorPageMixin:
         self.slide_canvas.iconRequested.connect(self.change_icon)
         self.slide_canvas.formulaRequested.connect(self.edit_canvas_formula)
         self.slide_canvas.wheelRequested.connect(self.edit_canvas_wheel)
+        self.slide_canvas.cloudRequested.connect(self.edit_canvas_cloud)
         self.slide_canvas.diagramRequested.connect(self.edit_canvas_diagram)
         self.slide_canvas.placeRequested.connect(self.fill_diagram_place)
         self.slide_canvas.commentPressed.connect(self.choose_comment)
@@ -1815,6 +1830,18 @@ class EditorPageMixin:
                 p.drawLine(QPointF(10.8 - x, 12 - y), QPointF(10.8 + x, 12 + y))
             p.drawPolyline([QPointF(22.6, 9.8), QPointF(20.2, 12), QPointF(22.6, 14.2)])
 
+        def cloud(p):
+            # A cloud with two lines of words in it.
+            shape = QPainterPath(QPointF(6.6, 19))
+            shape.cubicTo(1.2, 19, .6, 11.8, 5.6, 11)
+            shape.cubicTo(5.6, 4.2, 14.2, 2.6, 16.2, 8.2)
+            shape.cubicTo(22.4, 7.4, 24, 19, 17.4, 19)
+            shape.closeSubpath()
+            p.drawPath(shape)
+            p.drawLine(QPointF(8.6, 12), QPointF(15, 12))
+            p.drawLine(QPointF(7.4, 15.4), QPointF(11.4, 15.4))
+            p.drawLine(QPointF(13.8, 15.4), QPointF(17, 15.4))
+
         def code(p):
             # </>
             p.drawPolyline([QPointF(7.5, 6.5), QPointF(2.5, 12), QPointF(7.5, 17.5)])
@@ -1859,7 +1886,7 @@ class EditorPageMixin:
         return {"comment": draw(comment), "text": draw(text), "shape": draw(shape), "icon": draw(icon), "draw": draw(draw_tool), "line": draw(line),
                 "chart": draw(chart), "media": draw(media), "model": draw(model), "camera": draw(camera), "music": music_action_icon("slide", ink),
                 "animation": draw(animation), "link": draw(link), "table": draw(table), "poll": draw(poll),
-                "countdown": draw(countdown), "wheel": draw(wheel), "code": draw(code), "formula": draw(formula), "diagram": draw(diagram)}
+                "countdown": draw(countdown), "wheel": draw(wheel), "cloud": draw(cloud), "code": draw(code), "formula": draw(formula), "diagram": draw(diagram)}
 
     def deck_tool_entries(self):
         """Presentation-wide tools, shared by the "⋯" button and the Slide menu."""

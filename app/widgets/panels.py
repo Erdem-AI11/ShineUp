@@ -389,6 +389,8 @@ class DesignPreview(QDialog):
         self.renderer.live_polls = True            # polls take votes in the show
         self.renderer.setParent(self)
         self.renderer.hide()
+        from app.show_move import ShowMoves
+        self.moves = ShowMoves(self.renderer)
         self.renderer.motion = SlideMotion(self.renderer)
         self.renderer.motion.changed.connect(self.render_frame)
         self.renderer.motion.cameraFrame.connect(self.render_camera)
@@ -421,6 +423,7 @@ class DesignPreview(QDialog):
         if before is not None and not built:
             from app.morph import settle
             self.renderer.items = settle(before, page["items"], morph.only)
+        self.renderer.items = self.moves.enter(self.index, self.renderer.items)
         self.renderer.background = page["background"]
         self.renderer.background_image = page.get("background_image","")
         self.renderer.background_style = page.get("background_style")

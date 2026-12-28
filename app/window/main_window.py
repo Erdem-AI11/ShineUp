@@ -45,6 +45,7 @@ from app.window.editor_countdown import EditorCountdownMixin
 from app.window.passwords import PasswordMixin
 from app.window.editor_diagram import EditorDiagramMixin
 from app.window.editor_wheel import EditorWheelMixin
+from app.window.editor_cloud import EditorCloudMixin
 from app.window.editor_models import EditorModelsMixin
 from app.window.editor_tools import EditorToolsMixin
 from app.window.editor_formula import EditorFormulaMixin
@@ -71,7 +72,7 @@ from app.window.notify_link import NotificationsMixin
 from app.window.together_link import TogetherMixin
 
 
-class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, DeckToolsMixin, DeckFilesMixin, DeckCareMixin, DeckBackupMixin, DeckSlidesMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorTableImportMixin, TableWatchMixin, EditorPollMixin, EditorCountdownMixin, EditorWheelMixin, EditorDiagramMixin, PasswordMixin, EditorCommentsMixin, EditorModelsMixin, EditorIconsMixin, EditorPhotosMixin, EditorFormulaMixin, EditorTrimMixin, EditorCodeMixin, EditorWebMixin, ExportMixin, PrintMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, TogetherMixin, QMainWindow):
+class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixin, EditorPageMixin, EditorTextMixin, EditorDeckMixin, DeckToolsMixin, DeckFilesMixin, DeckCareMixin, DeckBackupMixin, DeckSlidesMixin, AllTextMixin, EditorToolsMixin, ShapeEffectsMixin, SlideLookMixin, SignaturesMixin, PenPaletteMixin, EditorChartsMixin, EditorTableMixin, EditorTableImportMixin, TableWatchMixin, EditorPollMixin, EditorCountdownMixin, EditorWheelMixin, EditorCloudMixin, EditorDiagramMixin, PasswordMixin, EditorCommentsMixin, EditorModelsMixin, EditorIconsMixin, EditorPhotosMixin, EditorFormulaMixin, EditorTrimMixin, EditorCodeMixin, EditorWebMixin, ExportMixin, PrintMixin, ProjectsMixin, LibraryMixin, MarketMixin, HomeMixin, LiveMixin, UpdateTabMixin, AccountMixin, NotificationsMixin, TogetherMixin, QMainWindow):
     secondary_windows = set()
 
     def __init__(self, startup_progress=None, *, secondary=False, live_window=False):

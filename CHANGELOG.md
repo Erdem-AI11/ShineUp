@@ -1,5 +1,14 @@
 # Version history
 
+## 3.2
+
+### New
+- Objects you can move during the show: turn on "Can be moved in the show" and carry them with a finger or the mouse, for matching and sorting. The slide itself stays as it was.
+- Word cloud, next to the name wheel: write words or paste a text, and the frequent ones are bigger. Click a word to make it bigger or smaller, or to leave it out.
+
+### Fixed
+- The phone remote no longer turns white when a whiteboard menu is open.
+
 ## 3.1
 
 ### New

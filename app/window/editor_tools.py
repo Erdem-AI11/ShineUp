@@ -457,6 +457,11 @@ class EditorToolsMixin:
             self.artwork_row.addWidget(more)
         self.artwork_row.addStretch()
 
+    def movable_chosen(self):
+        canvas = self.slide_canvas
+        chosen = canvas.selection_group or canvas.members(canvas.selected)
+        return canvas.movable_targets(chosen[0]) if chosen else []
+
     def refresh_tool_context(self,item):
         canvas = self.slide_canvas
         if item is not None:
@@ -468,6 +473,9 @@ class EditorToolsMixin:
         # One object can be aligned to the slide, so "Align" shows for any selection.
         self.arrange_button.setVisible(bool(chosen) and canvas.items[chosen[0]].get("type") != "stroke" or bool(groups))
         self.arrange_button.setEnabled(not any(canvas.items[i].get("locked") for i in chosen))
+        carried = [] if canvas.draw_tool else self.movable_chosen()
+        self.movable_row.setVisible(bool(carried))
+        self.movable_switch.setChecked(bool(carried) and all(canvas.items[i].get("movable") for i in carried))
         pen = canvas.draw_tool
         self.crop_row.setVisible(not canvas.selection_group and item is not None and item.get("type")=="image"
                                  and not motion_item(item) and canvas.croppable(canvas.selected))
@@ -488,7 +496,7 @@ class EditorToolsMixin:
         if canvas.selection_group and item is None and not pen:
             set_caption(self.context_title,"setText",msg("Group"))
         else:
-            set_caption(self.context_title,"setText",msg(name if name in ("3D model", "YouTube video") else "Name wheel" if name == "wheel" else "Web page" if name == "web page" else name.title()))
+            set_caption(self.context_title,"setText",msg(name if name in ("3D model", "YouTube video") else "Name wheel" if name == "wheel" else "Word cloud" if kind == "cloud" and not pen else "Web page" if name == "web page" else name.title()))
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
         self.shape_effect_button.setEnabled(not pen)
@@ -518,6 +526,7 @@ class EditorToolsMixin:
         self.refresh_icon_panel(item)
         self.refresh_formula_button(item)
         self.refresh_wheel_button(item)
+        self.refresh_cloud_button(item)
         self.refresh_diagram_button()
         self.refresh_video_panel(item)
         self.refresh_camera_panel(item)
@@ -755,6 +764,9 @@ class EditorToolsMixin:
                 yield "▤", f"{msg('Code')}: {item.get('text', '').strip().splitlines()[0][:80] if item.get('text', '').strip() else ''}"
             elif kind == "wheel":
                 yield "◔", f"{msg('Name wheel')}: {msg('{0} names', len(item.get('names') or []))}"
+            elif kind == "cloud":
+                from app.word_cloud import words_text
+                yield "☁", f"{msg('Word cloud')}: {words_text(item)}"
             elif kind == "poll":
                 yield "▤", f"{msg('Poll')}: {item.get('question', '')}"
             elif item.get("shape") == "formula":

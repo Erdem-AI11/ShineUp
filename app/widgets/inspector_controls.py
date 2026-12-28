@@ -162,6 +162,13 @@ def inspector_icon(kind, color, size=18):
         for x, y in ((6, 0), (3, 5.2), (-3, 5.2)):
             p.drawLine(QPointF(8 - x, 9 - y), QPointF(8 + x, 9 + y))
         p.drawPolyline([QPointF(17, 7.4), QPointF(15.3, 9), QPointF(17, 10.6)])
+    elif kind == "cloud":
+        shape = QPainterPath(QPointF(5, 14))
+        shape.cubicTo(.8, 14, .6, 8.6, 4.2, 8.2)
+        shape.cubicTo(4.2, 3, 10.8, 2, 12.2, 6.2)
+        shape.cubicTo(17, 5.6, 18, 14, 13, 14)
+        shape.closeSubpath()
+        p.drawPath(shape)
     elif kind == "diagram":
         p.drawRect(QRectF(6, 2.5, 6, 4.5))
         p.drawRect(QRectF(2, 11, 6, 4.5))

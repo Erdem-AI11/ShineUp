@@ -28,7 +28,7 @@ import updater                                                             # noq
 from app import awake, startup_update                                      # noqa: E402
 from app.widgets.common import StartupSplash                               # noqa: E402
 
-RELEASE = (1, "v3000.1.0", {"size": 10 ** 8, "name": "x.exe"}, "notes")
+RELEASE = (1, "v3000.2.0", {"size": 10 ** 8, "name": "x.exe"}, "notes")
 
 
 class FakeJob(QObject):

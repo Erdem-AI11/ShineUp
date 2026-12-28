@@ -1236,6 +1236,9 @@ def write_presentation(path, pages, render_item, shape_caption):
             elif valid(item.get("web")):
                 linked.append((slide, before, {"kind": "url", "url": address(item["web"])}))
             kind = item.get("type", "text")
+            if kind == "cloud":
+                from app.word_cloud import ground_under
+                item = {**item, "ground": ground_under(item, page["items"], page.get("background", "#ffffff"))}
             x, y, w, h = (float(item.get(k, 0)) for k in ("x", "y", "w", "h"))
             w, h = max(1.0, w), max(1.0, h)
             fade = max(0, min(100, int(item.get("opacity", 100))))

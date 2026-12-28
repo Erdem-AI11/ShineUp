@@ -21,6 +21,7 @@ core.PROJECTS_DIR.mkdir()
 core.SETTINGS_FILE.write_text(json.dumps({"language": "en", "theme_mode": "light", "animations_enabled": False}))
 
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer                     # noqa: E402
+from PySide6.QtGui import QColor                                           # noqa: E402
 from PySide6.QtTest import QTest                                           # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QListWidget, QPlainTextEdit, QPushButton,  # noqa: E402
                                QScrollArea, QTextEdit, QVBoxLayout, QWidget)
@@ -415,6 +416,22 @@ def test_the_show():
     QTest.qWait(60)
     fingers.hold(on(.6))
     assert len(menus) == 1 and show.index == 2                               # a pen that rests asks for no menu
+    show.close()
+
+
+def test_a_finger_carries_an_object_in_the_show():
+    from app.widgets.solo_show import SoloShow
+    page = {**window.design_pages[0], "items": [{"type": "shape", "shape": "rectangle", "x": 100, "y": 100, "w": 200, "h": 120, "movable": True,
+                                                 "color": QColor("#d02020"), "thickness": 0, "dash": "Solid", "opacity": 100}]}
+    show = SoloShow(window, [page, page], 0)
+    fingers, menus = shown(show, 1200, 675), []
+    show.run_menu = lambda menu, spot: menus.append(spot)
+    start = show.mapToGlobal(QPoint(250, 200))
+    fingers.hold(start)                                                      # resting on it opens nothing
+    assert not menus and show.index == 0
+    fingers.swipe(start, QPoint(400, 250))                                   # far enough to turn a page elsewhere
+    item = show.renderer.items[0]
+    assert show.index == 0 and abs(item["x"] - 420) < 12 and abs(item["y"] - 300) < 12 and page["items"][0]["x"] == 100, (item["x"], item["y"])
     show.close()
 
 

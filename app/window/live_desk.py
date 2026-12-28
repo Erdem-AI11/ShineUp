@@ -395,6 +395,8 @@ class LiveDeskMixin:
             entry.setCheckable(key.isCheckable())
             entry.setChecked(key.isChecked())
             entry.setEnabled(key.isEnabled())
+        if self.live_moves.moved():
+            menu.addAction(str(msg("Put the objects back")), self.put_live_back)
         if not menu.isEmpty():
             menu.addSeparator()
         if not slides:
@@ -571,6 +573,24 @@ class LiveDeskMixin:
         return True
 
     # ----- the hand on the live slide ---------------------------------------------------------------------------------
+    def live_movable_at(self, view, point):
+        renderer = self.live_renderer
+        contest = getattr(renderer, "contest", None)
+        if (self.is_black or self.held or not self.live_designed or self.live_board_shown() or self.live_tool()
+                or contest is not None and contest.scene):
+            return None
+        from app.slide_links import slide_point
+        spot = slide_point(self.shown_slide_rect(view), renderer.slide_w, renderer.slide_h, point)
+        return self.live_moves.at(*spot) if spot is not None else None
+
+    def draw_carried(self, area):
+        if self.live_renderer.glass() or not self.draw_live_part([area]):
+            self.draw_live_motion()
+
+    def put_live_back(self):
+        self.live_moves.put_back()
+        self.draw_live_motion()
+
     def live_model_at(self, view, point):
         turning = self.live_renderer.motion.turning
         if turning is None or not turning.moved or self.is_black or self.held or not self.live_designed or self.live_board_shown():

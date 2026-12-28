@@ -54,6 +54,12 @@ def option_labels(item):
     return [text or LETTERS[i] for i, text in enumerate(options)]
 
 
+def asks_phones(item):
+    """What a show has to open for phones: a poll, a contest's question or a live word cloud."""
+    from app.cloud_live import is_live_cloud
+    return item.get("type") == "poll" or is_live_cloud(item)
+
+
 def vote_address(code=None):
     return f"{VOTE_PAGE}?c={code}" if code else VOTE_PAGE
 
@@ -72,6 +78,47 @@ def _font(family, size, bold=False):
     return font
 
 
+def paint_card(painter, card, unit, family, state, code, address, written, invite):
+    """The white card with the QR code for `address`, the code as it is `written`, and where to type it."""
+    from app.qr import paint_qr
+    pad = unit * .6
+    path = QPainterPath()
+    path.addRoundedRect(card, unit * .5, unit * .5)
+    painter.fillPath(path, QColor("#ffffff"))
+    painter.setPen(QPen(QColor(0, 0, 0, 40), max(.5, unit * .04)))
+    painter.drawPath(path)
+    inner = card.adjusted(pad, pad, -pad, -pad)
+    qr_side = min(inner.width(), inner.height() * .62)
+    qr_box = QRectF(inner.center().x() - qr_side / 2, inner.y(), qr_side, qr_side)
+    if state == "offline":
+        painter.setPen(QColor("#8a8f98"))
+        painter.setFont(_font(family, unit * .55, True))
+        painter.drawText(qr_box, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, msg("No internet connection"))
+    elif code:
+        paint_qr(painter, qr_box, address, "#111111", "#ffffff")
+    else:
+        # Before the show there is no code yet: a place for the QR code, not one to scan.
+        _paint_qr_place(painter, qr_box, unit)
+    below = QRectF(inner.x(), qr_box.bottom() + unit * .25, inner.width(), inner.bottom() - qr_box.bottom() - unit * .25)
+    painter.setPen(QColor("#5b6068"))
+    painter.setFont(_font(family, unit * .36))
+    hint = msg("Voting has closed") if state == "closed" else invite if code else ""
+    painter.drawText(QRectF(below.x(), below.y(), below.width(), unit * .55), Qt.AlignmentFlag.AlignCenter, hint)
+    painter.setPen(QColor("#111111"))
+    if code:
+        painter.setFont(_font(family, unit * .85, True))
+        painter.drawText(QRectF(below.x(), below.y() + unit * .5, below.width(), unit * 1.1), Qt.AlignmentFlag.AlignCenter, written)
+        painter.setPen(QColor("#5b6068"))
+        painter.setFont(_font(family, unit * .3))
+        painter.drawText(QRectF(below.x() - pad * .5, below.y() + unit * 1.55, below.width() + pad, unit * .5),
+                         Qt.AlignmentFlag.AlignCenter, VOTE_PAGE.replace("https://", "").rstrip("/"))
+    else:
+        painter.setFont(_font(family, unit * .4, True))
+        text = msg("Connecting…") if state == "connecting" else msg("The QR code and the code appear in the Shine Up show")
+        painter.drawText(QRectF(below.x(), below.y() + unit * .55, below.width(), unit * 1.2),
+                         Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, text)
+
+
 def paint_poll(painter, item, rect=None, live=False, contest=None):
     """The question, one bar per choice and, on the right, the card with the QR code.
     Only a show passes `live`: the editor, thumbnails and saved slide pictures never carry
@@ -82,7 +129,6 @@ def paint_poll(painter, item, rect=None, live=False, contest=None):
         paint_question(painter, item, contest if live else None)
         return
     from app.contest_paint import on
-    from app.qr import paint_qr
     x, y, w, h = float(item["x"]), float(item["y"]), float(item["w"]), float(item["h"])
     live = (LIVE.get(item.get("poll_id")) or {}) if live else {}
     state = live.get("state", "")
@@ -96,50 +142,14 @@ def paint_poll(painter, item, rect=None, live=False, contest=None):
     correct = item.get("correct")
     reveal = state == "closed" and isinstance(correct, int) and 0 <= correct < len(options)
     unit = min(w / 16, h / 9)
-    pad = unit * .6
 
     painter.save()
     painter.setRenderHint(painter.RenderHint.Antialiasing)
     # The card on the right: the QR code, the code and where to type it.
     card_w = min(w * .34, h * .78)
     card = QRectF(x + w - card_w, y, card_w, h)
-    path = QPainterPath()
-    path.addRoundedRect(card, unit * .5, unit * .5)
-    painter.fillPath(path, QColor("#ffffff"))
-    painter.setPen(QPen(QColor(0, 0, 0, 40), max(.5, unit * .04)))
-    painter.drawPath(path)
-    inner = card.adjusted(pad, pad, -pad, -pad)
-    qr_side = min(inner.width(), inner.height() * .62)
-    qr_box = QRectF(inner.center().x() - qr_side / 2, inner.y(), qr_side, qr_side)
     code = live.get("code")
-    if state == "offline":
-        painter.setPen(QColor("#8a8f98"))
-        painter.setFont(_font(family, unit * .55, True))
-        painter.drawText(qr_box, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, msg("No internet connection"))
-    elif code:
-        paint_qr(painter, qr_box, vote_address(code), "#111111", "#ffffff")
-    else:
-        # Before the show there is no code yet: a place for the QR code, not one to scan.
-        _paint_qr_place(painter, qr_box, unit)
-    below = QRectF(inner.x(), qr_box.bottom() + unit * .25, inner.width(), inner.bottom() - qr_box.bottom() - unit * .25)
-    painter.setPen(QColor("#5b6068"))
-    painter.setFont(_font(family, unit * .36))
-    hint = msg("Voting has closed") if state == "closed" else msg("Scan to vote") if code else ""
-    painter.drawText(QRectF(below.x(), below.y(), below.width(), unit * .55), Qt.AlignmentFlag.AlignCenter, hint)
-    painter.setPen(QColor("#111111"))
-    if code:
-        painter.setFont(_font(family, unit * .85, True))
-        painter.drawText(QRectF(below.x(), below.y() + unit * .5, below.width(), unit * 1.1), Qt.AlignmentFlag.AlignCenter, spaced(code))
-        painter.setPen(QColor("#5b6068"))
-        painter.setFont(_font(family, unit * .3))
-        address = VOTE_PAGE.replace("https://", "").rstrip("/")
-        painter.drawText(QRectF(below.x() - pad * .5, below.y() + unit * 1.55, below.width() + pad, unit * .5),
-                         Qt.AlignmentFlag.AlignCenter, address)
-    else:
-        painter.setFont(_font(family, unit * .4, True))
-        text = msg("Connecting…") if state == "connecting" else msg("The QR code and the code appear in the Shine Up show")
-        painter.drawText(QRectF(below.x(), below.y() + unit * .55, below.width(), unit * 1.2),
-                         Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, text)
+    paint_card(painter, card, unit, family, state, code, vote_address(code), spaced(code), msg("Scan to vote"))
 
     # The question and the bars on the left.
     left = QRectF(x, y, w - card_w - unit * .8, h)
@@ -254,9 +264,11 @@ class PollHub(QObject):
     answered = Signal(str, str, object)          # poll id, request, result (an Exception on failure)
     TICK_MS = 1500
 
-    def __init__(self, redraw, parent=None, call=None, renderer=None, order=None):
+    def __init__(self, redraw, parent=None, call=None, renderer=None, order=None, part=None, changed=None):
+        """`part(items)` draws only these objects anew; `changed()` is told when a live word cloud has something new."""
         super().__init__(parent)
-        self.renderer, self.order, self.contest = renderer, order, None
+        self.renderer, self.order, self.contest, self.clouds = renderer, order, None, None
+        self.part, self.changed = part or (lambda _items: redraw()), changed
         self.redraw = redraw
         self.call = call or (lambda name, body: _call(name, body))
         self.sessions = {}                         # poll id -> {"code", "secret", "busy", "want", ...}
@@ -278,6 +290,11 @@ class PollHub(QObject):
                 self.renderer.contest = self.contest
         if self.contest is not None:
             self.contest.enter(items)
+        from app.cloud_live import CloudHub, is_live_cloud
+        if self.clouds is None and self.renderer is not None and any(is_live_cloud(i) for i in items or []):
+            self.clouds = CloudHub(self.renderer, self.part, self.call, self.pool.submit, self.changed, self)
+        if self.clouds is not None:
+            self.clouds.enter(items)
         polls = [i for i in items or [] if i.get("type") == "poll" and not i.get("hidden") and not is_contest(i)]
         ids = [p["poll_id"] for p in polls if p.get("poll_id")]
         for gone in [p for p in self.active if p not in ids]:
@@ -305,11 +322,11 @@ class PollHub(QObject):
 
     def can_advance(self):
         """Whether "next" still has something to do on this slide."""
-        return bool(self.contest is not None and self.contest.can_advance()
+        return bool(self.contest is not None and self.contest.can_advance() or self.clouds is not None and self.clouds.can_advance()
                     or any(LIVE.get(p, {}).get("state") == "open" for p in self.active))
 
     def can_go_back(self):
-        return bool(self.contest is not None and self.contest.can_go_back()
+        return bool(self.contest is not None and self.contest.can_go_back() or self.clouds is not None and self.clouds.can_go_back()
                     or any(LIVE.get(p, {}).get("state") == "closed" for p in self.active))
 
     def advance(self):
@@ -320,7 +337,7 @@ class PollHub(QObject):
         open_ids = [p for p in self.active if LIVE.get(p, {}).get("state") == "open"]
         for poll_id in open_ids:
             self.want(poll_id, "closed")
-        return bool(open_ids)
+        return bool(self.clouds is not None and self.clouds.advance() or open_ids)
 
     def back(self):
         """The presenter asked for the slide before: opens again a poll closed on this slide.
@@ -330,7 +347,7 @@ class PollHub(QObject):
         closed = [p for p in self.active if LIVE.get(p, {}).get("state") == "closed"]
         for poll_id in closed:
             self.want(poll_id, "open")
-        return bool(closed)
+        return bool(self.clouds is not None and self.clouds.back() or closed)
 
     def shutdown(self):
         """The show is over: the server keeps the counts and deletes the votes."""
@@ -340,6 +357,8 @@ class PollHub(QObject):
             self.contest.shutdown()
             if self.renderer is not None:
                 self.renderer.contest = None
+        if self.clouds is not None:
+            self.clouds.shutdown()
         self.timer.stop()
         for poll_id, session in self.sessions.items():
             if session.get("code"):

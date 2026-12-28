@@ -8,8 +8,10 @@ from app.core import msg, set_caption
 from app.widgets.menu_symbols import draw_symbol, dress
 
 
-def menu_colours(widget):
-    light = getattr(widget.window(), "_theme_is_light", False)
+def menu_colours(widget, light=None):
+    """The greys of the widget's window, or of `light` when the menu stands on something with a look of its own."""
+    if light is None:
+        light = getattr(widget.window(), "_theme_is_light", False)
     if light:
         return dict(light=True, surface="#ffffff", ink="#2c3036", muted="#7a8088", edge="#e1e4e8",
                     hover="#eef0f3", accent="#ea3d14", tile="#f5f6f8")
@@ -17,7 +19,7 @@ def menu_colours(widget):
                 hover="#2c2f35", accent="#f7957c", tile="#26292e")
 
 
-def styled_menu(parent, size=13):
+def styled_menu(parent, size=13, light=None):
     """The app's menu: near-square corners, the panels' greys and a plain grey under the pointed row. Its
     corners are see-through and it asks for no shadow of its own (Windows draws that as a square box)."""
     menu = QMenu(parent)
@@ -26,7 +28,7 @@ def styled_menu(parent, size=13):
     menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
     def paint_surface():
-        c = menu_colours(parent)
+        c = menu_colours(parent, light)
         menu.setStyleSheet(f"""
             QMenu {{background:{c['surface']};color:{c['ink']};border:1px solid {c['edge']};
                     border-radius:4px;padding:5px;font-family:'Segoe UI Variable Text','Segoe UI';font-size:{size}px;}}
