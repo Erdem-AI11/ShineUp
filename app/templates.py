@@ -552,6 +552,9 @@ def _portfolio():
 
 
 DECKS = {"pitch": _pitch, "lesson": _lesson, "quiz": _quiz, "report": _report, "event": _event, "portfolio": _portfolio}
+from app.more_templates import MORE_DECKS, MORE_TEMPLATES     # noqa: E402  (they are laid out with the Sheet above)
+TEMPLATES.update(MORE_TEMPLATES)
+DECKS.update(MORE_DECKS)
 
 
 def build_template(template_id):

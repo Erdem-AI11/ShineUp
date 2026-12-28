@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -607,7 +607,7 @@ class LiveSlideDelegate(QStyledItemDelegate):
         painter.setPen(Qt.PenStyle.NoPen)
         if chosen or over:
             painter.setBrush(QColor(20, 40, 70, 16 if chosen else 10) if light else QColor(255, 255, 255, 16 if chosen else 9))
-            painter.drawRoundedRect(cell, 8, 8)
+            painter.drawRoundedRect(cell, 3, 3)
         size = view.iconSize() if view is not None else QSize(134, 76)
         picture = QRectF(cell.center().x() - size.width() / 2, cell.top() + 5, size.width(), size.height())
         icon = index.data(Qt.ItemDataRole.DecorationRole)
@@ -615,10 +615,9 @@ class LiveSlideDelegate(QStyledItemDelegate):
             ratio = view.devicePixelRatioF() if view is not None else 1.0
             pixmap = icon.pixmap(size, ratio)
             shape = QPainterPath()
-            shape.addRoundedRect(picture, 6, 6)
+            shape.addRoundedRect(picture, 3, 3)
             painter.save()
             painter.setClipPath(shape)
-            painter.fillRect(picture, QColor("#07080b"))
             fitted = QSizeF(pixmap.size()) / max(1.0, pixmap.devicePixelRatio())
             fitted.scale(picture.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)   # fills: no dark sliver
             spot = QRectF(QPointF(0, 0), fitted)
@@ -628,7 +627,7 @@ class LiveSlideDelegate(QStyledItemDelegate):
         if on_air:
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QColor("#ea3d14" if light else "#f2552d"), 2))
-            painter.drawRoundedRect(picture.adjusted(-2, -2, 2, 2), 8, 8)
+            painter.drawRoundedRect(picture.adjusted(-3, -3, 3, 3), 5, 5)
         text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
         font = QFont(option.font)
         font.setFamily("Segoe UI")
@@ -649,6 +648,11 @@ class LiveSlideDelegate(QStyledItemDelegate):
 
 class SlideListWidget(QListWidget):
     orderChanged = Signal()
+    shown = Signal()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.shown.emit()
 
     def __init__(self):
         super().__init__()
@@ -699,25 +703,47 @@ def sharp_scaled(pixmap, widget, size):
 
 
 class ImageView(QLabel):
-    def __init__(self, message):
+    def __init__(self, message, bare=False):
         super().__init__()
+        self.bare = bare            # nothing round the slide: the panel it stands on shows
         self.original = QPixmap()
         self.message = message
         self.is_black = False
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMinimumHeight(220)
-        self.setStyleSheet("""
-            QLabel {
-                background: #07080b;
-                color: #8a9099;
-                border: 0;
-                border-radius: 10px;
-            }
-        """)
+        self.show_ground()
         set_caption(self, 'setText', message)
 
+    def show_ground(self):
+        ground = "transparent" if self.bare else "#07080b"
+        self.setStyleSheet(f"QLabel {{background:{ground};color:#8a9099;border:0;border-radius:3px;}}")
+
+    def paintEvent(self, event):
+        shown = self.pixmap()
+        if not self.bare or self.is_black or shown.isNull():
+            return super().paintEvent(event)
+        # A hairline round the slide: a white one would run into a white panel. Laid on the screen's own dots, so at
+        # 125 % and 150 % the line is as wide on every side.
+        from app.design import tokens
+        ratio, place = self.devicePixelRatioF(), self.picture_place()
+        left, top, wide, high, line = place.x(), place.y(), place.width(), place.height(), max(1, int(ratio)) / ratio
+        painter = QPainter(self)
+        painter.drawPixmap(QPointF(left, top), shown)
+        for side in (QRectF(left, top, wide, line), QRectF(left, top + high - line, wide, line),
+                     QRectF(left, top, line, high), QRectF(left + wide - line, top, line, high)):
+            painter.fillRect(side, QColor(tokens(self)["rule"]))
+        painter.end()
+
+    def picture_place(self):
+        """Where the slide lies in the view, on whole pixels of the screen."""
+        ratio, size = self.devicePixelRatioF(), self.pixmap().deviceIndependentSize()
+        zero, room = self.mapTo(self.window(), QPoint(0, 0)), QRectF(self.contentsRect())
+        return QRectF(round((zero.x() + room.center().x() - size.width() / 2) * ratio) / ratio - zero.x(),
+                      round((zero.y() + room.center().y() - size.height() / 2) * ratio) / ratio - zero.y(), size.width(), size.height())
+
     def set_image(self, path):
-        self.original = QPixmap(str(path)) if path else QPixmap()
+        """path: a file, or a picture that is loaded already."""
+        self.original = path if isinstance(path, QPixmap) else QPixmap(str(path)) if path else QPixmap()
         self.is_black = False
         self.refresh()
 
@@ -728,14 +754,7 @@ class ImageView(QLabel):
             set_caption(self, 'setText', "")
             self.setStyleSheet(f"background: {'#ffffff' if white else '#000000'}; border: 0;")
         else:
-            self.setStyleSheet("""
-                QLabel {
-                    background: #07080b;
-                    color: #8a9099;
-                    border: 0;
-                    border-radius: 10px;
-                }
-            """)
+            self.show_ground()
             self.refresh()
 
     def refresh(self):
@@ -796,9 +815,12 @@ class ProjectorWindow(QWidget):
         self.loading = False
         self.pixmap = QPixmap(str(path)) if path else QPixmap()
         self.is_black = False
-        set_caption(self.label, 'setText', "")
-        self.label.setStyleSheet("background: #000000;")
         self.refresh()
+
+    def expect_picture(self):
+        """The slide is drawn right after this: nothing is loaded for a moment nobody sees."""
+        self.loading_scene.hide()
+        self.loading = self.is_black = False
 
     def set_blackout(self, enabled, white=False):
         self.is_black = enabled
@@ -818,8 +840,10 @@ class ProjectorWindow(QWidget):
             self.label.setStyleSheet(f"background: {'#ffffff' if white else '#000000'};")
             return
 
-        set_caption(self.label, 'setText', "")
-        self.label.setStyleSheet("background: #000000;")
+        if self.label.pixmap().isNull():
+            set_caption(self.label, 'setText', "")
+        if self.label.styleSheet() != "background: #000000;":
+            self.label.setStyleSheet("background: #000000;")
         self.label.setPixmap(sharp_scaled(self.pixmap, self.label, self.label.size()))
 
     def event(self, event):
@@ -1183,7 +1207,32 @@ class PanelTab(QPushButton):
 
 
 class PanelTabRow(QWidget):
-    """The row of page switches at a side panel's top, set off from the page by one thin line."""
+    """The row of page switches at a side panel's top, set off from the page by one thin line. The words get a little
+    smaller in a language where they would not fit side by side."""
+    sheet = None                  # the switches' style, with {size} for the letters
+    fitted = None
+
+    def fit(self):
+        layout = self.layout()
+        tabs = [layout.itemAt(n).widget() for n in range(layout.count()) if layout.itemAt(n).widget()] if layout else []
+        if not self.sheet or not tabs:
+            return
+        room = self.width() - layout.spacing() * (len(tabs) - 1)
+        font = QFont(tabs[0].font())
+        font.setWeight(QFont.Weight.DemiBold)
+        for size in (14, 13, 12, 11, 10):
+            font.setPixelSize(size)
+            if sum(QFontMetricsF(font).horizontalAdvance(tab.text()) + 6 for tab in tabs) <= room:
+                break
+        if (size, self.sheet) != self.fitted:
+            self.fitted = size, self.sheet
+            for tab in tabs:
+                tab.setStyleSheet(self.sheet.replace("{size}", str(size)))
+
+    def event(self, event):
+        if event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Resize):
+            self.fit()
+        return super().event(event)
 
     def paintEvent(self, event):
         light = getattr(self.window(), "_theme_is_light", False)
@@ -1455,6 +1504,12 @@ class InlineTextEdit(QTextEdit):
         if event.key() == Qt.Key.Key_Escape:
             self.parentWidget().release_selection()
             return
+        held = event.modifiers()
+        if event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal) and held & Qt.KeyboardModifier.ControlModifier \
+                and not held & Qt.KeyboardModifier.AltModifier and hasattr(self.parentWidget(), "set_script"):
+            self.parentWidget().set_script("up" if event.key() == Qt.Key.Key_Plus else "down")
+            event.accept()
+            return
         from app import lists
         if lists.key_press(self, event):        # Tab levels, Enter / Backspace on list items
             event.accept()
@@ -1504,7 +1559,7 @@ class LiveIconButton(QPushButton):
         diameter = 44 if self.navigation or kind=="playback" else 34
         self.diameter = diameter
         self.setFixedSize(diameter,diameter+3)        # 3 px under it for its shade
-        self.setCheckable(not self.navigation)
+        self.setCheckable(not self.navigation )
         self.setCursor(Qt.PointingHandCursor)
         set_caption(self,"setToolTip",caption)
         set_caption(self,"setAccessibleName",caption)
@@ -1523,8 +1578,7 @@ class LiveIconButton(QPushButton):
             self.pulse.start()
 
     def paintEvent(self,event):
-        # A round key, as the desk's other keys: lit along its top, standing on its side, a soft shade by
-        # day. When on (hold, blackout) it takes the sky blue.
+        # A round key, flat as the desk's other keys. When on (hold, blackout) it takes the accent.
         from app.widgets.live_keys import ACCENT, ink as key_ink, key_state, paint_key
         light = getattr(self.window(),"_theme_is_light",True)
         on = self.isChecked()
@@ -1536,7 +1590,7 @@ class LiveIconButton(QPushButton):
         ink = key_ink(light, on, self.isEnabled())
         if self.kind == "next" and self.isEnabled():
             ink = QColor(ACCENT if light else "#ff7a52")
-        painter.translate(self.width()/2,(self.height()-3)/2 + (1 if self.isDown() else -1))
+        painter.translate(self.width()/2,(self.height()-3)/2)
         scale = 1-0.09*pulse
         painter.scale(scale,scale)
         painter.setPen(QPen(ink,2.2,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))

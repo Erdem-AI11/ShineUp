@@ -29,7 +29,7 @@ from app.widgets.panels import DesignPreview
 class EditorDeckMixin:
     @staticmethod
     def page_metadata(page):
-        return {k:page[k] for k in ("morph_only","morph_ms","master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size","deck_master","no_master","deck_show","advance_after","narration","background_style") if k in page}
+        return {k:page[k] for k in ("morph_only","morph_ms","master_id","follows","reference","versions","music","playlist","slide_audio","cue_id","speaker_notes","transition","theme","layout","size","deck_master","no_master","master_layout","deck_show","advance_after","narration","background_style","comments") if k in page}
 
     @staticmethod
     def snapshot_page(page):
@@ -137,7 +137,7 @@ class EditorDeckMixin:
             canvas.push_history()
             a["path"],b["path"] = b["path"],a["path"]
             a["image_colors"],b["image_colors"] = b.get("image_colors",{}),a.get("image_colors",{})
-            for key in ("poster","uncut"):      # the pixels of a cut-out or imported picture
+            for key in ("poster","uncut","trim"):      # the pixels of a cut-out or imported picture
                 held = a.pop(key,None), b.pop(key,None)
                 if held[1] is not None:
                     a[key] = held[1]
@@ -239,16 +239,21 @@ class EditorDeckMixin:
     # ----- slide master ---------------------------------------------------------------------
     def capture_slide_master(self):
         """While the master is open on the canvas: keep it and put it on every slide."""
-        from app.slide_master import MASTER_KEY, apply_background, apply_master, keep_master_first, stored_items
+        from app.slide_master import MASTER_KEY, apply_background, apply_master, find_layout, keep_master_first, stored_items
         c = self.slide_canvas
         keep_master_first(self.design_pages)
-        previous = self.design_pages[0].get(MASTER_KEY) or {}
+        whole = self.design_pages[0].get(MASTER_KEY) or {}
+        part = find_layout(whole, self.master_layout_open)
+        previous = whole if part is None else part
         background = QColor(c.background).name()
         own_background = bool(previous.get("background")) or background != self._master_start[0] \
             or c.background_image != self._master_start[1]
-        master = {"items": stored_items(c.saved_items()),
-                  "background": background if own_background else None,
-                  "background_image": c.background_image if own_background else ""}
+        shown = {"items": stored_items([item for item in c.saved_items() if not item.get("from_master")]),
+                 "background": background if own_background else None,
+                 "background_image": c.background_image if own_background else ""}
+        master = {**whole, **shown} if part is None else whole
+        if part is not None:
+            part.update(shown)
         self.design_pages[0][MASTER_KEY] = master
         apply_background(self.design_pages, master)
         apply_master(self.design_pages)
@@ -276,11 +281,11 @@ class EditorDeckMixin:
     def remove_whole_master(self):
         """Everything off the open master, as one step that can be undone."""
         c = self.slide_canvas
-        if c.items:
+        if any(not item.get("from_master") for item in c.items):
             c.finish_inline_edit()
             c.push_history()
             c.release_selection()
-            c.items = []
+            c.items = [item for item in c.items if item.get("from_master")]
             c.selected = -1
             c.selectionChanged.emit(-1)
             c.previewChanged.emit()
@@ -295,15 +300,29 @@ class EditorDeckMixin:
         for kind, button in self.master_fields.items():
             button.setChecked(bool(self.master_field_items(kind)))
         self.master_remove_button.setVisible(bool(c.selection_group) or 0 <= c.selected < len(c.items))
-        self.master_clear_button.setVisible(bool(c.items))
+        self.master_clear_button.setVisible(any(not item.get("from_master") for item in c.items))
+        from app.slide_master import deck_master, find_layout
+        layout = find_layout(deck_master(self.design_pages), self.master_layout_open)
+        self.master_picker.setText(layout["name"].replace("&", "&&") if layout else str(msg("All slides")))
+        for button in self.master_slots:
+            button.setVisible(layout is not None)
+        for button in self.master_fields.values():           # these are for all slides
+            button.setVisible(layout is None)
+        title = self.master_bar.findChild(QLabel, "masterTitle")
+        title.show()
         self.master_bar.layout().activate()
+        room = self.preview_panel.width() - 32
+        for spare in (title, self.master_clear_button):      # a narrow window: the strip never runs out of it
+            if self.master_bar.sizeHint().width() > room:
+                spare.hide()
+                self.master_bar.layout().activate()
         self.master_bar.adjustSize()
 
     def master_field_items(self, kind):
         """The open master's slide number, date or footer."""
         token = {"number": "{slide}", "date": "{date}"}.get(kind)
-        return [n for n, item in enumerate(self.slide_canvas.items)
-                if (token in str(item.get("text", "")) if token else item.get("master_field") == kind
+        return [n for n, item in enumerate(self.slide_canvas.items) if not item.get("from_master")
+                and (token in str(item.get("text", "")) if token else item.get("master_field") == kind
                     or item.get("text") == str(msg("Footer")))]
 
     def switch_master_field(self, kind):
@@ -328,16 +347,35 @@ class EditorDeckMixin:
         """Edit what every slide shares: logo, footer, slide number, date, background."""
         if getattr(self, "master_editing", False) or not self.design_pages:
             return
-        from app.slide_master import keep_master_first, live_items
-        c = self.slide_canvas
-        c.finish_inline_edit()
+        from app.slide_master import keep_master_first, layouts_of
+        self.slide_canvas.finish_inline_edit()
         self.capture_design_page()
         master = keep_master_first(self.design_pages) or {}
+        holder = next((layout["id"] for layout in layouts_of(master) for item in layout["items"]
+                       if select_ref and item.get("master_ref") == select_ref), None)
+        self.show_master_part(holder, select_ref)
+
+    def switch_master_part(self, layout_id):
+        """From one layout, or from what all slides share, to another."""
+        self.slide_canvas.finish_inline_edit()
+        self.capture_slide_master()
+        self.show_master_part(layout_id)
+
+    def show_master_part(self, layout_id, select_ref=None):
+        """On the canvas: what all slides share (None), or a layout with the shared objects locked under it."""
+        from app.slide_master import find_layout, keep_master_first, live_items, master_copies
+        c = self.slide_canvas
+        whole = keep_master_first(self.design_pages) or {}
+        layout = find_layout(whole, layout_id)
+        self.master_layout_open = layout["id"] if layout else None
+        master = layout or whole
         page = self.design_pages[self.design_index]
+        if layout and not layout.get("background") and whole.get("background"):
+            page = {"background": whole["background"], "background_image": whole.get("background_image", "")}
         c.stop_entry_reveal()
         c.release_selection()
         c.motion.sync([])
-        c.items = live_items(master.get("items", []))
+        c.items = (master_copies(whole, self.design_index + 1, len(self.design_pages)) if layout else []) + live_items(master.get("items", []))
         own = bool(master.get("background"))
         c.background = QColor(master["background"] if own else page["background"])
         c.background_image = master.get("background_image", "") if own else page.get("background_image", "")
@@ -386,6 +424,7 @@ class EditorDeckMixin:
 
     def show_master_bar(self, shown):
         """The strip over the canvas while the master is open: its fields, the bins and Done."""
+        self.refresh_comments()                    # the master has none of its own
         bar = getattr(self, "master_bar", None)
         if bar is None:
             if not shown:
@@ -399,7 +438,7 @@ class EditorDeckMixin:
             title = localized_widget(QLabel, msg("Slide master"))
             title.setObjectName("masterTitle")
             row.addWidget(title)
-            row.addSpacing(10)
+            row.addSpacing(4)
 
             def button(name, caption, call, tip=None):
                 made = localized_widget(QPushButton, msg(caption)) if tip is None else QPushButton()
@@ -411,6 +450,12 @@ class EditorDeckMixin:
                 made.clicked.connect(lambda _=False: call())
                 row.addWidget(made)
                 return made
+            from app.window import slide_layouts
+            self.master_picker = button("masterPicker", "All slides", lambda: slide_layouts.open_picker(self, self.master_picker))
+            set_caption(self.master_picker, "setToolTip", msg("Slide layout"))
+            row.addSpacing(10)
+            self.master_slots = [button("masterField", caption, lambda name=kind: slide_layouts.add_slot(self, name))
+                                 for kind, caption in (("title", "Title"), ("text", "Text"))]
             self.master_fields = {}
             for kind, caption in (("number", "Slide number"), ("date", "Date"), ("footer", "Footer")):
                 field = button("masterField", caption, lambda name=kind: self.switch_master_field(name))
@@ -427,6 +472,7 @@ class EditorDeckMixin:
             from app.design import CORNER, tokens
             from app.widgets.slide_menu import menu_icon
             c = tokens(self)
+            chevron = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if self._theme_is_light else 'dark'}.svg").as_posix()
             self.master_remove_button.setIcon(menu_icon("delete", c["ink"]))
             self.master_remove_button.setIconSize(QSize(18, 18))
             bar.setStyleSheet(f"""
@@ -437,6 +483,8 @@ class EditorDeckMixin:
                     font-weight: 500; }}
                 QPushButton:hover {{ background: {c['field_over']}; }}
                 QPushButton#masterField:checked {{ border-color: {c['accent']}; color: {c['accent']}; }}
+                QPushButton#masterPicker {{ padding: 0 28px 0 12px; font-weight: 600; background-image: url({chevron});
+                    background-repeat: no-repeat; background-position: right center; background-origin: content-box; }}
                 QPushButton#masterIcon {{ padding: 0; min-width: 30px; max-width: 30px; }}
                 QPushButton#masterClose {{ background: {c['accent']}; color: white; border-color: {c['accent']};
                     padding: 0 18px; font-weight: 600; }}
@@ -475,6 +523,9 @@ class EditorDeckMixin:
         c.motion.sync([])
         self.design_index = index
         state = self.design_pages[index]
+        if any(item.get("slide_zoom") for item in state["items"]):
+            from app.slide_zoom import refresh
+            refresh(state["items"], self.design_pages, self.render_design_page)
         self.refresh_music_badge()
         self.size_canvas(state)
         c.items = [dict(item) for item in state["items"]]
@@ -541,6 +592,9 @@ class EditorDeckMixin:
             self.add_transition_menu(menu, self.slide_strip)
             item("Slide music", lambda _on: self.edit_playlist(row=row))
             item("Slide settings", lambda _on: self.slide_options())
+            from app.widgets.slide_menu import add_submenu
+            from app.window.slide_layouts import fill_slide_menu
+            fill_slide_menu(self, add_submenu(menu, self.slide_strip, None, msg("Slide layout")), row)
             menu.addSeparator()
             item("Skip in presentation", lambda on: self.skip_design_page(row, on), checked=bool(page.get("skipped")))
             item("Pin as reference", lambda on: self.pin_reference(row, on), checked=bool(page.get("reference")))
@@ -579,19 +633,16 @@ class EditorDeckMixin:
         """The transitions, for the slide that is open."""
         from app import pro
         page = self.design_pages[self.design_index]
-        for value, label in TRANSITIONS.items():
-            choice = moves.addAction(str(msg(label)) + ("\tPro" if value in pro.TRANSITIONS else ""))
-            choice.setCheckable(True)
-            choice.setChecked(value == page.get("transition", "none"))
+        from app.widgets.transition_picker import add_transition_grid
 
-            def use(_=False, style=value):
-                if style in pro.TRANSITIONS and not pro.allowed():
-                    pro.offer()
-                    return
-                from app.window.morph_pairs import choose_transition
-                choose_transition(self.design_pages[self.design_index], style)
-                self.save_recovery_copy()
-            choice.triggered.connect(use)
+        def use(style):
+            if style in pro.TRANSITIONS and style != page.get("transition") and not pro.allowed():
+                pro.offer()
+                return
+            from app.window.morph_pairs import choose_transition
+            choose_transition(self.design_pages[self.design_index], style)
+            self.save_recovery_copy()
+        moves.transition_grid = add_transition_grid(moves, use, lambda: self.design_pages[self.design_index].get("transition", "none"))
 
     def skip_design_page(self, row, skipped):
         self.capture_design_page()
@@ -681,9 +732,12 @@ class EditorDeckMixin:
         fresh_poll_ids(clone["items"], [i.get("poll_id") for i in clone["items"]])
         for key in ("master_id","reference","versions","deck_master","deck_show","bin","bin_marks"):
             clone.pop(key,None)
+        icons = self.capture_strip_icons()
         self.design_pages.insert(row+1,clone)
         self.show_design_page(row+1)
-        self.rebuild_slide_strip()
+        if icons:
+            icons.insert(row+1, None)
+        self.rebuild_slide_strip(icons)
         self.show_new_slide()
 
     def slide_options(self):
@@ -802,12 +856,30 @@ class EditorDeckMixin:
         for layout in LAYOUTS:
             action = menu_caption(menu, "addAction", msg(LAYOUT_NAMES[layout]))
             action.triggered.connect(lambda checked=False, name=layout: self.insert_layout_page(name))
+        own = []
+
+        def add_own():
+            """The presentation's own layouts, as they are now, under the ready-made ones."""
+            from app.slide_master import deck_master, layouts_of
+            from app.window.slide_layouts import insert_from_layout
+            while own:
+                action = own.pop()
+                menu.removeAction(action)
+                action.deleteLater()
+            layouts = layouts_of(deck_master(self.design_pages))
+            if layouts:
+                own.append(menu.addSeparator())
+            for layout in layouts:
+                action = menu.addAction(layout["name"].replace("&", "&&"))
+                action.triggered.connect(lambda checked=False, key=layout["id"]: insert_from_layout(self, key))
+                own.append(action)
+        menu.aboutToShow.connect(add_own)
         return menu
 
     def choose_deck_palette(self):
         """Pick a presentation theme; it recolours every slide and sets the fonts."""
         dialog, layout = self.tool_dialog("Presentation theme")
-        dialog.setMinimumWidth(760)
+        dialog.setMinimumWidth(1000)
         note = localized_widget(QLabel, msg("The theme sets colours and fonts on every slide. Photos and pictures stay as they are."))
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -850,8 +922,26 @@ class EditorDeckMixin:
             set_caption(tile, "setText", msg(palette["name"]) if theme_id != "my brand" else msg("{0}  ·  {1}", msg(palette["name"]), pro.MARK))
             set_caption(tile, "setAccessibleName", msg(palette["name"]))
             tile.clicked.connect(lambda checked=False, choice=theme_id: (dialog.setProperty("themeChoice", choice), dialog.accept()))
-            grid.addWidget(tile, number // 4, number % 4)
-        layout.addLayout(grid)
+            grid.addWidget(tile, number // 5, number % 5)
+        from PySide6.QtWidgets import QFrame, QScrollArea, QWidget
+        from app.design import SCROLL
+        host, scroll = QWidget(), QScrollArea()
+        host.setObjectName("themeGrid")
+        host.setLayout(grid)
+        grid.setContentsMargins(0, 0, 8, 0)
+        scroll.setObjectName("themeScroll")
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(host)
+        scroll.setStyleSheet("QScrollArea#themeScroll, QScrollArea#themeScroll > QWidget, QWidget#themeGrid {background:transparent;border:0;}" + SCROLL)
+        scroll.setMinimumWidth(host.sizeHint().width() + 12)
+        scroll.setFixedHeight(min(host.sizeHint().height(), max(300, self.screen().availableGeometry().height() - 260)))
+        layout.addWidget(scroll)
+        chosen = host.findChildren(QToolButton)
+        dialog.show_chosen = QTimer(dialog, singleShot=True, interval=0)
+        dialog.show_chosen.timeout.connect(lambda: scroll.ensureWidgetVisible(next((tile for tile in chosen if tile.isChecked()), chosen[0])))
+        dialog.show_chosen.start()
         if dialog.exec() and dialog.property("themeChoice"):
             if dialog.property("themeChoice") == "my brand":
                 self.make_brand()
@@ -887,6 +977,9 @@ class EditorDeckMixin:
         self.close_slide_master()
         self.slide_canvas.finish_inline_edit()
         pages = self.capture_design_page()
+        from app.window.zoom_link import refresh_all
+        refresh_all(self)
+        pages = self.design_pages
         visible = [i for i,page in enumerate(pages) if not page.get("skipped")]
         if not visible:
             QMessageBox.information(self,msg("Preview"),msg("All slides are skipped."))
@@ -968,6 +1061,8 @@ class EditorDeckMixin:
         return pages
 
     def present_on_this_screen(self, folder, screen=None):
+        if not self.unlock_presentation(folder):
+            return
         pages = self.project_show_pages(folder)
         if not pages:
             QMessageBox.information(self, msg("Present on this screen"), msg("This presentation has no slides to show."))
@@ -983,10 +1078,13 @@ class EditorDeckMixin:
             return
         self.slide_canvas.finish_inline_edit()
         self.capture_design_page()
+        icons = self.capture_strip_icons()
         index = self.design_index+1
         self.design_pages.insert(index,self.blank_design_page())
         self.show_design_page(index)
-        self.rebuild_slide_strip()
+        if icons:
+            icons.insert(index, None)
+        self.rebuild_slide_strip(icons)
         self.show_new_slide()
 
     def show_new_slide(self):
@@ -997,11 +1095,14 @@ class EditorDeckMixin:
     def move_design_page(self,source,target):
         self.slide_canvas.finish_inline_edit()
         self.capture_design_page()
+        icons = self.capture_strip_icons()
+        if icons:
+            icons.insert(target, icons.pop(source))
         active = self.design_pages[self.design_index]
         self.design_pages.insert(target,self.design_pages.pop(source))
         self.design_index = next(i for i,page in enumerate(self.design_pages) if page is active)
         self.remember_design_page()
-        self.rebuild_slide_strip()
+        self.rebuild_slide_strip(icons)
 
     def queue_thumbnail(self):
         if not self.thumb_timer.isActive():

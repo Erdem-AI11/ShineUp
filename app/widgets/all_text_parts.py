@@ -458,16 +458,16 @@ def view_style(c):
         QLabel#allTextCaption {{color:{c['muted']};font-family:{SMALL};font-size:12px;padding:10px 0 0 13px;}}
         QLabel#allTextWarn {{color:{c['warn']};font-size:12px;}}
         QFrame#allTextCard {{background:transparent;border:0;border-bottom:1px solid {c['line']};}}
-        QTextEdit#allTextField {{background:transparent;color:{c['text']};border:0;border-left:2px solid transparent;
-            border-radius:0;padding:1px 0 1px 14px;font-family:{PLAIN};font-size:15px;
+        QTextEdit#allTextField {{background:transparent;color:{c['text']};border:1px solid transparent;
+            border-radius:3px;padding:3px 8px 3px 12px;font-family:{PLAIN};font-size:15px;
             selection-background-color:{c['accent']};selection-color:#ffffff;}}
-        QTextEdit#allTextField:hover {{border-left-color:{c['edge']};}}
-        QTextEdit#allTextField:focus {{border-left-color:{c['accent']};color:{c['ink']};}}
+        QTextEdit#allTextField:hover {{border-color:{c['edge']};}}
+        QTextEdit#allTextField:focus {{border-color:{c['accent']};color:{c['ink']};}}
         QTextEdit#allTextField[rank="title"] {{color:{c['ink']};font-family:{DISPLAY};font-size:24px;font-weight:400;}}
         QTextEdit#allTextField[rank="strong"] {{color:{c['ink']};font-family:{STRONG};font-weight:400;}}
         QTextEdit#allTextField[rank="small"] {{color:{c['muted']};font-family:{SMALL};font-size:13px;}}
-        QTextEdit#allTextField[rank="answer"] {{padding:4px 0 4px 8px;}}
-        QTextEdit#allTextField[rank="cell"] {{font-size:14px;padding:7px 8px 7px 14px;}}
+        QTextEdit#allTextField[rank="answer"] {{padding:4px 8px 4px 9px;}}
+        QTextEdit#allTextField[rank="cell"] {{font-size:14px;padding:6px 7px 6px 12px;}}
         QTextEdit#allTextField[rank="cell"][heading="true"] {{color:{c['ink']};font-family:{STRONG};font-weight:400;}}
         QTextEdit#allTextField[rank="notes"] {{font-size:14px;color:{c['muted']};}}
         QTextEdit#allTextField[rank="notes"]:focus,QTextEdit#allTextField[rank="small"]:focus {{color:{c['ink']};}}

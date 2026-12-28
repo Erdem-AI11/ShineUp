@@ -10,12 +10,13 @@ from app.core import msg
 SYMBOLS = {
     # the presentation
     "Edit together": "people", "Join with a code and edit": "people",
-    "Slide master": "master", "Show settings": "screen", "Match layouts": "layout", "Slide versions": "history",
+    "Slide master": "master", "Show settings": "screen", "Match layouts": "layout", "Slide versions": "history", "Version history": "history",
     "Compare slides": "compare", "All text": "lines", "Find and replace": "search", "Inspect presentation": "inspect", "Contest results": "chart-bar",
+    "Password": "lock",
     "Voice recording": "mic", "Import presentation": "import", "Import PowerPoint, Google Slides or PDF": "import",
     "Recover draft": "restore", "Presentation history": "history", "New presentation": "slide-plus",
     "New project": "slide-plus", "Open presentation": "folder", "Save project": "save", "Save current": "save",
-    "Presentation music": "music", "Slide music": "music", "Export to PowerPoint": "screen",
+    "Presentation music": "music", "Slide music": "music", "Print": "printer", "Export to PowerPoint": "screen",
     "Export to Google Slides": "cloud", "Export to PDF": "page", "Export video (MP4)": "film",
     "This slide as image (PNG)": "image", "Rename": "edit", "Move to new window": "window",
     "Edit": "edit", "Present": "play", "Start presentation": "play", "Pin": "pin", "Unpin": "pin-off",
@@ -134,6 +135,9 @@ def draw_symbol(p, kind, colour):
         p.drawPath(shape)
     elif kind == "page":
         lines(p, (14, 3.5, 5.5, 3.5, 5.5, 20.5, 18.5, 20.5, 18.5, 8, 14, 3.5, 14, 8, 18.5, 8), (9, 12.5, 15, 12.5), (9, 16, 15, 16))
+    elif kind == "printer":
+        lines(p, (7, 8.5, 7, 3.5, 17, 3.5, 17, 8.5), (7, 16.5, 3.5, 16.5, 3.5, 8.5, 20.5, 8.5, 20.5, 16.5, 17, 16.5))
+        frame(p, 7, 13.5, 10, 7)
     elif kind == "film":
         frame(p, 3, 5, 18, 14)
         lines(p, (10, 9, 15, 12, 10, 15, 10, 9))

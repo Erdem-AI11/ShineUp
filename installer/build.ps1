@@ -33,7 +33,8 @@ $version = [regex]::Match((Get-Content updater.py -Raw), '(?m)^VERSION = "([^"]+
 if (-not $version) { throw "VERSION not found in updater.py" }
 $numeric = python -c "import sys; sys.path.insert(0, 'installer'); from version_info import numbers; print('.'.join(map(str, numbers('$version'))))"
 if ($LASTEXITCODE -ne 0 -or -not $numeric) { throw "Version $version is not in the a.b.c-beta.n form" }
-Write-Host "Building Shine Up $version ($numeric)"
+$shown = $version -replace '^([3-9]|[1-5]\d)000\.(\d+)\.0$', '$1.$2'       # 3000.1.0 reads 3.1 (updater.shown_version)
+Write-Host "Building Shine Up $version ($numeric), shown as $shown"
 
 # PyInstaller with a launcher compiled here (needs the MSVC build tools the runner has).
 Invoke-Step "pip tools" { python -m pip install --upgrade pip wheel setuptools }
@@ -112,7 +113,7 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(
           "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
   Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup compiler not found" }
-Invoke-Step "installer" { & $iscc "/DAppRelease=$version" "/DAppNumeric=$numeric" "/DSetupUI" installer.iss }
+Invoke-Step "installer" { & $iscc "/DAppRelease=$version" "/DAppNumeric=$numeric" "/DAppShown=$shown" "/DSetupUI" installer.iss }
 $setup = "dist/ShineUp-Setup-$version-x64.exe"
 if (-not (Test-Path $setup)) { throw "$setup was not built" }
 if ($sign) { & $sign $setup }

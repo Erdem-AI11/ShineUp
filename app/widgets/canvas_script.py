@@ -1,0 +1,97 @@
+"""x² and H₂O in the text boxes: letters that stand high or low (the run key "script", "up" or "down").
+
+While a text is written its editor holds the formats, and what it shows is what is kept: app/rich_text.py puts them on the
+slide. A formula of its own is an object of the slide (`shape` "formula", app/formula.py) and is opened from here."""
+from PySide6.QtCore import QPoint
+from PySide6.QtGui import QTextCharFormat, QTextCursor
+
+from app.rich_text import set_run_key, strip_run_key
+
+PLACE = QTextCharFormat.VerticalAlignment
+PLACES = {"up": PLACE.AlignSuperScript, "down": PLACE.AlignSubScript}
+NAMES = {place: name for name, place in PLACES.items()}
+
+
+def show_scripts(editor, item):
+    """The high and low letters of a text box in the editor that has just been opened on it."""
+    text = item.get("text", "")
+    for start, end, style in item.get("runs") or []:
+        if style.get("script") in PLACES:
+            cursor = QTextCursor(editor.document())
+            cursor.setPosition(len(text[:start].encode("utf-16-le")) // 2)
+            cursor.setPosition(len(text[:end].encode("utf-16-le")) // 2, QTextCursor.MoveMode.KeepAnchor)
+            form = QTextCharFormat()
+            form.setVerticalAlignment(PLACES[style["script"]])
+            cursor.mergeCharFormat(form)
+    editor.document().clearUndoRedoStacks()
+
+
+def keep_scripts(editor, item):
+    """What stands high or low in the editor, into the text box."""
+    runs, text, at = strip_run_key(item.get("runs"), "script"), item.get("text", ""), 0
+    block = editor.document().begin()
+    while block.isValid():
+        walk = block.begin()
+        while not walk.atEnd():
+            part = walk.fragment()
+            long, name = len(part.text()), NAMES.get(part.charFormat().verticalAlignment())
+            if name:
+                runs = set_run_key(runs, len(text), at, at + long, "script", name)
+            at += long
+            walk += 1
+        at += 1
+        block = block.next()
+    if runs:
+        item["runs"] = runs
+    else:
+        item.pop("runs", None)
+
+
+class ScriptMixin:
+    def script_here(self):
+        """"up", "down" or "": how the letters at the caret stand, or all those of the chosen text."""
+        editor = self.inline_editor
+        if editor is not None:
+            return NAMES.get(editor.currentCharFormat().verticalAlignment(), "")
+        return ""
+
+    def set_script(self, name):
+        """The marked letters, or those typed next, go up or down; asked for again they come back to the line."""
+        if self.inline_editor is None:
+            item = self.items[self.selected] if 0 <= self.selected < len(self.items) and not self.selection_group else None
+            if item is None or item.get("type", "text") != "text" or self.layer_locked(self.selected) or item.get("countdown"):
+                return
+            self.start_inline_edit(item, QPoint(0, 0))
+            self.inline_editor.moveCursor(QTextCursor.MoveOperation.End)
+        editor = self.inline_editor
+        form = QTextCharFormat()
+        form.setVerticalAlignment(PLACE.AlignNormal if self.script_here() == name else PLACES[name])
+        editor.mergeCurrentCharFormat(form)
+        editor.setFocus()
+        self.scriptChanged.emit(self.script_here())
+
+    # ----- a formula on the slide ------------------------------------------------------------------------------
+    def add_formula(self, text, colour, x=None, y=None):
+        from app.formula import size_for
+        self.push_history()
+        wide, high = size_for(text, 56)
+        fit = min(1.0, self.slide_w * .9 / wide, self.slide_h * .8 / high)
+        wide, high = wide * fit, high * fit
+        x, y = self.slide_w / 2 if x is None else x, self.slide_h / 2 if y is None else y
+        self.items.append({"type": "shape", "shape": "formula", "formula": text, "role": "title", "x": x - wide / 2, "y": y - high / 2,
+                           "w": wide, "h": high, "font": 36, "color": colour, "opacity": 100})
+        self.selected = len(self.items) - 1
+        self.guides = []
+        self.update()
+        self.selectionChanged.emit(self.selected)
+
+    def change_formula(self, item, text):
+        """Another formula in its place: its letters stay as large as they were, its left edge and middle where they were."""
+        from app.formula import letters_of, size_for
+        self.push_history()
+        size, stretch = letters_of(item), item["w"] / max(1.0, size_for(item["formula"], letters_of(item))[0])
+        middle = item["y"] + item["h"] / 2
+        wide, high = size_for(text, size)
+        item.update(formula=text, w=wide * stretch, h=high, y=middle - high / 2)
+        self.update()
+        self.selectionChanged.emit(self.selected)

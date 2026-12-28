@@ -8,7 +8,7 @@ from app.widgets.tool_parts import ToolWindow
 
 PROBLEMS = {"code": "This code is not right.",
             "reach": "The other computer did not answer. Both computers must be on the same network.",
-            "full": "Someone else is already editing with this code.",
+            "full": "Ten people are already editing this presentation.",
             "version": "Both computers need the same version of Shine Up."}
 
 
@@ -59,8 +59,8 @@ class ShareWindow(ToolWindow):
             self.network = QComboBox()                  # the Wi-Fi or, say, a Hamachi network
             self.network.activated.connect(self.choose_network)
             self.body.addWidget(self.network)
-            self.hint = localized_widget(QLabel, msg("Your friend chooses “Join with a code and edit” on Home. "
-                                                     "Both computers must be on the same network."))
+            self.hint = localized_widget(QLabel, msg("Your friends choose “Join with a code and edit” on Home. "
+                                                     "All computers must be on the same network."))
             self.hint.setObjectName("toolMuted")
             self.hint.setWordWrap(True)
             self.body.addWidget(self.hint)
@@ -112,9 +112,8 @@ class ShareWindow(ToolWindow):
             self.picture.show_text(session.code)
             self.copy.setEnabled(bool(session.code))
         if session.status == "together":
-            place = msg("{0} is on slide {1}", session.other, session.other_at) if session.other_at \
-                else msg("{0} is here", session.other)
-            self.people.setText(str(place))
+            self.people.setText("\n".join(str(msg("{0} is on slide {1}", name, at) if at else msg("{0} is here", name))
+                                          for name, at in session.people))
         else:
             self.people.setText(str(msg("Reconnecting…") if session.status == "lost" else msg("Waiting for your friend…")))
 

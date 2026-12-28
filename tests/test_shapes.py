@@ -27,9 +27,9 @@ def shape(kind, **more):
     return {"type": "shape", "shape": kind, "x": 100, "y": 80, "w": 160, "h": 160, "font": 24, "color": QColor("#EA3D14"), "opacity": 100, **more}
 
 
-def test_sixty_shapes_each_once_in_the_menu_and_named():
+def test_all_shapes_each_once_in_the_menu_and_named():
     listed = [kind for _title, kinds in core.SHAPE_GROUPS for kind in kinds]
-    assert len(listed) == 60 and sorted(listed) == sorted(core.SHAPES)
+    assert len(listed) == 150 and sorted(listed) == sorted(core.SHAPES)
     assert set(FORMS) < set(core.SHAPES)
     for words in [title for title, _kinds in core.SHAPE_GROUPS] + [kind.title() for kind in listed]:
         assert words in core.LANGUAGE_TABLE, words
@@ -62,7 +62,7 @@ def test_added_shapes_have_a_fitting_size():
 
 def test_powerpoint_and_back():
     items = [shape(kind, x=40 + 15 * n, w=160 if kind == "multiply" else 170, h=160 if kind == "multiply" else 120) for n, kind in enumerate(core.SHAPES)]
-    items += [shape("thought bubble", rotation=30), shape("multiply", w=300, h=90), shape("gear", flip_h=True, outline_width=4, outline_color="#112233")]
+    items += [shape("thought bubble", rotation=30), shape("arch", rotation=20), shape("round speech bubble", flip_v=True), shape("multiply", w=300, h=90), shape("gear", flip_h=True, outline_width=4, outline_color="#112233")]
     with tempfile.TemporaryDirectory() as room:
         file = Path(room) / "shapes.pptx"
         pictures = shine_export.write_presentation(file, [{"items": items, "background": "#FFFFFF"}],

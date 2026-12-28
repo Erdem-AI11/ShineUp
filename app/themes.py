@@ -52,6 +52,26 @@ THEMES = Themes({
                       soft="#1E3227", title_font="Cambria", title_weight=700, body_font="Segoe UI"),
     "mono":      dict(name="Mono",      background="#111111", title="#FAFAFA", body="#B5B5B5", accent="#F5C518",
                       soft="#1F1F1F", title_font="Bahnschrift", title_weight=700, body_font="Segoe UI"),
+    "frost":     dict(name="Frost",     background="#F4F8FB", title="#16324A", body="#4C6478", accent="#1E7FB8",
+                      soft="#DCE9F2", title_font="Segoe UI", title_weight=700, body_font="Segoe UI"),
+    "mint":      dict(name="Mint",      background="#F1FAF5", title="#123B2C", body="#456658", accent="#0E8A5F",
+                      soft="#D3EDE0", title_font="Bahnschrift", title_weight=600, body_font="Segoe UI"),
+    "rose":      dict(name="Rose",      background="#FFF5F6", title="#4A1524", body="#7A4E5A", accent="#C62F55",
+                      soft="#FADDE3", title_font="Georgia", title_weight=700, body_font="Segoe UI"),
+    "lavender":  dict(name="Lavender",  background="#F7F5FD", title="#2B2150", body="#5C5478", accent="#6B4BD1",
+                      soft="#E6DFFA", title_font="Segoe UI", title_weight=700, body_font="Segoe UI"),
+    "sand":      dict(name="Sand",      background="#EADFCB", title="#2F2413", body="#5E4F36", accent="#8A4B12",
+                      soft="#DCCDB1", title_font="Constantia", title_weight=700, body_font="Segoe UI"),
+    "lemon":     dict(name="Lemon",     background="#FFFBE0", title="#2E2A05", body="#5C5626", accent="#8A6A00",
+                      soft="#F7EEA8", title_font="Bahnschrift", title_weight=700, body_font="Segoe UI"),
+    "slate":     dict(name="Slate",     background="#2B323B", title="#F3F5F7", body="#BAC3CD", accent="#FFB454",
+                      soft="#3A434E", title_font="Segoe UI", title_weight=700, body_font="Segoe UI"),
+    "wine":      dict(name="Wine",      background="#3A0F1D", title="#FBEFF1", body="#DDB9C1", accent="#F2A65A",
+                      soft="#53192B", title_font="Georgia", title_weight=400, body_font="Segoe UI"),
+    "emerald":   dict(name="Emerald",   background="#04553F", title="#FFFFFF", body="#BFE3D6", accent="#FFD166",
+                      soft="#0B6B51", title_font="Cambria", title_weight=700, body_font="Segoe UI"),
+    "graphite":  dict(name="Graphite",  background="#E7E9EC", title="#16181B", body="#4A5057", accent="#C2371A",
+                      soft="#D3D7DC", title_font="Bahnschrift", title_weight=700, body_font="Segoe UI"),
     # The ready-made presentations' own (app/templates.py).
     "cobalt":    dict(name="Cobalt",    background="#1C3AE0", title="#FFFFFF", body="#D6DDFF", accent="#FFD23F",
                       soft="#3B57EC", title_font="Segoe UI", title_weight=900, body_font="Segoe UI"),
@@ -65,6 +85,18 @@ THEMES = Themes({
                       soft="#F3C500", title_font="Impact", title_weight=400, body_font="Segoe UI"),
     "granite":   dict(name="Granite",   background="#C5ACA7", title="#2A1C19", body="#533F3A", accent="#7A2E1F",
                       soft="#D8C5C1", title_font="Georgia", title_weight=400, body_font="Segoe UI"),
+    "harbor":    dict(name="Harbor",    background="#EAF0F7", title="#14264A", body="#4B5B78", accent="#D9480F",
+                      soft="#CBD8E8", title_font="Bahnschrift", title_weight=700, body_font="Segoe UI"),
+    "linen":     dict(name="Linen",     background="#FBF9F4", title="#22312B", body="#56635C", accent="#2F6B4F",
+                      soft="#E3E4D8", title_font="Segoe UI", title_weight=800, body_font="Segoe UI"),
+    "archive":   dict(name="Archive",   background="#FCFCFA", title="#1C1B2A", body="#52515F", accent="#8C1C2F",
+                      soft="#DDDCD6", title_font="Cambria", title_weight=700, body_font="Segoe UI"),
+    "ember":     dict(name="Ember",     background="#0B0B0D", title="#FFFFFF", body="#B9BAC0", accent="#FF6B35",
+                      soft="#232327", title_font="Segoe UI", title_weight=700, body_font="Segoe UI"),
+    "lagoon":    dict(name="Lagoon",    background="#FFFDF7", title="#0B3A44", body="#4A6A70", accent="#0A7C86",
+                      soft="#D6ECEA", title_font="Georgia", title_weight=700, body_font="Segoe UI"),
+    "plum":      dict(name="Plum",      background="#FAF6FA", title="#33132F", body="#6A4F67", accent="#7B2D72",
+                      soft="#EBDDEA", title_font="Constantia", title_weight=700, body_font="Segoe UI"),
 })
 
 # Which theme colour and font each role uses. Photo roles keep their colours over pictures.
@@ -237,6 +269,9 @@ def restyle_page(page_data, theme_id):
             item["colors"] = theme_chart_colors(t)
             item["color"] = QColor(t["body"])
             item["font_family"] = t["body_font"]
+            continue
+        if item.get("type") == "wheel":
+            item.update(colors=theme_chart_colors(t), font_family=t["body_font"])
             continue
         if item.get("type") == "table":
             restyle_table(item, before, t)

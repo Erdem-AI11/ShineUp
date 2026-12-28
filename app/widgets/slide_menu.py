@@ -179,6 +179,10 @@ def menu_icon(kind, colour, side=18):
         p.drawPath(body)
         for x, y, dx, dy in ((3, 3, 1, 0), (3, 3, 0, 1), (21, 3, -1, 0), (21, 3, 0, 1)):
             p.drawLine(QPointF(x, y), QPointF(x + dx * 3.5, y + dy * 3.5))
+    elif kind == "trim":
+        for side in (-1, 1):
+            p.drawEllipse(QPointF(6, 12 + side * 5), 3, 3)
+            p.drawLine(QPointF(8.5, 12 + side * 3.3), QPointF(21, 12 - side * 5.8))
     elif kind == "crop":
         p.drawPolyline([QPointF(7, 2.5), QPointF(7, 17), QPointF(21.5, 17)])
         p.drawPolyline([QPointF(2.5, 7), QPointF(17, 7), QPointF(17, 21.5)])

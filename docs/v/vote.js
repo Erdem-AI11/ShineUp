@@ -173,12 +173,154 @@
     void box.offsetWidth;                     // so the same mark lands again
     box.classList.add("land");
     $("bigTitle").textContent = title;
-    $("bigText").textContent = text;
+    write($("bigText"), text);
     $("bigText").hidden = !text;
     $("retry").hidden = !retry;
     $("retry").textContent = say(action);
     show("big");
   }
+
+  // ----- formulas ----------------------------------------------------------------------------------
+  // They stand between \( and \) in the small part of TeX that Shine Up writes (app/formula.py) and are shown with the
+  // browser's own MathML. Everything is made node by node: nothing that arrives is read as HTML.
+  const NAMED = { backslash: "\\" };
+  const NAMES = /^(?:arc(?:sin|cos|tan)|(?:sin|cos|tan)h?|cot|sec|csc|log|ln|lim|max|min|gcd|mod|det|exp)$/;
+  const LIMITS = "∑∏⋃⋂", LARGE = "∑∏⋃⋂∫∬∮", OPENING = "([{⟨⌊⌈", CLOSING = ")]}⟩⌋⌉";
+  const SIGNS = "+−×·÷±∓∗∘•∪∩∧∨∖=<>≤≥≠≈≡≅∼∝→←↔⇒⇔⇌∈∉⊂⊆⊥∥∣:∴∵,;!′°∠△∀∃¬∂∇";
+
+  function math(name, children = [], set = {}) {
+    const node = document.createElementNS("http://www.w3.org/1998/Math/MathML", name);
+    for (const [key, value] of Object.entries(set)) node.setAttribute(key, value);
+    if (typeof children === "string") node.textContent = children; else node.append(...children);
+    return node;
+  }
+
+  function formula(source) {
+    const tokens = source.match(/\\(?:[A-Za-z]+|[^])|\s+|[0-9]+(?:[.,][0-9]+)*|[^]/gu) || [];
+    let at = 0, deep = 0;
+    const row = (nodes) => (nodes.length === 1 ? nodes[0] : math("mrow", nodes));
+    const until = (...ends) => {
+      const nodes = [];
+      let last = "";
+      const open = [];                       // where the brackets that wait for their partner stand
+      const paired = (token) => {            // (…) becomes one thing: both grow with it, and a power belongs to all of it
+        const first = open.pop();
+        nodes.push(math("mo", token, { form: "postfix", stretchy: "true", fence: "true" }));
+        nodes.push(math("mrow", nodes.splice(first)));
+      };
+      const starts = (token) => {
+        open.push(nodes.length);
+        nodes.push(math("mo", token, { form: "prefix", stretchy: "true", fence: "true" }));
+      };
+      deep += 1;
+      while (at < tokens.length && !ends.includes(tokens[at]) && deep < 40) {
+        const token = tokens[at];
+        at += 1;
+        if (/^\s+$/.test(token) || token === "}" || token === "&") continue;
+        if (token === "^" || token === "_") {
+          const base = nodes.pop() || math("mrow");
+          const first = group();
+          const other = tokens[at] === (token === "^" ? "_" : "^") ? (at += 1, group()) : null;
+          const [low, high] = token === "_" ? [first, other] : [other, first];
+          const under = LIMITS.includes(last) && last !== "" || ["lim", "max", "min"].includes(last);
+          const parts = [base, low, high].filter(Boolean);
+          nodes.push(math(low && high ? (under ? "munderover" : "msubsup") : low ? (under ? "munder" : "msub") : (under ? "mover" : "msup"), parts));
+          if (NAMES.test(last)) nodes.push(gap());
+          last = "";
+          continue;
+        }
+        last = token.length > 1 && token[0] === "\\" ? token.slice(1) : token;
+        const waits = open.length && nodes[open[open.length - 1]].textContent;
+        if (token === "{") { at -= 1; nodes.push(group()); }
+        else if (OPENING.includes(last)) starts(last);
+        else if (CLOSING.includes(last) && open.length && waits !== "|") paired(last);
+        else if (last === "|") { if (waits === "|" && nodes.length > open[open.length - 1] + 1) paired("|"); else starts("|"); }
+        else if (token[0] === "\\" && token.length > 1) {
+          command(token.slice(1), nodes);
+          if (NAMES.test(last) && !["^", "_"].includes(tokens[at + (/^\s+$/.test(tokens[at]) ? 1 : 0)])) nodes.push(gap());
+        }
+        else nodes.push(sign(token));
+      }
+      deep -= 1;
+      return nodes;
+    };
+    const gap = () => math("mspace", [], { width: ".14em" });
+    const sign = (token) => {
+      if (OPENING.includes(token)) return math("mo", token, { form: "prefix", stretchy: "true" });
+      if (CLOSING.includes(token)) return math("mo", token, { form: "postfix", stretchy: "true" });
+      if (LARGE.includes(token)) return math("mo", token, { largeop: "true", movablelimits: "false" });
+      return math(/^[0-9]/.test(token) ? "mn" : SIGNS.includes(token) ? "mo" : "mi", token);
+    };
+    const group = () => {
+      if (tokens[at] !== "{") {
+        const token = tokens[at];
+        if (token === undefined || token === "}") return math("mrow");
+        at += 1;
+        if (/^[0-9]{2,}/.test(token)) { tokens.splice(at, 0, token.slice(1)); return sign(token[0]); }   // x^23 is x² and 3
+        if (token[0] === "\\" && token.length > 1) { const nodes = []; command(token.slice(1), nodes); return row(nodes); }
+        return sign(token);
+      }
+      at += 1;
+      const nodes = until("}");
+      at += 1;
+      return row(nodes);
+    };
+    const words = () => {
+      let text = "";
+      if (tokens[at] !== "{") return text;
+      for (at += 1; at < tokens.length && tokens[at] !== "}"; at += 1) text += tokens[at];
+      at += 1;
+      return text;
+    };
+    const command = (name, nodes) => {
+      if (name === "frac") nodes.push(math("mfrac", [group(), group()]));
+      else if (name === "sqrt") {
+        let degree = null;
+        if (tokens[at] === "[") { at += 1; degree = row(until("]")); at += 1; }
+        nodes.push(degree ? math("mroot", [group(), degree]) : math("msqrt", [group()]));
+      } else if (["vec", "overline", "hat"].includes(name)) {
+        nodes.push(math("mover", [group(), math("mo", { vec: "→", overline: "‾", hat: "^" }[name], { stretchy: "true" })], { accent: "true" }));
+      } else if (name === "text") nodes.push(math("mtext", words().replace(/ /g, "\u00a0")));
+      else if (name === "begin") table(words(), nodes);
+      else if (name === "end") words();
+      else if (name === " ") nodes.push(math("mspace", [], { width: ".25em" }));
+      else if (NAMES.test(name)) nodes.push(math("mi", name));
+      else nodes.push(sign(NAMED[name] || name));
+    };
+    const table = (kind, nodes) => {
+      const lines = [[]];
+      while (at < tokens.length && lines.length < 13) {
+        lines[lines.length - 1].push(math("mtd", until("&", "\\\\", "\\end")));
+        const token = tokens[at];
+        at += 1;
+        if (token === "\\\\") lines.push([]);
+        if (token === "\\end") { words(); break; }
+      }
+      const made = math("mtable", lines.map((cells) => math("mtr", cells)), kind === "cases" ? { class: "cases" } : {});
+      nodes.push(kind === "cases" ? math("mrow", [math("mo", "{", { form: "prefix", stretchy: "true" }), made]) : made);
+    };
+    return math("math", [math("mrow", until())], { displaystyle: "true" });
+  }
+
+  // Words with their formulas, in place of a node's text.
+  function write(node, text) {
+    const parts = String(text ?? "").split(/\\\(([^]*?)\\\)/);
+    node.replaceChildren(...parts.map((part, n) => (n % 2 ? formula(part) : document.createTextNode(part))));
+    if (parts.length > 1) requestAnimationFrame(shrink);
+  }
+
+  // A formula cannot go on in the next line: one that is wider than its place is made smaller.
+  function shrink() {
+    for (const node of document.querySelectorAll("math")) {
+      node.style.fontSize = "";
+      const wide = node.getBoundingClientRect().width, room = node.parentElement.getBoundingClientRect().width;
+      if (room > 0 && wide > room) node.style.fontSize = `${Math.max(.5, 1.1 * room / wide)}em`;
+    }
+  }
+  window.addEventListener("resize", shrink);
+
+  // How long the words are to the eye: a formula counts without its commands.
+  const longness = (text) => text.replace(/\\\(([^]*?)\\\)/g, (_, inside) => inside.replace(/\\[A-Za-z]+|[{}]/g, "")).length;
 
   function choice(kind, label, index, tapped) {
     const button = document.createElement("button");
@@ -188,7 +330,7 @@
     letter.className = "letter";
     letter.textContent = LETTERS[index];
     const text = document.createElement("span");
-    text.textContent = label === LETTERS[index] ? "" : label;
+    write(text, label === LETTERS[index] ? "" : label);
     button.append(letter, text);
     button.addEventListener("click", () => tapped(index));
     return button;
@@ -207,7 +349,7 @@
     }
     if (!poll) { big({ title: say("missing"), retry: enter }); return; }
     if (!poll.open) { big({ title: say("closed") }); return; }
-    $("question").textContent = poll.question || "";
+    write($("question"), poll.question);
     $("question").hidden = !poll.question;
     let picked = -1;
     try { picked = Number(sessionStorage.getItem(pickedKey(code)) ?? -1); } catch (_) { /* none */ }
@@ -435,8 +577,8 @@
     built = me.q;
     marked = [];
     const typed = me.kind === "typed";
-    $("askQuestion").textContent = me.question;
-    $("ask").classList.toggle("many", me.options.length > 4 || me.question.length + me.options.join("").length > 200);
+    write($("askQuestion"), me.question);
+    $("ask").classList.toggle("many", me.options.length > 4 || longness(me.question) + longness(me.options.join("")) > 200);
     $("askHint").textContent = me.kind === "many" ? say("several") : "";
     $("askHint").hidden = me.kind !== "many";
     $("tiles").hidden = typed;
@@ -444,7 +586,7 @@
     $("tiles").replaceChildren(...order(me.options.length).map((index) => {
       const tile = choice("tile", me.options[index], index, me.kind === "many" ? mark : answer);
       tile.dataset.index = index;
-      if (me.shuffled) tile.lastChild.textContent = me.options[index];
+      if (me.shuffled) write(tile.lastChild, me.options[index]);
       if (me.kind === "many") tile.append(line(TICK));
       return tile;
     }));

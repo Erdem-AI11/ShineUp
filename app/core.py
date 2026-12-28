@@ -206,6 +206,8 @@ SHAPES = {"rectangle":"▭", "square":"□", "ellipse":"⬭", "circle":"○",
           "cube":"◫", "cylinder":"⌭", "cone":"▲", "pyramid":"◭", "twelve-pointed star":"✹", "thought bubble":"💭", "sun":"☀",
           "smiley":"☺", "water drop":"💧", "gear":"⚙", "ribbon":"🎗", "wave":"≈", "no symbol":"🚫", "note":"🗎", "check mark":"✔",
           "question mark":"?", "light bulb":"💡", "book":"📖", "school pencil":"✏", "leaf":"🍃", "map pin":"📍", "trophy":"🏆"}
+from app.shape_forms import MORE, MORE_GROUPS  # noqa: E402
+SHAPES.update(dict.fromkeys(MORE, "◆"))
 # The same shapes as the menus show them.
 SHAPE_GROUPS = (
     ("Basic shapes", ("rectangle", "square", "ellipse", "circle", "triangle", "right triangle", "diamond", "parallelogram",
@@ -213,9 +215,12 @@ SHAPE_GROUPS = (
     ("Arrows", ("arrow", "left arrow", "up arrow", "down arrow", "two-way arrow", "bent arrow", "u-turn arrow", "chevron")),
     ("Math", ("plus", "minus", "multiply", "divide", "equals", "not equal", "bracket", "brace")),
     ("Solids", ("cube", "cylinder", "cone", "pyramid")),
-    ("Symbols", ("star", "sparkle", "burst", "twelve-pointed star", "heart", "cloud", "speech bubble", "thought bubble",
+    ("Flowchart", ()),
+    ("Stars and banners", ("star", "sparkle", "burst", "twelve-pointed star", "ribbon", "wave")),
+    ("Symbols", ("heart", "cloud", "speech bubble", "thought bubble",
                  "sun", "moon", "lightning", "water drop", "leaf", "smiley", "check mark", "question mark", "no symbol",
-                 "gear", "light bulb", "book", "school pencil", "note", "map pin", "trophy", "ribbon", "wave")))
+                 "gear", "light bulb", "book", "school pencil", "note", "map pin", "trophy")))
+SHAPE_GROUPS = tuple((title, kinds + dict(MORE_GROUPS).get(title, ())) for title, kinds in SHAPE_GROUPS)
 # Shapes that start out as wide as they are tall.
 SQUARE_SHAPES = {"circle", "square", "pentagon", "hexagon", "octagon", "sparkle", "burst", "heart", "plus", "ring"}
 LINES = {"straight":"╱", "elbow":"┐", "curve":"∿", "arrow line":"↗", "double arrow":"↔"}

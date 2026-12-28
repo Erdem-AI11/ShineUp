@@ -1,5 +1,6 @@
 """Editing a presentation with a friend on the same network: the editor's side of app/together.py."""
 import time
+from collections import Counter
 from copy import deepcopy
 
 from PySide6.QtCore import QTimer
@@ -172,6 +173,7 @@ class TabView:
         else:
             self.stale |= looks
             self.drawing.start() if not self.drawing.isActive() else None
+        window.refresh_comments()
         canvas.update()
 
     def draw_small(self):
@@ -340,13 +342,18 @@ class TogetherMixin:
         if key is None:
             return
         before, session.seen = getattr(session, "seen", ""), session.status
+        known, now = getattr(session, "known", None), Counter(name for name, _at in session.people)
+        hosting = isinstance(session, together.Host)
+        # A guest hears of those who come after; the first time it is told who is there, that is everybody.
+        if session.status in ("together", "waiting") and (hosting or session.told_people):
+            session.known = now
+            if hosting or known is not None:
+                for name in (now - (known or Counter())).elements():
+                    self.notify("people", msg("{0} is editing with you", name))
+                for name in ((known or Counter()) - now).elements():
+                    self.notify("people", msg("{0} left the shared presentation", name))
         if session.status != before:
-            if session.status == "together" and before != "lost":
-                if isinstance(session, together.Host):
-                    self.notify("people", msg("{0} is editing with you", session.other))
-            elif session.status == "waiting" and before == "together":
-                self.notify("people", msg("{0} left the shared presentation", session.other))
-            elif session.status == "ended":
+            if session.status == "ended":
                 del self.together[key]
                 if self._active_workspace_tab_data == key:
                     self.slide_canvas.held_by_others = {}

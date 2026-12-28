@@ -13,8 +13,10 @@ from types import SimpleNamespace
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPolygonF, QTransform
 
+from app import trim
+
 # What says nothing about how an object looks.
-SILENT = {"uid", "morph_id", "name", "group", "link", "locked", "role", "hidden", "from_master", "master_ref", "heading", "anims", "poster",
+SILENT = {"uid", "morph_id", "name", "group", "link", "slide_zoom", "locked", "role", "hidden", "from_master", "master_ref", "heading", "anims", "poster", "trim",
           "poll_id", "entry_effect", "entry_order", "entry_start", "entry_delay", "entry_duration", "entry_direction", "alt", "alt_text"}
 PLACE = {"x", "y", "w", "h", "rotation", "opacity"}
 MOST = 4096             # pixels along one side of an object's picture
@@ -119,8 +121,8 @@ def likeness(a, b, sole_role=False):
         sure = 200 if a.get("question") == b.get("question") else 0
     elif kind == "shape":
         words = a.get("text", "").strip()
-        sure = 60 if a.get("shape") == b.get("shape") and a.get("icon") == b.get("icon") else 0
-        if sure and a.get("icon"):
+        sure = 60 if a.get("shape") == b.get("shape") and a.get("icon") == b.get("icon") and a.get("formula") == b.get("formula") else 0
+        if sure and (a.get("icon") or a.get("formula")):
             sure = 160                # the same drawing among thousands: surely the same thing
         if words and words == b.get("text", "").strip():
             sure += 100
@@ -640,7 +642,7 @@ class Morph:
         self.early = {}
         motion = getattr(scene.canvas, "motion", None)
         for number, item in enumerate(scene.items):    # a video or camera has its picture only while it runs
-            if motion is not None and (item.get("camera") or item.get("path") in motion.clips):
+            if motion is not None and (item.get("camera") or trim.key(item) in motion.clips):
                 self.early[number] = self.first.one(item, number)
         self.grounds = [self.first.ground()]
         self.first.canvas.motion = SimpleNamespace(clips={}, feeds={})

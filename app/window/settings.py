@@ -226,7 +226,7 @@ class SettingsMixin:
     def _theme_widget(self,widget,light):
         widget.setProperty("sparkleLightTheme",light)
         if isinstance(widget,(ImageView,ProjectorWindow,SlideCanvas,InlineTextEdit)): return
-        if widget.objectName() in ("settingsPanel","launchBody","codePage","marketPage","commandPanel","updatePage"): return  # styled by style_*_page / their own colours
+        if widget.objectName() in ("settingsPanel","launchBody","codePage","marketPage","commandPanel","updatePage","statusToast"): return  # styled by style_*_page / their own colours
         base=widget.property("_sparkleBaseStyleSheet")
         applied=widget.property("_sparkleAppliedStyleSheet")
         current=widget.styleSheet()
@@ -278,6 +278,7 @@ class SettingsMixin:
             accent = "#696f77" if light else "#8f959d"
             self.property_alignment_button.setIcon(self.make_alignment_icon(self.property_alignment))
             self.refresh_list_icons()
+            self.refresh_script_icons()
             self.property_font.view().setStyleSheet(f"QListView {{background:{surface};color:{ink};selection-background-color:#62696f;selection-color:white;border:1px solid {edge};outline:0;}}")
             self.typography_toolbar.setStyleSheet(f"""
                 QFrame#floatingTypographyBar {{background:{surface};border:0;border-radius:18px;}}
@@ -292,12 +293,11 @@ class SettingsMixin:
             self.style_editor_workspace(light)
             studio.update()
         if hasattr(self,"live_page"):
-            # The live desk: the editor's ground, frosted panes, keys (painted by live_keys), the sky blue.
-            ink = "#22262c" if light else "#e9ebef"
-            muted = "#646a73" if light else "#a9aeb7"
-            field = "#eef1f5" if light else "#1b1f26"
-            field_over = "#e6eaf0" if light else "#232831"
-            sky = "#ea3d14" if light else "#ff7a52"
+            # The live desk wears the rule's greys (app/design.py); its keys paint themselves.
+            from app import design
+            desk = design.LIGHT if light else design.DARK
+            ink, muted, field, field_over, mark = (desk[name] for name in ("ink","muted","field","field_over","mark"))
+            arrow = (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if light else 'dark'}.svg").as_posix()
             live_style = f"""
                 QWidget {{background:transparent;color:{ink};font-family:"Segoe UI";}}
                 QFrame#header,QFrame#controlDeck,QFrame#panel,QFrame#slideShelf {{background:transparent;border:0;}}
@@ -309,24 +309,31 @@ class SettingsMixin:
                 QLabel#screenStatus,QLabel#systemStatus,QLabel#smallTag {{color:{muted};background:transparent;border:0;padding:0;}}
                 QListWidget#liveQueue {{background:transparent;border:0;padding:0;outline:0;}}
                 QListWidget#liveQueue::item {{background:transparent;border:0;}}
-                QFrame#stopwatchCard {{background:{field};border:0;border-radius:10px;}}
+                QTextEdit#speakerNotes {{background:transparent;padding:0;font-size:15px;}}
+                QFrame#stopwatchCard {{background:{field};border:0;border-radius:3px;}}
                 QFrame#stopwatchCard QLabel {{color:{ink};background:transparent;font-size:12px;font-weight:600;}}
                 QFrame#stopwatchCard QListWidget {{background:transparent;color:{muted};border:0;font-size:11px;}}
                 QLabel#clockDigits {{font:600 21px "Segoe UI";color:{ink};}}
                 QTabWidget::pane {{border:0;background:transparent;top:0;}}
                 QTabBar {{background:transparent;}}
-                QTabBar::tab {{background:transparent;color:{muted};padding:6px 6px;margin:0 1px;border:0;border-radius:7px;
+                QTabBar::tab {{background:transparent;color:{muted};padding:7px 6px;margin:0;border:0;border-radius:3px;
                                font-size:12px;font-weight:600;}}
                 QTabBar::tab:hover {{color:{ink};}}
                 QTabBar::tab:selected {{background:{field};color:{ink};}}
-                QTextEdit {{background:{field};color:{ink};border:0;border-radius:8px;padding:6px;
-                            selection-background-color:{sky};selection-color:white;}}
-                QScrollBar:vertical {{background:transparent;width:8px;margin:0;}}
-                QScrollBar::handle:vertical {{background:{field_over};border-radius:4px;min-height:30px;}}
-                QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{height:0;background:transparent;}}
+                QTextEdit {{background:{field};color:{ink};border:0;border-radius:3px;padding:6px;font-size:13px;
+                            selection-background-color:{mark};selection-color:white;}}
+                {design.SCROLL}
                 QPushButton,QToolButton {{background:transparent;color:{ink};border:0;padding:0;}}
+                QComboBox {{background:{field};color:{ink};border:0;border-radius:3px;padding:5px 10px;font-size:12px;}}
+                QComboBox:hover {{background:{field_over};}}
+                QComboBox::drop-down {{border:0;width:24px;background:transparent;}}
+                QComboBox::down-arrow {{image:url({arrow});width:12px;height:12px;margin-right:8px;}}
             """
             self.live_page.setStyleSheet(self.borderless_buttons(live_style))
+            bar = getattr(self,"live_music_bar",None)
+            if bar is not None:
+                bar.apply_colors({"back":desk["panel"],"card":desk["panel"],"ink":ink,"muted":muted,"line":desk["rule"],
+                                  "hover":field,"accent":mark,"accent_hi":desk["accent_over"],"pick":field})
         for widget in [self,*self.findChildren(QWidget)]:
             current = widget.styleSheet()
             cleaned = self.borderless_buttons(current)

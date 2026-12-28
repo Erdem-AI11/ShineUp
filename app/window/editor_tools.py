@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from app import design
 from app.color_pick import get_color
+from app.trim import is_video, key as video_key
 from app.core import (
     IMAGE_EXTENSIONS,
     LINES,
@@ -146,7 +147,7 @@ class EditorToolsMixin:
 
     def select_editor_video(self,index):
         if 0 <= index < len(self.slide_canvas.items):
-            path = self.slide_canvas.items[index].get("path")
+            path = video_key(self.slide_canvas.items[index])
             row = self.editor_transport.tracks.findData(path) if path else -1
             if row>=0:
                 self.editor_transport.tracks.setCurrentIndex(row)
@@ -300,6 +301,9 @@ class EditorToolsMixin:
         if link is None:
             return
         canvas.set_link(index, link)
+        from app import slide_zoom
+        if slide_zoom.refresh([canvas.items[index]], self.design_pages, self.render_design_page):
+            canvas.update()                       # a slide zoom sent to another slide shows that one
         self.capture_design_page()
 
     def add_action_button(self, kind):
@@ -475,11 +479,12 @@ class EditorToolsMixin:
         name = pen or ("countdown" if item and item.get("countdown") else "3D model" if item and item.get("model") else
                        "camera" if item and item.get("camera") else
                        "web page" if item and item.get("web") else
+                       "video" if item and is_video(item) else
                        item.get("shape") or item.get("tool") or kind if item else "slide")
         if canvas.selection_group and item is None and not pen:
             set_caption(self.context_title,"setText",msg("Group"))
         else:
-            set_caption(self.context_title,"setText",msg(name if name == "3D model" else "Web page" if name == "web page" else name.title()))
+            set_caption(self.context_title,"setText",msg(name if name == "3D model" else "Name wheel" if name == "wheel" else "Web page" if name == "web page" else name.title()))
         self.update_artwork_swatches(item)
         ink = pen!="eraser" and (pen or kind in ("shape","stroke","line"))
         self.shape_effect_button.setEnabled(not pen)
@@ -487,7 +492,6 @@ class EditorToolsMixin:
             from app.slide_links import LINKABLE, link_summary
             linkable = canvas.selected >= 0 and canvas.selected < len(canvas.items) and not pen and \
                 canvas.items[canvas.selected].get("type", "text") in LINKABLE
-            self.link_button.setEnabled(linkable)
             summary = link_summary(canvas.items[canvas.selected].get("link"), self.design_pages) if linkable else ""
             self.link_button.setToolTip(str(msg("{0}: {1}", msg("Link"), summary)) if summary else str(msg("Link")))
         if item and not pen:
@@ -499,6 +503,7 @@ class EditorToolsMixin:
         self.context_color.setVisible(bool(ink) and not pen)
         self.pen_hint.setVisible(bool(pen))
         self.chart_data_button.setVisible(kind == "chart" and not pen)
+        self.chart_kind_button.setVisible(kind == "chart" and not pen)
         self.poll_button.setVisible(kind == "poll" and not pen)
         self.poll_button.setEnabled(bool(item and not item.get("locked")))
         self.refresh_table_panel()
@@ -507,8 +512,13 @@ class EditorToolsMixin:
         self.refresh_web_panel()
         self.refresh_model_panel(item)
         self.refresh_icon_panel(item)
+        self.refresh_formula_button(item)
+        self.refresh_wheel_button(item)
+        self.refresh_diagram_button()
+        self.refresh_video_panel(item)
         self.refresh_camera_panel(item)
         self.chart_data_button.setEnabled(bool(item and not item.get("locked")))
+        self.chart_kind_button.setEnabled(bool(item and not item.get("locked")))
         if ink and not pen:
             from app.widgets.inspector_controls import swatch_icon
             self.context_color.setIcon(swatch_icon(target["color"]))
@@ -737,15 +747,20 @@ class EditorToolsMixin:
                 yield "▦", f"{msg('Table')} {label(item)}"
             elif kind == "code":
                 yield "▤", f"{msg('Code')}: {item.get('text', '').strip().splitlines()[0][:80] if item.get('text', '').strip() else ''}"
+            elif kind == "wheel":
+                yield "◔", f"{msg('Name wheel')}: {msg('{0} names', len(item.get('names') or []))}"
             elif kind == "poll":
                 yield "▤", f"{msg('Poll')}: {item.get('question', '')}"
+            elif item.get("shape") == "formula":
+                from app.formula import plain
+                yield "√", plain(f"\\({item.get('formula', '')}\\)")
             elif item.get("shape") == "icon":
                 from app.core import current_language
                 from app.icon_library import title
                 yield "☆", title(item.get("icon", ""), current_language())
             else:
                 name = item.get("shape") or item.get("tool","pen")
-                yield (SHAPES | PENS | LINES).get(name,"◇"), msg(name.title())
+                yield (SHAPES | PENS | LINES).get(name,"◇"), msg("Shape" if name == "outline" else name.title())
 
 
     def reorder_canvas_layer(self, index, step):

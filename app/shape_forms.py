@@ -459,6 +459,10 @@ STRETCHED = {"multiply", "smiley", "gear", "check mark", "question mark", "light
 # PowerPoint leaves room around these signs inside their frame: the share of its frame the sign itself takes.
 SIGN_ROOM = {"minus": (.7349, .2352), "equals": (.7349, .588), "divide": (.7349, .8232), "not equal": (.7349, 1),
              "multiply": (.68596, .68596)}
+from app.more_shapes import GROUPS as MORE_GROUPS, MORE, PLACES, PULLED     # noqa: E402,F401  (it draws with the tools above)
+FORMS.update({name: made[0] for name, made in MORE.items()})
+ASPECT.update({name: made[1] for name, made in MORE.items()})
+STRETCHED |= PULLED
 _drawings, _made = {}, {}
 
 
@@ -473,6 +477,9 @@ def powerpoint_frame(kind, x, y, w, h):
     """The frame PowerPoint needs to draw the shape where this box has it."""
     if kind == "thought bubble":
         return x, y, w, h * .76                 # its bubbles hang outside the frame
+    if kind in PLACES:
+        left, top, wide, tall = PLACES[kind]
+        return x - left * w / wide, y - top * h / tall, w / wide, h / tall
     across, down = SIGN_ROOM.get(kind, (1, 1))
     return x + w / 2 - w / across / 2, y + h / 2 - h / down / 2, w / across, h / down
 
@@ -480,6 +487,9 @@ def powerpoint_frame(kind, x, y, w, h):
 def box_from_powerpoint(kind, x, y, w, h):
     if kind == "thought bubble":
         return x, y, w, h / .76
+    if kind in PLACES:
+        left, top, wide, tall = PLACES[kind]
+        return x + left * w, y + top * h, w * wide, h * tall
     across, down = SIGN_ROOM.get(kind, (1, 1))
     return x + w / 2 - w * across / 2, y + h / 2 - h * down / 2, w * across, h * down
 

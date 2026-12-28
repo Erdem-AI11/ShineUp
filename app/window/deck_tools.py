@@ -213,6 +213,10 @@ class DeckToolsMixin:
             self.page_tool_done()
         self.save_recovery_copy()
 
+    def open_deck_history(self):
+        from app.window.deck_history_window import open_history
+        open_history(self)
+
     @staticmethod
     def page_shape(page):
         return {"size": page["size"]} if page.get("size") else {}

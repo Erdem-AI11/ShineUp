@@ -1,4 +1,6 @@
 """Tables in the editor: the Table button on the insert bar and the table's settings panel."""
+from pathlib import Path
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton,
@@ -23,6 +25,11 @@ class EditorTableMixin:
         menu.addAction(holder)
         menu.aboutToShow.connect(lambda: setattr(picker, "colors", colors_for(self)))
         self.table_picker = picker
+        menu.addSeparator()
+        from_file = menu.addAction(msg("From Excel…"))
+        set_caption(from_file, "setText", msg("From Excel…"))
+        from_file.triggered.connect(lambda _=False: self.choose_table_file())
+        self.table_from_file = from_file
         return menu
 
     def add_canvas_table(self, rows, cols):
@@ -76,10 +83,42 @@ class EditorTableMixin:
             button.setFixedHeight(30)
             merge_row.addWidget(button)
         column.addLayout(merge_row)
-        self.table_hint = localized_widget(QLabel, msg("Shift+click another cell to choose several. Drag a line between cells to change its size."))
-        self.table_hint.setObjectName("inspectorHint")
-        self.table_hint.setWordWrap(True)
-        column.addWidget(self.table_hint)
+        for control in (self.table_merge, self.table_size_label):
+            set_caption(control, "setToolTip", msg("Shift+click another cell to choose several. Drag a line between cells to change its size."))
+
+        sides = QHBoxLayout()
+        sides.setSpacing(6)
+        sides.addWidget(localized_widget(QLabel, msg("Alignment")), 1)
+        self.table_sides = {}
+        for side in ("left", "center", "right"):
+            button = QPushButton()
+            button.setObjectName("tableStep")
+            button.setCheckable(True)
+            button.setFixedSize(QSize(34, 28))
+            button.setIconSize(QSize(18, 18))
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            set_caption(button, "setToolTip", msg(side.title()))
+            button.clicked.connect(lambda _=False, name=side: self.table_align(name))
+            sides.addWidget(button)
+            self.table_sides[side] = button
+        column.addLayout(sides)
+
+        lists = QHBoxLayout()
+        lists.setSpacing(6)
+        lists.addWidget(localized_widget(QLabel, msg("List")), 1)
+        self.table_lists = {}
+        for kind, name in (("b", "Bullets"), ("n", "Numbering")):
+            button = QPushButton()
+            button.setObjectName("tableStep")
+            button.setCheckable(True)
+            button.setFixedSize(QSize(34, 28))
+            button.setIconSize(QSize(18, 18))
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            set_caption(button, "setToolTip", msg(name))
+            button.clicked.connect(lambda _=False, one=kind: self.table_list(one))
+            lists.addWidget(button)
+            self.table_lists[kind] = button
+        column.addLayout(lists)
 
         self.table_header = QCheckBox(msg("Header row"))
         set_caption(self.table_header, "setText", msg("Header row"))
@@ -103,7 +142,76 @@ class EditorTableMixin:
             button.setFixedHeight(40)
             column.addWidget(button)
             self.table_color_buttons[key] = button
+        self.table_follow = QCheckBox(msg("Follow the Excel file"))
+        set_caption(self.table_follow, "setText", msg("Follow the Excel file"))
+        set_caption(self.table_follow, "setToolTip", msg("When the file is saved in Excel, its new numbers come here by themselves"))
+        self.table_follow.clicked.connect(self.follow_table_file)
+        column.addWidget(self.table_follow)
+        self.table_renew = self.make_button(msg("Update from Excel"), "secondary", self.renew_table)
+        self.table_renew.setObjectName("inspectorAction")
+        self.table_renew.setFixedHeight(32)
+        column.addWidget(self.table_renew)
         return panel
+
+    def follow_table_file(self, on):
+        index = self.selected_table_index()
+        if index < 0:
+            return
+        source = self.slide_canvas.items[index].get("source") or {}
+        if on and not Path(source.get("path") or "").is_file():
+            self.renew_table()                  # asks where the file is now
+            source = self.slide_canvas.items[index].get("source") or {}
+        if on and Path(source.get("path") or "").is_file():
+            self.know_table_file(source["path"])
+        cells = source.get("cells") or [list(row) for row in self.slide_canvas.items[index]["cells"]]
+        self.slide_canvas.change_table(index, lambda table: table.update(source={**source, "auto": bool(on), "cells": cells}))
+        self.refresh_table_panel()
+
+    def table_align(self, side):
+        """The chosen cells' words to one side; every cell's when none is chosen."""
+        index = self.selected_table_index()
+        if index < 0:
+            return
+        from app.table_items import visible_cells
+        canvas = self.slide_canvas
+        cells = canvas.chosen_table_cells(index) or list(visible_cells(canvas.items[index]))
+
+        def put(table):
+            for r, c in cells:
+                if side == "left":
+                    table["cell_aligns"].pop(f"{r},{c}", None)
+                else:
+                    table["cell_aligns"][f"{r},{c}"] = side
+        canvas.change_table(index, put)
+        self.refresh_table_panel()
+
+    def table_list(self, kind):
+        """Bullets or numbers for the chosen cells, or only for the lines that were marked while typing; again: none."""
+        index = self.selected_table_index()
+        if index < 0:
+            return
+        from app.table_items import cell_list, fit_rows, set_cell_list, visible_cells
+        canvas = self.slide_canvas
+        item = canvas.items[index]
+        cells = canvas.chosen_table_cells(index) or list(visible_cells(item))
+        lines = getattr(canvas, "table_lines", None)
+        lines = lines[2:] if lines and cells == [tuple(lines[:2])] else None
+
+        def places(r, c):
+            count = item["cells"][r][c].count("\n") + 1
+            return range(count) if lines is None else range(lines[0], min(count, lines[1] + 1))
+        now = {(r, c): cell_list(item, r, c) or "-" * (item["cells"][r][c].count("\n") + 1) for r, c in cells}
+        off = all(now[spot][n] == kind for spot in cells for n in places(*spot))
+
+        def put(table):
+            for spot in cells:
+                kinds = list(now[spot])
+                for n in places(*spot):
+                    kinds[n] = "-" if off else kind
+                set_cell_list(table, *spot, "".join(kinds))
+            fit_rows(table)
+        canvas.change_table(index, put)
+        self.refresh_table_panel()
 
     def selected_table_index(self):
         canvas = self.slide_canvas
@@ -154,6 +262,24 @@ class EditorTableMixin:
             button.setIcon(swatch_icon(colors[key]))
             button.setIconSize(QSize(16, 16))
             button.setEnabled(not locked)
+        from app.table_items import cell_align, visible_cells
+        found = {cell_align(item, *spot) for spot in canvas.chosen_table_cells(index) or visible_cells(item)}
+        for side, button in self.table_sides.items():
+            button.setIcon(self.make_alignment_icon(side))
+            button.setChecked(found == {side})
+            button.setEnabled(not locked)
+        from app.table_items import cell_list
+        kinds = {cell_list(item, *spot) for spot in canvas.chosen_table_cells(index) or visible_cells(item)}
+        for kind, button in self.table_lists.items():
+            button.setIcon(self.make_list_icon({"b": "bullets", "n": "numbering"}[kind]))
+            button.setChecked(bool(kinds) and all(set(one) == {kind} for one in kinds))
+            button.setEnabled(not locked)
+        self.table_renew.setVisible(bool(item.get("source")))
+        self.table_renew.setEnabled(not locked)
+        self.table_follow.setVisible(bool(item.get("source")))
+        self.table_follow.setChecked(self.table_follows(item))
+        if item.get("source"):
+            self.table_renew.setToolTip(str(item["source"].get("path", "")))
         self.table_color_buttons["header_fill"].setVisible(bool(item.get("header")))
         self.table_whole.setVisible(cell is not None)
         for key in ("cell", "text"):

@@ -519,7 +519,7 @@ class ShapeEffectsMixin:
 
     def drawers(self):
         return [drawer for drawer in (getattr(self, name, None) for name in
-                                      ("effects_drawer", "background_drawer", "entrance_drawer", "icon_drawer")) if drawer is not None]
+                                      ("effects_drawer", "background_drawer", "entrance_drawer", "icon_drawer", "photo_drawer")) if drawer is not None]
 
     def free_drawer_room(self):
         if all(drawer.isHidden() for drawer in self.drawers()):
@@ -589,7 +589,7 @@ class ShapeEffectsMixin:
         self._refresh_previews(item)
 
     def _preview_fields(self, item):
-        return (item.get("shape"), item.get("icon"), item.get("icon_style"), item.get("icon_weight"), QColor(item.get("color", "#9A9EA6")).name(), item.get("fill_style"), item.get("fill2"),
+        return (item.get("shape"), item.get("outline_path"), item.get("formula"), item.get("icon"), item.get("icon_style"), item.get("icon_weight"), QColor(item.get("color", "#9A9EA6")).name(), item.get("fill_style"), item.get("fill2"),
                 item.get("gradient_angle"), item.get("outline_width"), item.get("outline_color"), item.get("radius"),
                 round(float(item.get("w", 1)) / max(1.0, float(item.get("h", 1))), 2), repr(shape_effect(item)),
                 item.get("glass_tint"), item.get("glass_edge"))

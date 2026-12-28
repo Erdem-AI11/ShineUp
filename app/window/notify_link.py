@@ -76,6 +76,8 @@ class NotificationsMixin:
             folder = Path(data["folder"])
             if (folder / "project.json").is_file():
                 self.open_project(folder)
+        elif action == "comment" and data.get("comment"):
+            self.go_to_comment(data["comment"], data.get("folder", ""))
         elif action == "account" and hasattr(self, "open_account"):
             self.open_account()
         elif action == "url" and data.get("url", "").startswith("https://"):

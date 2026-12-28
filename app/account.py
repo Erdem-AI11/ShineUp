@@ -515,10 +515,14 @@ class Account:
 
 # ----- packing presentations --------------------------------------------------------------------
 def pack_folder(folder):
+    from app import vault
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(Path(folder).rglob("*")):
-            if path.is_file() and not path.name.endswith((".tmp", ".lock")):
+        if vault.is_protected(folder):             # only what is encrypted leaves this computer, also while it is open
+            for name, data in vault.locked_files(folder):
+                archive.writestr(name, data)
+        for path in () if vault.is_protected(folder) else sorted(Path(folder).rglob("*")):
+            if path.is_file() and not path.name.endswith((".tmp", ".lock")) and path.relative_to(folder).parts[0] != "versions":
                 archive.write(path, path.relative_to(folder).as_posix())
     return buffer.getvalue()
 

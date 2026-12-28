@@ -22,6 +22,8 @@ def _theme_source(box):
 
 
 def _style_sheet(c):
+    from app.import_dialogs import combo_arrow
+    arrow = combo_arrow(c)
     return f"""
         QMessageBox, QInputDialog {{ background: transparent; }}
         QLabel {{ color: {c['ink']}; background: transparent; font-size: 10.5pt; }}
@@ -37,7 +39,13 @@ def _style_sheet(c):
         QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {{ background: {c['card']}; color: {c['ink']};
             border: 1px solid {c['line']}; border-radius: 3px; padding: 5px 8px; font-size: 10pt;
             selection-background-color: {c['accent']}; }}
-        QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: {c['accent_hi']}; }}
+        QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: {c['accent_hi']}; }}
+        QComboBox::drop-down {{ border: 0; width: 26px; background: transparent; }}
+        QComboBox::down-arrow {{ image: url({arrow}); width: 12px; height: 12px; }}
+        QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button {{ border: 0;
+            background: transparent; width: 26px; }}
+        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({arrow.replace("chevron-down", "chevron-up")}); width: 12px; height: 12px; }}
+        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({arrow}); width: 12px; height: 12px; }}
         QComboBox QAbstractItemView {{ background: {c['back']}; color: {c['ink']}; border: 1px solid {c['line']};
             selection-background-color: {c['pick']}; }}
         QCheckBox {{ color: {c['ink']}; background: transparent; }}
@@ -92,7 +100,7 @@ class MessageCards(QObject):
         from PySide6.QtWidgets import QMessageBox
         signs = {QMessageBox.Icon.Question: "?", QMessageBox.Icon.Information: "i",
                  QMessageBox.Icon.Warning: "!", QMessageBox.Icon.Critical: "!"}
-        sign = signs.get(box.icon())
+        sign = signs.get(box.icon()) if isinstance(box, QMessageBox) else None     # a box that asks has no icon
         if sign is None:
             return
         light = QColor(colors["back"]).lightness() > 128

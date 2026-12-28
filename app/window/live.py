@@ -3,13 +3,13 @@ import re
 import shutil
 import time
 from datetime import datetime
+from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QIcon, QPixmap
+from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
-    QBoxLayout,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -29,66 +30,24 @@ from app.graphics import animated_shape, motion_item, transition_overlay, ui_ico
 from app.widgets.panels import LaunchCardDelegate
 
 
+def _icon_readers(made=[]):
+    if not made:
+        from concurrent.futures import ThreadPoolExecutor
+        made.append(ThreadPoolExecutor(2, thread_name_prefix="slide-icons"))
+    return made[0]
+
+
+def _small_picture(name, ratio):
+    from PySide6.QtGui import QImage
+    image = QImage(name)
+    if image.isNull():
+        return None
+    small = image.scaled(round(134 * ratio), round(76 * ratio), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    small.setDevicePixelRatio(ratio)
+    return small
+
+
 class LiveMixin:
-    def fit_live_layout(self):
-        """Arrange the live desk for the room it has: full screen, half, a quarter or narrower.
-
-        The desk never scrolls: as space shrinks, secondary parts step aside (slide shelf,
-        timers, headings), the next-slide panel narrows, and in a tall narrow window it moves
-        under the live output.
-        """
-        if not hasattr(self, "live_next_panel") or getattr(self, "_fitting_live", False):
-            return
-        self._fitting_live = True
-        try:
-            view = self.library_viewport.size()
-            width, height = view.width(), view.height()
-            compact = width < 760 or height < 560
-            stacked = width < 600 and height >= 520
-            margin_x, margin_y = (10, 8) if compact else (18, 16)
-            self.live_root.setContentsMargins(margin_x, margin_y, margin_x, margin_y)
-            self.live_root.setSpacing(8 if compact else 14)
-            self.live_header_layout.setContentsMargins(0, 0 if compact else 2, 0, 0 if compact else 6)
-            self.live_workspace.setSpacing(8 if compact else 14)
-            self.live_workspace.setDirection(QBoxLayout.Direction.TopToBottom if stacked
-                                             else QBoxLayout.Direction.LeftToRight)
-            pad = 8 if compact else 16
-            self.live_program_layout.setContentsMargins(pad, pad, pad, pad)
-            self.live_program_layout.setSpacing(6 if compact else 12)
-            for title in self.live_titles:
-                title.setVisible(height >= 520)
-            self.live_shelf.setVisible(height >= (900 if stacked else 600))
-            self.current_view.setMinimumHeight(220 if height >= 560 else 72)
-
-            panel = self.live_next_panel
-            panel.setVisible(stacked or width >= 440)
-            inner = 10 if compact else 14
-            self.live_next_layout.setContentsMargins(inner, 10 if compact else 16, inner, inner)
-            self.live_next_layout.setSpacing(8 if compact else 12)
-            if stacked:
-                panel.setMinimumWidth(0)
-                panel.setMaximumWidth(16777215)
-                preview = 112
-            else:
-                panel_width = 300 if width >= 1000 else max(180, min(300, int(width * 0.31)))
-                panel.setFixedWidth(panel_width)
-                preview = min(112, round((panel_width - 2 * inner) * 9 / 16))
-            self.next_view.setFixedHeight(preview if height >= 300 else min(preview, 64))
-            self.live_utilities.setVisible(not stacked and height >= 600)
-            self.live_utilities.setFixedHeight(230 if height >= 760 else 170)
-            self.return_button.setVisible(height >= 440)
-            self.next_slide_label.setVisible(height >= 360)
-
-            # The screen picker keeps only its icon when the header gets tight.
-            button = self.live_screen_button
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if width >= 820
-                                      else Qt.ToolButtonStyle.ToolButtonIconOnly)
-            from app.widgets.live_keys import fit_width
-            fit_width(button)
-            self.clock_summary.setFixedWidth(132 if width >= 420 else 104)
-        finally:
-            self._fitting_live = False
-
     def build_live_project_picker_page(self):
         page,root = self.library_page("Launch Slide", with_rail=True)
         body = QWidget()
@@ -172,6 +131,8 @@ class LiveMixin:
     def launch_thumbnail(self, folder, manifest):
         """The first slide, cropped to 16:9 for a Launch Slide card."""
         size = QSize(472, 266)
+        if manifest.get("locked"):
+            return self.locked_thumbnail(size)
         for name in manifest.get("slides", [])[:1]:
             pixmap = QPixmap(str(folder / "slides" / name))
             if not pixmap.isNull():
@@ -185,6 +146,18 @@ class LiveMixin:
             pixmap.fill(color)
             return pixmap
         return None
+
+    def locked_thumbnail(self, size):
+        """A presentation with a password: a padlock in place of its first slide."""
+        from app.widgets.slide_menu import menu_icon, menu_colours
+        colours = menu_colours(self)
+        pixmap = QPixmap(size)
+        pixmap.fill(QColor(colours["tile"]))
+        painter = QPainter(pixmap)
+        mark = round(size.height() * .3)
+        menu_icon("lock", colours["muted"], mark).paint(painter, (size.width() - mark) // 2, (size.height() - mark) // 2, mark, mark)
+        painter.end()
+        return pixmap
 
     def launch_card_clicked(self, item):
         """A click on a card's play button starts it; anywhere else on the card just selects it."""
@@ -252,7 +225,7 @@ class LiveMixin:
         for folder in folders:
             self.loading_checkpoint()
             manifest = self._project_manifest(folder)
-            count = len(manifest.get("slides", []))
+            count = manifest.get("count", 0) if manifest.get("locked") else len(manifest.get("slides", []))
             name = str(manifest.get("name", folder.name))
             try:
                 edited = manifest.get("edited_at") or (folder / "project.json").stat().st_mtime
@@ -284,6 +257,8 @@ class LiveMixin:
             return
         from app.widgets.screens_window import ScreensWindow, first_slide
         folder = Path(item.data(Qt.UserRole))
+        if not self.unlock_presentation(folder):
+            return
         manifest = self._project_manifest(folder)
         dialog = ScreensWindow(self, manifest.get("name", folder.name), first_slide(folder, manifest))
         try:
@@ -394,8 +369,8 @@ class LiveMixin:
         card = QFrame()
         card.setObjectName("stopwatchCard")
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(10, 8, 10, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setSpacing(8)
         heading = QHBoxLayout()
         name = localized_widget(QLabel, msg("Timer {0}", number))
         display = QLabel("00:00.0")
@@ -406,14 +381,12 @@ class LiveMixin:
         layout.addLayout(heading)
         controls = QHBoxLayout()
         controls.setSpacing(4)
-        toggle = localized_widget(QPushButton, msg("Start"))
-        lap_button = localized_widget(QPushButton, msg("Lap"))
-        reset_button = localized_widget(QPushButton, msg("Reset"))
+        from app.widgets.live_desk import DeskKey
+        toggle, lap_button, reset_button = (DeskKey(None, words, None, "raised", words) for words in ("Start", "Lap", "Reset"))
         for button in (toggle, lap_button, reset_button):
-            button.setObjectName("clockControl")
-            button.setFixedHeight(33)
-            from app.widgets.live_keys import skin
-            skin(button)
+            button.setToolTip("")
+            button.setFixedHeight(30)
+            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             controls.addWidget(button, 1)
         layout.addLayout(controls)
         laps = QListWidget()
@@ -501,10 +474,17 @@ class LiveMixin:
             self.note_store = QSettings(str(folder/"operator-notes.ini"),QSettings.IniFormat)
             manifest = self._project_manifest(folder)
             self.live_page_meta = dict(zip(manifest.get("design_files",[]),manifest.get("design_pages",[])))
+            from app.show_timing import show_options
+            self.live_options = show_options(manifest.get("design_pages",[]))
             self.note_ids = {name:p.get("cue_id",name) for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))}
 
     def end_live_session(self):
         """The presentation is over. Returns the results of its contest, or None without one."""
+        self.live_advance.stop()
+        self._live_waits = None
+        self.drop_live_board()
+        self.close_live_toolbox()
+        self.contest_strip.refresh(None)
         self.live_web_leave()
         results = None                              # polls stop, and the server keeps only their counts
         hub = self.__dict__.pop("_live_polls", None)
@@ -517,6 +497,11 @@ class LiveMixin:
         if hub is not None:
             hub.close()
             self.countdown_strip.deleteLater()
+            self.live_motion_key = None
+        hub = self.__dict__.pop("_live_wheels", None)
+        if hub is not None:
+            hub.close()
+            self.wheel_strip.deleteLater()
             self.live_motion_key = None
         if "_live_captions" in self.__dict__:
             self.live_captions.end_show()
@@ -585,8 +570,9 @@ class LiveMixin:
         first = self.stopwatches[0]
         self.clock_summary.setText(self.format_stopwatch(self.stopwatch_elapsed(first), False))
         active = first["started"] is not None
-        self.clock_switch.setText("Ⅱ" if active else "▶")
-        self.clock_switch.setToolTip(str(msg("Pause" if active else "Resume")))
+        if (self.clock_switch.kind == "pause") != active:
+            self.clock_switch.turn_into("pause" if active else "play")
+            self.clock_switch.tell(msg("Pause" if active else "Resume"))
         for timer in self.stopwatches:
             timer["display"].setText(self.format_stopwatch(self.stopwatch_elapsed(timer)))
             running = timer["started"] is not None
@@ -621,17 +607,23 @@ class LiveMixin:
         else:
             index = self.selected_index+1
         available = 0<=index<len(self.slides)
-        self.next_view.set_image(self.slides[index] if available else None)
+        self.next_view.set_image(self.small_live_picture(self.slides[index]) if available else None)
         set_caption(self.next_slide_label,"setText",self.live_slide_name(index) if available else msg("End of presentation"))
         ready = not self.held and not self.is_black
         self.take_button.setEnabled(available and ready and self.slides[index]!=self.output_path)
+        waiting = self.prepared_path is not None and self.prepared_path!=self.output_path
+        self.take_button.setVisible(waiting)            # one main key at a time: a slide picked out goes before "next"
+        self.next_button.look = "field" if waiting else "main"
+        self.next_button.update()
         self.return_button.setEnabled(ready and self.previous_output in self.slides and self.previous_output!=self.output_path)
         self.update_operator_note()
 
     def take_prepared(self):
-        if self.take_button.isEnabled():
-            index = self.slides.index(self.prepared_path) if self.prepared_path in self.slides else self.selected_index+1
-            self.navigate_live(index)
+        """The slide picked out goes on air; with none picked out Enter is "next", as in the show on one screen."""
+        if self.prepared_path not in self.slides:
+            self.next_slide()
+        elif self.take_button.isEnabled():
+            self.navigate_live(self.slides.index(self.prepared_path))
 
     def return_to_output(self):
         if self.return_button.isEnabled() and self.previous_output in self.slides:
@@ -639,6 +631,7 @@ class LiveMixin:
 
     def navigate_live(self,index):
         if 0<=index<len(self.slides):
+            self.leave_live_board()
             ended = self.show_ended()
             self.prepared_path = None
             self.selected_index = index
@@ -661,14 +654,12 @@ class LiveMixin:
         output = self.live_output_screen()
         target = screen_name(output) if output is not None else msg("Preview only")
         text = msg("{0}: {1}", msg("Audience screen"), target)
-        set_caption(button, "setText", text)
-        # The tooltip names the screen too: in a narrow window the button shows only its icon.
-        set_caption(button, "setToolTip", msg("{0} — {1}", text, msg("Choose where the audience sees the slides")))
-        from app.widgets.live_keys import fit_width
-        fit_width(button)
+        set_caption(button, "setText", target)
+        # The tooltip names the screen too: in a narrow window the button shows only its symbol.
+        button.tell(msg("{0} — {1}", text, msg("Choose where the audience sees the slides")))
 
     def fill_live_screen_menu(self):
-        menu = self.live_screen_button.menu()
+        menu = self.live_screen_menu
         menu.clear()
         operator, output = self.screen(), self.live_output_screen()
         for index, screen in enumerate(QApplication.screens()):
@@ -688,15 +679,6 @@ class LiveMixin:
         from app.widgets.slide_menu import add_submenu, menu_colours
         sound = add_submenu(menu, self.live_screen_button, "sound", msg("Sound output"))
         fill_audio_menu(sound)
-        # The phone remote lives here, out of the way: a second screen usually has a clicker or a
-        # keyboard at hand, and the single-screen show offers it in its own menu.
-        self.add_caption_actions(menu)
-        from app.phone_remote import phone_remote
-        remote = phone_remote(self)
-        if remote is not None and remote.status == "paired":
-            menu.addAction(msg("Turn off the phone remote"), self.stop_phone_remote)
-        else:
-            menu.addAction(str(msg("Control with your phone")) + "\tPro", self.open_phone_remote)
         menu.addSeparator()
         if displays_mirrored():
             menu.addAction(msg("Extend screens"), lambda: extend_displays() or open_display_settings())
@@ -851,22 +833,13 @@ class LiveMixin:
         self.slide_list.blockSignals(True)
         self.slide_list.clear()
 
+        # The pictures are read while the list is looked at (see _read_slide_icons): reading 200 of them took 5 seconds here.
+        kept = self.__dict__.setdefault("_slide_icons", {})
+        names = {str(path) for path in self.slides}
+        for name in [name for name in kept if name not in names]:
+            del kept[name]
         for index, path in enumerate(self.slides):
-            self.loading_checkpoint()
-            pixmap = QPixmap(str(path))
-            if not pixmap.isNull():
-                # Enough pixels for the sharpest screen, so the list stays crisp at 150 % scaling.
-                ratio = max([s.devicePixelRatio() for s in QApplication.screens()] or [1.0])
-                thumbnail = pixmap.scaled(
-                    round(134 * ratio), round(76 * ratio),
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation
-                )
-                thumbnail.setDevicePixelRatio(ratio)
-                icon = QIcon(thumbnail)
-            else:
-                icon = QIcon()
-
+            icon = kept.get(str(path)) or QIcon()
             item = QListWidgetItem(
                 icon, f"{msg('Slide')} {index+1}"
             )
@@ -880,7 +853,41 @@ class LiveMixin:
             )
 
         self.slide_list.blockSignals(False)
-        set_caption(self.slide_count_label, 'setText', msg("Slides: {0}", len(self.slides)))
+        self.start_slide_icons()
+
+    def start_slide_icons(self):
+        timer = self.__dict__.get("_slide_icon_timer")
+        if timer is None:
+            timer = self._slide_icon_timer = QTimer(self)
+            timer.setInterval(15)
+            timer.timeout.connect(self._read_slide_icons)
+            self._slide_icon_jobs = {}
+        if self.slide_list.isVisible():
+            timer.start()
+
+    def _read_slide_icons(self):
+        """Two helpers read and shrink the pictures, those nearest to the current slide first; here they only become icons."""
+        kept, jobs, slides = self.__dict__.setdefault("_slide_icons", {}), self._slide_icon_jobs, self.slide_list
+        for name, job in list(jobs.items()):
+            if job.done():
+                del jobs[name]
+                image = job.result()
+                picture = QPixmap.fromImage(image) if image is not None else QPixmap()
+                kept[name] = QIcon(picture) if not picture.isNull() else QIcon()
+                for row in range(slides.count()):
+                    if slides.item(row).data(Qt.ItemDataRole.UserRole) == name:
+                        slides.item(row).setIcon(kept[name])
+        left = [row for row in range(slides.count()) if slides.item(row).data(Qt.ItemDataRole.UserRole) not in kept
+                and slides.item(row).data(Qt.ItemDataRole.UserRole) not in jobs]
+        if (not left and not jobs) or not slides.isVisible():
+            self._slide_icon_timer.stop()
+            return
+        # Enough pixels for the sharpest screen, so the list stays crisp at 150 % scaling.
+        ratio = max([s.devicePixelRatio() for s in QApplication.screens()] or [1.0])
+        left.sort(key=lambda row: abs(row - slides.currentRow()))
+        for row in left[:max(0, 4 - len(jobs))]:
+            name = slides.item(row).data(Qt.ItemDataRole.UserRole)
+            jobs[name] = _icon_readers().submit(_small_picture, name, ratio)
 
     def add_slides(self):
         storage_dir = self._project_slide_dir()
@@ -937,23 +944,6 @@ class LiveMixin:
         rect.moveCenter(area.center())
         return rect
 
-    def show_live_output_menu(self, position):
-        menu = presentation_menu(self.current_view)
-        tools = getattr(self, "live_tools", None)
-        opened = tools is not None and tools.is_open()
-        toolbox = menu.addAction(str(msg("Close toolbox" if opened else "Open toolbox")))
-        toolbox.setEnabled(bool(self.output_path) or opened)
-        self.add_caption_actions(menu)
-        menu.addSeparator()
-        menu.addAction(str(msg("Next slide")), self.next_slide)
-        menu.addAction(str(msg("Previous slide")), self.previous_slide)
-        menu.addAction(str(msg("Black screen")), lambda: self.blank_screen(False))
-        menu.addAction(str(msg("White screen")), lambda: self.blank_screen(True))
-        chosen = menu.exec(self.current_view.mapToGlobal(position))
-        if chosen is toolbox:
-            self.close_live_toolbox() if opened else self.open_live_toolbox()
-        menu.deleteLater()
-
     # ----- live captions, on the operator's picture and the audience's --------------------------------
     @property
     def live_captions(self):
@@ -981,26 +971,6 @@ class LiveMixin:
             running = self.live_captions.running()
             menu.addAction(str(msg("Turn off captions" if running else "Live captions")) + "\tC", self.live_captions.toggle)
             menu.addAction(str(msg("Caption settings")), self.live_captions.settings)
-
-    def open_live_toolbox(self):
-        from app.widgets.toolbox import PresenterTools
-        tools = getattr(self, "live_tools", None)
-        if tools is not None and tools.is_open():
-            return tools
-        view = self.current_view
-        mirrors = []
-        if self.has_projector:
-            # The audience screen shows the same ink, laser dot and spotlight.
-            label = self.projector.label
-            mirrors.append((label, lambda: self.shown_slide_rect(label), lambda: self.projector.pixmap))
-        self.live_tools = PresenterTools(view, lambda: self.shown_slide_rect(view), lambda: view.original, mirrors)
-        return self.live_tools
-
-    def close_live_toolbox(self):
-        tools = getattr(self, "live_tools", None)
-        if tools is not None and tools.is_open():
-            tools.close()
-        self.live_tools = None
 
     def show_slide_context_menu(self, position):
         item = self.slide_list.itemAt(position)
@@ -1100,31 +1070,17 @@ class LiveMixin:
 
     def update_interface(self):
         total = len(self.slides)
-        self.hold_button.setChecked(bool(total and self.held))
-        self.black_button.setChecked(bool(total and self.is_black))
-        self.blackout_status.setVisible(bool(total and self.is_black))
-        for button,caption in ((self.hold_button,msg("Hold: active") if self.hold_button.isChecked() else msg("Hold: off")),
-                               (self.black_button,msg("Blackout: active") if self.black_button.isChecked() else msg("Blackout: off"))):
-            set_caption(button,"setToolTip",caption)
-            set_caption(button,"setAccessibleName",caption)
-
-
+        self.show_air()
         if total == 0:
             self.sync_live_music(None)
             self.sync_live_motion(None)
             self.current_view.set_image(None)
             self.next_view.set_image(None)
             set_caption(self.counter, 'setText', msg("Slide {0} / {1}", 0, 0))
-            set_caption(self.output_file_label, 'setText', msg('No active output'))
             self.update_prepared_view()
-            set_caption(self.slide_count_label, 'setText', msg("Slides: {0}", 0))
 
             self.previous_button.setEnabled(False)
             self.next_button.setEnabled(False)
-            self.caption_button.setEnabled(False)
-            self.hold_button.setEnabled(False)
-            self.black_button.setEnabled(False)
-
             return
 
         self.selected_index = max(0, min(self.selected_index, total - 1))
@@ -1132,18 +1088,11 @@ class LiveMixin:
             msg("Slide {0} / {1}", (self.output_index if self.held or self.is_black else self.selected_index) + 1, total)
         )
 
-        set_caption(self.output_file_label, 'setText', 
-            self.live_slide_name(self.output_index) if self.output_path and 0<=self.output_index<total else msg('No active output')
-        )
-
-        self.caption_button.setEnabled(True)
-        self.hold_button.setEnabled(True)
-        self.black_button.setEnabled(True)
-
         if not self.held and not self.is_black:
             self.send_to_output(self.selected_index)
         self.refresh_step_buttons()
         self.update_prepared_view()
+        self.show_air()                 # after the slide went out: the sign and the slide's own time
 
     def refresh_step_buttons(self):
         """The last slide may still hold objects that come in "on click", or a question that goes on to its answer
@@ -1153,7 +1102,7 @@ class LiveMixin:
         stage = getattr(self, "live_web", None)
         web = stage is not None and stage.item is not None      # a page of HTML steps through its own slides
         self.next_button.setEnabled(bool(self.slides) and bool(
-            web or self.selected_index < len(self.slides) - 1 or designed and renderer.entry_click_steps()
+            web or self.selected_index < len(self.slides) - 1 or getattr(self, "live_options", None) and self.live_loops() or designed and renderer.entry_click_steps()
             or hub is not None and hub.can_advance() or self.contest_ends_show()))
         self.previous_button.setEnabled(bool(self.slides) and bool(
             web or self.selected_index > 0 or designed and renderer.entry_step or hub is not None and hub.can_go_back()
@@ -1177,7 +1126,7 @@ class LiveMixin:
             self.live_music.clear()
             self.live_music_bar.hide()
             return
-        manifest = self._project_manifest(self.active_project_path)
+        manifest = self.live_manifest()
         tracks = self.presentation_tracks(manifest)
         self.playlist_launcher.setVisible(bool(tracks))
         if self.live_music.key != path:
@@ -1203,11 +1152,13 @@ class LiveMixin:
             self.live_polls.leave()
         if self.__dict__.get("_live_countdowns") is not None:
             self.live_countdowns.enter(None)
+        if self.__dict__.get("_live_wheels") is not None:
+            self.live_wheels.enter(None)
         if not path or not self.active_project_path:
             return
-        manifest = self._project_manifest(self.active_project_path)
-        page = next((p for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))
-                     if name==path.name),None)
+        manifest = self.live_manifest()
+        page = deepcopy(next((p for name,p in zip(manifest.get("design_files",[]),manifest.get("design_pages",[]))
+                              if name==path.name),None))
         animate = self.settings.get("animations_enabled", True)
         if not page:
             return
@@ -1232,7 +1183,11 @@ class LiveMixin:
             self.live_polls.enter(renderer.items)
             QTimer.singleShot(0, self.draw_live_motion)
         if any(i.get("countdown") for i in renderer.items):
+            if self.live_loops():
+                self.live_countdowns.forget_over(str(path))     # the next round counts again
             self.live_countdowns.enter(str(path), renderer.items)
+        if any(i.get("type") == "wheel" for i in renderer.items):
+            self.live_wheels.enter(str(path), renderer.items)
         renderer.clear_entry_sequence()
         if getattr(self, "_live_arrive_built", False):
             from app.entrances import entry_plan
@@ -1248,6 +1203,8 @@ class LiveMixin:
         renderer = self.live_renderer
         if self.pages.currentWidget() is self.live_page:
             self.refresh_step_buttons()        # a contest's steps come and go without a new slide
+            hub = self.__dict__.get("_live_polls")
+            self.contest_strip.refresh(hub.contest if hub is not None else None)
         # Every designed slide, also one with only a colour or picture behind it: the picture saved
         # with the slide is full HD and looked soft on a 4K screen.
         if (not getattr(self, "live_designed", False) or self.is_black or self.held
@@ -1277,22 +1234,29 @@ class LiveMixin:
 
     def draw_live_camera(self):
         """A camera's next frame: only its part of the slide is drawn, and the projector gets it first."""
+        began = time.perf_counter()
+        if self.draw_live_part([i for i in self.live_renderer.items if i.get("camera")]):
+            self.live_renderer.motion.camera_drawn((time.perf_counter() - began) * 1000)
+
+    def draw_live_part(self, items):
+        """Only these objects' part of the slide, drawn anew."""
         renderer, frame = self.live_renderer, getattr(self, "live_frame", None)
         if (frame is None or self.current_view.original is not frame or not self.live_designed or self.is_black or self.held
                 or self.pages.currentWidget() is not self.live_page or getattr(renderer, "contest", None) is not None
                 and renderer.contest.scene or renderer.shape_animation.state() == renderer.shape_animation.State.Running):
-            return
+            return False
         from app.widgets.media import paint_area
         began = time.perf_counter()
-        paint_area(frame, renderer, [i for i in renderer.items if i.get("camera")])
+        paint_area(frame, renderer, items)
         projected = self.has_projector and not self.projector.loading
         if projected:
             self.projector.pixmap = frame
             self.projector.refresh()
-        renderer.motion.camera_drawn((time.perf_counter() - began) * 1000)
-        if not projected or began - getattr(self, "camera_seen", 0) > .1:
+        waited = any(i.get("type") == "wheel" for i in items) and not self.live_wheels.moving()
+        if not projected or waited or began - getattr(self, "camera_seen", 0) > .1:
             self.camera_seen = began                # beside a projector the presenter's small view can take its time
             self.current_view.refresh()
+        return True
 
     def send_to_output(self, index):
         if index < 0 or index >= len(self.slides):
@@ -1312,18 +1276,19 @@ class LiveMixin:
         self.mark_live_slide(index)
         self.sync_live_music(self.output_path)
         moving, style, morphs = self.settings.get("animations_enabled", True), None, (None, None)
+        audience = self.has_projector and self.projector.label.isVisible()
         if moving:
             from app.morph import ShowMorph, page_of, style_of
             meta = getattr(self, "live_page_meta", {})
             shown = shown if isinstance(shown, int) and 0 <= shown < len(self.slides) else index
             metas = [meta.get(path.name, {}) for path in self.slides]
-            style = style_of(metas, shown, index)
+            style = "zoom" if getattr(self, "_live_zoom", None) else style_of(metas, shown, index)
             if style == "morph" and shown != index and getattr(self, "live_designed", False) and not self.is_black:
-                views = (self.current_view, self.projector.label) if self.has_projector else (self.current_view,)
+                views = (self.projector.label,) if audience else (self.current_view,)
                 morphs = tuple(ShowMorph(self.live_renderer, lambda v=view: self.shown_slide_rect(v), view.devicePixelRatioF(),
                                          self.draw_live_motion, page_of(metas, shown, index)) for view in views if view.isVisible())
                 self._live_before = next(((m.morph.old.items, m.only) for m in morphs if m.morph), None)
-                morphs = (*morphs, None, None)[:2]
+                morphs = (None, *morphs, None)[:2] if audience else (*morphs, None, None)[:2]
         try:
             self.sync_live_motion(self.output_path)
         finally:
@@ -1333,19 +1298,66 @@ class LiveMixin:
             slides = list(self.slides)
             atlas = (len(slides), shown if isinstance(shown, int) else index, index,
                      lambda i: file_picture(slides[i]))
-            transition_overlay(self.current_view,style,atlas,morphs[0])
-            transition_overlay(self.projector.label,style,atlas,morphs[1])
-        self.current_view.set_image(self.output_path)
-        self.projector.set_image(self.output_path)
+            entrances = self.live_renderer.shape_animation
+            move = getattr(self, "_live_zoom", None)
+            # With an audience the computer's strength goes to their screen; the presenter's view just fades over.
+            transition_overlay(self.current_view,"fade" if audience and style not in (None, "none") else style,atlas,morphs[0],entrances,
+                               move and not audience and (lambda: self.shown_slide_rect(self.current_view), *move) or None)
+            transition_overlay(self.projector.label,style,atlas,morphs[1],entrances,
+                               move and (lambda: self.shown_slide_rect(self.projector.label), *move))
+        if getattr(self, "live_designed", False) and self.pages.currentWidget() is self.live_page:
+            self.current_view.is_black = False       # drawn below, at the screen's own size
+            self.projector.expect_picture()
+        else:
+            self.current_view.set_image(self.output_path)
+            self.projector.set_image(self.output_path)
         self.draw_live_motion()
         self.live_web_enter(self.live_renderer.items, (self.live_renderer.slide_w, self.live_renderer.slide_h))
-        set_caption(self.output_file_label, 'setText', self.live_slide_name(index))
-        self.record_recent_slide(self.output_path)
+        # What nobody waits for comes after the change: the list of recent slides on the disk, the next pictures.
+        QTimer.singleShot(1500, self, lambda path=self.output_path: self.after_live_change(path))
+
+    def after_live_change(self, path):
+        if path != self.output_path:
+            return                                   # already further on: once it is quiet
+        self.record_recent_slide(path)
+        if self.pages.currentWidget() is self.live_page and path in self.slides:
+            index = self.slides.index(path)
+            for near in self.slides[max(0, index - 1):index + 4]:
+                self.small_live_picture(near)
+
+    def small_live_picture(self, path):
+        """A slide's saved picture for the "next" view, kept: reading a full one took 40 ms at every change."""
+        kept = self.__dict__.setdefault("_small_pictures", {})
+        try:
+            key = (str(path), Path(path).stat().st_mtime_ns)
+        except OSError:
+            return None
+        if key not in kept:
+            while len(kept) > 23:
+                kept.pop(next(iter(kept)))
+            picture = QPixmap(str(path))
+            most = round(640 * self.devicePixelRatioF())
+            if picture.width() > most:
+                picture = picture.scaledToWidth(most, Qt.TransformationMode.SmoothTransformation)
+            kept[key] = picture
+        return kept[key]
+
+    def live_manifest(self):
+        """The presentation's file, read again only when it has changed. For looking only."""
+        file = self.active_project_path / "project.json"
+        try:
+            info = file.stat()
+            key = (str(file), info.st_mtime_ns, info.st_size)
+        except OSError:
+            return self._project_manifest(self.active_project_path)
+        kept = self.__dict__.get("_live_manifest")
+        if kept is None or kept[0] != key:
+            kept = self._live_manifest = (key, self._project_manifest(self.active_project_path))
+        return kept[1]
 
     def follow_live_link(self, view, point):
         """A click on a linked object on the live slide (presenter or audience screen)."""
-        tools = getattr(self, "live_tools", None)
-        if tools is not None and tools.is_open():
+        if self.live_tool() or self.live_board_shown():
             return False     # the pen, laser and spotlight own the clicks
         if self.pages.currentWidget() is not self.live_page or self.is_black or not self.slides:
             return False
@@ -1359,7 +1371,12 @@ class LiveMixin:
             return bool(spot) and view is self.current_view and contest.tap(*spot, board=True)
         item = linked_item_at(renderer.items, *spot) if spot else None
         if item is None:
-            return False
+            hub = self.__dict__.get("_live_wheels")
+            wheel = hub.at(*spot) if spot and hub is not None and hub.here else None
+            if wheel is None:
+                return False
+            hub.spin(wheel)
+            return True
         link, index, last = item["link"], self.selected_index, len(self.slides) - 1
         kind = link["kind"]
         if kind == "url":
@@ -1373,7 +1390,29 @@ class LiveMixin:
         else:
             target = {"next": index + 1, "previous": index - 1, "first": 0, "last": last}[kind]
         if target is not None and 0 <= target <= last and target != index:
-            self.navigate_live(target)
+            if item.get("slide_zoom") and kind == "slide":
+                from app.slide_zoom import Trail
+                trail = self.__dict__.setdefault("_live_trail", Trail())
+                self._live_zoom = trail.enter(self.slides[index], self.slides[target], item, (renderer.slide_w, renderer.slide_h))
+            try:
+                self.navigate_live(target)
+            finally:
+                self._live_zoom = None
+        return True
+
+    def leave_live_zoom(self):
+        """From a slide that was zoomed into, back out to the slide with its picture."""
+        trail = self.__dict__.get("_live_trail")
+        if trail is None or not 0 <= self.selected_index < len(self.slides):
+            return False
+        back = trail.leave(self.slides[self.selected_index])
+        if back is None or back[0] not in self.slides:
+            return False
+        self._live_zoom, self._live_arrive_built = back[1], True
+        try:
+            self.navigate_live(self.slides.index(back[0]))
+        finally:
+            self._live_zoom, self._live_arrive_built = None, False
         return True
 
     def live_contest_order(self):
@@ -1403,6 +1442,19 @@ class LiveMixin:
             page.insertWidget(page.indexOf(self.live_music_bar), strip)
         return hub
 
+    @property
+    def live_wheels(self):
+        """The name wheels of this show, with the strip under the slide that turns them."""
+        hub = self.__dict__.get("_live_wheels")
+        if hub is None:
+            from app.wheel import WheelHub
+            from app.widgets.wheel_strip import WheelStrip
+            hub = self._live_wheels = WheelHub(self.live_renderer, self.draw_live_part, lambda: self.wheel_strip.refresh(), self)
+            strip = self.wheel_strip = WheelStrip(hub)
+            page = self.live_music_bar.parentWidget().layout()
+            page.insertWidget(page.indexOf(self.live_music_bar), strip)
+        return hub
+
     def redraw_countdown(self):
         self.draw_live_motion()
         self.countdown_strip.refresh()
@@ -1414,20 +1466,29 @@ class LiveMixin:
             self.navigate_live(self.selected_index + 1)
 
     def next_slide(self):
+        if getattr(self, "_desk_board", None) is not None and self.leave_live_board():
+            return
         # On a poll that is still taking votes, "next" first closes the voting.
         hub = self.__dict__.get("_live_polls")
         if hub is not None and hub.advance():
             return
         if self.live_build_step(1) or self.live_web_press(1):
             return
+        if self.leave_live_zoom():
+            return
         if self.contest_ends_show():
             self._ended_at = self.output_path
             self.blank_white = False
             self.toggle_blackout()
             return
+        if getattr(self, "live_options", None) and self.live_loops() and self.selected_index >= len(self.slides) - 1:
+            self.navigate_live(0)       # starts again from the first slide
+            return
         self.navigate_live(self.selected_index+1)
 
     def previous_slide(self):
+        if getattr(self, "_desk_board", None) is not None and self.leave_live_board():
+            return
         if self.show_ended():
             self.toggle_blackout()
             return
@@ -1436,6 +1497,8 @@ class LiveMixin:
         if hub is not None and hub.back():
             return
         if self.live_build_step(-1) or self.live_web_press(-1):
+            return
+        if self.leave_live_zoom():
             return
         self._live_arrive_built = True     # the slide before comes back as it was left: complete
         try:
@@ -1470,6 +1533,7 @@ class LiveMixin:
         if not self.slides:
             return
 
+        self.leave_live_board()
         self.held = not self.held
 
         if not self.held and not self.is_black:
@@ -1481,6 +1545,7 @@ class LiveMixin:
         """Black (or white) audience screen; the same key again brings the slide back."""
         if not self.slides:
             return
+        self.leave_live_board()
         if self.is_black and bool(getattr(self, "blank_white", False)) == white:
             self.toggle_blackout()
             return
@@ -1608,8 +1673,12 @@ class LiveMixin:
             if self.slide_canvas.transfer:
                 self.slide_canvas.finish_slide_drag()
             self.slide_canvas.release_selection()
+        elif self.leave_live_board():
+            return
         elif self.is_black:
             self.toggle_blackout()
+        elif self.live_tool():
+            self.live_tools.state.set_tool(None)
 
     def keyPressEvent(self, event):
         if event.isAutoRepeat():
@@ -1621,10 +1690,17 @@ class LiveMixin:
 
         key = event.key()
 
-        if key == Qt.Key.Key_Right:
+        live = self.pages.currentWidget() is self.live_page and not event.modifiers()
+        if key == Qt.Key.Key_Right or live and key == Qt.Key.Key_Space:
             self.next_slide()
-        elif key == Qt.Key.Key_Left:
+        elif key == Qt.Key.Key_Left or live and key == Qt.Key.Key_Backspace:
             self.previous_slide()
+        elif live and key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+            self.navigate_live(0 if key == Qt.Key.Key_Home else len(self.slides) - 1)
+        elif live and key == Qt.Key.Key_D:
+            self.toggle_live_board()
+        elif live and key == Qt.Key.Key_W:
+            self.blank_screen(True)
         elif key == Qt.Key.Key_B:
             self.blank_screen(False)
         elif key == Qt.Key.Key_H:
@@ -1635,6 +1711,8 @@ class LiveMixin:
                 self.live_captions.toggle()
         elif key == Qt.Key.Key_Escape:
             self.restore_output()
+        elif key == Qt.Key.Key_S and not event.modifiers() and self.__dict__.get("_live_wheels") and self.live_wheels.here:
+            self.live_wheels.spin()
         elif key in (Qt.Key.Key_T, Qt.Key.Key_R, Qt.Key.Key_Plus) and self.__dict__.get("_live_countdowns"):
             hub = self.live_countdowns
             {Qt.Key.Key_T: hub.toggle, Qt.Key.Key_R: hub.restart}.get(key, hub.add)()

@@ -3,13 +3,49 @@
 Tab goes to the next cell (a new row after the last cell), Shift+Tab to the one before,
 Esc or a click elsewhere finishes. Enter starts a new line in the cell.
 """
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QPlainTextEdit
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QPainter, QPalette
+from PySide6.QtWidgets import QFrame, QPlainTextEdit, QWidget
+
+
+class Marks(QWidget):
+    """The dots and numbers beside the lines while they are typed."""
+
+    def __init__(self, editor):
+        super().__init__(editor)
+        self.editor = editor
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, event):
+        from app.table_items import list_marks
+        editor = self.editor
+        painter = QPainter(self)
+        painter.setFont(editor.font())
+        painter.setPen(editor.palette().color(QPalette.ColorRole.Text))
+        block, words = editor.firstVisibleBlock(), list_marks(editor.toPlainText(), editor.kinds)
+        while block.isValid():
+            line = block.layout().lineAt(0)
+            if block.blockNumber() < len(words) and words[block.blockNumber()] and line.isValid():
+                top = editor.blockBoundingGeometry(block).translated(editor.contentOffset()).top() + editor.viewport().y()
+                painter.drawText(QPointF(editor.document().documentMargin(), top + line.y() + line.ascent()), words[block.blockNumber()])
+            block = block.next()
+        painter.end()
 
 
 class TableCellEditor(QPlainTextEdit):
     moved = Signal(int)        # +1 Tab, -1 Shift+Tab
     finished = Signal()
+    cellsPasted = Signal(object)      # several cells copied in Excel: they fill the table from here on
+
+    def insertFromMimeData(self, source):
+        from app.table_data import from_clipboard
+        sheet = from_clipboard(source)
+        if sheet is None:
+            super().insertFromMimeData(source)
+        elif sheet.rows * sheet.cols == 1:
+            self.insertPlainText(sheet.cells[0][0])
+        else:
+            self.cellsPasted.emit(sheet)
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -19,8 +55,33 @@ class TableCellEditor(QPlainTextEdit):
         self.setTabChangesFocus(False)
         self.cell = None           # (item, row, col)
         self.closing = False
+        self.kinds, self._before = "", ""       # a letter for each line, see table_items "cell_lists"
+        self.marks = Marks(self)
+        self.textChanged.connect(self.follow_lines)
+        self.updateRequest.connect(lambda *_: self.marks.update())
         from app.spelling import attach
         attach(self)
+
+    def follow_lines(self):
+        from app.table_items import carry_kinds
+        text = self.toPlainText()
+        if self.kinds and text != self._before:
+            self.kinds = carry_kinds(self._before, text, self.kinds)
+        self._before = text
+
+    def chosen_lines(self):
+        """(first, last) line of the marked words; None when nothing is marked."""
+        cursor = self.textCursor()
+        if not cursor.hasSelection():
+            return None
+        document = self.document()
+        return document.findBlock(cursor.selectionStart()).blockNumber(), document.findBlock(cursor.selectionEnd()).blockNumber()
+
+    def show_marks(self, indent):
+        self.setViewportMargins(round(indent), 0, 0, 0)
+        self.marks.setGeometry(2, 0, round(indent) + 2, self.height())
+        self.marks.setVisible(indent > 0)
+        self.marks.raise_()
 
     def contextMenuEvent(self, event):
         from app.spelling import fill_menu
@@ -40,6 +101,13 @@ class TableCellEditor(QPlainTextEdit):
         if key == Qt.Key.Key_Escape:
             self.finished.emit()
             return
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.kinds:
+            block = self.textCursor().block()
+            number = block.blockNumber()
+            if not block.text().strip() and number < len(self.kinds) and self.kinds[number] != "-":
+                self.kinds = self.kinds[:number] + "-" + self.kinds[number + 1:]       # Enter on an empty item ends the list
+                self.textChanged.emit()
+                return
         super().keyPressEvent(event)
 
     def event(self, event):

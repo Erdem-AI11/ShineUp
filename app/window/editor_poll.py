@@ -1,13 +1,15 @@
 """Live polls in the editor: the Poll button, the window with the question and its choices, the panel button."""
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
 from app.contest import DEFAULT_SECONDS, MANY, ONE, SECONDS, TYPED, kind_of, rights_of, seconds_of
 from app.contest_paint import RIGHT, TILES, tick
 from app.core import localized_widget, msg, set_caption
 from app.design import CORNER, face, tokens
+from app.formula import plain
 from app.poll_items import LETTERS, MAX_OPTIONS, new_poll, option_labels
+from app.widgets.sentence_field import ScriptButton, SentenceField
 from app.widgets.tool_parts import ToolWindow, icon_button
 
 POLL, QUIZ, CONTEST = range(3)
@@ -88,10 +90,22 @@ class PollWindow(ToolWindow):
         self.kinds.row.setContentsMargins(0, 0, 0, 0)
         self.kinds_line.setLayout(self.kinds.row)
         self.body.addWidget(self.kinds_line)
-        self.question = QLineEdit(str(item.get("question") or ""))
+        # What the fields under it can write besides letters; it works on the one being written in.
+        self.writing, signs = None, QHBoxLayout()
+        signs.setSpacing(2)
+        signs.addStretch()
+        self.signs = {}
+        for kind, tip, keys in (("up", "Superscript", "Ctrl++"), ("down", "Subscript", "Ctrl+="), ("formula", "Formula", "Alt+=")):
+            button = self.signs[kind] = ScriptButton(kind, tip, keys)
+            button.clicked.connect(lambda _=False, kind=kind: self.use_sign(kind))
+            signs.addWidget(button)
+        self.question = self.sentence(str(item.get("question") or ""), 300)
         self.question.setPlaceholderText(str(msg("Your question")))
-        self.question.setMaxLength(300)
-        self.body.addWidget(self.question)
+        asked = QVBoxLayout()
+        asked.setSpacing(4)
+        asked.addLayout(signs)
+        asked.addWidget(self.question)
+        self.body.addLayout(asked)
         self.list = QVBoxLayout()
         self.list.setSpacing(6)
         self.body.addLayout(self.list)
@@ -163,6 +177,34 @@ class PollWindow(ToolWindow):
         if unfinished and self.wrong():
             self.complain(*self.wrong())
 
+    def sentence(self, text, longest):
+        field = SentenceField(text, longest)
+        field.entered.connect(self.take)
+        field.grown.connect(self.fit_soon)
+        field.scriptChanged.connect(lambda name: [self.signs[kind].setChecked(kind == name) for kind in ("up", "down")])
+        field.installEventFilter(self)
+        return field
+
+    def eventFilter(self, field, event):
+        if event.type() == QEvent.Type.FocusIn and isinstance(field, SentenceField):
+            self.writing = field
+            self.signs["formula"].setEnabled(field.formulas)
+        return super().eventFilter(field, event)
+
+    def use_sign(self, kind):
+        field = self.writing if self.writing is not None and self.writing.isVisible() else self.question
+        field.setFocus()
+        if kind == "formula":
+            field.open_formula()
+        else:
+            field.set_script(kind)
+            for name in ("up", "down"):
+                self.signs[name].setChecked(field.script == name)
+
+    def fit_soon(self):
+        if self.isVisible():
+            QTimer.singleShot(0, self, self.fit)
+
     def picks(self, names, changed=None):
         """A row of buttons of which one is on."""
         group = QButtonGroup(self)
@@ -201,7 +243,7 @@ class PollWindow(ToolWindow):
         rows = [(row.text.text(), row.right.isChecked()) for row in self.rows]
         if self.kind == TYPED:
             self.aside = rows
-            self.fill([(text, False) for text, right in rows if right and text.strip()] or [("", False)])
+            self.fill([(plain(text)[:120], False) for text, right in rows if right and text.strip()] or [("", False)])
         elif old == TYPED:                         # with the choices as they were; or made of what was typed
             typed = [(text, n == 0) for n, (text, _) in enumerate(rows)]
             self.fill(self.aside or typed + [("", False)] * (2 - len(typed)))
@@ -240,6 +282,7 @@ class PollWindow(ToolWindow):
             row.letter.index, row.letter.coloured = n, self.mode == CONTEST
             row.letter.update()
             typed = self.kind == TYPED
+            row.text.formulas = not typed          # a phone's keyboard has no formulas
             row.text.setPlaceholderText(str(msg("Choice {0}", LETTERS[n]) if not typed else msg("Also accepted") if n else msg("Right answer")))
             row.letter.setVisible(not typed)
             row.right.setVisible(self.mode != POLL and not typed)
@@ -254,13 +297,12 @@ class PollWindow(ToolWindow):
         line = QHBoxLayout(row)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(6)
-        row.letter, row.text, row.right = Letter(), QLineEdit(text), RightMark()
-        row.text.setMaxLength(120)
+        row.letter, row.text, row.right = Letter(), self.sentence(text, 120), RightMark()
         row.remove = icon_button("close", msg("Remove this choice"), lambda: self.drop(row))
         row.remove.setAutoDefault(False)
         self.rights.addButton(row.right)
         for part in (row.letter, row.text, row.right, row.remove):
-            line.addWidget(part, 1 if part is row.text else 0)
+            line.addWidget(part, 1 if part is row.text else 0, Qt.AlignmentFlag(0) if part is row.text else Qt.AlignmentFlag.AlignVCenter)
         self.rows.append(row)
         self.list.addWidget(row)
         row.show()                              # a layout shows it only later, and counts no room for it until then
@@ -273,6 +315,7 @@ class PollWindow(ToolWindow):
         if len(self.rows) <= self.least:
             return
         self.rows.remove(row)
+        self.writing = None if self.writing is row.text else self.writing
         self.forget(row)
         self.refresh()
 

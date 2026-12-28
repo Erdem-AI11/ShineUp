@@ -11,6 +11,8 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QColor, QImage
 
+from app.shape_forms import MORE, PLACES
+
 EMU = 12700  # one canvas unit
 NATIVE_SHAPES = {"rectangle": "RECTANGLE", "square": "RECTANGLE", "ellipse": "OVAL", "circle": "OVAL",
                  "triangle": "ISOSCELES_TRIANGLE", "arrow": "RIGHT_ARROW", "star": "STAR_5_POINT",
@@ -24,8 +26,10 @@ NATIVE_SHAPES = {"rectangle": "RECTANGLE", "square": "RECTANGLE", "ellipse": "OV
                  "not equal": "MATH_NOT_EQUAL", "cube": "CUBE", "cylinder": "CAN", "twelve-pointed star": "STAR_12_POINT",
                  "thought bubble": "CLOUD_CALLOUT", "sun": "SUN", "smiley": "SMILEY_FACE", "ribbon": "UP_RIBBON", "wave": "WAVE",
                  "no symbol": "NO_SYMBOL", "note": "FOLDED_CORNER"}
+NATIVE_SHAPES.update({name: made[2] for name, made in MORE.items() if made[3]})
 # What differs from the measures PowerPoint starts these with.
-NATIVE_ADJUSTMENTS = {"thought bubble": (-.4, .75), "ribbon": (.2, .6), "note": (.24,)}
+NATIVE_ADJUSTMENTS = {"thought bubble": (-.4, .75), "ribbon": (.2, .6), "note": (.24,), "star": (.22, 1.05146, 1.10557)}      # all of a shape's measures: PowerPoint calls a file with only some of them damaged
+DRAWN_OTHERWISE = {"chord", "arch", "square speech bubble", "round speech bubble"}      # PowerPoint's of that name look different
 PPTX_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp"}
 VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".gif"}
 
@@ -369,6 +373,10 @@ def _set_entrances(slide, pages_items, shape_ids, slide_w=960, slide_h=540):
     forward = etree.SubElement(following, qn("p:cond"), evt="onNext", delay="0")
     etree.SubElement(etree.SubElement(forward, qn("p:tgtEl")), qn("p:sldTgt"))
     element = slide._element
+    for video in list(element.iter(qn("p:video"))):          # what plays the videos goes along
+        for node in video.iter(qn("p:cTn")):
+            node.set("id", str(next(counter)))
+        root.find(qn("p:childTnLst")).append(video)
     for old in element.findall(qn("p:timing")):
         element.remove(old)
     # PowerPoint expects the timeline after the transition (or the colour map) and before extLst.
@@ -436,9 +444,11 @@ def _native_shape(item):
     kind = item.get("shape")
     if kind == "multiply" and abs(item["w"] / max(1, item["h"]) - 1) > .03:
         return None
+    if kind in DRAWN_OTHERWISE:
+        return None
     if kind == "not equal" and item["w"] < .62 * item["h"]:
         return None
-    if kind == "thought bubble" and (item.get("rotation") or item.get("flip_h") or item.get("flip_v")):
+    if (kind == "thought bubble" or kind in PLACES) and (item.get("rotation") or item.get("flip_h") or item.get("flip_v")):
         return None
     return NATIVE_SHAPES.get(kind)
 
@@ -449,20 +459,45 @@ def _set_measures(shape, values):
     measures = shape._element.spPr.find(f"{{{A_NS}}}prstGeom").find(f"{{{A_NS}}}avLst")
     for old in list(measures):
         measures.remove(old)
+    star = shape._element.spPr.find(f"{{{A_NS}}}prstGeom").get("prst") == "star5"
+    names = ("adj", "hf", "vf") if star else ("adj",) if len(values) == 1 else [f"adj{n}" for n in range(1, len(values) + 1)]
     for number, value in enumerate(values, 1):
-        etree.SubElement(measures, f"{{{A_NS}}}gd", name="adj" if len(values) == 1 else f"adj{number}", fmla=f"val {round(value * 100000)}")
+        etree.SubElement(measures, f"{{{A_NS}}}gd", name=names[number - 1], fmla=f"val {round(value * 100000)}")
 
 
 def _own_outline(shape, item):
     """An icon's or a shape's drawing as the shape's own outline, so it can be coloured and pulled in PowerPoint too. What it
     is goes into the alternative text, for bringing it back (shine_import)."""
-    from lxml import etree
     from app.core import current_language
     from app.graphics import vector_path
     from app.icon_library import title
     path = vector_path({**item, "rotation": 0, "flip_h": False, "flip_v": False})
+    if item["shape"] == "formula":
+        path = path.simplified()           # PowerPoint leaves holes where two parts of an outline overlap, such as a root and its line
+    hollow = isinstance(item.get("effect"), dict) and item["effect"].get("kind") == "hollow"
+    _write_outline(shape._element.spPr, path, item, closed=not (item["shape"] == "outline" and hollow))
+    about = shape._element.nvSpPr.cNvPr
+    if item["shape"] == "outline":
+        return
+    if item["shape"] == "formula":
+        from app.formula import read, spoken, tidy
+        about.set("descr", spoken(read(item.get("formula", ""))))
+        about.set("title", f"shine-formula/{tidy(item.get('formula', ''))}")
+        return
+    if item["shape"] != "icon":
+        from app.core import msg
+        about.set("descr", str(msg(item["shape"].title())))
+        about.set("title", f"shine-shape/{item['shape']}")
+        return
+    about.set("descr", title(item.get("icon", ""), current_language()))
+    about.set("title", f"shine-icon/{item.get('icon', '')}/{item.get('icon_style', 'outline')}/{int(item.get('icon_weight', 100))}")
+
+
+def _write_outline(sppr, path, item, closed=True):
+    """A path as the outline of a shape or picture; open lines stay open unless `closed`."""
+    from lxml import etree
     tag = lambda name: f"{{{A_NS}}}{name}"
-    preset = shape._element.spPr.find(tag("prstGeom"))
+    preset = sppr.find(tag("prstGeom"))
     own = etree.Element(tag("custGeom"))
     for name in ("avLst", "gdLst", "ahLst", "cxnLst"):
         etree.SubElement(own, tag(name))
@@ -471,14 +506,17 @@ def _own_outline(shape, item):
 
     def point(parent, element):
         etree.SubElement(parent, tag("pt"), x=str(_emu(element.x - item["x"])), y=str(_emu(element.y - item["y"])))
-    at, started = 0, False
+    at, started, last = 0, None, None
+
+    def finish():
+        if started is not None and (closed or abs(last[0] - started[0]) < .01 and abs(last[1] - started[1]) < .01):
+            etree.SubElement(line, tag("close"))
     while at < path.elementCount():
         element = path.elementAt(at)
         if element.isMoveTo():
-            if started:
-                etree.SubElement(line, tag("close"))
+            finish()
             point(etree.SubElement(line, tag("moveTo")), element)
-            started = True
+            started = element.x, element.y
         elif element.isLineTo():
             point(etree.SubElement(line, tag("lnTo")), element)
         else:
@@ -486,18 +524,10 @@ def _own_outline(shape, item):
             for step in range(3):
                 point(curve, path.elementAt(at + step))
             at += 2
+        last = path.elementAt(at).x, path.elementAt(at).y
         at += 1
-    if started:
-        etree.SubElement(line, tag("close"))
+    finish()
     preset.getparent().replace(preset, own)
-    about = shape._element.nvSpPr.cNvPr
-    if item["shape"] != "icon":
-        from app.core import msg
-        about.set("descr", str(msg(item["shape"].title())))
-        about.set("title", f"shine-shape/{item['shape']}")
-        return
-    about.set("descr", title(item.get("icon", ""), current_language()))
-    about.set("title", f"shine-icon/{item.get('icon', '')}/{item.get('icon_style', 'outline')}/{int(item.get('icon_weight', 100))}")
 
 
 def _soft_edge(element, item):
@@ -524,6 +554,9 @@ def _picture_crop(picture, item):
         picture.crop_left, picture.crop_top, picture.crop_right, picture.crop_bottom = left, top, right, bottom
     preset = PRESETS.get(item.get("crop_shape") or "")
     geometry = picture._element.spPr.find(f"{{{A_NS}}}prstGeom")
+    if item.get("crop_shape") == "outline" and item.get("outline_path"):
+        from app.preset_shapes import item_path
+        _write_outline(picture._element.spPr, item_path(item), item)
     if preset and geometry is not None:
         geometry.set("prst", preset)
 
@@ -551,15 +584,19 @@ def _style_run(run, item, size):
     from pptx.oxml.ns import qn
     from pptx.util import Pt
     font = run.font
-    font.name = item.get("font_family") or "Segoe UI"
+    from app.pptx_parts import weighted_family
+    named = None if item.get("bold") else weighted_family(item.get("font_family") or "Segoe UI", item.get("font_weight", 400))
+    font.name = named or item.get("font_family") or "Segoe UI"
     font.size = Pt(max(1, size))
-    font.bold = int(item.get("font_weight", 400)) + (300 if item.get("bold") else 0) >= 600
+    font.bold = named is None and int(item.get("font_weight", 400)) + (300 if item.get("bold") else 0) >= 600
     font.italic = bool(item.get("italic"))
     font.underline = bool(item.get("underline"))
     font.color.rgb = _rgb(item.get("color", "#ffffff"))
     props = run._r.get_or_add_rPr()
     if item.get("strikeout"):
         props.set("strike", "sngStrike")
+    if item.get("script") in ("up", "down"):
+        props.set("baseline", "30000" if item["script"] == "up" else "-25000")
     if item.get("letter_spacing"):
         props.set("spc", str(int(round(float(item["letter_spacing"]) * 100))))
     width = float(item.get("outline_width", 0) or 0)
@@ -574,10 +611,13 @@ def _style_run(run, item, size):
 
 def _fill_text(frame, item, size, alignment):
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    from pptx.util import Pt
+    from app.pptx_parts import line_shares
+    ours, usual = line_shares(item.get("font_family") or "Segoe UI")
     frame.word_wrap = True
     frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
     frame.vertical_anchor = MSO_ANCHOR.TOP
-    align = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}.get(alignment, PP_ALIGN.LEFT)
+    align = {"center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT, "justify": PP_ALIGN.JUSTIFY}.get(alignment, PP_ALIGN.LEFT)
     from app.rich_text import line_pieces
     text = str(item.get("text", ""))
     base = item.get("font", 36) or 36
@@ -586,6 +626,10 @@ def _fill_text(frame, item, size, alignment):
     for number, pieces in enumerate(line_pieces(text, item.get("runs"))):
         paragraph = frame.paragraphs[0] if number == 0 else frame.add_paragraph()
         paragraph.alignment = align
+        if item.get("line_spacing") or abs(usual - ours) > .01:
+            paragraph.line_spacing = round(max(ours * .55, ours + float(item.get("line_spacing") or 0) / max(1, base)) / usual, 3)
+        if item.get("para_spacing") and number and not (number < len(entries) and entries[number] and entries[number].get("cont")):
+            paragraph.space_before = Pt(float(item["para_spacing"]))
         if number < len(entries) and entries[number]:
             _list_paragraph(paragraph, item, entries[number], size / base)
         for piece, style in pieces or [("", {})]:
@@ -598,6 +642,120 @@ def _fill_text(frame, item, size, alignment):
             _style_run(run, styled, size * float(style["size"]) / base if "size" in style else size)
             if style.get("highlight"):
                 _highlight_run(run, style["highlight"])
+
+
+def _word_margins(shape, item):
+    """The room its words had, as margins from where PowerPoint would put them."""
+    from shine_import import _measures, _words_place
+    w, h = item["w"], item["h"]
+    geometry = shape._element.spPr.find(f"{{{A_NS}}}prstGeom")
+    left, top, wide, tall = _words_place(geometry.get("prst"), _measures(geometry), w, h) if geometry is not None else (0, 0, 1, 1)
+    x, y, across, down = item["text_box"]
+    frame = shape.text_frame
+    frame.margin_left, frame.margin_top = _emu((x - left) * w), _emu((y - top) * h)
+    frame.margin_right, frame.margin_bottom = _emu((left + wide - x - across) * w), _emu((top + tall - y - down) * h)
+
+
+def _fade(element, percent):
+    """See-through objects: every colour and picture in them lets that much less through."""
+    from lxml import etree
+    for color in list(element.iter(f"{{{A_NS}}}srgbClr")):
+        alpha = color.find(f"{{{A_NS}}}alpha")
+        if alpha is None:
+            alpha = etree.SubElement(color, f"{{{A_NS}}}alpha", val="100000")
+        alpha.set("val", str(round(int(alpha.get("val")) * percent / 100)))
+    for blip in element.iter(f"{{{A_NS}}}blip"):
+        blip.insert(0, etree.Element(f"{{{A_NS}}}alphaModFix", amt=str(round(percent * 1000))))
+
+
+def _add_line(slide, item):
+    """Lines and arrows as PowerPoint's own; bent and curved ones as a drawn line."""
+    from lxml import etree
+    from pptx.enum.dml import MSO_LINE
+    from pptx.enum.shapes import MSO_CONNECTOR
+    from app.graphics import line_nodes, line_path
+    points = line_nodes(item)
+    if len(points) == 2:
+        shape = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, *(_emu(v) for point in points for v in (point.x(), point.y())))
+        style = shape._element.find("{http://schemas.openxmlformats.org/presentationml/2006/main}style")
+        if style is not None:
+            shape._element.remove(style)
+    else:
+        path = line_path({**item, "shape": "elbow" if item["shape"] in ("arrow line", "double arrow") else item["shape"]})
+        room = path.boundingRect()
+        box = {"x": room.x(), "y": room.y(), "w": max(1.0, room.width()), "h": max(1.0, room.height())}
+        shape = slide.shapes.add_shape(1, *(_emu(box[key]) for key in ("x", "y", "w", "h")))
+        _write_outline(shape._element.spPr, path, box, closed=False)
+        shape.fill.background()
+        shape.shadow.inherit = False
+    shape.line.color.rgb = _rgb(item.get("color", "#404040"))
+    shape.line.width = _emu(float(item.get("thickness", 3)))
+    dash = {"Dotted": MSO_LINE.ROUND_DOT, "Dashed": MSO_LINE.DASH}.get(item.get("dash"))
+    if dash:
+        shape.line.dash_style = dash
+    line = shape.line._get_or_add_ln()
+    line.set("cap", "rnd")
+    etree.SubElement(line, f"{{{A_NS}}}round")
+    if item["shape"] == "double arrow":
+        etree.SubElement(line, f"{{{A_NS}}}headEnd", type="arrow")
+    if item["shape"] in ("arrow line", "double arrow"):
+        etree.SubElement(line, f"{{{A_NS}}}tailEnd", type="arrow")
+    return shape
+
+
+PLAYED = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".wmv": "video/x-ms-wmv", ".avi": "video/x-msvideo"}
+
+
+def _add_video(slide, item, render_item):
+    """The video itself, with its trimmed ends, or None where PowerPoint would not play it."""
+    from lxml import etree
+    from app.trim import is_video, part
+    path = Path(str(item.get("path", "")))
+    kind = PLAYED.get(path.suffix.lower())
+    if not kind or not is_video(item) or not path.is_file() or path.stat().st_size > 1500 * 2 ** 20:
+        return None
+    picture, x, y, _w, _h = render_item({**item, "rotation": 0, "crop": None, "crop_shape": None, "soft_edge": 0, "opacity": 100})
+    if not picture:
+        return None
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPainter
+    first = QImage(max(2, round(item["w"] * 2)), max(2, round(item["h"] * 2)), QImage.Format.Format_RGB32)      # without the room left around it
+    first.fill(QColor("black"))
+    painter = QPainter(first)
+    painter.drawImage(QPointF((x - item["x"]) * 2, (y - item["y"]) * 2), QImage.fromData(picture))
+    painter.end()
+    picture = _png_bytes(first)
+    movie = slide.shapes.add_movie(str(path), *(_emu(item[key]) for key in ("x", "y", "w", "h")), poster_frame_image=io.BytesIO(picture), mime_type=kind)
+    kept = part(item)
+    media = next(movie._element.iter("{http://schemas.microsoft.com/office/powerpoint/2010/main}media"), None)
+    if kept and media is not None and path.suffix.lower() in (".mp4", ".m4v", ".mov"):
+        from app.pptx_parts import video_length
+        length = video_length(path.read_bytes())
+        if length > kept[0]:
+            etree.SubElement(media, "{http://schemas.microsoft.com/office/powerpoint/2010/main}trim", st=str(kept[0]), end=str(max(0, length - kept[1])))
+    return movie
+
+
+def _group(slide, runs):
+    """Objects grouped in Shine Up are a group in PowerPoint too, where they lie next to each other."""
+    from lxml import etree
+    from pptx.oxml import parse_xml
+    from pptx.oxml.ns import nsdecls
+    for elements in runs:
+        boxes = [element.xpath("./p:spPr/a:xfrm") for element in elements]
+        if len(elements) < 2 or not all(boxes):
+            continue
+        places = [(int(box[0].find(f"{{{A_NS}}}off").get("x")), int(box[0].find(f"{{{A_NS}}}off").get("y")),
+                   int(box[0].find(f"{{{A_NS}}}ext").get("cx")), int(box[0].find(f"{{{A_NS}}}ext").get("cy"))) for box in boxes]
+        left, top = min(p[0] for p in places), min(p[1] for p in places)
+        wide, tall = max(p[0] + p[2] for p in places) - left, max(p[1] + p[3] for p in places) - top
+        number = max(int(value) for value in slide._element.xpath("//@id") if str(value).isdigit()) + 1
+        group = parse_xml(f'<p:grpSp {nsdecls("p", "a")}><p:nvGrpSpPr><p:cNvPr id="{number}" name="Group {number}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+                          f'<p:grpSpPr><a:xfrm><a:off x="{left}" y="{top}"/><a:ext cx="{wide}" cy="{tall}"/><a:chOff x="{left}" y="{top}"/>'
+                          f'<a:chExt cx="{wide}" cy="{tall}"/></a:xfrm></p:grpSpPr></p:grpSp>')
+        elements[0].addprevious(group)
+        for element in elements:
+            group.append(element)
 
 
 def _add_code(slide, item, x, y, w, h):
@@ -678,11 +836,17 @@ def _list_paragraph(paragraph, item, value, scale=1.0):
 # Shine Up transition -> PowerPoint transition element and its attributes.
 _TRANSITIONS = {"fade": ("fade", {}), "slide": ("pull", {"dir": "l"}), "push": ("push", {"dir": "l"}),
                 "cover": ("cover", {"dir": "l"}), "uncover": ("pull", {"dir": "r"}), "zoom": ("zoom", {}),
-                "map": ("zoom", {})}
+                "map": ("zoom", {}), "wipe": ("wipe", {"dir": "r"}), "split": ("split", {"orient": "vert", "dir": "out"}),
+                "rise": ("push", {"dir": "u"}), "black": ("fade", {"thruBlk": "1"}), "circle": ("circle", {}), "diamond": ("diamond", {}),
+                "plus": ("plus", {}), "clock": ("wheel", {"spokes": "1"}), "wedge": ("wedge", {}), "strips": ("strips", {"dir": "rd"}),
+                "blinds": ("blinds", {"dir": "vert"}), "bars": ("randomBar", {"dir": "vert"}), "comb": ("comb", {"dir": "horz"}),
+                "checker": ("checker", {"dir": "horz"}), "dissolve": ("dissolve", {})}
 # The Pro transitions are PowerPoint 2010 ones (p14), with a plain fade for older readers.
-_P14 = {"cube": ("prism", {"isContent": "1"}), "page": ("flip", {"dir": "l"}), "shatter": ("shred", {}),
-        "flash": ("flash", {}), "gallery": ("gallery", {"dir": "l"})}
+_P14 = {"cube": ("prism", {"isContent": "1"}), "shatter": ("shred", {}),
+        "flash": ("flash", {}), "gallery": ("gallery", {"dir": "l"}),
+        "doors": ("doors", {"dir": "vert"}), "card": ("flip", {"dir": "l"})}
 P14_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+P15_NS = "http://schemas.microsoft.com/office/powerpoint/2012/main"
 P159_NS = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"      # Morph, since PowerPoint 2019
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
@@ -691,7 +855,7 @@ def _set_transition(slide, style, length=900):
     """Write the slide's transition where PowerPoint expects it: right after the colour map."""
     from lxml import etree
     from pptx.oxml.ns import qn
-    if style not in _TRANSITIONS and style not in _P14 and style != "morph":
+    if style not in _TRANSITIONS and style not in _P14 and style not in ("morph", "page"):
         return
     element = slide._element
     for old in element.findall(qn("p:transition")):
@@ -702,6 +866,13 @@ def _set_transition(slide, style, length=900):
         rich = etree.SubElement(choice, qn("p:transition"), spd="slow", nsmap={"p14": P14_NS})
         rich.set(f"{{{P14_NS}}}dur", str(length))
         etree.SubElement(rich, f"{{{P159_NS}}}morph", option="byObject")
+        plain = etree.SubElement(etree.SubElement(transition, f"{{{MC_NS}}}Fallback"), qn("p:transition"), spd="slow")
+        etree.SubElement(plain, qn("p:fade"))
+    elif style == "page":                      # PowerPoint 2013's own page curl
+        transition = etree.Element(f"{{{MC_NS}}}AlternateContent", nsmap={"mc": MC_NS})
+        choice = etree.SubElement(transition, f"{{{MC_NS}}}Choice", Requires="p15", nsmap={"p15": P15_NS})
+        rich = etree.SubElement(choice, qn("p:transition"), spd="slow")
+        etree.SubElement(rich, f"{{{P15_NS}}}prstTrans", prst="pageCurlDouble")
         plain = etree.SubElement(etree.SubElement(transition, f"{{{MC_NS}}}Fallback"), qn("p:transition"), spd="slow")
         etree.SubElement(plain, qn("p:fade"))
     elif style in _P14:
@@ -736,10 +907,29 @@ def _highlight_run(run, color):
         rpr.append(mark)
 
 
+def _last_as_line(chart):
+    """The last series of a column chart becomes a line over the same two axes."""
+    from lxml import etree
+    C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+    bars = chart._chartSpace.find(f".//{C}barChart")
+    last = bars.findall(f"{C}ser")[-1]
+    bars.remove(last)
+    for extra in last.findall(f"{C}invertIfNegative"):
+        last.remove(extra)
+    line = etree.Element(f"{C}lineChart")
+    etree.SubElement(line, f"{C}grouping", val="standard")
+    etree.SubElement(line, f"{C}varyColors", val="0")
+    line.append(last)
+    etree.SubElement(line, f"{C}marker", val="1")
+    for axis in bars.findall(f"{C}axId"):
+        etree.SubElement(line, f"{C}axId", val=axis.get("val"))
+    bars.addnext(line)
+
+
 def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
     """A native, editable PowerPoint chart with the item's data, colours and text style."""
-    from pptx.chart.data import CategoryChartData
-    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
+    from pptx.chart.data import CategoryChartData, XyChartData
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
     from pptx.util import Pt
     from app.charts import chart_colors, clean_values
 
@@ -750,16 +940,35 @@ def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
         series = series[:1]
     if not labels or not series:
         return False
-    data = CategoryChartData()
-    data.categories = labels
-    for entry in series:
-        data.add_series(entry["name"] or " ", entry["values"])
+    combo = kind == "combo" and len(series) > 1
+    if kind == "scatter":
+        from app.chart_forms import scatter_axes
+        across, series = scatter_axes(series)
+        data = XyChartData()
+        for entry in series:
+            dots = data.add_series(entry["name"] or " ")
+            for along, up in zip(across["values"], entry["values"]):
+                if along is not None and up is not None:
+                    dots.add_data_point(along, up)
+    else:
+        data = CategoryChartData()
+        data.categories = labels
+        for entry in series:
+            data.add_series(entry["name"] or " ", entry["values"])
     chart_type = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
                   "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE,
-                  "donut": XL_CHART_TYPE.DOUGHNUT}[kind]
+                  "donut": XL_CHART_TYPE.DOUGHNUT, "stacked": XL_CHART_TYPE.COLUMN_STACKED,
+                  "percent": XL_CHART_TYPE.COLUMN_STACKED_100, "stacked_bar": XL_CHART_TYPE.BAR_STACKED,
+                  "area": XL_CHART_TYPE.AREA, "stacked_area": XL_CHART_TYPE.AREA_STACKED,
+                  "combo": XL_CHART_TYPE.COLUMN_CLUSTERED, "scatter": XL_CHART_TYPE.XY_SCATTER,
+                  "radar": XL_CHART_TYPE.RADAR_MARKERS}.get(kind)
+    if chart_type is None:
+        return False            # PowerPoint has no such chart: it goes over as a picture
     chart = slide.shapes.add_chart(chart_type, _emu(x), _emu(y), _emu(w), _emu(h), data).chart
+    if combo:
+        _last_as_line(chart)
     ink = _rgb(item.get("color", "#4A515B"))
-    colors = chart_colors(item)
+    colors = chart_colors(item, max(len(labels), len(series)))
     size = float(item.get("font", 16))
     chart.font.size = Pt(max(6, size * 0.86))
     chart.font.name = item.get("font_family") or "Segoe UI"
@@ -770,7 +979,7 @@ def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
         chart.legend.position = XL_LEGEND_POSITION.RIGHT if pie and w > h * 1.25 else XL_LEGEND_POSITION.BOTTOM
         chart.legend.include_in_layout = False
     plot = chart.plots[0]
-    if kind == "bar":
+    if kind in ("bar", "stacked_bar"):
         # PowerPoint lists bar categories bottom-up; Shine Up draws them top-down.
         chart.category_axis.reverse_order = True
         # Keep the number axis labels at the bottom once the categories are reversed.
@@ -780,24 +989,51 @@ def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
         for index, point in enumerate(plot.series[0].points):
             point.format.fill.solid()
             point.format.fill.fore_color.rgb = _rgb(colors[index % len(colors)])
+            if len(labels) > 1:         # a hair of the slide between the slices
+                point.format.line.color.rgb = _rgb(background)
+                point.format.line.width = Pt(1.5)
+        if kind == "donut":
+            from pptx.oxml.ns import qn
+            hole = plot._element.find(qn("c:holeSize"))
+            if hole is not None:
+                hole.set("val", "62")
     else:
-        if kind != "line":
-            plot.gap_width = 40
+        if kind in ("column", "bar", "combo"):
+            plot.gap_width = 47 if len(series) - combo > 1 else 72
             plot.overlap = -6
-        for index, entry in enumerate(plot.series):
+        elif kind in ("stacked", "percent", "stacked_bar"):
+            plot.gap_width = 50
+            plot.overlap = 100
+        for index, entry in enumerate(e for part in chart.plots for e in part.series):
             color = _rgb(colors[index % len(colors)])
-            if kind == "line":
-                entry.smooth = False
+            if kind == "scatter":
+                entry.format.line.fill.background()
+                entry.marker.style = XL_MARKER_STYLE.CIRCLE
+                entry.marker.size = max(5, min(20, round(size * 0.55)))
+                entry.marker.format.fill.solid()
+                entry.marker.format.fill.fore_color.rgb = color
+                entry.marker.format.line.fill.background()
+            elif kind in ("line", "radar") or combo and index == len(series) - 1:
+                if kind != "radar":
+                    entry.smooth = False
                 entry.format.line.color.rgb = color
                 entry.format.line.width = Pt(max(2.0, size * 0.19))
                 entry.marker.style = XL_MARKER_STYLE.CIRCLE
                 entry.marker.format.fill.solid()
-                entry.marker.format.fill.fore_color.rgb = _rgb("#FFFFFF")
+                entry.marker.format.fill.fore_color.rgb = color
                 entry.marker.format.line.color.rgb = color
             else:
-                entry.invert_if_negative = False
+                if kind not in ("area", "stacked_area"):
+                    entry.invert_if_negative = False
                 entry.format.fill.solid()
                 entry.format.fill.fore_color.rgb = color
+                if kind == "area":          # the areas behind stay visible
+                    from lxml import etree
+                    from pptx.oxml.ns import qn
+                    paint = entry.format.fill._xPr.find(f"{qn('a:solidFill')}/{qn('a:srgbClr')}")
+                    etree.SubElement(paint, qn("a:alpha"), val="40000")
+                    entry.format.line.color.rgb = color
+                    entry.format.line.width = Pt(max(2.0, size * 0.19))
         # Faint grid: the text colour mixed into the slide background, as on the canvas.
         text, back = QColor(item.get("color", "#4A515B")), QColor(background)
         mix = QColor(*(round(a * 0.18 + b * 0.82) for a, b in zip(text.getRgb()[:3], back.getRgb()[:3])))
@@ -805,10 +1041,29 @@ def _add_chart(slide, item, x, y, w, h, background="#FFFFFF"):
         grid.color.rgb = _rgb(mix)
         chart.value_axis.format.line.fill.background()
         chart.category_axis.format.line.color.rgb = ink
-    if item.get("show_values", True):
+        if kind == "scatter":
+            for axis, name in ((chart.category_axis, across["name"]), (chart.value_axis, series[0]["name"] if len(series) == 1 else "")):
+                axis.has_title = bool(name)
+                if name:
+                    axis.axis_title.text_frame.text = name
+                    words = axis.axis_title.text_frame.paragraphs[0].runs[0].font
+                    words.size, words.bold, words.color.rgb = Pt(max(6, size * 0.86)), False, ink
+    if item.get("show_values", True) and kind not in ("scatter", "radar"):
         plot.has_data_labels = True
         labels_format = plot.data_labels
         labels_format.font.size = Pt(max(6, size * 0.8))
+        if kind in ("stacked", "percent", "stacked_bar", "stacked_area") or combo:
+            from app.charts import _contrast
+            labels_format.show_value = True
+            labels_format.font.color.rgb = _rgb(_contrast(colors[0]))
+        if kind == "line":
+            labels_format.position = XL_LABEL_POSITION.ABOVE
+        if combo:
+            labels_format.position = XL_LABEL_POSITION.INSIDE_BASE
+            chart.plots[1].has_data_labels = True
+            above = chart.plots[1].data_labels
+            above.show_value, above.position = True, XL_LABEL_POSITION.ABOVE
+            above.font.size = Pt(max(6, size * 0.8))
         if pie:
             labels_format.show_percentage = True
             labels_format.show_value = False
@@ -842,8 +1097,9 @@ def _cell_border(cell, color, width):
 
 def _add_table(slide, item, x, y, w, h):
     """A Shine Up table as a real PowerPoint table: cells, sizes, colours, header row, borders."""
+    from pptx.enum.text import PP_ALIGN
     from pptx.util import Pt
-    from app.table_items import cell_fill, normalize, text_color
+    from app.table_items import cell_align, cell_fill, cell_list, list_indent, normalize, text_color
     item = normalize(dict(item))
     shape = slide.shapes.add_table(item["rows"], item["cols"], _emu(x), _emu(y), _emu(w), _emu(h))
     table = shape.table
@@ -871,7 +1127,21 @@ def _add_table(slide, item, x, y, w, h):
             frame.text = lines[0]
             for extra in lines[1:]:
                 frame.add_paragraph().text = extra
-            for paragraph in frame.paragraphs:
+            kinds = cell_list(item, r, c)
+            for number, paragraph in enumerate(frame.paragraphs):
+                if kinds and kinds[number] != "-" and lines[number].strip():
+                    from lxml import etree
+                    props, room = paragraph._p.get_or_add_pPr(), int(_emu(list_indent(item, kinds)))
+                    props.set("marL", str(room))
+                    props.set("indent", str(-room))
+                    main = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+                    etree.SubElement(props, main + "buFont").set("typeface", "Arial")
+                    if kinds[number] == "b":
+                        etree.SubElement(props, main + "buChar").set("char", "•")
+                    else:
+                        etree.SubElement(props, main + "buAutoNum").set("type", "arabicPeriod")
+                if cell_align(item, r, c) != "left":
+                    paragraph.alignment = PP_ALIGN.CENTER if cell_align(item, r, c) == "center" else PP_ALIGN.RIGHT
                 for run in paragraph.runs or []:
                     run.font.size = Pt(size)
                     run.font.name = item.get("font_family") or "Segoe UI"
@@ -944,6 +1214,8 @@ def write_presentation(path, pages, render_item, shape_caption):
             add_picture(slide, data, x, y, w, h)
             pictures += 1
 
+    from app.entrances import timeline
+    grouped = []     # [(page, group), its shapes, where the next one would be, slide]
     linked = []      # (slide, shape number, link) for objects that link somewhere
     for page in pages:
         slide = deck.slides.add_slide(blank)
@@ -957,13 +1229,14 @@ def write_presentation(path, pages, render_item, shape_caption):
         _set_transition(slide, page.get("transition"), length_of(page))
 
         for item in page.get("items", []):
-            before = len(slide.shapes)
+            before, drawn_before = len(slide.shapes), pictures
             if isinstance(item.get("link"), dict):
                 linked.append((slide, before, item["link"]))
             kind = item.get("type", "text")
             x, y, w, h = (float(item.get(k, 0)) for k in ("x", "y", "w", "h"))
             w, h = max(1.0, w), max(1.0, h)
-            translucent = int(item.get("opacity", 100)) < 100
+            fade = max(0, min(100, int(item.get("opacity", 100))))
+            translucent = False                # colours and pictures are made see-through after they are in
             # Turned text and pictures keep their turn in PowerPoint (shapes do it in _shape_turn).
             turned = float(item.get("rotation", 0) or 0) % 360 if kind != "line" else 0
             if kind == "text" and not translucent:
@@ -972,6 +1245,12 @@ def write_presentation(path, pages, render_item, shape_caption):
                 _fill_text(box.text_frame, item, item.get("font", 36), "center" if alignment == "auto" else alignment)
                 if turned:
                     box.rotation = turned
+            elif kind == "line":
+                _add_line(slide, item)
+            elif kind == "image" and not item.get("image_colors") and (movie := _add_video(slide, item, render_item)) is not None:
+                _picture_crop(movie, item)
+                if turned:
+                    movie.rotation = turned
             elif kind == "image" and not translucent and not item.get("image_colors"):
                 data = _image_stream(item)
                 if data:
@@ -996,7 +1275,7 @@ def write_presentation(path, pages, render_item, shape_caption):
                     exported = False
                 if not exported:
                     add_raster(slide, item)
-            elif kind == "shape" and not translucent and (item.get("shape") in SHAPES or item.get("shape") == "icon") \
+            elif kind == "shape" and not translucent and (item.get("shape") in SHAPES or item.get("shape") in ("icon", "formula", "outline")) \
                     and not _picture_effect(item):
                 radius = float(item.get("radius", 0) or 0) if item["shape"] in ("rectangle", "square") else 0
                 native = "ROUNDED_RECTANGLE" if radius > 0 else _native_shape(item)
@@ -1007,6 +1286,11 @@ def write_presentation(path, pages, render_item, shape_caption):
                 else:
                     if item["shape"] in NATIVE_ADJUSTMENTS:
                         _set_measures(shape, NATIVE_ADJUSTMENTS[item["shape"]])
+                    if item["shape"] == "arrow":
+                        _set_measures(shape, (.4, .4 * w / min(w, h)))
+                for key, name in (("slant", "trapezoid"), ("point", "chevron")):
+                    if key in item and item["shape"] == name:
+                        shape.adjustments[0] = float(item[key]) * w / min(w, h)
                 if radius > 0:
                     shape.adjustments[0] = max(0.0, min(0.5, radius))
                 glass = item.get("fill_style") == "glass"
@@ -1030,11 +1314,21 @@ def write_presentation(path, pages, render_item, shape_caption):
                 _shape_turn(shape, item)
                 if item.get("text"):
                     size, color = shape_caption(item)
-                    _fill_text(shape.text_frame, {**item, "color": color}, size, "center")
-                    shape.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+                    _fill_text(shape.text_frame, {**item, "color": color, "outline_width": 0}, size, item.get("text_side", "center"))
+                    shape.text_frame.vertical_anchor = {"top": MSO_ANCHOR.TOP, "bottom": MSO_ANCHOR.BOTTOM}.get(item.get("text_anchor"), MSO_ANCHOR.MIDDLE)
+                    if item.get("text_box"):
+                        _word_margins(shape, item)
             else:
                 add_raster(slide, item)
+            if fade < 100 and len(slide.shapes) == before + 1 and pictures == drawn_before and kind in ("text", "shape", "line", "image"):
+                _fade(slide.shapes[before]._element, fade)
             if len(slide.shapes) > before:
+                if item.get("group") and not timeline([item]):
+                    if grouped and grouped[-1][0] == (id(page), item["group"]) and grouped[-1][2] == before:
+                        grouped[-1][1].append(slide.shapes[before]._element)
+                    else:
+                        grouped.append([(id(page), item["group"]), [slide.shapes[before]._element], 0, slide])
+                    grouped[-1][2] = len(slide.shapes)
                 shape_ids[id(item)] = slide.shapes[before].shape_id
                 if item.get("morph_id"):
                     slide.shapes[before].name = f"!!{item['morph_id']}"      # PowerPoint's Morph pairs names with "!!"
@@ -1043,5 +1337,13 @@ def write_presentation(path, pages, render_item, shape_caption):
         except Exception:
             pass       # the slides themselves matter more than their motion
     _set_links(deck, pages, linked)
+    for _key, elements, _at, slide in grouped:
+        _group(slide, [elements])
+    from app.comments import write_pptx
+
+    def corner(page, comment):
+        item = next((one for one in page["items"] if one.get("uid") and one["uid"] == comment.get("item")), None)
+        return (item["x"] + item["w"], item["y"]) if item else (comment.get("x", 0), comment.get("y", 0))
+    write_pptx(deck, pages, corner)
     deck.save(str(path))
     return pictures

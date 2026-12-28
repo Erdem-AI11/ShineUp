@@ -120,15 +120,15 @@ class ToolState(QObject):
             f"{seconds // 60:02d}:{seconds % 60:02d}"
 
 
-def tool_icon(kind, size=26):
-    """White line icons for the round tool buttons."""
+def tool_icon(kind, size=26, ink="#ffffff"):
+    """Line icons for the tool buttons, white on the round ones."""
     pix = QPixmap(size * 2, size * 2)
     pix.setDevicePixelRatio(2)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(size / 24, size / 24)
-    white = QPen(QColor("#ffffff"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    white = QPen(QColor(ink), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
     p.setPen(white)
     if kind == "pen":
         body = QPainterPath(QPointF(5, 19))
@@ -152,7 +152,7 @@ def tool_icon(kind, size=26):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(glow)
         p.drawEllipse(QPointF(12, 12), 9, 9)
-        p.setBrush(QColor("#ffffff"))
+        p.setBrush(QColor(ink))
         p.drawEllipse(QPointF(12, 12), 2.6, 2.6)
     elif kind == "spotlight":
         p.drawEllipse(QPointF(12, 12), 5, 5)
@@ -597,23 +597,25 @@ class Toolbox(QWidget):
 
 
 class PresenterTools(QObject):
-    """One toolbox for a showing slide, with its layer, and optional mirror layers elsewhere."""
+    """One toolbox for a showing slide, with its layer, and optional mirror layers elsewhere. Live Control has the
+    tools on its own keys: there the round box is left out."""
 
-    def __init__(self, host, slide_rect, source, mirrors=()):
+    def __init__(self, host, slide_rect, source, mirrors=(), boxed=True):
         super().__init__(host)
         self.state = ToolState(self)
         self.layer = ToolLayer(host, self.state, slide_rect, source)
         self.mirrors = [ToolLayer(widget, self.state, rect, src, interactive=False) for widget, rect, src in mirrors]
-        self.box = Toolbox(host, self.state)
-        self.box.closed.connect(self.close)
-        self.box.logo.setChecked(True)
+        self.box = Toolbox(host, self.state) if boxed else None
+        if boxed:
+            self.box.closed.connect(self.close)
+            self.box.logo.setChecked(True)
         self.closed = False
 
     def close(self):
         if self.closed:
             return
         self.closed = True
-        for widget in (self.box, self.layer, *self.mirrors):
+        for widget in filter(None, (self.box, self.layer, *self.mirrors)):
             try:
                 widget.hide()
                 widget.deleteLater()

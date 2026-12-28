@@ -14,23 +14,15 @@ from PySide6.QtCore import (
     QVariantAnimation,
     Qt,
 )
-from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QApplication,
-    QCheckBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QListWidget,
     QMessageBox,
     QPushButton,
-    QScrollArea,
-    QSizePolicy,
     QTabBar,
-    QTabWidget,
-    QTextEdit,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -45,17 +37,12 @@ from app.core import (
     set_caption,
 )
 from app.widgets.common import (
-    FrostedSidebar,
-    ImageView,
     StudioBackdrop,
-    LiveIconButton,
-    LiveSlideDelegate,
     LoadingScene,
     LogoButton,
-    SlideListWidget,
     ToggleSwitch,
 )
-from app.widgets.media import OperatorNote, SlideMotion, SlideMusic, StageAudio, VideoTransport
+from app.widgets.media import SlideMotion, SlideMusic, StageAudio, VideoTransport
 from app.widgets.canvas import SlideCanvas
 from app.widgets.panels import (
     LibraryFrame,
@@ -421,6 +408,9 @@ class ShellMixin:
 
     def closeEvent(self, event):
         from app.contest import may_end
+        if self.__dict__.get("_saving"):
+            event.ignore()
+            return
         if not may_end(self, self.__dict__.get("_live_polls")):
             event.ignore()
             return
@@ -531,6 +521,7 @@ class ShellMixin:
               if can_share() else []),
             ("Presentation music", self.edit_playlist, True),
             ("Save project", self.save_design_project, True),
+            ("Print", self.open_print, True),
             ("Export to PowerPoint", lambda: self.export_presentation(False), True),
             ("Export to Google Slides", lambda: self.export_presentation(True), True),
             ("Export to PDF", self.export_pdf, True),
@@ -725,7 +716,7 @@ class ShellMixin:
         for widget in [self.create_page, *self.create_page.findChildren(QWidget)]:
             widget.installEventFilter(self)
 
-        # The live desk stands on the editor's ground (the city), its parts on panes of frosted glass.
+        # The live desk (app/window/live_desk.py) stands on the editor's ground.
         central = StudioBackdrop()
         central.setObjectName("liveDesk")
         self.live_page = central
@@ -735,314 +726,7 @@ class ShellMixin:
         self.sync_nav_bar()
         self.workspace_tabs.currentChanged.connect(self.on_workspace_tab_changed)
 
-        root = QVBoxLayout(central)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(14)
-        self.live_root = root
-
-        # TOP BAR
-        header = QFrame()
-        header.setObjectName("header")
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(0, 2, 0, 6)
-        self.live_header_layout = header_layout
-
-        self.hold_button = LiveIconButton("hold",msg("Hold: off"),self.toggle_hold)
-        self.black_button = LiveIconButton("blackout",msg("Blackout: off"),self.toggle_blackout)
-
-        self.caption_button = LiveIconButton("captions",msg("Live captions"),lambda: self.toggle_live_captions())
-
-        from app.widgets.live_keys import skin
-        self.clock_summary = QPushButton()
-        self.clock_summary.setObjectName("clockSummary")
-        self.clock_summary.setFixedSize(132,37)
-        digits = QFont("Segoe UI")
-        digits.setPixelSize(17)
-        digits.setWeight(QFont.Weight.DemiBold)
-        skin(self.clock_summary, font=digits)
-        set_caption(self.clock_summary,"setToolTip",msg("Timers"))
-        header_layout.addWidget(self.clock_summary)
-        self.clock_switch = QToolButton()
-        self.clock_switch.setFixedSize(37,37)
-        skin(self.clock_switch)
-        self.clock_switch.clicked.connect(lambda: self.toggle_live_stopwatch(self.stopwatches[0]))
-        header_layout.addWidget(self.clock_switch)
-        header_layout.addStretch()
-        self.blackout_status = localized_widget(QLabel, msg("Blackout: active"))
-        self.blackout_status.hide()
-        header_layout.addWidget(self.blackout_status)
-        from app.widgets.caption_window import available
-        header_layout.addWidget(self.caption_button)
-        if not available():
-            self.caption_button.hide()
-        header_layout.addWidget(self.hold_button)
-        header_layout.addWidget(self.black_button)
-        self.playlist_launcher = QToolButton()
-        self.playlist_launcher.setObjectName("playlistLauncher")
-        self.playlist_launcher.setText("♫")
-        self.playlist_launcher.setFixedSize(37,37)
-        skin(self.playlist_launcher)
-        set_caption(self.playlist_launcher,"setToolTip",msg("Presentation music"))
-        self.playlist_launcher.clicked.connect(self.show_live_playlist)
-        self.playlist_launcher.hide()
-        header_layout.addWidget(self.playlist_launcher)
-        # Where the audience sees the slides; can change during the talk (a TV connected late, a cable pulled).
-        self.live_screen_offer = QPushButton()
-        self.live_screen_offer.setObjectName("primary")
-        self.live_screen_offer.setMinimumHeight(37)
-        skin(self.live_screen_offer, main=True)
-        self.live_screen_offer.clicked.connect(self.accept_live_screen_offer)
-        self.live_screen_offer.hide()
-        header_layout.addWidget(self.live_screen_offer)
-        self.live_screen_button = QToolButton()
-        self.live_screen_button.setObjectName("liveScreenButton")
-        self.live_screen_button.setProperty("uiIcon", "screens")
-        self.live_screen_button.setIconSize(QSize(18,18))
-        self.live_screen_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.live_screen_button.setFixedHeight(37)
-        self.live_screen_button.setProperty("tintIcon", True)
-        self.live_screen_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        screen_menu = presentation_menu(self.live_screen_button)
-        screen_menu.aboutToShow.connect(self.fill_live_screen_menu)
-        self.live_screen_button.setMenu(screen_menu)
-        skin(self.live_screen_button)
-        header_layout.setSpacing(8)
-        header_layout.addWidget(self.live_screen_button)
-        root.addWidget(header)
-
-        # MAIN WORKSPACE
-        workspace = self.live_workspace = QHBoxLayout()
-        workspace.setSpacing(14)
-
-        # LEFT: SLIDE LIBRARY
-        sidebar = self.live_shelf = FrostedSidebar()
-        sidebar.setObjectName("slideShelf")
-        deck_column = QVBoxLayout()
-        deck_column.setSpacing(8)
-
-        side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(14, 16, 14, 14)
-        side_layout.setSpacing(10)
-
-        library_title = localized_widget(QLabel, msg('All slides'))
-        library_title.setObjectName("sectionTitle")
-
-        queue_heading = QHBoxLayout()
-        queue_heading.addWidget(library_title)
-        queue_heading.addStretch()
-
-        self.slide_count_label = localized_widget(QLabel, msg("Slides: {0}", 0))
-        self.slide_count_label.setObjectName("mutedText")
-        queue_heading.addWidget(self.slide_count_label)
-        side_layout.addLayout(queue_heading)
-
-        self.slide_list = SlideListWidget()
-        self.slide_list.setItemDelegate(LiveSlideDelegate(self.slide_list))
-        self.slide_list.setViewMode(QListWidget.IconMode)
-        self.slide_list.setMovement(QListWidget.Snap)
-        self.slide_list.setResizeMode(QListWidget.Adjust)
-        self.slide_list.setWrapping(False)
-        self.slide_list.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.slide_list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.slide_list.setGridSize(QSize(150, 112))
-        self.slide_list.setIconSize(QSize(134, 76))
-        self.slide_list.setMinimumHeight(112)
-        self.slide_list.setSpacing(5)
-        self.slide_list.setObjectName("liveQueue")
-
-        self.slide_list.currentRowChanged.connect(self.select_slide)
-        self.slide_list.itemClicked.connect(lambda item: self.navigate_live(self.slide_list.row(item)))
-        self.slide_list.orderChanged.connect(self.reorder_slides)
-        self.slide_list.setContextMenuPolicy(
-            Qt.ContextMenuPolicy.CustomContextMenu
-        )
-        self.slide_list.customContextMenuRequested.connect(
-            self.show_slide_context_menu
-        )
-
-        side_layout.addWidget(self.slide_list, 1)
-
-        self.add_button = self.make_button(
-            msg('Add slides'), "secondary", self.add_slides
-        )
-        self.add_button.setMinimumHeight(0)
-        self.add_button.setFixedHeight(33)
-        self.add_button.setMinimumWidth(104)
-        skin(self.add_button)
-        queue_heading.addSpacing(10)
-        queue_heading.addWidget(self.add_button)
-
-        # CENTER: PROGRAM OUTPUT
-        program_panel = FrostedSidebar()
-        program_panel.setObjectName("panel")
-
-        program_layout = self.live_program_layout = QVBoxLayout(program_panel)
-        program_layout.setContentsMargins(16, 16, 16, 16)
-        program_layout.setSpacing(12)
-
-        program_header = QHBoxLayout()
-
-        program_title_box = QVBoxLayout()
-        program_title_box.setSpacing(2)
-
-        program_title = localized_widget(QLabel, msg('Live output'))
-        program_title.setObjectName("sectionTitle")
-
-        program_title_box.addWidget(program_title)
-        program_header.addLayout(program_title_box)
-        program_header.addStretch()
-
-        program_layout.addLayout(program_header)
-
-        self.current_view = ImageView(msg('No slide selected'))
-        self.current_view.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
-        # Right-click the live slide: the presenter toolbox (pen, laser, spotlight...) and more.
-        self.current_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.current_view.customContextMenuRequested.connect(self.show_live_output_menu)
-        # A click on a linked object on the live slide follows the link.
-        from app.slide_links import LinkClicks
-        self.live_link_clicks = LinkClicks(self.follow_live_link, self)
-        self.live_link_clicks.watch(self.current_view)
-        program_layout.addWidget(self.current_view, 1)
-
-        navigation = QHBoxLayout()
-        navigation.setSpacing(10)
-        navigation.addStretch()
-        self.previous_button = LiveIconButton("previous",msg("Previous"),self.previous_slide)
-        self.next_button = LiveIconButton("next",msg("Next >"),self.next_slide)
-        navigation.addWidget(self.previous_button)
-        navigation.addWidget(self.next_button)
-        navigation.addStretch()
-        program_layout.addLayout(navigation)
-
-
-
-        self.counter = localized_widget(QLabel, msg("Slide {0} / {1}", 0, 0))
-        self.counter.setObjectName("counterLabel")
-
-        self.output_file_label = localized_widget(QLabel, msg('No active output'))
-        self.output_file_label.setObjectName("mutedText")
-        self.output_file_label.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
-
-        navigation.insertWidget(2, self.counter)
-
-
-        self.output_file_label.hide()
-
-
-        deck_column.addWidget(program_panel, 1)
-        sidebar.setFixedHeight(194)
-        deck_column.addWidget(sidebar)
-        workspace.addLayout(deck_column, 1)
-
-        # RIGHT: NEXT SLIDE
-        next_panel = self.live_next_panel = FrostedSidebar()
-        next_panel.setObjectName("panel")
-        next_panel.setFixedWidth(300)
-
-        next_layout = self.live_next_layout = QVBoxLayout(next_panel)
-        next_layout.setContentsMargins(14, 16, 14, 14)
-        next_layout.setSpacing(12)
-
-        next_title = localized_widget(QLabel, msg('Next up'))
-        next_title.setObjectName("sectionTitle")
-
-        next_layout.addWidget(next_title)
-        self.live_titles = (program_title, next_title)
-
-        self.next_view = ImageView(msg('End of presentation'))
-        self.next_view.setFixedHeight(112)
-        self.next_view.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
-        next_layout.addWidget(self.next_view)
-
-        self.next_slide_label = localized_widget(QLabel, msg('No upcoming slide'))
-        self.next_slide_label.setObjectName("nextSlideName")
-        self.next_slide_label.setWordWrap(True)
-        next_layout.addWidget(self.next_slide_label)
-        self.prepared_path = self.previous_output = None
-        self.take_button = self.make_button(msg("Take to air"),"primary",self.take_prepared)
-        self.take_button.setMinimumHeight(0)
-        self.take_button.setFixedHeight(41)
-        skin(self.take_button, main=True)
-        next_layout.addWidget(self.take_button)
-        self.return_button = self.make_button(msg("Last shown slide"),"secondary",self.return_to_output)
-        self.return_button.setMinimumHeight(0)
-        self.return_button.setFixedHeight(37)
-        skin(self.return_button)
-        next_layout.addWidget(self.return_button)
-        utilities = self.live_utilities = QTabWidget()
-        utilities.setDocumentMode(True)
-        # Every tab shows whole: they share the row evenly, no scroll arrows.
-        utilities.tabBar().setUsesScrollButtons(False)
-        utilities.tabBar().setExpanding(True)
-        utilities.tabBar().setElideMode(Qt.TextElideMode.ElideRight)
-        utilities.tabBar().setDrawBase(False)
-        timers_page = QWidget()
-        notes_page = QWidget()
-        timers_layout = QVBoxLayout(timers_page)
-        notes_layout = QVBoxLayout(notes_page)
-        for column in (timers_layout, notes_layout):
-            column.setContentsMargins(0, 8, 0, 0)
-        utilities.addTab(timers_page, msg("Timers"))
-        utilities.addTab(notes_page, msg("Operator note"))
-        self.clock_summary.clicked.connect(lambda: utilities.setCurrentWidget(timers_page))
-        utilities.setFixedHeight(230)
-        next_layout.addWidget(utilities)
-        next_layout.addStretch()
-        self.operator_note = OperatorNote()
-        self.operator_note.setAcceptRichText(False)
-        self.operator_note.setMinimumHeight(48)
-        self.operator_note.setMaximumHeight(105)
-        self.note_store = self.note_key = None
-        self.operator_note.textChanged.connect(self.store_operator_note)
-        self.operator_note.setMaximumHeight(16777215)
-        self.speaker_display = QTextEdit()
-        self.speaker_display.setReadOnly(True)
-        self.speaker_display.setAccessibleName(msg("Speaker notes"))
-        notes_layout.addWidget(self.speaker_display)
-        notes_layout.addWidget(self.operator_note)
-        timer_heading = QHBoxLayout()
-        timer_heading.addStretch()
-        add_timer_button = QToolButton()
-        add_timer_button.setText("+  " + str(msg("Add timer")))
-        add_timer_button.setFixedHeight(31)
-        skin(add_timer_button)
-        set_caption(add_timer_button, "setToolTip", msg("Add timer"))
-        add_timer_button.clicked.connect(self.add_live_stopwatch)
-        from app.widgets.live_keys import fit_width
-        fit_width(add_timer_button)
-        timer_heading.addWidget(add_timer_button)
-        timers_layout.addLayout(timer_heading)
-        timer_scroll = QScrollArea()
-        timer_scroll.setWidgetResizable(True)
-        timer_scroll.setFrameShape(QFrame.NoFrame)
-        timer_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        timer_body = QWidget()
-        self.stopwatch_list = QVBoxLayout(timer_body)
-        self.stopwatch_list.setAlignment(Qt.AlignTop)
-        timer_scroll.setWidget(timer_body)
-        timers_layout.addWidget(timer_scroll)
-        self.stopwatch_list.setContentsMargins(0, 0, 0, 0)
-        self.stopwatch_list.setSpacing(6)
-        self.stopwatches = []
-        self.add_live_stopwatch()
-        self.clock_timer = QTimer(self)
-        self.clock_timer.setInterval(100)
-        self.clock_timer.timeout.connect(self.tick_session)
-        self.session_started = None
-        self.take_shortcuts = []
-        for key in ("Return","Enter"):
-            shortcut = QShortcut(QKeySequence(key),central)
-            shortcut.setContext(Qt.WidgetWithChildrenShortcut)
-            shortcut.setAutoRepeat(False)
-            shortcut.activated.connect(self.take_prepared)
-            self.take_shortcuts.append(shortcut)
-
-        workspace.addWidget(next_panel)
-
-        root.addLayout(workspace, 1)
+        self.build_live_desk(central)
 
         self.live_renderer = SlideCanvas()
         self.live_renderer.setParent(central)
@@ -1055,35 +739,14 @@ class ShellMixin:
         self.live_renderer.motion.failed.connect(lambda message:self.show_status(message,8000))
         self.live_motion_key = None
         self.live_transport = VideoTransport(self.live_renderer.motion)
-        root.addWidget(self.live_transport)
         # The slide's own music: name, play / pause, seek and volume, shown while that slide is on air.
         from app.widgets.music_player import DARK, SlideMusicBar
         self.live_music = self.live_music_bar = SlideMusicBar(DARK)
         self.live_music.audio.failed.connect(lambda error:self.show_status(error,8000))
-        root.addWidget(self.live_music_bar)
         self.stage_audio = StageAudio(self)
-        music_tools = QWidget()
-        music_layout = QVBoxLayout(music_tools)
-        self.stage_audio.layout().setDirection(QHBoxLayout.TopToBottom)
-        # In its tab: no second heading (the tab names it), its buttons as the desk's keys.
-        stage = self.stage_audio.layout()
-        stage.setContentsMargins(0, 4, 0, 0)
-        stage.setSpacing(8)
-        heading = stage.itemAt(0).widget() if stage.count() else None
-        if isinstance(heading, QLabel):
-            heading.hide()
-        for button in self.stage_audio.findChildren(QPushButton) + [self.stage_audio.play]:
-            button.setFixedHeight(35)
-            skin(button)
-        self.stage_audio.play.setProperty("tintIcon", True)
-        self.stage_audio.play.setIconSize(QSize(14, 14))
-        self.stage_audio.play.setFixedWidth(48)
-        self.stage_audio.volume.setMaximumWidth(16777215)
-        self.stage_audio.name.setObjectName("mutedText")
-        music_layout.addWidget(self.stage_audio)
-        music_layout.addStretch()
-        utilities.addTab(music_tools, msg("Stage music"))
+        self.finish_live_desk()
         self.setStyleSheet("""
+            QWidget#qt_scrollarea_vcontainer, QWidget#qt_scrollarea_hcontainer {background:transparent;}
             QMainWindow, QWidget {
                 background: #141517;
                 color: #E2E8F0;

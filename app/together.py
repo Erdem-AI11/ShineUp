@@ -1,11 +1,11 @@
-"""Two people on one presentation, over the network their computers share. No server, nothing stored.
+"""Several people on one presentation, over the network their computers share. No server, nothing stored.
 
 The one who shares runs a small server on their computer; the code they give holds this computer's address
-and a secret. Both sides keep the presentation as a `Shared`: slides and objects by id, field by field. What
+and a secret. Every side keeps the presentation as a `Shared`: slides and objects by id, field by field. What
 someone changes is found by comparing the open presentation with it, and only those fields travel.
 
-Both end up with the same slides because the sharing side puts every change in one order: it applies its own
-as it makes them and the guest's as they arrive. The guest holds back an arriving field while a change of its
+All end up with the same slides because the sharing side puts every change in one order: it applies its own
+as it makes them and the guests' as they arrive, and passes each guest's on to the others. A guest holds back an arriving field while a change of its
 own to that same field is still on the way, since that one comes later in the order. Now and then the sharing
 side sends a fingerprint of the whole; where it differs the guest is given the presentation afresh.
 
@@ -27,7 +27,10 @@ from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor
 from shiboken6 import isValid
 
-VERSION = 1
+from app.comments import as_fields, gather
+
+VERSION = 3                                # 2: comments travel too; 3: more than two people
+MOST = 10                                  # people on one presentation, the one who shares included
 PORTS = range(8810, 8826)                  # sixteen: the code names one in four bits
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"      # no I, L, O or U: they are misread
 WRONG_TRIES = 12                           # then the code stops working and a new one is made
@@ -37,7 +40,7 @@ PIECE = 128 * 1024
 BIG = 16 * 1024                            # a longer text (a picture inside an object) travels by its content
 MAX_FILE = 200 * 2 ** 20
 MAX_MESSAGE = 64 * 2 ** 20
-PAGE_FIELDS = ("morph_only", "morph_ms", "master_id", "follows", "speaker_notes", "transition", "theme", "layout", "size", "no_master",
+PAGE_FIELDS = ("morph_only", "morph_ms", "master_id", "follows", "speaker_notes", "transition", "theme", "layout", "size", "no_master", "master_layout",
                "advance_after", "background_style", "background_image", "background", "skipped")
 DECK_FIELDS = ("deck_master", "deck_show")
 FILE_FIELDS = ("path", "file", "source")
@@ -104,7 +107,7 @@ def fields_of(item):
 
 def props_of(page):
     """The slide's own settings; one that is off counts as one that is not there."""
-    return {key: page[key] for key in PAGE_FIELDS if key in page and page[key] not in (None, "", False)}
+    return {**{key: page[key] for key in PAGE_FIELDS if key in page and page[key] not in (None, "", False)}, **as_fields(page)}
 
 
 def keep(value):
@@ -339,7 +342,9 @@ def apply_to_pages(pages, ops, shared, stacks):
                     "items": [{**keep(op[2]["items"][uid]), "uid": uid}
                               for uid in in_order(op[2]["order"], op[2]["items"])]}
             page.setdefault("background", QColor("#ffffff"))
+            gather(page)
             if old is not None:
+                old.pop("comments", None)
                 old.update(page)
             else:
                 pages.append(page)
@@ -363,6 +368,7 @@ def apply_to_pages(pages, ops, shared, stacks):
                 page.update(keep(op[2]))
                 for key in op[3]:
                     page.pop(key, None)
+                gather(page, op[3])
                 for step in history:
                     step.update({key: keep(value) for key, value in op[2].items() if key in
                                  ("background", "background_image", "background_style")})
@@ -423,6 +429,7 @@ class Content:
         self.names = {}                 # of texts, by the text
         self.files = {}                 # by path: (when changed, size, name)
         self.found = {}                 # files of this computer by name: their path
+        self.missing = set()            # names of files that were promised and are not here yet
 
     def name_of_text(self, text):
         if text not in self.names:
@@ -487,7 +494,10 @@ class Content:
                     name = str(held)
                     if not re.fullmatch(r"[0-9a-f]{64}\.\w{2,5}", name) or Path(name).suffix not in SUFFIXES:
                         return ""
-                    return str(self.found.get(name) or self.folder / name)
+                    here = self.found.get(name) or self.folder / name
+                    if name not in self.missing and not here.is_file():
+                        self.missing.add(name)
+                    return str(here)
             return {k: self.unpack(v, k) for k, v in value.items()}
         if isinstance(value, list):
             return [self.unpack(v) for v in value]
@@ -531,6 +541,7 @@ class Line(QObject):
         self.socket, self.content = socket, content
         self.sent = set()               # names the other side has or is being sent
         self.files = deque()
+        self.owed = set()               # files the other side needs that have not arrived here yet
         self.reading = None             # the file being sent: (name, open file, bytes left)
         self.coming = {}                # what is arriving: name -> [open file or list, bytes so far]
         self.heard = time.monotonic()
@@ -557,14 +568,20 @@ class Line(QObject):
                 continue
             self.sent.add(name)
             if sort == "file":
-                if self.content.found.get(name) or (self.content.folder / name).is_file():
-                    self.files.append(name)
+                self.give(name)
             else:
                 data = self.content.texts[name].encode("utf-8")
                 for start in range(0, len(data), PIECE):
                     self.piece(b"T", name, start + PIECE >= len(data), data[start:start + PIECE])
         self.socket.sendTextMessage(json.dumps({"t": kind, **packed}, ensure_ascii=False))
         self.pump()
+
+    def give(self, name):
+        if self.content.found.get(name) or (self.content.folder / name).is_file():
+            self.owed.discard(name)
+            self.files.append(name)
+        else:
+            self.owed.add(name)
 
     def piece(self, sort, name, last, data):
         head = name.encode("ascii")
@@ -646,6 +663,7 @@ class Line(QObject):
                     if not target.exists():
                         partial.replace(target)
                     self.sent.add(name)
+                    self.content.missing.discard(name)
                     self.file_came.emit(str(target))
                 partial.unlink(missing_ok=True)
         except OSError:
@@ -681,9 +699,9 @@ class Together(QObject):
         pages()                  its slides as they are, with ids
         take(ops, shared)        puts arriving changes on them
         holding()                {(slide id, object id)} this person has in hand
-        hold(names)              what the other person has: {(slide id, object id): name}
+        hold(names)              what the others have: {(slide id, object id): name}
         file_came(path)          a picture's or video's file is here now
-    Status: "waiting" (for the other person), "joining", "together", "lost" (trying again), "ended"."""
+    Status: "waiting" (for somebody), "joining", "together", "lost" (trying again), "ended"."""
     changed = Signal()
     TICK = 50
 
@@ -694,9 +712,9 @@ class Together(QObject):
         self.shared = Shared()
         self.line = None
         self.status, self.why = "waiting", ""
-        self.other, self.other_at = "", 0       # the other person's name, and the slide they are on (from 1)
+        self.people = []                        # the others: (name, the slide they are on, from 1; 0 when not in the editor)
         self.said_holding = None
-        self.inbox = deque()                    # changes that wait until the slides can be changed
+        self.inbox = deque()                    # (line, message): changes that wait until the slides can be changed
         self.looked = 0.0                       # when every slide was last looked at
         self.ticker = QTimer(self, interval=self.TICK)
         self.ticker.timeout.connect(self.tick)
@@ -708,33 +726,48 @@ class Together(QObject):
             self.status, self.why = status, why
             self.changed.emit()
 
+    def lines(self):
+        """The open lines: one for a guest, one to each guest for the one who shares."""
+        return [self.line] if self.line is not None else []
+
     def take_line(self, line):
-        self.line = line
         self.said_holding = None
-        self.inbox.clear()
-        line.message.connect(lambda message, one=line: one is self.line and self.came(message))
-        line.lost.connect(lambda one=line: one is self.line and self.line_lost())
-        line.file_came.connect(self.view.file_came)
+        line.message.connect(lambda message, one=line: one in self.lines() and self.came(message, one))
+        line.lost.connect(lambda one=line: one in self.lines() and self.line_lost(one))
+        line.file_came.connect(lambda path, one=line: self.file_here(path, one))
+
+    def file_here(self, path, _line):
+        self.view.file_came(path)
+
+    def ask_for_files(self, line):
+        """What was still on its way when a line broke."""
+        self.content.missing = {name for name in self.content.missing if not (self.content.folder / name).is_file()}
+        if self.content.missing:
+            line.send("want", names=sorted(self.content.missing))
 
     def alive(self):
-        if self.line is None:
-            return
-        if time.monotonic() - self.line.heard > SILENT:
-            self.line.close()
-        else:
-            self.line.send("beat")
+        for line in self.lines():
+            if time.monotonic() - line.heard > SILENT:
+                line.close()
+            else:
+                line.send("beat")
 
     def tick(self):
         if not self.view.ready():
             return
-        while self.inbox and self.line is not None:
-            self.settle(self.inbox.popleft())
+        while self.inbox:
+            line, message = self.inbox.popleft()
+            if line in self.lines():
+                self.settle(message, line)
         self.look()
-        if self.line is not None and self.status == "together":
+        if self.status == "together" and self.lines():
             holding = [sorted(map(list, self.view.holding())), self.view.place()]
             if holding != self.said_holding:
                 self.said_holding = holding
-                self.line.send("hold", items=holding[0], at=holding[1])
+                self.say_holding(*holding)
+
+    def say_holding(self, items, at):
+        self.line.send("hold", items=items, at=at)
 
     def look(self):
         """Finds what was changed here since the last look, and sends it. The slide in front is looked at each
@@ -753,28 +786,27 @@ class Together(QObject):
                 self.shared.apply(op)
             self.made(ops)
 
-    def came(self, message):
+    def came(self, message, line):
         kind = message["t"]
         if kind == "beat":
             return
         if kind == "hold":
-            self.other_holds(message)
+            self.others_hold(message, line)
+        elif kind == "want":
+            for name in as_list(message.get("names"))[:1000]:
+                if name in self.content.found or name in line.sent:       # only what belongs to this presentation
+                    line.give(name)
+            line.pump()
         elif kind == "bye":
-            self.other_left()
+            self.other_left(line)
         elif self.view.ready() and not self.inbox:
-            self.settle(message)
+            self.settle(message, line)
         else:
-            self.inbox.append(message)
+            self.inbox.append((line, message))
 
-    def other_holds(self, message):
-        items = message.get("items")
-        found = {(str(one[0]), str(one[1])) for one in items if isinstance(one, list) and len(one) == 2} \
-            if isinstance(items, list) else set()
-        at = message.get("at")
-        at = at if isinstance(at, int) else 0
-        self.view.hold({one: self.other for one in found}, self.first)
-        if at != self.other_at:
-            self.other_at = at
+    def know(self, people):
+        if people != self.people:
+            self.people = people
             self.changed.emit()
 
     def end(self, why=""):
@@ -782,19 +814,34 @@ class Together(QObject):
             return
         self.ticker.stop()
         self.beat.stop()
-        line, self.line = self.line, None
-        if line is not None:
+        lines = self.lines()
+        self.forget_lines()
+        for line in lines:
             line.send("bye")
             line.close()
         self.view.hold({}, self.first)
         self.set_status("ended", why)
 
+    def forget_lines(self):
+        self.line = None
+
     def take(self, ops):
-        self.view.take([op for op in ops if self.shared.apply(op)], self.shared)
+        """Puts arriving changes in; returns those that changed something."""
+        ops = [op for op in ops if self.shared.apply(op)]
+        self.view.take(ops, self.shared)
+        return ops
 
     def read(self, message, key="ops"):
         found = self.content.unpack(message.get(key))
         return [op for op in found if sound(op)] if isinstance(found, list) else []
+
+
+def as_list(value):
+    return value if isinstance(value, list) else []
+
+
+def slide_number(value):
+    return value if isinstance(value, int) and 0 <= value < 100000 else 0
 
 
 def sound(op):
@@ -830,8 +877,16 @@ def sound_page(page):
         and all(isinstance(item, dict) and sound_item(item) for item in page["items"].values())
 
 
+class Peer:
+    """A guest, as the one who shares knows them."""
+
+    def __init__(self, line, who, name):
+        self.line, self.id, self.name = line, who, name
+        self.at, self.items, self.done = 0, set(), 0         # their slide, what they hold, their last change that is in
+
+
 class Host(Together):
-    """The side that shares: it gives the code, lets one person in and orders the changes."""
+    """The side that shares: it gives the code, lets people in and orders the changes."""
     first = True                   # of two who take one object at the same moment, this one keeps it
 
     def __init__(self, view, name, title, folder, parent=None):
@@ -841,15 +896,24 @@ class Host(Together):
         self.address = ""
         self.codes = {}                 # by address: the code that leads there
         self.wrong = 0
-        self.guest = ""                 # the id of the one let in
-        self.done = 0                   # the guest's last change that is in
+        self.peers = []                 # in the order they came
+        self.owners = {}                # (slide id, object id) -> the Peer who took it first
         self.checked = None
         self.strangers = []
         self.quiet = QTimer(self, interval=5000)
         self.quiet.timeout.connect(self.compare)
 
+    def lines(self):
+        return [peer.line for peer in self.peers]
+
+    def forget_lines(self):
+        self.peers, self.owners = [], {}
+
+    def peer_of(self, line):
+        return next(peer for peer in self.peers if peer.line is line)
+
     def open(self, addresses):
-        """Start waiting for the other person. False when no port is free."""
+        """Start waiting for the others. False when no port is free."""
         from PySide6.QtNetwork import QHostAddress
         from PySide6.QtWebSockets import QWebSocketServer
         self.server = QWebSocketServer("ShineUp", QWebSocketServer.SslMode.NonSecureMode, self)
@@ -912,62 +976,101 @@ class Host(Together):
             line.send("no", why="version")
             line.close()
             return
-        if self.line is not None and who != self.guest:
+        back = next((peer for peer in self.peers if who and peer.id == who), None)      # their old line is not known to be dead yet
+        if back is None and len(self.peers) >= MOST - 1:
             line.send("no", why="full")
             line.close()
             return
         self.strangers.remove(line)
-        old, self.line = self.line, None
-        if old is not None:
-            old.close()
+        if back is not None:
+            self.peers.remove(back)
+            back.line.close()
         line.trust()
-        self.guest, self.other = who, str(message.get("name", ""))[:60]
-        self.take_line(line)
-        self.done = 0
         if self.view.ready():
-            self.look()
+            self.look()                             # what goes out here still belongs to the others only
+        self.peers.append(Peer(line, who, str(message.get("name", ""))[:60]))
+        self.take_line(line)
         line.send("welcome", name=self.name, title=self.title, deck=self.whole())
+        self.ask_for_files(line)
         self.checked = None
         self.set_status("together")
-        self.changed.emit()
+        self.told()
 
     def whole(self):
         return {"deck": self.shared.deck, "order": self.shared.sequence(), "pages": self.shared.pages}
 
-    def made(self, ops):
-        if self.line is not None:
-            self.line.send("ops", ops=ops)
+    def made(self, ops, but=None):
+        for line in self.lines():
+            if line is not but:
+                line.send("ops", ops=ops)
 
-    def settle(self, message):
+    def settle(self, message, line):
+        peer = self.peer_of(line)
         if message["t"] == "ops":
             self.look()                 # what was done here before this arrived comes before it
-            self.take(self.read(message))
-            self.done = message.get("n", 0)
-            self.line.send("done", n=self.done)
+            ops = self.take(self.read(message))
+            if ops:
+                self.made(ops, but=line)
+            peer.done = message.get("n", 0)
+            line.send("done", n=peer.done)
         elif message["t"] == "again":
             self.look()
-            self.line.send("whole", deck=self.whole(), n=self.done)
+            line.send("whole", deck=self.whole(), n=peer.done)
             self.checked = None
 
+    def file_here(self, path, line):
+        super().file_here(path, line)
+        name = Path(path).name
+        for other in self.lines():
+            if name in other.owed:
+                other.give(name)
+                other.pump()
+
+    # ----- who is where, and who has what: everybody hears it from here -----------------------------------------
+    def others_hold(self, message, line):
+        peer = self.peer_of(line)
+        peer.items = {(str(one[0]), str(one[1])) for one in as_list(message.get("items"))[:5000] if isinstance(one, list) and len(one) == 2}
+        peer.at = slide_number(message.get("at"))
+        self.told()
+
+    def say_holding(self, items, at):
+        self.pass_on(items, at)
+
+    def told(self):
+        """Something about the guests is new."""
+        self.owners = {one: peer for one, peer in self.owners.items() if peer in self.peers and one in peer.items}
+        for peer in self.peers:
+            for one in peer.items:
+                self.owners.setdefault(one, peer)            # who had it first keeps it
+        self.view.hold({one: peer.name for one, peer in self.owners.items()}, True)
+        self.know([(peer.name, peer.at) for peer in self.peers])
+        self.pass_on(*(self.said_holding or [[], 0]))
+
+    def pass_on(self, items, at):
+        mine = {tuple(one) for one in items}
+        for peer in self.peers:
+            held = [[*one, self.name] for one in sorted(mine)]
+            held += [[*one, owner.name] for one, owner in self.owners.items() if owner is not peer and one not in mine]
+            peer.line.send("hold", items=held, people=[[self.name, at], *([one.name, one.at] for one in self.peers if one is not peer)])
+
     def compare(self):
-        if self.line is None or self.status != "together":
+        if not self.peers or self.status != "together":
             return
         mark = self.content.fingerprint(self.shared)
         if mark != self.checked:
             self.checked = mark
-            self.line.send("check", mark=mark)
+            for line in self.lines():
+                line.send("check", mark=mark)
 
-    def line_lost(self):
-        self.line = None
-        self.view.hold({}, True)
-        self.other_at = 0
+    def line_lost(self, line):
+        self.peers.remove(self.peer_of(line))
         if self.status != "ended":
-            self.set_status("waiting")
+            if not self.peers:
+                self.set_status("waiting")
+            self.told()
 
-    def other_left(self):
-        self.guest = ""
-        if self.line is not None:
-            self.line.close()
+    def other_left(self, line):
+        line.close()
 
     def end(self, why=""):
         super().end(why)
@@ -1010,16 +1113,17 @@ class Guest(Together):
         socket.setProxy(QNetworkProxy(QNetworkProxy.ProxyType.NoProxy))
         line = Line(socket, self.content, self)
         line.trust()
+        self.inbox.clear()
+        self.line = line
         self.take_line(line)
         socket.connected.connect(lambda: line.send("hello", v=VERSION, code=self.code, id=self.id, name=self.name))
         socket.errorOccurred.connect(lambda _error: line.end())
         QTimer.singleShot(6000, line, lambda: None if line.over or socket.isValid() else (socket.abort(), line.end()))
         socket.open(QUrl(f"ws://{found[0]}:{found[1]}/"))
 
-    def line_lost(self):
+    def line_lost(self, _line):
         self.line = None
         self.view.hold({}, False)
-        self.other_at = 0
         if self.status == "ended":
             return
         if not self.inside:
@@ -1033,14 +1137,23 @@ class Guest(Together):
         else:
             QTimer.singleShot(2000, self, self.connect_line)
 
-    def other_left(self):
+    def other_left(self, _line):
         self.end("bye")
 
-    def came(self, message):
+    told_people = False                    # whether the list of everybody has come
+
+    def others_hold(self, message, _line):
+        self.told_people = True
+        self.view.hold({(str(one[0]), str(one[1])): str(one[2])[:60] for one in as_list(message.get("items"))
+                        if isinstance(one, list) and len(one) == 3}, False)
+        self.know([(str(one[0])[:60], slide_number(one[1])) for one in as_list(message.get("people"))[:MOST]
+                   if isinstance(one, list) and len(one) == 2])
+
+    def came(self, message, line):
         if message["t"] == "no":
             self.end(str(message.get("why", "code")))
         elif message["t"] == "welcome" and not self.inside:
-            self.other = str(message.get("name", ""))[:60]
+            self.people = [(str(message.get("name", ""))[:60], 0)]
             whole = self.read_whole(message)
             if whole is None:
                 self.end("version")
@@ -1064,7 +1177,7 @@ class Guest(Together):
         elif not self.inside:
             return
         else:
-            super().came(message)
+            super().came(message, line)
 
     def read_whole(self, message):
         found = self.content.unpack(message.get("deck"))
@@ -1083,7 +1196,7 @@ class Guest(Together):
         if self.line is not None and self.status == "together":
             self.line.send("ops", ops=ops, n=self.count)
 
-    def settle(self, message):
+    def settle(self, message, line):
         kind = message["t"]
         if kind == "done":
             while self.unsure and self.unsure[0][0] <= message.get("n", 0):
@@ -1095,6 +1208,7 @@ class Guest(Together):
             self.take([op for op in ops if op is not None])
         elif kind in ("welcome", "whole"):
             self.start_over(message)
+            self.ask_for_files(line)
         elif kind == "check":
             self.look()
             if self.unsure:

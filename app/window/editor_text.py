@@ -40,7 +40,7 @@ class EditorTextMixin:
             # Closer together before the last ones would go under the panel beside them.
             buttons = [button for button in self.insert_buttons.values() if not button.isHidden()]
             others = self.bottom_dock.sizeHint().width() - sum(button.width() for button in buttons)
-            width = max(36, min(46, (self.preview_panel.width() - 16 - others) // max(1, len(buttons))))
+            width = max(28, min(46, (self.preview_panel.width() - 16 - others) // max(1, len(buttons))))
             for button in self.insert_buttons.values():
                 button.setFixedWidth(width)
         self.slide_position_label.setVisible(self.preview_panel.width() >= 420)
@@ -137,7 +137,7 @@ class EditorTextMixin:
         )
 
         alignment = resolved_text_alignment(item)
-        if alignment not in ("left", "center", "right"):
+        if alignment not in ("left", "center", "right", "justify"):
             alignment = "left"
         self.property_alignment = alignment
         self.property_alignment_button.setIcon(
@@ -203,6 +203,26 @@ class EditorTextMixin:
             if button is not None:
                 button.setText("\u25be")
 
+    def refresh_script_icons(self):
+        from app.widgets.sentence_field import paint_sign
+        for kind, button in getattr(self, "property_scripts", {}).items():
+            picture = QPixmap(40, 40)
+            picture.setDevicePixelRatio(2)
+            picture.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(picture)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            paint_sign(painter, kind, QPointF(10, 10), 18, "#20242a" if getattr(self, "_theme_is_light", False) else "#e8eaee")
+            painter.end()
+            button.setIcon(QIcon(picture))
+
+    def use_script(self, kind):
+        self.slide_canvas.set_script(kind)
+        self.show_script(self.slide_canvas.script_here())
+
+    def show_script(self, name):
+        for kind, button in self.property_scripts.items():
+            button.setChecked(kind == name)
+
     def refresh_list_controls(self):
         if not hasattr(self, "property_bullets"):
             return
@@ -245,7 +265,7 @@ class EditorTextMixin:
             change_level(canvas.inline_editor, step)
             canvas.inline_editor.setFocus()
             return
-        self._apply_list(lambda value: {**value, "lvl": max(0, min(8, value["lvl"] + step))} if value else value)
+        self._apply_list(lambda value: {**value, "lvl": max(0, min(8, value["lvl"] + step)), "indent": None} if value else value)
 
     def _list_menu(self):
         from app.core import presentation_menu
@@ -329,7 +349,9 @@ class EditorTextMixin:
         painter.setPen(pen)
 
         for row_index, length in enumerate([19, 13, 17]):
-            if alignment_name == "left":
+            if alignment_name == "justify":
+                x1, length = 5, 20
+            elif alignment_name == "left":
                 x1 = 5
             elif alignment_name == "center":
                 x1 = (30 - length) / 2
@@ -349,7 +371,7 @@ class EditorTextMixin:
         if not 0 <= index < len(self.slide_canvas.items):
             return
 
-        order = ("left", "center", "right")
+        order = ("left", "center", "right", "justify")
         current = resolved_text_alignment(self.slide_canvas.items[index])
         if current not in order:
             current = "left"
@@ -411,8 +433,10 @@ class EditorTextMixin:
                 # Turning the whole box bold (or not) overrides bold words inside it.
                 item["runs"] = strip_run_key(item["runs"], key)
             item[key] = value
-        item["underline"] = self.property_underline.isChecked()
-        item["strikeout"] = self.property_strikeout.isChecked()
+        for key, value in (("underline", self.property_underline.isChecked()), ("strikeout", self.property_strikeout.isChecked())):
+            if bool(item.get(key, False)) != value and item.get("runs"):
+                item["runs"] = strip_run_key(item["runs"], key)
+            item[key] = value
         item["opacity"] = self.property_opacity.value()
         item["letter_spacing"] = (
             self.property_letter_spacing.value() / 10.0

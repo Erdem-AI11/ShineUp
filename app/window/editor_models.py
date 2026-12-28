@@ -51,7 +51,7 @@ class EditorModelsMixin:
         slides = [self.slide_canvas.items] + [page.get("items", []) for n, page in enumerate(pages) if n != self.design_index]
         master = next((page["deck_master"] for page in pages if page.get("deck_master")), {})
         return (sum(bool(item.get("model")) and not item.get("from_master") for items in slides for item in items)
-                + sum(bool(item.get("model")) for item in master.get("items", [])))
+                + sum(bool(item.get("model")) for one in (master, *master.get("layouts", ())) for item in one.get("items", [])))
 
     def room_for_models(self, items):
         """May these come into the presentation too? Without Pro it holds only so many 3D models."""

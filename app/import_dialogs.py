@@ -10,7 +10,12 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 
-from app.core import msg
+from app.core import APP_DIR, msg
+
+
+def combo_arrow(c):
+    """The arrow of a drop-down list. Without its own, Windows draws a key there that cuts the frame."""
+    return (APP_DIR / "assets" / "ui" / f"chevron-down-{'light' if c['light'] else 'dark'}.svg").as_posix()
 
 
 def colors_for(parent):

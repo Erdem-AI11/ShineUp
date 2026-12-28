@@ -57,12 +57,12 @@ EN = [
              "Select it in the editor and choose <b>Edit code</b> to change it. A PDF or PowerPoint file holds only its picture.",
              "It cannot reach your files. A page from someone else starts only when you press <b>Start</b>.",
          ]),
-         ("h", "Editing with a friend"),
+         ("h", "Editing with friends"),
          ("list", [
-             "Open <b>⋯ → Edit together</b> and give your friend the code. They choose <b>Join with a code and edit</b> on Home.",
-             "Both computers must be on the same network, and both of you signed in.",
-             "What your friend has in hand carries their name; you can change it once they let go. Undo takes back only your own work.",
-             "You can go to Home meanwhile. Closing the tab ends it, and the presentation stays with both of you.",
+             "Open <b>⋯ → Edit together</b> and give your friends the code. They choose <b>Join with a code and edit</b> on Home. Up to ten people can edit one presentation.",
+             "All computers must be on the same network, and everybody signed in.",
+             "What a friend has in hand carries their name; you can change it once they let go. Undo takes back only your own work.",
+             "You can go to Home meanwhile. When the one who shared closes the tab it ends, and the presentation stays with everybody.",
          ]),
          ("h", "Selecting and changing objects"),
          ("list", [
@@ -95,6 +95,23 @@ EN = [
              "<b>Enter</b> starts a new line. <b>Esc</b> ends typing and keeps the object selected; Esc again clears the selection.",
              "While you type, Ctrl+Z undoes your typing; outside the text it undoes whole edits.",
              "Font, size, colour, bold, italic and alignment are in the Properties panel.",
+             "<b>x²</b> and <b>x₂</b> beside them raise or lower the marked letters, or what you type next. Press again to go back.",
+         ]),
+         ("h", "Formulas"),
+         ("list", [
+             "<b>Formula</b> in the insert bar opens a window: type, or press a sign, and fill in the empty boxes. <b>Tab</b> goes to the next one.",
+             "Under <b>Handwriting</b>, write the formula with a pen, a finger or the mouse. It is read on your computer and appears in the field above, where you can correct it.",
+             "<b>/</b> makes a fraction of what stands before it, <b>^</b> goes up, <b>_</b> goes down, and <b>→</b> comes out again.",
+             "Double-click a formula on the slide to change it.",
+             "In a poll or contest question the same signs stand above the question, and work in the choices too.",
+         ]),
+         ("h", "Tables from Excel"),
+         ("list", [
+             "Copy cells in Excel, click the slide and press <b>Ctrl+V</b>. They become a table you can edit, with their colours and merged cells.",
+             "With a cell of a table chosen, Ctrl+V fills the table from that cell on.",
+             "Drop an Excel or CSV file on the slide, or use <b>Table › From Excel…</b>. With several sheets or a long list, mark the part you want, or share the list out over several slides.",
+             "A table from a file follows it: save the file in Excel and the new numbers come to the slide in a few seconds. Words you typed over a cell stay until that cell changes in Excel. To stop it, choose the table and untick <b>Follow the Excel file</b>. A table you pasted has no file behind it; copy its cells again.",
+             "Numbers stand on the right, as in Excel. <b>Alignment</b> in the panel changes the chosen cells, or the whole table.",
          ]),
          ("h", "Shapes and lines"),
          ("p", "<b>Shapes</b> in the insert bar offers rectangles, circles, stars, arrows, speech bubbles and more. "
@@ -112,6 +129,8 @@ EN = [
          ("list", [
              "Drag a picture or video file from File Explorer onto a slide, or use the insert bar.",
              "Pictures (PNG, JPG and more), animated GIFs and videos (MP4, MOV, WEBM, MKV, AVI, WMV) are supported.",
+             "Click a video to play it, choose when it starts, or trim it in the Properties panel.",
+             "<b>Trim video</b>, or a double click on the video: pull the two orange grips to where it should start and end. Only that part plays. The file stays whole, so <b>Whole video</b> brings everything back.",
              "A <b>background picture</b> fills the whole slide, so it should be 16:9 (for example 1920 × 1080). "
              "For other proportions, add the picture as an object and resize it.",
          ]),
@@ -123,15 +142,71 @@ EN = [
          ]),
          ("tip", "Each slide can have its own music, so a song can start exactly when a slide appears."),
      ]},
-    {"id": "charts", "title": "Charts", "summary": "Column, bar, line, pie and donut charts with the data editor.",
+    {"id": "charts", "title": "Charts", "summary": "18 chart types, from columns and pies to funnels and maps, with the data editor.",
      "blocks": [
          ("steps", [
-             "Choose <b>Chart</b> in the insert bar and pick a type: column, bar, line, pie or donut.",
+             "Choose <b>Chart</b> in the insert bar and pick a type from the pictures.",
              "Type your numbers and labels in the data editor; the chart updates as you type.",
              "Double-click the chart later to change the data.",
+             "<b>Chart type</b> in the Properties panel turns it into another chart; the numbers stay.",
+             "Scatter chart: the first series runs along the bottom, the others go up. Waterfall: write each change (+ or −), the total is added for you.",
          ]),
          ("p", "Charts are exported to PowerPoint as real PowerPoint charts, so they stay editable there, and PowerPoint "
-               "charts are turned back into Shine Up charts when you import."),
+               "charts are turned back into Shine Up charts when you import. Half donut, radial bars, funnel, treemap and waterfall "
+               "go over as pictures."),
+     ]},
+    {"id": "photos", "title": "Photos from the internet", "summary": "Find a free photo without leaving the slide.",
+     "blocks": [
+         ("steps", [
+             "Choose <b>Media → Search on the internet</b> in the insert bar.",
+             "Write what you are looking for, in your own language.",
+             "Click a photo to put it on the slide, or drag it to its place.",
+         ]),
+         ("p", "The photos come from Pixabay and are free to use. Its filter for all ages is always on. Searching needs the internet; "
+               "a photo on a slide does not."),
+     ]},
+    {"id": "comments", "title": "Comments", "summary": "Notes on slides for the people who make the presentation.",
+     "blocks": [
+         ("steps", [
+             "Choose <b>Comment</b> in the insert bar or press <b>Ctrl+Shift+M</b>. With an object selected, the comment is about that object.",
+             "Write it and press <b>Enter</b>. <b>Shift+Enter</b> starts a new line.",
+             "Click the bubble on the slide to read and answer. The tick marks a comment as resolved.",
+             "Type <b>@</b> to name somebody. The bell tells them when they open the presentation in their Shine Up, or at once while you edit together.",
+         ]),
+         ("p", "Comments are never seen in the show, in a PDF or in a video. They go to PowerPoint and come from it; a resolved comment "
+               "is open again in PowerPoint."),
+     ]},
+    {"id": "diagram", "title": "Diagrams", "summary": "Steps, a cycle, a pyramid or an organisation chart made from a list.",
+     "blocks": [
+         ("steps", [
+             "Choose <b>Diagram</b> in the insert bar and pick a kind.",
+             "Write one item on each line. <b>Tab</b> puts a line under the one above, <b>Shift+Tab</b> takes it back.",
+             "Press <b>Add to slide</b>.",
+         ]),
+         ("p", "To change it later, select it and choose <b>Edit diagram</b>; another kind can be picked with the same list. If a text box with a list "
+               "is selected when you choose <b>Diagram</b>, its lines are taken over. The parts are ordinary shapes: they can be coloured, "
+               "animated and edited in PowerPoint."),
+     ]},
+    {"id": "password", "title": "Password", "summary": "A presentation that only opens with its password.",
+     "blocks": [
+         ("steps", [
+             "Open the presentation, choose <b>⋯</b> and then <b>Password</b>.",
+             "Write the password twice and press <b>Set password</b>.",
+             "To change or remove it, open the same window again.",
+         ]),
+         ("p", "The slides, pictures, videos and music are encrypted on the disk as soon as the presentation is closed. While it is open "
+               "its files can be read on this computer. The name stays visible. <b>If the password is forgotten, nobody can open the "
+               "presentation again.</b> Files exported to PowerPoint, PDF or video have no password."),
+     ]},
+    {"id": "wheel", "title": "Name wheel", "summary": "Picks a name by chance in front of the class.",
+     "blocks": [
+         ("steps", [
+             "Choose <b>Name wheel</b> in the insert bar and write one name on each line. You can paste a list, also from Excel.",
+             "Press <b>Add to slide</b>. The names are kept on this computer for the next wheel.",
+             "In the show, click the wheel or press <b>S</b>. In Live Control, press <b>Spin the wheel</b> under the slide.",
+         ]),
+         ("p", "Every name on the wheel is as likely as another. With <b>A chosen name leaves the wheel</b> on, nobody comes twice until "
+               "all have had their turn. Double-click the wheel to change the names."),
      ]},
     {"id": "countdown", "title": "Countdown", "summary": "A clock on the slide for breaks, exercises and the start.",
      "blocks": [
@@ -155,15 +230,20 @@ EN = [
     {"id": "design", "title": "Themes, templates and transitions", "summary": "The look of a presentation and how slides change.",
      "blocks": [
          ("list", [
-             "<b>Themes</b> set the colours and fonts of the whole presentation. Shine Up has 8 presentation themes.",
-             "<b>Templates</b> are ready-made presentations to start from: business pitch, lesson, quiz night, report, event and portfolio.",
+             "<b>Themes</b> set the colours and fonts of the whole presentation. Shine Up has 30 presentation themes.",
+             "<b>Templates</b> are ready-made presentations to start from: a business pitch, a lesson, a project plan, a thesis, a trip and more.",
              "<b>Layouts</b> give a new slide a ready arrangement of title, text and picture areas.",
+             "For a layout of your own, right-click a slide in the list and choose <b>Slide layout › Save as layout</b>. It is then in the <b>+</b> menu. "
+             "Change it in <b>⋯ → Slide master</b>, and the slides that use it change too.",
          ]),
          ("h", "Slide transitions"),
-         ("p", "Choose how a slide appears: <b>Push</b>, <b>Slide in</b>, <b>Slide right</b> or <b>Zoom</b>. Use the switch to "
+         ("p", "Choose how a slide appears from 30 transitions, <b>Push</b> and <b>Zoom</b> among them. Use the switch to "
                "give every slide the same transition. Transitions are kept when you export to PowerPoint."),
          ("p", "<b>Morph</b> moves what two slides share: duplicate a slide, change the place, size or colour of its objects "
                "on the copy, and give the copy this transition."),
+         ("h", "Slide zoom"),
+         ("p", "<b>Link › Slide zoom</b> in the insert bar puts small pictures of other slides on this one. In the show, click one to fly "
+               "into that slide; with <b>Come back here afterwards</b> the next step brings you back. In PowerPoint the picture is a plain link."),
      ]},
     {"id": "present", "title": "Presenting", "summary": "Live Control, the audience screen, keys during a show and timers.",
      "blocks": [
@@ -176,12 +256,19 @@ EN = [
              "The slides appear full screen on the audience screen; your screen shows the controls and the next slide.",
          ]),
          ("tip", "With only one screen, choose the preview in Live Control to rehearse."),
+         ("h", "Live Control"),
+         ("p", "The keys under the slide are what you use on the audience screen: pen, highlighter, laser, spotlight, magnifier, "
+               "stopwatch, <b>whiteboard</b>, black and white screen, freeze and captions. Draw straight on the slide."),
+         ("p", "Click a slide on the left to look at it first, then <b>Take to air</b>. <b>Slide 2 / 10</b> above the slide jumps to any slide. "
+               "The phone key at the top lets a phone move the slides. In a small window, keys that do not fit are in the <b>⋯</b> menu."),
          ("h", "Keys during a show"),
          ("keys", [
-             ("→  ·  Page Down", "Next slide"),
-             ("←  ·  Page Up", "Previous slide"),
+             ("→  ·  Page Down  ·  Space", "Next slide"),
+             ("←  ·  Page Up  ·  Backspace", "Previous slide"),
+             ("Home  ·  End", "First and last slide"),
              ("B", "Black screen; press B again to bring the slide back"),
              ("W", "White screen; press W again to bring the slide back"),
+             ("D", "Whiteboard; press D again to bring the slide back"),
              ("H", "Freeze the audience screen while you look at other slides"),
              ("Esc", "Show the current slide again on the audience screen"),
          ]),
@@ -210,9 +297,18 @@ EN = [
              "Shine Up turns it into a new presentation: text stays editable, and pictures, shapes, charts and notes come along.",
          ]),
          ("warn", "If a font used in the file is not installed on your computer, Windows shows a similar font, so lines can wrap a little differently."),
+         ("h", "Print"),
+         ("p", "Press <b>Ctrl+P</b>, or choose <b>Export › Print</b>. The preview shows each sheet as it will come out."),
+         ("list", [
+             "<b>Slides</b>: one slide on each sheet.",
+             "<b>Handout</b>: 2, 3, 4, 6 or 9 slides on a sheet. With 3, there are lines for writing beside each slide.",
+             "<b>Notes</b>: the slide with its speaker notes below. Long notes go on on the next sheet.",
+             "<b>Chosen slides</b> prints the numbers you type, such as <b>1-3, 5</b>. <b>All slides</b> leaves out skipped slides.",
+             "<b>Save as PDF</b> keeps the same sheets as a file.",
+         ]),
          ("h", "Export"),
          ("list", [
-             "<b>Export to PowerPoint</b> saves a .pptx file, with charts and transitions.",
+             "<b>Export to PowerPoint</b> saves a .pptx file, with charts, videos, groups and transitions.",
              "<b>Export to Google Slides</b> saves a .pptx file for Google: in Google Slides choose <i>File › Import slides</i>, "
              "or upload the file to Google Drive and open it with Google Slides.",
              "<b>Export to PDF</b> saves every slide as a page, ready to send or print. Skipped slides are left out.",
@@ -223,6 +319,8 @@ EN = [
      "blocks": [
          ("list", [
              "<b>Ctrl+S</b> saves. The first time, you name the presentation.",
+             "Every save keeps a version. <b>⋯ → Version history</b> shows them; restore one, or open it as a copy. Older ones are thinned out with time. "
+             "They stay on this computer, and with a password they are encrypted too.",
              "While you work, Shine Up keeps a draft in the background. If Shine Up or Windows closes unexpectedly, you are "
              "offered the draft (<b>Recover</b>) the next time Shine Up starts. <b>Don't show again</b> stops offering "
              "that one draft; other drafts are still offered.",
@@ -263,6 +361,7 @@ EN = [
              ("Ctrl+N", "Create a presentation"),
              ("Ctrl+O", "Open a saved presentation"),
              ("Ctrl+Shift+O", "Import PowerPoint, Google Slides or PDF"),
+             ("Ctrl+P", "Print"),
              ("Ctrl+S", "Save"),
              ("Ctrl+1", "Home"),
              ("Ctrl+2", "All slides"),
@@ -285,6 +384,7 @@ EN = [
              ("Shift + drag", "Move along one axis"),
              ("Alt + drag", "Move without snapping"),
              ("Ctrl+=  ·  Ctrl+-  ·  Ctrl+0", "Zoom in / out / fit"),
+             ("Ctrl++  ·  Ctrl+=", "While typing: superscript / subscript"),
              ("Esc", "Stop typing, then clear the selection"),
          ]),
          ("h", "During a show"),
@@ -293,6 +393,7 @@ EN = [
              ("B  ·  W", "Black / white screen (again to return)"),
              ("H", "Freeze the audience screen"),
              ("Esc", "Show the current slide again"),
+             ("S", "Spin the name wheel"),
              ("T  ·  +  ·  R", "Countdown: pause / one more minute / start again"),
          ]),
      ]},
@@ -373,12 +474,12 @@ TR = [
              "Değiştirmek için düzenleyicide seç, <b>Kodu düzenle</b>ye bas. PDF ve PowerPoint dosyasında yalnızca resmi bulunur.",
              "Dosyalarına ulaşamaz. Başkasından gelen sayfa yalnızca sen <b>Başlat</b>a basınca çalışır.",
          ]),
-         ("h", "Arkadaşınla düzenleme"),
+         ("h", "Arkadaşlarınla düzenleme"),
          ("list", [
-             "<b>⋯ → Birlikte düzenle</b>yi aç, kodu arkadaşına ver. O da ana ekranda <b>Kodla katıl ve düzenle</b>yi seçer.",
-             "İki bilgisayar aynı ağda olmalı, ikiniz de giriş yapmış olmalısınız.",
-             "Arkadaşının tuttuğu nesnede adı yazar; bırakınca sen değiştirebilirsin. Geri al yalnız senin yaptıklarını geri alır.",
-             "Bu sırada ana ekrana dönebilirsin. Sekmeyi kapatırsan biter, sunum ikinizde de kalır.",
+             "<b>⋯ → Birlikte düzenle</b>yi aç, kodu arkadaşlarına ver. Onlar da ana ekranda <b>Kodla katıl ve düzenle</b>yi seçer. Bir sunumu en çok on kişi düzenleyebilir.",
+             "Bütün bilgisayarlar aynı ağda olmalı, herkes giriş yapmış olmalı.",
+             "Bir arkadaşının tuttuğu nesnede adı yazar; bırakınca sen değiştirebilirsin. Geri al yalnız senin yaptıklarını geri alır.",
+             "Bu sırada ana ekrana dönebilirsin. Paylaşan kişi sekmeyi kapatınca biter, sunum herkeste kalır.",
          ]),
          ("h", "Nesneleri seçme ve değiştirme"),
          ("list", [
@@ -411,6 +512,23 @@ TR = [
              "<b>Enter</b> yeni satır başlatır. <b>Esc</b> yazmayı bitirir ve nesneyi seçili bırakır; ikinci Esc seçimi kaldırır.",
              "Yazarken Ctrl+Z yazdıklarını geri alır; metnin dışında tüm düzenlemeyi geri alır.",
              "Yazı tipi, boyut, renk, kalın, italik ve hizalama Özellikler panelindedir.",
+             "Yanlarındaki <b>x²</b> ve <b>x₂</b>, seçili harfleri ya da bundan sonra yazdığını yukarı veya aşağı alır. Normale dönmek için yeniden bas.",
+         ]),
+         ("h", "Denklemler"),
+         ("list", [
+             "Ekleme çubuğundaki <b>Denklem</b> bir pencere açar: yaz ya da bir işarete bas, boş kutuları doldur. <b>Tab</b> sonraki kutuya geçer.",
+             "<b>El yazısı</b> bölümünde denklemi kalemle, parmakla ya da fareyle çiz. Bilgisayarında okunur ve üstteki alana gelir; yanlış okunanı orada düzeltebilirsin.",
+             "<b>/</b> önündekini kesre çevirir, <b>^</b> yukarı, <b>_</b> aşağı gider, <b>→</b> dışarı çıkar.",
+             "Slayttaki bir denklemi değiştirmek için ona çift tıkla.",
+             "Anket ve yarışma sorusunda aynı işaretler sorunun üstünde durur, şıklarda da çalışır.",
+         ]),
+         ("h", "Excel'den tablo"),
+         ("list", [
+             "Excel'de hücreleri kopyala, slayta tıkla ve <b>Ctrl+V</b>'ye bas. Renkleri ve birleşik hücreleriyle düzenlenebilir bir tablo olur.",
+             "Bir tablonun hücresi seçiliyken Ctrl+V, tabloyu o hücreden başlayarak doldurur.",
+             "Excel ya da CSV dosyasını slayta bırak veya <b>Tablo › Excel'den…</b> seç. Birkaç sayfa ya da uzun bir liste varsa istediğin bölümü işaretle ya da listeyi birkaç slayta böl.",
+             "Dosyadan gelen tablo dosyayı izler: Excel'de kaydettiğinde yeni sayılar birkaç saniye içinde slayta gelir. Elle değiştirdiğin hücre, Excel'de o hücre değişene kadar yazdığın gibi kalır. Durdurmak için tabloyu seç ve <b>Excel dosyasını izle</b> işaretini kaldır. Yapıştırdığın tablonun arkasında dosya yoktur; hücrelerini yeniden kopyala.",
+             "Sayılar Excel'deki gibi sağda durur. Paneldeki <b>Hizalama</b> seçili hücreleri ya da bütün tabloyu değiştirir.",
          ]),
          ("h", "Şekiller ve çizgiler"),
          ("p", "Ekleme çubuğundaki <b>Şekiller</b>; dikdörtgen, daire, yıldız, ok, konuşma balonu ve daha fazlasını sunar. "
@@ -428,6 +546,8 @@ TR = [
          ("list", [
              "Dosya Gezgini'nden bir resim ya da video dosyasını slayta sürükle veya ekleme çubuğunu kullan.",
              "Resimler (PNG, JPG ve diğerleri), hareketli GIF'ler ve videolar (MP4, MOV, WEBM, MKV, AVI, WMV) desteklenir.",
+             "Oynatmak, ne zaman başlayacağını seçmek ya da kırpmak için videoya tıkla: hepsi Özellikler panelinde.",
+             "<b>Videoyu kırp</b> ya da videoya çift tıklama: iki turuncu kulbu başlayacağı ve biteceği yere çek. Yalnız o bölüm oynar. Dosya olduğu gibi kalır, <b>Videonun tamamı</b> hepsini geri getirir.",
              "<b>Arka plan resmi</b> tüm slaytı kapladığı için 16:9 olmalıdır (örneğin 1920 × 1080). Başka oranlardaki resimleri "
              "nesne olarak ekleyip boyutlandır.",
          ]),
@@ -439,15 +559,70 @@ TR = [
          ]),
          ("tip", "Her slaytın kendi müziği olabilir; böylece bir şarkı tam slayt göründüğünde başlar."),
      ]},
-    {"id": "charts", "title": "Grafikler", "summary": "Veri düzenleyiciyle sütun, çubuk, çizgi, pasta ve halka grafikler.",
+    {"id": "charts", "title": "Grafikler", "summary": "Veri düzenleyiciyle 18 grafik türü: sütundan pastaya, huniden ağaç haritasına.",
      "blocks": [
          ("steps", [
-             "Ekleme çubuğunda <b>Grafik</b>'i seç ve bir tür belirle: sütun, çubuk, çizgi, pasta ya da halka.",
+             "Ekleme çubuğunda <b>Grafik</b>'i seç ve resimlerden bir tür seç.",
              "Sayılarını ve etiketlerini veri düzenleyiciye yaz; grafik sen yazarken güncellenir.",
              "Verileri sonra değiştirmek için grafiğe çift tıkla.",
+             "Özellikler panelindeki <b>Grafik türü</b> onu başka bir grafiğe çevirir; sayılar kalır.",
+             "Dağılım grafiği: ilk seri altta yatay durur, diğerleri yukarı çıkar. Şelale: her değişimi yaz (+ ya da −), toplam kendiliğinden eklenir.",
          ]),
          ("p", "Grafikler PowerPoint'e gerçek PowerPoint grafikleri olarak aktarılır, orada da düzenlenebilir kalır. İçe "
-               "aktarırken PowerPoint grafikleri yeniden Shine Up grafiğine dönüşür."),
+               "aktarırken PowerPoint grafikleri yeniden Shine Up grafiğine dönüşür. Yarım halka, halka çubuk, huni, ağaç haritası "
+               "ve şelale resim olarak gider."),
+     ]},
+    {"id": "photos", "title": "İnternetten fotoğraf", "summary": "Slayttan ayrılmadan ücretsiz fotoğraf bul.",
+     "blocks": [
+         ("steps", [
+             "Ekleme çubuğundan <b>Medya → İnternette ara</b>'yı seç.",
+             "Aradığını kendi dilinde yaz.",
+             "Fotoğrafa tıkla, slayta gelsin; ya da sürükleyip istediğin yere bırak.",
+         ]),
+         ("p", "Fotoğraflar Pixabay'den gelir ve ücretsiz kullanılır. Her yaşa uygunluk süzgeci hep açıktır. Aramak için internet gerekir; "
+               "slayta eklenen fotoğraf için gerekmez."),
+     ]},
+    {"id": "comments", "title": "Yorumlar", "summary": "Sunumu hazırlayanlar için slaytlara notlar.",
+     "blocks": [
+         ("steps", [
+             "Ekleme çubuğundan <b>Yorum</b>'u seç ya da <b>Ctrl+Shift+M</b>'ye bas. Bir öge seçiliyse yorum o ögeye yazılır.",
+             "Yaz ve <b>Enter</b>'a bas. <b>Shift+Enter</b> yeni satır açar.",
+             "Okumak ve yanıtlamak için slayttaki balona tıkla. Tik işareti yorumu çözüldü yapar.",
+             "Birini etiketlemek için <b>@</b> yaz. Sunumu kendi Shine Up'ında açınca, birlikte düzenliyorsanız hemen, ona bildirim gelir.",
+         ]),
+         ("p", "Yorumlar sunumda, PDF'te ve videoda görünmez. PowerPoint'e gider, oradan da gelir; çözülmüş yorum PowerPoint'te yine açık görünür."),
+     ]},
+    {"id": "diagram", "title": "Diyagramlar", "summary": "Bir listeden adımlar, döngü, piramit ya da kuruluş şeması yapar.",
+     "blocks": [
+         ("steps", [
+             "Ekleme çubuğunda <b>Diyagram</b>'ı seç ve türünü belirle.",
+             "Her satıra bir madde yaz. <b>Tab</b> satırı üsttekinin altına alır, <b>Shift+Tab</b> geri çıkarır.",
+             "<b>Slayta ekle</b>'ye bas.",
+         ]),
+         ("p", "Sonradan değiştirmek için diyagramı seçip <b>Diyagramı düzenle</b>'ye bas; aynı listeyle başka bir tür de seçebilirsin. "
+               "<b>Diyagram</b>'a basarken listeli bir yazı kutusu seçiliyse satırları alınır. Parçalar sıradan şekillerdir: "
+               "renkleri değişir, animasyon alır ve PowerPoint'te düzenlenir."),
+     ]},
+    {"id": "password", "title": "Parola", "summary": "Yalnız parolasıyla açılan sunum.",
+     "blocks": [
+         ("steps", [
+             "Sunumu aç, <b>⋯</b> düğmesine ve ardından <b>Parola</b>'ya bas.",
+             "Parolayı iki kez yaz ve <b>Parola koy</b>'a bas.",
+             "Değiştirmek ya da kaldırmak için aynı pencereyi yeniden aç.",
+         ]),
+         ("p", "Sunum kapanınca slaytlar, resimler, videolar ve müzikler diskte şifrelenir. Açık olduğu sürece dosyaları bu bilgisayarda "
+               "okunabilir. Adı görünür kalır. <b>Parola unutulursa sunumu bir daha kimse açamaz.</b> PowerPoint, PDF ya da video "
+               "olarak dışa aktardığın dosyalarda parola olmaz."),
+     ]},
+    {"id": "wheel", "title": "İsim çarkı", "summary": "Sınıfın önünde rastgele bir ad seçer.",
+     "blocks": [
+         ("steps", [
+             "Ekleme çubuğundan <b>İsim çarkı</b>'nı seç ve her satıra bir ad yaz. Hazır listeyi Excel'den de yapıştırabilirsin.",
+             "<b>Slayta ekle</b>'ye bas. Adlar sonraki çark için bu bilgisayarda saklanır.",
+             "Sunumda çarka tıkla ya da <b>S</b>'ye bas. Canlı Kontrol'de slaytın altındaki <b>Çarkı çevir</b>'e bas.",
+         ]),
+         ("p", "Çarktaki her adın şansı eşittir. <b>Seçilen ad çarktan çıksın</b> açıkken herkese sıra gelmeden kimse ikinci kez çıkmaz. "
+               "Adları değiştirmek için çarka çift tıkla."),
      ]},
     {"id": "countdown", "title": "Geri sayım", "summary": "Mola, alıştırma ve başlangıç için slaytta bir saat.",
      "blocks": [
@@ -470,13 +645,18 @@ TR = [
     {"id": "design", "title": "Temalar, şablonlar ve geçişler", "summary": "Sunumun görünümü ve slaytların nasıl değiştiği.",
      "blocks": [
          ("list", [
-             "<b>Temalar</b> tüm sunumun renklerini ve yazı tiplerini belirler. Shine Up'ta 8 sunum teması vardır.",
-             "<b>Şablonlar</b> başlangıç için hazır sunumlardır: iş sunumu, ders, bilgi yarışması, rapor, etkinlik ve portfolyo.",
+             "<b>Temalar</b> tüm sunumun renklerini ve yazı tiplerini belirler. Shine Up'ta 30 sunum teması vardır.",
+             "<b>Şablonlar</b> başlangıç için hazır sunumlardır: iş sunumu, ders, proje planı, tez, gezi ve başkaları.",
              "<b>Düzenler</b> yeni bir slayta başlık, metin ve resim alanlarının hazır yerleşimini verir.",
+             "Kendi düzenin için listede bir slayta sağ tıkla, <b>Slayt düzeni › Düzen olarak kaydet</b>'i seç. Düzen artık <b>+</b> menüsünde olur. "
+             "<b>⋯ → Asıl şablon</b>'ta değiştirince onu kullanan slaytlar da değişir.",
          ]),
          ("h", "Slayt geçişleri"),
-         ("p", "Slaytın nasıl geleceğini seç: <b>İtme</b>, <b>Kayarak gel</b>, <b>Sağa kaydır</b> ya da <b>Yakınlaştır</b>. "
+         ("p", "Slaytın nasıl geleceğini 30 geçiş arasından seç; <b>İtme</b> ve <b>Yakınlaştır</b> bunlardan ikisi. "
                "Tüm slaytlara aynı geçişi vermek için anahtarı kullan. Geçişler PowerPoint'e aktarırken korunur."),
+         ("h", "Slayt yakınlaştırma"),
+         ("p", "Ekleme çubuğunda <b>Bağlantı › Slayt yakınlaştırma</b>, başka slaytların küçük resimlerini bu slayta koyar. Sunumda birine "
+               "tıklayınca o slayda yakınlaşılır; <b>Sonra buraya dön</b> açıksa sonraki adım geri getirir. PowerPoint'te resim düz bir bağlantıdır."),
      ]},
     {"id": "present", "title": "Sunum yapma", "summary": "Canlı Kontrol, seyirci ekranı, sunum sırasında tuşlar ve zamanlayıcılar.",
      "blocks": [
@@ -488,12 +668,19 @@ TR = [
              "Slaytlar seyirci ekranında tam ekran görünür; senin ekranında kontroller ve sıradaki slayt bulunur.",
          ]),
          ("tip", "Tek ekranın varsa prova için Canlı Kontrol'de önizlemeyi seç."),
+         ("h", "Canlı Kontrol"),
+         ("p", "Slaytın altındaki tuşlar seyirci ekranında kullandıklarındır: kalem, fosforlu kalem, lazer, spot ışığı, büyüteç, "
+               "kronometre, <b>boş tahta</b>, siyah ve beyaz ekran, dondurma ve altyazı. Doğrudan slaytın üzerine çiz."),
+         ("p", "Soldan bir slayta tıklayınca önce sen görürsün, <b>Yayına al</b> deyince seyirci görür. Slaytın üstündeki <b>Slayt 2 / 10</b> "
+               "istediğin slayta götürür. Üstteki telefon tuşuyla slaytları telefondan değiştirirsin. Küçük pencerede sığmayan tuşlar <b>⋯</b> menüsündedir."),
          ("h", "Sunum sırasında tuşlar"),
          ("keys", [
-             ("→  ·  Page Down", "Sonraki slayt"),
-             ("←  ·  Page Up", "Önceki slayt"),
+             ("→  ·  Page Down  ·  Boşluk", "Sonraki slayt"),
+             ("←  ·  Page Up  ·  Backspace", "Önceki slayt"),
+             ("Home  ·  End", "İlk ve son slayt"),
              ("B", "Siyah ekran; slaytı geri getirmek için yine B"),
              ("W", "Beyaz ekran; slaytı geri getirmek için yine W"),
+             ("D", "Boş tahta; slaytı geri getirmek için yine D"),
              ("H", "Sen başka slaytlara bakarken seyirci ekranını dondurur"),
              ("Esc", "Geçerli slaytı seyirci ekranında yeniden gösterir"),
          ]),
@@ -522,9 +709,18 @@ TR = [
              "Shine Up onu yeni bir sunuma çevirir: metinler düzenlenebilir kalır; resimler, şekiller, grafikler ve notlar da gelir.",
          ]),
          ("warn", "Dosyadaki bir yazı tipi bilgisayarında yüklü değilse Windows benzer bir yazı tipi gösterir; satırlar biraz farklı kırılabilir."),
+         ("h", "Yazdırma"),
+         ("p", "<b>Ctrl+P</b>'ye bas ya da <b>Dışa aktar › Yazdır</b>'ı seç. Önizleme her kâğıdı çıkacağı gibi gösterir."),
+         ("list", [
+             "<b>Slaytlar</b>: her kâğıtta bir slayt.",
+             "<b>Dinleyici</b>: bir kâğıtta 2, 3, 4, 6 ya da 9 slayt. 3 seçilince her slaydın yanında yazı çizgileri olur.",
+             "<b>Notlar</b>: üstte slayt, altında konuşmacı notları. Uzun notlar sonraki kâğıtta sürer.",
+             "<b>Seçtiğim slaytlar</b> yazdığın numaraları yazdırır, örneğin <b>1-3, 5</b>. <b>Tüm slaytlar</b> atlanan slaytları almaz.",
+             "<b>PDF olarak kaydet</b> aynı kâğıtları dosya olarak saklar.",
+         ]),
          ("h", "Dışa aktarma"),
          ("list", [
-             "<b>PowerPoint olarak dışa aktar</b> grafikler ve geçişlerle birlikte bir .pptx dosyası kaydeder.",
+             "<b>PowerPoint olarak dışa aktar</b> grafikler, videolar, gruplar ve geçişlerle birlikte bir .pptx dosyası kaydeder.",
              "<b>Google Slides için dışa aktar</b> Google için bir .pptx dosyası kaydeder: Google Slaytlar'da <i>Dosya › Slayt içe aktar</i>'ı "
              "seç ya da dosyayı Google Drive'a yükleyip Google Slaytlar ile aç.",
              "<b>PDF olarak dışa aktar</b> her slaytı bir sayfa olarak kaydeder; göndermeye ve yazdırmaya hazırdır. Atlanan slaytlar eklenmez.",
@@ -535,6 +731,8 @@ TR = [
      "blocks": [
          ("list", [
              "<b>Ctrl+S</b> kaydeder. İlk kayıtta sunuma bir ad verirsin.",
+             "Her kayıtta bir sürüm saklanır. <b>⋯ → Sürüm geçmişi</b> hepsini gösterir; birini geri yükle ya da kopya olarak aç. Eskiler zamanla seyrelir. "
+             "Bu bilgisayarda kalırlar, parolalı sunumda onlar da şifrelenir.",
              "Sen çalışırken Shine Up arka planda bir taslak tutar. Shine Up ya da Windows beklenmedik şekilde kapanırsa, "
              "Shine Up bir sonraki açılışta taslağı geri yüklemeyi önerir (<b>Kurtar</b>). <b>Bir daha gösterme</b> "
              "yalnızca o taslağı bir daha sormaz; diğer taslaklar yine sorulur.",
@@ -576,6 +774,7 @@ TR = [
              ("Ctrl+N", "Sunum oluştur"),
              ("Ctrl+O", "Kayıtlı bir sunumu aç"),
              ("Ctrl+Shift+O", "PowerPoint, Google Slaytlar ya da PDF içe aktar"),
+             ("Ctrl+P", "Yazdır"),
              ("Ctrl+S", "Kaydet"),
              ("Ctrl+1", "Ana ekran"),
              ("Ctrl+2", "Tüm slaytlar"),
@@ -598,6 +797,7 @@ TR = [
              ("Shift + sürükle", "Tek eksende taşı"),
              ("Alt + sürükle", "Yapışmadan taşı"),
              ("Ctrl+=  ·  Ctrl+-  ·  Ctrl+0", "Yakınlaştır / uzaklaştır / sığdır"),
+             ("Ctrl++  ·  Ctrl+=", "Yazarken: üst simge / alt simge"),
              ("Esc", "Yazmayı bitir, sonra seçimi kaldır"),
          ]),
          ("h", "Sunum sırasında"),
@@ -606,6 +806,7 @@ TR = [
              ("B  ·  W", "Siyah / beyaz ekran (geri dönmek için yine bas)"),
              ("H", "Seyirci ekranını dondur"),
              ("Esc", "Geçerli slaytı yeniden göster"),
+             ("S", "İsim çarkını çevir"),
              ("T  ·  +  ·  R", "Geri sayım: durdur / bir dakika ekle / baştan başlat"),
          ]),
      ]},

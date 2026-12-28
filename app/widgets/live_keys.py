@@ -1,95 +1,46 @@
-"""The live desk's buttons as keys, the same keys as the editor's top line (see editor_chrome.KeyShade).
+"""The live desk's buttons as flat keys in the app's own field colours (see app.design).
 
-A soft body lit along its top edge, standing 2 px up on its side, with a short soft shade under it by day
-(none at night: a dark shade on the night's ground reads as a black rim). The one main key of the desk
-is filled with the sky blue. Each key paints the whole of itself inside its own box, over nothing of its
-own, so no square or band can show round it."""
+One even fill to all four edges: no lit top, no dark foot, no shade. The one main key of the desk is filled
+with the accent. A key fills its own box, less SHADE_ROOM at the foot that the desk's rows count on."""
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QToolButton
 
-SKY_TOP, SKY_FOOT, SKY_DOWN, SKY_SIDE = "#f2552d", "#cf4421", "#ea3d14", "#9e3217"
+from app.design import CORNER, DARK, LIGHT
+
 ACCENT = "#ea3d14"
-SHADE_ROOM = 3          # kept free under each key for its shade
+SHADE_ROOM = 3          # kept free under each key
 
 
-def faces(light, main, state):
-    """The face's top and foot colours, its lit top edge and its side, for a key in a state."""
+def fill_of(light, main, state):
+    """The one colour of a key in a state."""
+    colours = LIGHT if light else DARK
     if main:
-        top, foot = QColor(SKY_TOP), QColor(SKY_FOOT)
-        if state == "over":
-            top, foot = top.lighter(108), foot.lighter(108)
-        elif state == "down":
-            top, foot = QColor(SKY_DOWN), QColor("#d24c2a")
-        return top, foot, QColor(255, 255, 255, 120), QColor(SKY_SIDE)
-    if light:
-        table = {"rest": ("#ffffff", "#e9edf2"), "over": ("#ffffff", "#f0f3f7"), "down": ("#e1e6ec", "#eef1f5")}
-        rim, side = QColor(255, 255, 255, 255), QColor("#c7cfda")
-    else:
-        table = {"rest": ("#2e333c", "#22262d"), "over": ("#383e48", "#2a2f37"), "down": ("#1b1e24", "#23272e")}
-        rim, side = QColor(255, 255, 255, 60), QColor("#16191e")
-    top, foot = table[state]
-    return QColor(top), QColor(foot), rim, side
+        return QColor(colours["accent_over" if state != "rest" else "accent"])
+    return QColor(colours["field" if state == "rest" else "field_over"])
 
 
 def paint_key(painter, box, light, state="rest", main=False, radius=9.0, enabled=True):
-    """One key in `box` (its shade drawn into the last SHADE_ROOM px under it)."""
+    """One key in `box` (SHADE_ROOM px at its foot stay free). A radius of half its height makes it round."""
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
     key = QRectF(box).adjusted(0, 0, 0, -SHADE_ROOM)
-    radius = min(radius, key.height() / 2)
+    if radius < key.height() / 2 - .5:
+        radius = CORNER
+    painter.setBrush(fill_of(light, main and enabled, state if enabled else "rest"))
     if not enabled:
-        # A key that cannot be used lies flat, a faint field only.
-        painter.setBrush(QColor(0, 0, 0, 12) if light else QColor(255, 255, 255, 10))
-        painter.drawRoundedRect(key.adjusted(0, 2, 0, 0), radius, radius)
-        painter.restore()
-        return
-    top, foot, rim, side = faces(light, main, state)
-    face = key.adjusted(0, 2, 0, 0) if state == "down" else key.adjusted(0, 0, 0, -2)
-    if light and state != "down":
-        drop = 2.4 if state == "over" else 1.6
-        # A round key's shade is a short soft ellipse under its middle, not a band as wide as the key
-        # (that read as a grey smudge under the circle).
-        round_key = radius >= key.height() / 2 - .5
-        inset = key.width() * .22 if round_key else 3
-        for ring in (3, 2, 1):
-            tone = QColor(SKY_DOWN) if main else QColor(30, 46, 72)
-            tone.setAlpha((14 if main else 9) if round_key else (22 if main else 15))
-            painter.setBrush(tone)
-            spread = ring * .9
-            shade = QRectF(key.left() + inset - spread * .5, key.bottom() - 10,
-                           key.width() - 2 * inset + spread, 10 + drop + spread * .6)
-            if round_key:
-                painter.drawEllipse(shade)
-            else:
-                painter.drawRoundedRect(shade, radius, radius)
-    if state != "down":
-        painter.setBrush(side)
-        painter.drawRoundedRect(key, radius, radius)
-    fill = QLinearGradient(face.topLeft(), face.bottomLeft())
-    fill.setColorAt(0, top)
-    fill.setColorAt(1, foot)
-    painter.setBrush(fill)
-    painter.drawRoundedRect(face, radius, radius)
-    if state != "down":
-        gone = QColor(rim)
-        gone.setAlpha(0)
-        edge = QLinearGradient(face.topLeft(), face.bottomLeft())
-        edge.setColorAt(0, rim)
-        edge.setColorAt(.35, gone)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(edge, 1))
-        painter.drawRoundedRect(face.adjusted(.5, .5, -.5, -.5), radius - .5, radius - .5)
+        painter.setOpacity(.55)
+    painter.drawRoundedRect(key, radius, radius)
     painter.restore()
-    return face
+    return key
 
 
 def ink(light, main=False, enabled=True):
-    if main:
-        return QColor("#ffffff")
     if not enabled:
         return QColor("#a4a9b1" if light else "#5d626a")
+    if main:
+        return QColor("#ffffff")
     return QColor("#22262c" if light else "#e9ebef")
 
 
@@ -137,8 +88,6 @@ class KeySkin(QObject):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         face = paint_key(painter, QRectF(button.rect()), light, state, main, self.radius, enabled)
-        if face is None:
-            face = QRectF(button.rect()).adjusted(0, 2, 0, -SHADE_ROOM)
         colour = ink(light, main, enabled)
         if button.property("danger") and enabled and not main:
             colour = QColor("#c93c34" if light else "#ff7b72")
