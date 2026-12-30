@@ -47,12 +47,12 @@ from app.backgrounds import (
 )
 from app.color_pick import get_color
 from app.core import SHAPE_EFFECTS, localized_widget, msg, set_caption
-from app.entrances import ENTRY_STARTS, entry_delay, entry_duration, entry_sequence, entry_start, normalise_order, stagger
+from app.entrances import (ENTRY_STARTS, by_uid, entry_delay, entry_duration, entry_sequence, entry_start, hand_on, name_trigger, nearest_trigger,
+                           normalise_order, place_new, stagger, start_with, trigger_uid, triggers_for)
 from app.graphics import animated_shape
 from app.widgets.value_bar import ValueBar
 from app.window.shape_effects import TILE_ICON, _swatch
 
-START_MARKS = {"with": "", "after": "→", "click": "●"}
 
 
 class GlowPad(QWidget):
@@ -296,6 +296,10 @@ class SlideLookMixin:
             drawer = getattr(self, name, None)
             if drawer is not None:
                 drawer.hide()
+        canvas = getattr(self, "slide_canvas", None)
+        if canvas is not None and (canvas.trigger_shown or canvas.trigger_pick):
+            canvas.trigger_shown = None
+            canvas.end_trigger_pick()
         if hasattr(self, "insert_buttons"):
             self.insert_buttons["icon"].setChecked(False)
         if hasattr(self, "tools_panel"):
@@ -766,6 +770,18 @@ class SlideLookMixin:
         self.entrance_start.currentIndexChanged.connect(
             lambda _: self.set_entrance_field("start", self.entrance_start.currentData()))
         self.entrance_rows = [self._look_row(rows, "Begins", self.entrance_start)]
+        self.entrance_trigger = QComboBox()
+        self.entrance_trigger.setObjectName("effectChoice")
+        self.entrance_trigger.setMinimumHeight(30)
+        self.entrance_trigger.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.entrance_trigger.setMinimumContentsLength(6)
+        self.entrance_trigger.activated.connect(lambda number: self.choose_trigger(self._trigger_choices[number]))
+        self._trigger_choices = []
+        self.trigger_on_slide = localized_widget(QPushButton, msg("Choose on the slide"))
+        self.trigger_on_slide.setObjectName("effectRemove")
+        self.trigger_on_slide.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.trigger_on_slide.clicked.connect(lambda: self.slide_canvas.pick_trigger(self._trigger_choices, self.choose_trigger))
+        self.trigger_rows = [self._look_row(rows, "Object", self.entrance_trigger), self._look_row(rows, "", self.trigger_on_slide, None)]
         self.entrance_direction = QComboBox()
         self.entrance_direction.setObjectName("effectChoice")
         self.entrance_direction.setMinimumHeight(30)
@@ -990,7 +1006,7 @@ class SlideLookMixin:
                 self.entrance_direction.addItem(str(msg(option_name(entry_kind, effect, value))), value)
             if timed:
                 start, delay, duration = timing(item, anim)
-                self.entrance_start.setCurrentIndex(max(0, self.entrance_start.findData(start)))
+                self.entrance_start.setCurrentIndex(max(0, self.entrance_start.findData(self._fill_triggers(item, anim, start))))
                 self.entrance_delay.setValue(delay / 1000)
                 self.entrance_duration.setValue(duration / 1000)
                 if choices:
@@ -1001,6 +1017,14 @@ class SlideLookMixin:
         for row in self.entrance_rows:
             for widget in row:
                 widget.setVisible(timed)
+        waits = timed and self.entrance_start.currentData() == "object"
+        for row in self.trigger_rows:
+            for widget in row:
+                widget.setVisible(waits)
+        shown = self._trigger_choices[self.entrance_trigger.currentIndex()] if waits else None
+        if self.slide_canvas.trigger_shown is not shown:
+            self.slide_canvas.trigger_shown = shown
+            self.slide_canvas.update()
         for widget in self.entrance_direction_row:
             widget.setVisible(bool(choices))
         drawn = timed and anim is not None and anim.get("class") == "path" and anim.get("effect") == "custom"
@@ -1018,6 +1042,43 @@ class SlideLookMixin:
         self.entrance_preview.setEnabled(bool(self._sequence()))
         self._fill_entrance_order()
 
+    def _object_names(self):
+        """{id(object): a short name}, two with the same one told apart by a number."""
+        names, met = {}, {}
+        for item, (_sign, name) in zip(self.slide_canvas.items, self._layer_labels()):
+            name = " ".join(name.split()) or str(msg("Text"))
+            met[name] = met.get(name, 0) + 1
+            names[id(item)] = name if met[name] == 1 else f"{name} ({met[name]})"
+        return names
+
+    def _fill_triggers(self, item, anim, start):
+        """The objects this animation can wait for, in their list. How it really begins: on the next click
+        when the object it waited for is gone."""
+        items = self.slide_canvas.items
+        names, self._trigger_choices = self._object_names(), triggers_for(items, item, anim)
+        self._trigger_choices.sort(key=lambda one: one is not item)
+        self.entrance_start.model().item(self.entrance_start.findData("object")).setEnabled(bool(self._trigger_choices))
+        chosen = by_uid(items).get(trigger_uid(item, anim))
+        at = next((n for n, one in enumerate(self._trigger_choices) if one is chosen), -1)
+        self.entrance_trigger.clear()
+        for one in self._trigger_choices:
+            self.entrance_trigger.addItem(str(msg("The object itself")) if one is item else names[id(one)])
+        self.entrance_trigger.setCurrentIndex(at)
+        return "click" if start == "object" and at < 0 else start
+
+    def choose_trigger(self, chosen):
+        """The object whose click starts the chosen animation."""
+        entry = self.current_animation()
+        if entry is None:
+            return
+        items = self.slide_canvas.items
+        if by_uid(items).get(trigger_uid(*entry)) is chosen:
+            return
+        self._entrance_history = (None, None, 0.0)
+        self._remember_entrance("trigger")
+        start_with(items, *entry, "object", name_trigger(items, chosen))
+        self._entrance_changed()
+
     def _sequence(self):
         from app.entrances import timeline
         return timeline(self.slide_canvas.items)
@@ -1032,7 +1093,7 @@ class SlideLookMixin:
         listing.blockSignals(True)
         listing.clear()
         positions = {id(item): index for index, item in enumerate(canvas.items)}
-        icons = {kind: self._kind_icon(kind) for kind in self.KIND_MARKS}
+        names, here = self._object_names(), by_uid(canvas.items)
         for number, (item, anim) in enumerate(self._sequence(), start=1):
             index = positions[id(item)]
             kind = "entr" if anim is None else anim.get("class")
@@ -1040,10 +1101,13 @@ class SlideLookMixin:
             effect_name = str(msg(NAMES[kind].get(effect, effect)))
             name = (labels[index][1] if index < len(labels) else "").strip() or effect_name
             start = item.get("entry_start", "with") if anim is None else anim.get("start", "with")
-            mark = START_MARKS.get(start, "") if number > 1 or start == "click" else ""
+            waits = here.get(trigger_uid(item, anim))
+            start = "click" if start == "object" and waits is None else start
             from app.entrances import timing
             row = QListWidgetItem(f"{number}  {name} · {effect_name}")
-            row.setToolTip(f"{effect_name} · {msg(ENTRY_STARTS.get(start, 'With previous'))}")
+            row.setToolTip(f"{effect_name} · {msg(ENTRY_STARTS.get(start, 'With previous'))}" + (f": {names[id(waits)]}" if waits else ""))
+            if waits is not None:
+                effect_name += f" · {msg('The object itself') if waits is item else names[id(waits)]}"
             row.setData(Qt.ItemDataRole.UserRole + 1, {"number": number, "kind": kind, "name": name,
                                                         "effect": effect_name, "start": start,
                                                         "duration": timing(item, anim)[2]})
@@ -1092,7 +1156,7 @@ class SlideLookMixin:
         self._remember_entrance("anim")
         canvas = self.slide_canvas
         entry = self.current_animation()
-        made = None
+        made, fresh = None, []
         for item in targets:
             if (not self._adding and entry is not None and entry[0] is item and entry[1] is not None
                     and entry[1].get("class") == kind):
@@ -1105,8 +1169,9 @@ class SlideLookMixin:
                 anim = new_anim(kind, key)
                 anim["order"] = 1e6                   # at the end of the sequence
                 item.setdefault("anims", []).append(anim)
+                fresh.append((item, anim))
             made = made or (item, anim)
-        normalise_order(canvas.items)
+        place_new(canvas.items, fresh)
         self._pane_entry = made
         if self.anim_add.isChecked():
             self.anim_add.setChecked(False)
@@ -1145,7 +1210,7 @@ class SlideLookMixin:
             return
         self._entrance_history = (None, None, 0.0)
         self._remember_entrance("effect")
-        canvas = self.slide_canvas
+        canvas, fresh = self.slide_canvas, []
         for item in targets:
             if key and not (key == "typewriter" and item.get("type", "text") != "text"):
                 if item.get("entry_effect") != key:
@@ -1153,12 +1218,15 @@ class SlideLookMixin:
                 orders = [a.get("order") for a in item.get("anims", []) if isinstance(a.get("order"), (int, float))]
                 if not animated_shape(item) and orders:
                     item["entry_order"] = min(orders) - .5  # it comes in before its other effects play
+                if not animated_shape(item):
+                    fresh.append((item, None))
                 item["entry_effect"] = key
             elif not key:
-                for field in ("entry_effect", "entry_order", "entry_start", "entry_delay", "entry_duration",
+                hand_on(canvas.items, item, None)
+                for field in ("entry_effect", "entry_order", "entry_start", "entry_trigger", "entry_delay", "entry_duration",
                               "entry_direction"):
                     item.pop(field, None)
-        normalise_order(canvas.items)
+        place_new(canvas.items, fresh)
         self._pane_entry = (targets[0], None) if key and len(targets) == 1 and animated_shape(targets[0]) else None
         if key and self.settings.get("animations_enabled", True) and len(targets) == 1:
             canvas.play_shape_entrance(targets[0])
@@ -1184,10 +1252,18 @@ class SlideLookMixin:
         if kind == "entr" and effect == "rise":
             first = "up"
         defaults = {"start": "with", "delay": 0, "duration": plain_duration, "direction": first}
-        if holder.get(field, defaults[key]) == value:
+        items, current = self.slide_canvas.items, holder.get(field, defaults[key])
+        if key == "start" and current == "object" and by_uid(items).get(trigger_uid(item, anim)) is None:
+            current = "click"               # the object it waited for is gone
+        if current == value:
             return
+        waits = nearest_trigger(items, item, anim) if value == "object" else None
+        if value == "object" and waits is None:
+            return self.refresh_entrance_drawer()
         self._remember_entrance(key)
-        if value == defaults[key]:
+        if key == "start":
+            start_with(items, item, anim, value, name_trigger(items, waits) if waits is not None else None)
+        elif value == defaults[key]:
             holder.pop(field, None)
         else:
             holder[field] = value
@@ -1214,8 +1290,9 @@ class SlideLookMixin:
             return
         item, anim = entry
         self.slide_canvas.push_history()
+        hand_on(self.slide_canvas.items, item, anim)
         if anim is None:
-            for field in ("entry_effect", "entry_order", "entry_start", "entry_delay", "entry_duration",
+            for field in ("entry_effect", "entry_order", "entry_start", "entry_trigger", "entry_delay", "entry_duration",
                           "entry_direction"):
                 item.pop(field, None)
         else:
@@ -1424,13 +1501,20 @@ class AnimationRowDelegate(QStyledItemDelegate):
     def _start_mark(painter, at, start, soft, accent):
         """On click: a pointer's click; after previous: a small clock; with previous: two lines side by side."""
         painter.save()
-        painter.setPen(QPen(QColor(accent if start == "click" else soft), 1.5, Qt.PenStyle.SolidLine,
+        painter.setPen(QPen(QColor(accent if start in ("click", "object") else soft), 1.5, Qt.PenStyle.SolidLine,
                             Qt.PenCapStyle.RoundCap))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         x, y = at.x(), at.y()
         if start == "click":
             painter.drawRoundedRect(QRectF(x - 4, y - 6, 8, 12), 4, 4)
             painter.drawLine(QPointF(x, y - 6), QPointF(x, y - 2))
+        elif start == "object":
+            painter.drawRect(QRectF(x - 6.5, y - 6.5, 9, 9))
+            arrow = QPainterPath(QPointF(x - .5, y - 1))
+            for across, down in ((x - .5, y + 7), (x + 1.6, y + 5), (x + 5, y + 4.4)):
+                arrow.lineTo(across, down)
+            arrow.closeSubpath()
+            painter.fillPath(arrow, QColor(accent))
         elif start == "after":
             painter.drawEllipse(QPointF(x, y), 6, 6)
             painter.drawLine(QPointF(x, y), QPointF(x, y - 3.5))

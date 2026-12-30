@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
+import apart  # noqa: E402,F401  (first: keeps the user's own files out of it)
 from app import caption_models as models  # noqa: E402
 from app import caption_engines as engines  # noqa: E402
 from app.captions import LANGUAGES, Captions, Script, sentences  # noqa: E402

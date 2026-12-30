@@ -8,14 +8,16 @@ The words are laid out from the middle outwards, the biggest first, by their rea
 """
 import math
 import re
+import unicodedata
 from collections import Counter
+from functools import lru_cache
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QTransform
 
 from app.font_fallback import qfont
 
-MOST_WORDS, LONGEST_WORD, MOST_TEXT = 80, 30, 200_000
+MOST_WORDS, LONGEST_WORD, LONGEST_ENTRY, MOST_TEXT = 80, 30, 60, 200_000
 COLORS = ("#EA3D14", "#2F80C8", "#2E9E6B", "#8A5CC9", "#D9578A", "#C98A1B")
 PALETTES = (COLORS, ("#1F6FB5", "#2A9BB8", "#4B62B8", "#174A7C"), ("#D9480F", "#C2255C", "#B7791F", "#8C2F1B"),
             ("#2B8A3E", "#5C940D", "#0B7A75", "#1F5F3A"), ("#4A515B",))
@@ -58,36 +60,73 @@ def fold(word, turkish=False):
     return word.replace("İ", "i").replace("I", "ı" if turkish else "i").lower()
 
 
+def clean(text):
+    """Text as other programs hand it over, made plain: a letter and its accent as one, no invisible marks inside words."""
+    return re.sub("[\u00ad\u200b\u2060\ufeff]", "", unicodedata.normalize("NFC", str(text or "")[:MOST_TEXT]))
+
+
+def entries(text):
+    """What a list holds, without the bullets or the numbers it was written with."""
+    lines = [line.strip() for line in re.split(r"[\n\r\u2028\u2029]", text) if line.strip()]
+    lines = [re.sub(r"^(?:[-–—*]\s+|[•▪‣●○◦·]\s*)", "", line) for line in lines]
+    numbered = [re.match(r"(\d{1,3})[.)]\s+(.+)", line) for line in lines]
+    if len(lines) > 2 and all(numbered) and [int(one[1]) for one in numbered] == list(range(1, len(lines) + 1)) \
+            and len({one[2] for one in numbered}) > 1:     # "1. Murat" alone is a name
+        lines = [one[2] for one in numbered]
+    return [" ".join(piece.split()) for line in lines for piece in re.split(r"[\t;,،؛、，；]", line) if piece.strip()]
+
+
+def shortened(entry):
+    """An entry too long for a cloud, cut between two words."""
+    if len(entry) <= LONGEST_ENTRY:
+        return entry
+    return (entry[:LONGEST_ENTRY - 1].rsplit(" ", 1)[0] if " " in entry[:LONGEST_ENTRY - 1] else entry[:LONGEST_ENTRY - 1]) + "…"
+
+
+@lru_cache(maxsize=1)
+def _word_pattern():
+    """A word: letters with the signs written on them (Hindi and Arabic vowels), and numbers with their points."""
+    signs = "".join(re.escape(chr(n)) for n in range(0x300, 0x10000) if unicodedata.category(chr(n)) in ("Mn", "Mc")) + "\u200c\u200d"
+    letter = rf"[^\W_][{signs}]*"
+    return re.compile(rf"\d+(?:[.,]\d+)+(?![^\W_])|(?:{letter})+(?:['\-](?:{letter})+)*")
+
+
 def is_list(text):
     """Written as a list (short entries under each other or between commas), not as sentences."""
-    pieces = [piece for piece in re.split(r"[\n\r;,]", text) if piece.strip()]
+    pieces = entries(clean(text))
     return len(pieces) > 1 and all(len(piece.split()) <= 3 for piece in pieces)
 
 
 def _language(words, usual):
-    """The language whose little words a text has most of."""
-    seen = Counter(words)
-    hits = {name: sum(seen[w] for w in small) for name, small in SMALL.items()}
+    """The language whose little words a text has most of. Different ones count, not how often: "su" is water in Turkish and a
+    little word in Spanish, and a text about water is full of it. One alone says nothing."""
+    seen = set(words)
+    hits = {name: len(seen & small) for name, small in SMALL.items()}
     best = max(hits, key=lambda name: (hits[name], name == usual))
-    return best if hits[best] else usual
+    return best if hits[best] > 1 else usual
 
 
 def pieces_of(text, split, language="en"):
-    text = str(text or "")[:MOST_TEXT]
+    text = clean(text)
     if not split:
-        return [" ".join(piece.split())[:LONGEST_WORD].strip() for piece in re.split(r"[\n\r;,]", text) if piece.strip()]
-    found = re.findall(r"[^\W_]+(?:['’\-][^\W_]+)*", text)
+        return [shortened(entry) for entry in entries(text)]
+    text = re.sub(r"(?<=[^\W_])[’‘ʼ`´′](?=[^\W_])", "'", text)
+    # A word broken at the end of a line, as in a PDF, is one word.
+    text = re.sub(r"(?<=[^\W\d_])-[ \t]*\r?\n[ \t]*([^\W\d_])", lambda m: m[1] if m[1].islower() else m[0], text)
+    found = _word_pattern().findall(text)
     speaks = _language([fold(word, language in ("tr", "az")) for word in found], language)
     small, made = SMALL.get(speaks, frozenset()), []
     for word in found:
-        head, mark, tail = word.replace("’", "'").partition("'")
+        head, mark, tail = word.partition("'")
         if mark and speaks in ("tr", "az"):                # Ankara'nın is Ankara
             word = head
         elif mark and speaks in ("fr", "it") and len(head) < 6 and len(tail) > 1:
             word = tail                                    # l'eau is eau
-        elif mark and speaks == "en" and tail.lower() == "s":
+        elif mark and speaks == "en" and tail.lower() in ("s", "m", "re", "ve", "ll", "d"):
             word = head
-        if len(word) > 1 and not (word.isdigit() and len(word) < 3) and fold(word, speaks in ("tr", "az")) not in small:
+        elif mark and speaks == "en" and tail.lower() == "t":
+            continue                                       # don't, can't
+        if len(word) > 1 and not (word[0].isdigit() and not any(c.isalpha() for c in word) and sum(c.isdigit() for c in word) < 3) and fold(word, speaks in ("tr", "az")) not in small:
             made.append(word[:LONGEST_WORD])
     return made
 
@@ -144,7 +183,7 @@ def words_of(item):
     made = []
     for pair in item.get("words") or []:
         try:
-            word, weight = str(pair[0]).strip()[:LONGEST_WORD], float(pair[1])
+            word, weight = str(pair[0]).strip()[:LONGEST_ENTRY], float(pair[1])
         except (TypeError, ValueError, IndexError, KeyError):
             continue
         if word and weight > 0 and math.isfinite(weight):
@@ -208,7 +247,7 @@ def lay_out(words, aspect, family, upright=False, before=None):
     if not words:
         return [], QRectF(0, 0, 1, 1)
     most, middle = max(weight for _word, weight in words), 2048
-    taken, placed, whole, reach = {}, [], QRectF(), {}
+    taken, placed, whole, reach, lean = {}, [], QRectF(), {}, [0.0, 0.0]
     for number, (word, weight) in enumerate(words):
         size = BIG * max(.2, (weight / most) ** .62)
         path = word_path(word, family)
@@ -226,13 +265,22 @@ def lay_out(words, aspect, family, upright=False, before=None):
         level = (round(math.log(size) * 4), stands)
         radius = 0.0 if home else max(0.0, reach.get(level, 0.0) * .8 - 3)
         turn, pace = number * 2.4, 2.4 if size > 12 else 1.9
+        if len(word) > 20:                                 # a whole phrase needs no such fine search, and many of them take long
+            pace *= 1 + len(word) / 20
+        if stands and any(lean):                           # away from the others that stand, or they all end up side by side
+            turn = math.atan2(-lean[1], -lean[0])
+        hit = 0
         arc, tight = (.5, .8) if len(words) <= 8 else (1.2, 1.6)      # few words: look closer, so that none ends up off to one side
         while True:
             x = round(start_x + radius * aspect ** .5 * math.cos(turn))
             y = round(start_y + radius / aspect ** .5 * math.sin(turn))
             shift, down = middle + x + left, y + top
-            if shift >= 0 and not any(taken.get(down + n, 0) & (row << shift) for n, row in rows):
-                break
+            if shift >= 0:
+                n, row = rows[hit]                         # what was in the way a step ago mostly still is
+                if not taken.get(down + n, 0) & (row << shift):
+                    hit = next((k for k, (n, row) in enumerate(rows) if taken.get(down + n, 0) & (row << shift)), -1)
+                    if hit < 0:
+                        break
             step = pace * 1.6 / max(1.0, radius)
             step = min(step, arc)
             turn += step
@@ -244,6 +292,9 @@ def lay_out(words, aspect, family, upright=False, before=None):
         wide, high = box.width() * size / 100, box.height() * size / 100
         if stands:
             wide, high = high, wide
+        if stands:
+            lean[0] += x * high
+            lean[1] += y * high
         placed.append((float(x), float(y), size, stands))
         whole = whole.united(QRectF(x - wide / 2, y - high / 2, wide, high))
     return placed, whole if whole.width() and whole.height() else QRectF(0, 0, 1, 1)

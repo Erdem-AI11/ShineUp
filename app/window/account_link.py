@@ -4,9 +4,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QLabel, QMessageBox, QToolButton
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMessageBox, QToolButton, QWidget
 
-from app.core import localized_widget, msg, set_caption
+from app.core import msg, set_caption
 
 BACKUP_DELAY_MS = 20000      # a quiet moment after saving, so several saves make one upload
 PLAN_EVERY_MS = 6 * 3600 * 1000
@@ -61,7 +61,7 @@ class AccountMixin:
 
     def refresh_account_button(self, fetch=True):
         from app.account import account, run_async
-        from app.account_dialog import avatar_pixmap
+        from app.widgets.account_panel import avatar_pixmap
         button = getattr(self, "account_button", None)
         if button is None:
             return
@@ -91,80 +91,160 @@ class AccountMixin:
         p.end()
         return pix
 
-    def open_account(self):
-        from app.account_dialog import AccountDialog
-        dialog = AccountDialog(self)
-        dialog.exec()
-        dialog.deleteLater()
-        self.refresh_account_button()
+    def open_account(self, then=None):
+        """Settings → Account. `then` is called once someone has signed in there, back where they came from."""
+        from app.account import ACCOUNTS_ENABLED
+        if ACCOUNTS_ENABLED:
+            self._after_sign_in = then or None       # a button's own click brings False
+            self.open_settings_part("account")
 
     # ----- Settings → Account ----------------------------------------------------------------------------
-    def build_account_settings(self, section, row, button, add):
-        """Who is signed in, what the account carries along, and leaving it (deleting it comes last)."""
+    def build_account_settings(self, section, row, button, option, add):
+        """Signing in; and once signed in, who it is, the cloud, what follows the account, and leaving it."""
+        from app.widgets.account_panel import CloudPart, Profile, SignIn, field, words
         from app.widgets.common import ToggleSwitch
-        group = section()
-        row(group, "You are not signed in", "Shine Up works fully without an account.",
-            button("Sign in", self.open_account))
-        self.account_out_card = group.parentWidget()
-        group = section()
-        self.account_in_row = row(group, "Account", "Your name and picture, your plan and your presentations in the cloud.",
-                                  button("Open my account", self.open_account))
-        self.account_name = self.account_in_row.findChild(QLabel)
-        self.account_rows = [group.parentWidget()]
-        group = section("On every computer")
-        self.account_rows.append(group.parentWidget())
+        self.account_note = words("", "settingsNote")          # at the top, where it is seen
+        self.account_note.hide()
+        add(self.account_note)
+        self.sign_in = SignIn(button)
+        self.sign_in.signed_in.connect(self.just_signed_in)
+        add(self.sign_in)
+        self.account_cards = []
+
+        def card(title=None):
+            group = section(title)
+            self.account_cards.append(group.parentWidget())
+            return group
+        group = card()
+        self.account_profile = Profile(button, self.say_account)
+        group.addWidget(self.account_profile)
+        line = row(group, "Signed in with", " ", QLabel())
+        self.account_way = line.findChildren(QLabel)[1]
+        line = row(group, "Account made on", " ", QLabel())
+        self.account_since = line.findChildren(QLabel)[1]
+
+        group = card("On every computer")
         self.sync_settings_check = ToggleSwitch()
         self.sync_settings_check.setChecked(bool(self.settings.get("account_sync_settings", True)))
         self.sync_settings_check.toggled.connect(self.set_account_sync)
         row(group, "Carry my settings to my other computers", "Theme, language, shortcuts and remote keys.",
             self.sync_settings_check)
+
+        group = card("Cloud")
+        self.cloud_card = group.parentWidget()
+        self.cloud_part = CloudPart(self, button, self.say_account)
+        group.addWidget(self.cloud_part)
         self.auto_backup_check = ToggleSwitch()
         self.auto_backup_check.setChecked(bool(self.settings.get("account_auto_backup", False)))
         self.auto_backup_check.toggled.connect(self.set_auto_backup)
         self.auto_backup_row = row(group, "Back up my presentations automatically when I save",
                                    "They go to your own space in the cloud a moment after you save.", self.auto_backup_check)
-        self.auto_backup_row.setVisible(self.auto_backup_check.isChecked())
 
-        group = section("Leaving")
-        self.account_rows.append(group.parentWidget())
-        row(group, "Sign out", "On this computer only. Your account and your presentations stay.", button("Sign out", self.sign_out_account))
+        group = card("Shared with me")
+        holder = QWidget()
+        holder.setObjectName("settingsRow")
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        self.share_code = field("Share code", 24, 160)
+        self.share_code.returnPressed.connect(self.open_shared_code)
+        line.addWidget(self.share_code)
+        line.addWidget(button("Open", self.open_shared_code))
+        row(group, "Open a shared presentation", None, holder)
+
+        group = card("Security")
+        option(group, "sign_out_at_close", "Sign out when Shine Up closes", "For a computer that others use too.")
+        row(group, "Sign out", "On this computer only. Your account and your presentations stay.",
+            button("Sign out", self.sign_out_account))
+        self.everywhere_button = button("Sign out everywhere", self.sign_out_everywhere)
+        row(group, "Sign out on all computers", None, self.everywhere_button)
         self.delete_account_button = button("Delete account", self.delete_account, "settingsDanger")
         row(group, "Delete account", "Your profile, settings and everything in the cloud are removed for good. Presentations on this computer stay.",
             self.delete_account_button)
-        self.account_note = localized_widget(QLabel, "")
-        self.account_note.setObjectName("settingsNote")
-        self.account_note.setWordWrap(True)
-        self.account_note.hide()
-        add(self.account_note)
+        self._account_plan = None
         self.refresh_account_settings()
 
-    def refresh_account_settings(self, ask_plan=False):
+    def refresh_account_settings(self, ask=False):
+        """The right face of the account's settings; with `ask`, also what only the server knows."""
         from app.account import account, run_async
+        from app.widgets.account_panel import day_text
         if getattr(self, "account_note", None) is None:
             return
         me = account()
-        self.account_out_card.setVisible(not me.signed_in)
-        for part in self.account_rows:
+        if self.sign_in.isHidden() != me.signed_in:
+            # The cards change places; for a moment they stood squeezed into the old height. Drawn once that is over.
+            body = self.settings_scroll.widget()
+            body.setUpdatesEnabled(False)
+            QTimer.singleShot(60, body, lambda: body.setUpdatesEnabled(True))
+        self.sign_in.setVisible(not me.signed_in)
+        for part in self.account_cards:
             part.setVisible(me.signed_in)
             if part.heading is not None:
                 part.heading.setVisible(me.signed_in)
-        if me.signed_in:
-            name = getattr(self, "_account_profile", {}).get("display_name")
-            set_caption(self.account_name, "setText", f"{name} \u00b7 {me.email}" if name else me.email)
-            if ask_plan:
-                run_async(self, me.plan, self._got_plan, lambda _text: None)
+        if getattr(self, "my_data_row", None) is not None:
+            self.my_data_row.setVisible(me.signed_in)
+        if not me.signed_in:
+            self._account_plan = None
+            if ask:
+                self.sign_in.open()
+            return
+        self.account_profile.show_facts(getattr(self, "_account_profile", {}))
+        ways = {"google": "Google", "azure": "Microsoft"}
+        way = (me.user.get("app_metadata") or {}).get("provider")
+        set_caption(self.account_way, "setText", ways.get(way) or msg("A code by email"))
+        set_caption(self.account_since, "setText", day_text(me.user.get("created_at", "")))
+        self.show_cloud()
+        if ask:
+            asked = me.user_id
 
-    def _got_plan(self, plan):
-        """Automatic backup comes with Pro once that is on sale."""
+            def got(answer):
+                if account().user_id == asked:
+                    self._account_plan = answer
+                    self.show_cloud()
+            run_async(self, lambda: (me.plan(), me.cloud_projects()), got,
+                      lambda text: self.say_account(text) if account().user_id == asked else None)   # signed out meanwhile
+
+    def show_cloud(self):
+        """The cloud is part of Pro; what is still there after Pro ended can always be fetched or removed."""
         from app import pro
-        self.auto_backup_row.setVisible(not pro.ENFORCED or plan is None or plan["plan"] == "pro")
+        plan, rows = self._account_plan or (None, [])
+        mine = pro.allowed() or (plan or {}).get("plan") == "pro"
+        shown = mine or bool(rows)
+        for part in (self.cloud_card, self.cloud_card.heading):
+            part.setVisible(shown)
+        self.auto_backup_row.setVisible(mine)
+        self.cloud_part.fill(plan, rows, mine)
 
     def say_account(self, text="", good=False):
-        self.account_note.setProperty("good", "true" if good else "false")
-        self.account_note.style().unpolish(self.account_note)
-        self.account_note.style().polish(self.account_note)
-        set_caption(self.account_note, "setText", msg(text) if text else "")
-        self.account_note.setVisible(bool(text))
+        from app.widgets.account_panel import show_note
+        show_note(self.account_note, text, good)
+        if text and self.settings_open == "account":
+            self.settings_scroll.verticalScrollBar().setValue(0)
+
+    def just_signed_in(self):
+        from app.account import signals
+        self.say_account()
+        signals.changed.emit()
+        self.refresh_account_settings(ask=True)
+        if self.settings.get("account_sync_settings", True):
+            self.account_pull_settings()
+        then, self._after_sign_in = self.__dict__.get("_after_sign_in"), None
+        if then is not None and self.pages.currentWidget() is self.settings_page:
+            self.leave_settings()
+            QTimer.singleShot(0, self, then)
+
+    def open_shared_code(self):
+        from app.account import account, run_async
+        code = self.share_code.text().strip()
+        if len(code) < 6:
+            self.say_account("Enter the share code you were given.")
+            return
+
+        def opened(folder):
+            self.share_code.clear()
+            self.open_home_project(Path(folder))
+        self.say_account()
+        run_async(self, lambda: account().open_shared(code, self.projects_dir), opened, self.say_account)
 
     def set_account_sync(self, on):
         self.settings["account_sync_settings"] = bool(on)
@@ -180,7 +260,29 @@ class AccountMixin:
         from app.account import account, signals
         account().sign_out()
         signals.changed.emit()
+        self.refresh_account_settings(ask=True)
         self.say_account("You are signed out.", True)
+
+    def sign_out_everywhere(self):
+        from app.account import account, run_async, signals
+        self.say_account()
+        self.everywhere_button.setEnabled(False)
+
+        def over(text, good=False):
+            self.everywhere_button.setEnabled(True)
+            if good:
+                signals.changed.emit()
+                self.refresh_account_settings(ask=True)
+            self.say_account(text, good)
+        run_async(self, account().sign_out_everywhere, lambda _: over("You are signed out on all computers.", True), over)
+
+    def sign_out_at_close(self):
+        """The last window closes on a computer that others use too."""
+        from app.account import account
+        if self.settings.get("sign_out_at_close", False) and account().signed_in and not any(
+                widget is not self and isinstance(widget, AccountMixin) and widget.isVisible()
+                for widget in QApplication.topLevelWidgets()):
+            account().sign_out(wait=2)
 
     def delete_account(self):
         from app.account import account, run_async, signals
@@ -195,12 +297,142 @@ class AccountMixin:
         def gone(_result):
             self.delete_account_button.setEnabled(True)
             signals.changed.emit()
+            self.refresh_account_settings(ask=True)
             self.say_account("Your account was deleted.", True)
 
         def failed(text):
             self.delete_account_button.setEnabled(True)
             self.say_account(text)
         run_async(self, account().delete_account, gone, failed)
+
+    # ----- Settings → Privacy ----------------------------------------------------------------------------
+    def build_privacy_settings(self, section, row, button, option):
+        from app.account import ACCOUNTS_ENABLED
+        from app.widgets.account_panel import save_my_data
+        group = section("On this computer")
+        option(group, "home_recent_list", "Show my presentations on the home page")
+        option(group, "keep_contest_results", "Keep contest results", "Nicknames, answers and points, on this computer only.")
+        group = section("While presenting")
+        option(group, "phone_notes", "Send my notes to the phone remote")
+        option(group, "open_links", "Open web addresses on slides")
+        group = section("My data")
+        row(group, "What Shine Up stores", None, button("Open", self.open_privacy_page))
+        self.my_data_row = None
+        if ACCOUNTS_ENABLED:
+            self.my_data_row = row(group, "Download my data", "What your account stores, as one file.",
+                                   button("Download", lambda: save_my_data(self, self.say_privacy)))
+        from app.widgets.account_panel import words
+        self.privacy_note = words("", "settingsNote")
+        self.privacy_note.setContentsMargins(18, 0, 18, 10)
+        self.privacy_note.hide()
+        group.addWidget(self.privacy_note)
+
+    def say_privacy(self, text="", good=False):
+        from app.widgets.account_panel import show_note
+        show_note(self.privacy_note, text, good)
+
+    # ----- Settings → Shine Up Pro -----------------------------------------------------------------------
+    def build_pro_settings(self, section, row, button):
+        """Whether Pro is open here, and the place to paste a key code (app/pro_key.py)."""
+        from app import pro
+        from app.widgets.account_panel import field, words
+        group = section()
+        line = row(group, "Shine Up Pro", " ", button("See what it brings", self.open_pro))
+        self.pro_words = line.findChildren(QLabel)[1]
+        holder = QWidget()
+        holder.setObjectName("settingsRow")
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        self.key_field = field("Paste your key code", 400, 240)
+        self.key_field.returnPressed.connect(self.use_key_code)
+        self.key_field.textChanged.connect(self.key_code_typed)
+        self.key_button = button("Paste", self.use_key_code)
+        line.addWidget(self.key_field)
+        line.addWidget(self.key_button)
+        self.key_row = row(group, "Key code", None, holder)
+        self.key_kept_row = row(group, "Key code", " ", button("Remove", self.remove_key_code))
+        self.key_words = self.key_kept_row.findChildren(QLabel)[1]
+        self.key_note = words("", "settingsNote")
+        self.key_note.setContentsMargins(18, 0, 18, 12)
+        self.key_note.hide()
+        group.addWidget(self.key_note)
+        maker = pro.part("key_maker") if pro.can_try() else None
+        if maker is not None and maker.ready():                # only on the computer that holds the signing key
+            row(group, *maker.WORDS, button(maker.BUTTON, lambda: maker.open_window(self)))
+        self.refresh_pro_settings()
+
+    def refresh_pro_settings(self):
+        from app import pro_key
+        from app.widgets.account_panel import day_text
+        if getattr(self, "key_field", None) is None:
+            return
+        state, code = self.pro_status(), pro_key.kept()
+        until = day_text(state["until"]) if state["until"] else ""
+        if state.get("key"):
+            text = msg("Open on this computer with your key code until {0}.", until) if until else msg("Open on this computer with your key code.")
+        elif state["is_pro"]:
+            text = msg("Your account has Pro until {0}.", until) if until else msg("Your account has Pro, with no end date.")
+        else:
+            text = msg("Not open on this computer.")
+        set_caption(self.pro_words, "setText", text)
+        self.key_row.setVisible(not code)
+        self.key_kept_row.setVisible(bool(code))
+        if code:
+            wrong = pro_key.problem(code)
+            set_caption(self.key_words, "setText", msg(wrong) if wrong else msg("Ends in {0}", code[-4:].upper()))
+
+    def key_code_typed(self, text):
+        """A whole code opens Pro at once, however it got into the field."""
+        from app import pro_key
+        set_caption(self.key_button, "setText", msg("Open Pro" if text.strip() else "Paste"))
+        self.say_key()
+        if text.strip() and pro_key.problem(text) is None:
+            self.use_key_code()
+
+    def use_key_code(self):
+        from app import pro_key
+        code = self.key_field.text()
+        if not code.strip():
+            code = QApplication.clipboard().text().strip()[:400]
+            if pro_key.problem(code) is not None:
+                self.key_field.setFocus()
+                self.say_key(pro_key.problem(code))
+                return
+        wrong = pro_key.accept(code)
+        if wrong:
+            self.say_key(wrong)
+            return
+        self.key_field.blockSignals(True)
+        self.key_field.clear()
+        self.key_field.blockSignals(False)
+        set_caption(self.key_button, "setText", msg("Paste"))
+        self.tell_pro_windows()
+        self.say_key("Shine Up Pro is open on this computer.", True)
+
+    def remove_key_code(self):
+        from app import pro_key
+
+        def remove():
+            try:
+                pro_key.forget()
+            except OSError as error:
+                self.say_key(str(error))
+                return
+            self.tell_pro_windows()
+            self.say_key()
+        self.confirm_library_action(msg("Remove the key code from this computer? Shine Up Pro closes here until you paste it again."), remove)
+
+    @staticmethod
+    def tell_pro_windows():
+        for window in QApplication.topLevelWidgets():
+            if isinstance(window, AccountMixin) and hasattr(window, "pro_page"):
+                window.set_pro_state(window.pro_state)
+                window.show_cloud() if getattr(window, "account_note", None) is not None else None
+
+    def say_key(self, text="", good=False):
+        from app.widgets.account_panel import show_note
+        show_note(self.key_note, text, good)
 
     # ----- settings that follow the account ------------------------------------------------------------
     def account_push_settings(self):
@@ -241,13 +473,19 @@ class AccountMixin:
             checks = (("reopen_last_project", "reopen_last_project_check"), ("animations_enabled", "animations_check"),
                       ("shortcuts_enabled", "shortcuts_check"), ("confirm_before_delete", "confirm_delete_check"),
                       ("confirm_close_tab", "confirm_tab_close_check"), ("spell_check", "spell_check"))
+            for key in SYNCED_SETTINGS:
+                toggle, combo = self.option_switches.get(key), self.option_combos.get(key)
+                if key in changes and toggle is not None:
+                    toggle.setChecked(bool(changes[key]))
+                elif key in changes and combo is not None and combo.findData(changes[key]) >= 0:
+                    combo.setCurrentIndex(combo.findData(changes[key]))
             for key, name in checks:
                 box = getattr(self, name, None)
                 if key in changes and box is not None:
                     box.setChecked(bool(changes[key]))
             self.save_settings()
             if "theme_mode" in changes:
-                self.apply_theme()
+                self.follow_device_theme()
             if "language" in changes:
                 self.apply_language()
         finally:

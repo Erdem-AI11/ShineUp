@@ -271,7 +271,7 @@ class ContestHub(QObject):
             self.redraw()
             return
         if self.code is None and not self.jobs:
-            self.places = None if pro.allowed() else pro.CONTEST_PLAYERS
+            self.places = None if pro.unlimited() or not (pro.CONTEST_LIMITED or pro.ENFORCED) else pro.CONTEST_PLAYERS
             self.send("contest_create", {})
         if not self.asked:
             self.stage("lobby")

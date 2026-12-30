@@ -30,6 +30,8 @@ class PresentationNameField(QLineEdit):
             self.setStyleSheet(f"QLineEdit#presentationName {{background:transparent;color:{t['ink']};border:1px solid {rule};"
                                f"border-radius:3px;padding:8px 9px;margin:0 8px;font-size:14px;}}"
                                f"QLineEdit#presentationName:focus {{border-color:{t['accent']};}}")
+            # It is dressed: or the whole window would be dressed anew at the next page change (see apply_theme_to_new).
+            self.setProperty("_sparkleSettledSheet", self.styleSheet())
         super().paintEvent(event)
 
     def refresh(self):

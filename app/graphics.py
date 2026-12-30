@@ -1520,7 +1520,7 @@ def _bare(widget):
     from PySide6.QtWidgets import QWidget
     captions = widget.findChild(QWidget, "captionBar")
     bare = getattr(widget, "bare", False)
-    if type(widget) is QLabel or bare:   # its picture is there already; only a bare view has nothing beside the slide
+    if type(widget) is QLabel or bare or hasattr(widget, "frame") and widget.frame is None:   # its picture is there already; only a bare view has nothing beside the slide
         shown = widget.pixmap()
         others = any(not child.isHidden() and child is not captions
                      for child in widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly))
@@ -1643,6 +1643,9 @@ def transition_overlay(widget, style, atlas=None, morph=None, entrances=None, zo
             if morph is not None:
                 morph.over()
             if entrances is not None and entrances.state() == entrances.State.Paused:
+                ready = getattr(entrances.parent(), "get_ready", None)
+                if ready is not None:
+                    ready()              # the pictures the entrances move, before their clock goes on
                 entrances.resume()
             layer.hide()
             layer.deleteLater()
@@ -1748,6 +1751,18 @@ def _ui_icon_path(kind):
         path.addEllipse(QPointF(12, 8), 4, 4)
         path.moveTo(4.5, 20)
         path.cubicTo(5, 13.6, 19, 13.6, 19.5, 20)
+    elif kind == "shield":
+        path.moveTo(12, 3.5)
+        path.cubicTo(14.5, 5.4, 17, 6.2, 19.5, 6.4)
+        path.cubicTo(19.8, 13.4, 17.2, 18, 12, 20.6)
+        path.cubicTo(6.8, 18, 4.2, 13.4, 4.5, 6.4)
+        path.cubicTo(7, 6.2, 9.5, 5.4, 12, 3.5)
+    elif kind == "film":
+        rounded(3.5, 5, 17, 14, 2)
+        line((10, 9), (15, 12), (10, 15), (10, 9))
+    elif kind == "gem":
+        line((7.5, 4.5), (16.5, 4.5), (20.5, 9.5), (12, 20), (3.5, 9.5), (7.5, 4.5))
+        line((3.5, 9.5), (20.5, 9.5))
     elif kind == "contrast":
         # Light and dark: a circle with one half filled.
         path.addEllipse(QPointF(12, 12), 8.5, 8.5)

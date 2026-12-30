@@ -59,7 +59,7 @@ class EditorDiagramMixin:
         canvas.push_history()
         for n, item in filled:
             was = canvas.items[n]
-            item.update({key: was[key] for key in ("group", "uid", "anims", "entry_effect", "hidden", "name", "rotation") if key in was})
+            item.update({key: was[key] for key in ("group", "uid", "anims", *(key for key in was if key.startswith("entry_")), "hidden", "name", "rotation") if key in was})
             canvas.items[n] = item
         canvas.update()
         canvas.selectionChanged.emit(canvas.selected)

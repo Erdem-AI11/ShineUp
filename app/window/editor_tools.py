@@ -936,8 +936,9 @@ class EditorToolsMixin:
         from app.slide_size import fit
         # width x height is a box: a portrait slide comes out tall inside it, a landscape one wide.
         width, height = fit((canvas.slide_w, canvas.slide_h), width, height)
+        even = canvas.even_letters
         image = QImage(
-            width, height, QImage.Format.Format_RGB32
+            width, height, QImage.Format.Format_ARGB32_Premultiplied if even else QImage.Format.Format_RGB32
         )
         image.fill(canvas.background)
 
@@ -950,4 +951,6 @@ class EditorToolsMixin:
         canvas.draw_scene(painter, False, still=canvas is self.slide_canvas)
 
         painter.end()
+        if even:
+            image.reinterpretAsFormat(QImage.Format.Format_RGB32)       # nothing is see-through: changes the same faster
         return image

@@ -19,6 +19,7 @@ from app.core import (
     set_caption,
     set_ui_language,
 )
+from app.widgets.solo_show import SoloShow
 from app.widgets.common import ProjectorWindow
 from app.touchpad import SwipePager
 from app.window.shell import ShellMixin
@@ -206,13 +207,14 @@ class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixi
         if not secondary and not live_window:
             QTimer.singleShot(500,self.recover_drafts)
         self.apply_theme()
+        self.apply_options()
         self.pages.currentChanged.connect(
             self.handle_page_changed
         )
         style_hints = QApplication.instance().styleHints()
         if hasattr(style_hints, "colorSchemeChanged"):
             style_hints.colorSchemeChanged.connect(
-                lambda _scheme: self.apply_theme()
+                lambda _scheme: self.follow_device_theme()
                 if self.settings.get("theme_mode") == "system" else None
             )
         self.setup_loading_overlay()
@@ -315,8 +317,8 @@ class StageOne(LiveDeskMixin, ShellMixin, TabsMixin, RecoveryMixin, SettingsMixi
         self.apply_language()
         self.apply_shortcut_preference()
         self.updater = UpdateController(self, lambda key: str(msg(key)), self.prepare_update_install,
-            lambda: any(isinstance(w, StageOne) and w.isVisible() and w.pages.currentWidget() is w.live_page
-                        for w in QApplication.topLevelWidgets()))
+            lambda: any(w.isVisible() and (isinstance(w, SoloShow) or isinstance(w, StageOne)
+                                           and w.pages.currentWidget() is w.live_page) for w in QApplication.topLevelWidgets()))
         if not secondary:
             QTimer.singleShot(0, self.open_startup_page)
             QTimer.singleShot(700, self.show_whats_new_once)

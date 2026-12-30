@@ -1,5 +1,5 @@
-"""What has an end without Pro: live captions, the places in a contest and 3D models. Nothing has one until Pro is on
-sale (pro.ENFORCED).  Run: python tests/test_pro_limits.py, or pytest."""
+"""What has an end without Pro: live captions, the places in a contest and 3D models. They hold with pro.LIMITED
+or pro.ENFORCED.  Run: python tests/test_pro_limits.py, or pytest."""
 import os
 import sys
 from pathlib import Path
@@ -26,10 +26,11 @@ class OnSale:
         self.on = on
 
     def __enter__(self):
-        self.kept, pro.ENFORCED = pro.ENFORCED, self.on
+        self.kept = pro.ENFORCED, pro.LIMITED
+        pro.ENFORCED = pro.LIMITED = self.on
 
     def __exit__(self, *_):
-        pro.ENFORCED = self.kept
+        pro.ENFORCED, pro.LIMITED = self.kept
 
 
 def captions_on():
@@ -66,7 +67,7 @@ def test_captions_end_after_their_minutes_and_say_so():
         assert not show.used_up()                            # the next show has its own
 
 
-def test_captions_have_no_end_until_pro_is_on_sale():
+def test_captions_have_no_end_without_the_limits():
     with OnSale(False):
         show = captions_on()
         show.spent = 5 * 3600

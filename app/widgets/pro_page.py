@@ -2,7 +2,7 @@
 
 Whether an account has Pro is decided by the server (app.account.Account.plan); this page only shows what
 pro_state() says. Nothing is sold here until Pro goes on sale: no prices, no checkout."""
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
@@ -165,6 +165,8 @@ class Feature(QWidget):
 class ProPage(QWidget):
     """The page the bar's Shine Up Pro item opens."""
 
+    key_wanted = Signal()                    # to the place in Settings where a key code is pasted
+
     def __init__(self, parent=None):
         from app.market import FEATURES
         from app.widgets.common import FrostedSidebar, StudioBackdrop
@@ -225,6 +227,27 @@ class ProPage(QWidget):
         for words in (self.detail, self.usage):
             words.setContentsMargins(0, 10, 0, 0)
             head.addWidget(words)
+        from app import pro
+        self.try_switch = None
+        if pro.can_try():
+            from app.widgets.common import ToggleSwitch
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 16, 0, 0)
+            row.setSpacing(10)
+            self.try_switch = ToggleSwitch(msg("Try Pro"))
+            self.try_switch.toggled.connect(self.try_pro)
+            words = QLabel()
+            words.setObjectName("proDetail")
+            set_caption(words, "setText", msg("Try Pro"))
+            row.addWidget(self.try_switch)
+            row.addWidget(words)
+            row.addStretch(1)
+            head.addLayout(row)
+        self.key_button = design.WorkButton("plain")
+        set_caption(self.key_button, "setText", msg("I have a key code"))
+        self.key_button.clicked.connect(self.key_wanted)
+        head.addSpacing(18)
+        head.addWidget(self.key_button, 0, Qt.AlignmentFlag.AlignLeft)
         head.addStretch(1)
         layout.addSpacing(2)
         self.grid = QGridLayout()
@@ -237,20 +260,35 @@ class ProPage(QWidget):
         self.state = pro_state(None)
         self.show_state(self.state)
 
+    def try_pro(self, on):
+        from app import pro
+        window = pro.main_window()
+        if window is not None and bool(window.settings.get("try_pro", True)) != on:
+            window.settings["try_pro"] = on
+            window.save_settings()
+
     def show_state(self, state):
         """Not Pro: the features and "Coming soon". Pro: the membership, its end date and the cloud space."""
-        from app.account_dialog import day_text, size_text
+        from app.widgets.account_panel import day_text, size_text
+        from app.pro import main_window
         self.state = state
+        window = main_window()
+        if self.try_switch is not None and window is not None:
+            self.try_switch.setChecked(bool(getattr(window, "settings", {}).get("try_pro", True)))
         pro = state["is_pro"]
         set_caption(self.chip, "setText", msg("You have Pro") if pro else msg("Coming soon"))
         self.chip.setProperty("pro", pro)
         if pro:
             text = (msg("Your account has Pro until {0}.", day_text(state["until"])) if state["until"]
                     else msg("Your account has Pro, with no end date."))
+            if state.get("key"):
+                text = (msg("Open on this computer with your key code until {0}.", day_text(state["until"])) if state["until"]
+                        else msg("Open on this computer with your key code."))
             set_caption(self.detail, "setText", text)
             if state["limit"]:
                 set_caption(self.usage, "setText", msg("{0} of {1} used", size_text(state["used"]), size_text(state["limit"])))
         self.detail.setVisible(pro)
+        self.key_button.setVisible(not pro)
         self.usage.setVisible(pro and bool(state["limit"]))
         for card in self.features:
             card.owned = pro

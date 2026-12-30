@@ -120,7 +120,7 @@ class CanvasTouchMixin:
                   and (spot - where).manhattanLength() < 40)
         self.last_tap = (0.0, QPointF()) if double else (now, spot)
         self.touch_mouse(QEvent.Type.MouseButtonDblClick if double else QEvent.Type.MouseButtonPress, spot)
-        busy = (self.draw_tool or self.path_draw is not None or self.area_wanted is not None or self.crop_alive()
+        busy = (self.draw_tool or self.path_draw is not None or self.trigger_pick is not None or self.area_wanted is not None or self.crop_alive()
                 or self.inline_editor is not None or self.code_writing() is not None or self.table_editing)
         # A tap may have opened a window and come back only now, long after the finger left.
         if self.touch_mode == "mouse" and time.monotonic() - now < .3 and not busy:

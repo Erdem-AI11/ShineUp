@@ -4,8 +4,8 @@ While the slide is made, item["movable"] marks them. In the show they lie on cop
 where they were put is kept for as long as the show runs, also when the slide is left and comes back."""
 from PySide6.QtCore import QPointF, QRectF
 
-SLOP = 8                # a finger may tremble this far, in the window's own units, before it carries
-ROOM = 48               # around a carried object, in slide units: its shadow, glow and outline
+SLOP = 14               # a finger may tremble this far, in the window's own units, before it carries
+ROOM = 48               # around a carried object, in slide units: its outline and letters that reach out of it
 FIXED = ("poll", "wheel")
 
 
@@ -45,25 +45,36 @@ class ShowMoves:
     def __init__(self, renderer):
         self.renderer = renderer
         self.key, self.places = None, {}         # slide -> {number of the object: (its own place, where it was put, how high it lies)}
+        self.clicked = {}                        # slide -> {uid: how many of its steps clicks on this object have played}
         self.numbers, self.homes, self.tops = {}, {}, 0
-        self.held, self.shift, self.box = [], QPointF(), QRectF()
+        self.held, self.shift, self.box, self.room = [], QPointF(), QRectF(), ROOM
 
     def enter(self, key, items):
         """The objects to show for this slide: copies, each where it was last put. Their order stays, as the countdowns
         and wheels go by it; what was put on top is only drawn later (SlideCanvas.layered)."""
+        if self.key is not None and self.renderer.trigger_steps:
+            self.clicked[self.key] = {uid: played for uid, (played, _began) in self.renderer.triggered.items()}
         self.key, self.held, self.shift = key, [], QPointF()
         self.numbers, self.homes, self.renderer.raised = {}, {}, {}
         if not any(movable(item) for item in items):
             return items
         kept, copies = self.places.get(key, {}), [dict(item) for item in items]
+        # A group goes as one, also when only a part of it was marked before it was grouped.
+        groups = {item["group"] for item in items if item.get("group") and movable(item)}
         for number, copy in enumerate(copies):
-            if not movable(copy):
+            if not (movable(copy) or copy.get("group") in groups and can_move(copy)):
                 continue
             self.numbers[id(copy)] = number
             self.homes[number] = home = (copy["x"], copy["y"])
             if number in kept and kept[number][0] == home:
                 (copy["x"], copy["y"]), self.renderer.raised[id(copy)] = kept[number][1:]
         return copies
+
+    def recall(self):
+        """Back from a later slide: what clicks on its objects had brought is there again."""
+        for uid, played in self.clicked.get(self.key, {}).items():
+            if uid in self.renderer.trigger_steps:
+                self.renderer.triggered[uid] = [min(played, len(self.renderer.trigger_steps[uid])), None]
 
     def at(self, x, y):
         """The movable object that is seen under a slide point; anything lying over it covers it."""
@@ -83,9 +94,11 @@ class ShowMoves:
         self.tops += 1
         self.renderer.raised.update({id(one): self.tops for one in self.held})
         self.starts = [(one["x"], one["y"]) for one in self.held]
-        self.box = QRectF()
+        from app.graphics import effect_reach
+        self.box, self.room = QRectF(), ROOM
         for one in self.held:
             self.box = self.box.united(self.seen(one))
+            self.room = max(self.room, effect_reach(one) + float(one.get("outline_width", 0) or 0) + 8)    # a wide shadow, an echo
 
     def seen(self, item):
         from app.graphics import item_turn
@@ -101,7 +114,7 @@ class ShowMoves:
         before, self.shift = self.box.translated(self.shift), QPointF(dx, dy)
         for one, (x, y) in zip(self.held, self.starts):
             one["x"], one["y"] = x + dx, y + dy
-        area = before.united(self.box.translated(self.shift)).adjusted(-ROOM, -ROOM, ROOM, ROOM)
+        area = before.united(self.box.translated(self.shift)).adjusted(-self.room, -self.room, self.room, self.room)
         return {"x": area.x(), "y": area.y(), "w": area.width(), "h": area.height()}
 
     def drop(self):

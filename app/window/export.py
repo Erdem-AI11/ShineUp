@@ -284,9 +284,8 @@ class ExportMixin:
         layout.addLayout(buttons)
         if not dialog.exec():
             return
-        self.settings.update(video_quality=quality.currentData(), video_seconds=seconds.value(),
-                             video_motion=motion.isChecked(), video_music=has_music and music.isChecked())
-        self.save_settings()
+        self.put_options(video_quality=quality.currentData(), video_seconds=seconds.value(), video_motion=motion.isChecked(),
+                         **({"video_music": music.isChecked()} if has_music else {}))
 
         path = self.ask_video_name(self)
         if path is None:

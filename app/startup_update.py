@@ -2,9 +2,10 @@
 
 Some people never press Update: a version found as Shine Up starts comes in on the start-up card,
 before any work is open, and Shine Up opens again on it, with the file it was opened with. Shine Up
-opens without it when it cannot be done (no internet, a download that fails, No in Windows' permission
-prompt) and when it is put off: a class may be waiting. What was put off goes on coming in behind the
-window, and is offered again the next time.
+opens without it only when it cannot be done: no internet, a download that fails, No in Windows' permission
+prompt (a school's computer may ask for a password nobody in the room has). There is no key to put it off.
+A slow line does not hold up a class either: after SLOW_MS Shine Up opens, the rest comes in behind the window,
+and it is installed the next time Shine Up starts.
 """
 import json
 import sys
@@ -15,7 +16,8 @@ from PySide6.QtCore import QEventLoop, QTimer
 from app.core import msg
 
 CHECK_WAIT_MS = 6000      # for GitHub's answer on a slow line; with no internet it fails at once
-HOLD_MS = 5000            # before it installs: time to put it off
+HOLD_MS = 1200            # before it installs: time to read what happens
+SLOW_MS = 60000           # a download longer than this goes on behind the window
 
 # What happened, for the window that opens next (see StageOne):
 #   None       not looked (not the installed app) or no answer in time
@@ -98,20 +100,9 @@ def update_first(splash, arguments=()):
     name = release_label(tag.lstrip("v"))
     installer = cached_installer(asset)
     size = asset.get("size", 0)
-    put_off, waiting = [], {}
-
-    def later():
-        put_off.append(True)
-        if waiting.get("loop"):
-            waiting["loop"].quit()
-
-    def opens_now():
-        splash.offer_later()
-        splash.show_update("", None)
-        return False
     while installer is None:
         got = {}
-        loop = waiting["loop"] = QEventLoop()
+        loop = QEventLoop()
         job = UpdateJob(asset)
         _keep(job)
         job.progress.connect(lambda value: splash.show_update(
@@ -119,13 +110,12 @@ def update_first(splash, arguments=()):
         job.result.connect(lambda path: (got.setdefault("path", path), loop.quit()))
         job.failed.connect(lambda error: (got.setdefault("error", error), loop.quit()))
         splash.show_update(str(msg("Downloading Shine Up {0}…", name)), 0, name, size)
-        splash.offer_later(str(msg("Later")), later)
         job.start()
-        _wait(loop)
-        if put_off:
-            job.progress.disconnect()               # the card is gone; the file still comes in
-            return opens_now()
-        splash.offer_later()
+        _wait(loop, SLOW_MS)
+        if not got:
+            job.progress.disconnect()               # the card goes; the file still comes in
+            splash.show_update("", None)
+            return False
         installer = got.get("path")
         if installer is None:
             # Asked on the card: again, or open this version now (the notice comes later as usual).
@@ -134,12 +124,7 @@ def update_first(splash, arguments=()):
                 splash.show_update("", None)
                 return False
     splash.show_update(str(msg("Installing Shine Up {0}…", name)), 100, name, size)
-    waiting["loop"] = QEventLoop()
-    splash.offer_later(str(msg("Later")), later)
-    _wait(waiting["loop"], HOLD_MS)
-    if put_off:
-        return opens_now()
-    splash.offer_later()
+    _wait(QEventLoop(), HOLD_MS)
     remember(arguments)
     try:
         run_installer(installer)

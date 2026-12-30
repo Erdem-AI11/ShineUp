@@ -36,9 +36,7 @@ from shiboken6 import isValid
 from app import core
 from app.core import msg
 
-# Still being set up: on when Shine Up runs from its source, off in the installed app (the account
-# button stays hidden there and nothing is synced).
-ACCOUNTS_ENABLED = not getattr(sys, "frozen", False)
+ACCOUNTS_ENABLED = True          # off, the account button and its settings are gone and nothing is synced
 # A code by email, sent through Shine Up's own mailbox (custom SMTP in Supabase). Google and
 # Microsoft show when the sign-in server has them on.
 EMAIL_SIGN_IN = True
@@ -51,7 +49,11 @@ MAX_CLOUD_FILE = 50 * 1024 * 1024
 # Settings that follow the account to another computer (screens, windows and recent files stay put).
 SYNCED_SETTINGS = ("theme_mode", "language", "startup_page", "reopen_last_project",
                    "animations_enabled", "shortcuts_enabled", "confirm_before_delete", "confirm_close_tab",
-                   "default_slide_color", "remote_keys")
+                   "default_slide_color", "remote_keys", "whats_new_open", "snap_objects",
+                   "new_deck_size", "new_text_font", "new_text_size", "show_hints", "end_page", "contest_sounds",
+                   "new_slide_transition", "hint_seconds", "tap_turns", "tap_left_back", "show_board_button",
+                   "show_caption_button", "tabs_in_dock", "notify_mentions", "video_quality", "video_seconds",
+                   "video_motion", "video_music")
 
 
 class AccountError(Exception):
@@ -362,8 +364,8 @@ class Account:
             raise AccountError("Signing in was cancelled.")
         self._keep(session)
 
-    def sign_out(self):
-        """Signed out here at once; the server is told in the background."""
+    def sign_out(self, wait=0):
+        """Signed out here at once; the server is told in the background, for `wait` seconds before going on."""
         session, self.session = self.session, None
         forget_session()
 
@@ -373,7 +375,28 @@ class Account:
             except AccountError:
                 pass
         if session:
-            threading.Thread(target=tell, daemon=True).start()
+            told = threading.Thread(target=tell, daemon=True)
+            told.start()
+            told.join(wait)
+
+    def sign_out_everywhere(self):
+        """On every computer. The others notice when they next need the server, within the hour."""
+        _call("POST", "/auth/v1/logout?scope=global", token=self.token())
+        self.session = None
+        forget_session()
+
+    # everything the server holds about this person
+    def my_data(self):
+        """For "Download my data": what the account stores, without the presentations' own files."""
+        token, mine = self.token(), quote(self.user_id)
+        user = _call("GET", "/auth/v1/user", token=token)
+
+        def rows(table, owner):
+            return _call("GET", f"/rest/v1/{table}?{owner}=eq.{mine}&select=*", token=token)
+        return {"account": {key: user.get(key) for key in ("id", "email", "phone", "created_at", "confirmed_at", "last_sign_in_at",
+                                                           "app_metadata", "user_metadata", "identities")},
+                "profile": rows("profiles", "id"), "settings": rows("user_settings", "user_id"), "plan": self.plan(),
+                "presentations_in_the_cloud": self.cloud_projects(), "share_codes": rows("shared_projects", "owner")}
 
     # profile
     def profile(self):

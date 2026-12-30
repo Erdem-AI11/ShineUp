@@ -16,6 +16,7 @@ app = QApplication.instance() or QApplication([])
 gc.disable()                                    # as in the app (app/tidy.py): only on this thread, in Game.settle
 
 from contest_server import ContestServer  # noqa: E402
+import apart  # noqa: E402,F401  (first: keeps the user's own files out of it)
 from app.contest import ContestHub, contest_order, fresh_poll_ids, is_contest  # noqa: E402
 from app.poll_items import new_poll  # noqa: E402
 from app.widgets.canvas import SlideCanvas  # noqa: E402

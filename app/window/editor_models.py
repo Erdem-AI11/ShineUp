@@ -60,7 +60,7 @@ class EditorModelsMixin:
             pro.offer()
             return False
         adding = sum(bool(item.get("model")) and not item.get("from_master") for item in items)
-        if not adding or pro.allowed() or self.model_count() + adding <= pro.MODELS:
+        if not adding or pro.unlimited() or self.model_count() + adding <= pro.MODELS:
             return True
         box = QMessageBox(QMessageBox.Icon.Information, str(msg("3D model")),
                           str(msg("A presentation can have up to {0} 3D models. With Shine Up Pro there is no limit.", pro.MODELS)),

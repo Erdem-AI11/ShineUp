@@ -277,7 +277,11 @@ def read_entrances(element):
     when it starts ("click" for each new click, else with the one before plus a delay) and lasts."""
     found = {}
     order = 0
-    for click in _xpath(element, ".//p:seq/p:cTn[@nodeType='mainSeq']/p:childTnLst/p:par"):
+    # What waits for an object to be clicked lies in sequences of its own, after the slide's.
+    for click in (_xpath(element, ".//p:seq/p:cTn[@nodeType='mainSeq']/p:childTnLst/p:par")
+                  + _xpath(element, ".//p:seq/p:cTn[@nodeType='interactiveSeq']/p:childTnLst/p:par")):
+        clicked = (_xpath(click, "ancestor::p:cTn[@nodeType='interactiveSeq'][1]/p:stCondLst/p:cond[@evt='onClick']/p:tgtEl/p:spTgt/@spid")
+                   or [None])[0]
         previous = None
         for timeline in _xpath(click, ".//p:cTn[@presetClass='entr' or @presetClass='emph' or "
                                       "@presetClass='exit' or @presetClass='path']"):
@@ -304,7 +308,10 @@ def read_entrances(element):
             duration = max([d for d in lengths if d > 1] or [500])
             if duration != plain:
                 fields[prefix + "duration"] = max(100, min(20000, duration))
-            if timeline.get("nodeType") == "clickEffect":
+            if clicked is not None and previous is None:
+                fields[prefix + "start"], fields[prefix + "trigger"] = "object", clicked      # a shape's number: see find_triggers
+                delay = start
+            elif timeline.get("nodeType") == "clickEffect":
                 fields[prefix + "start"] = "click"
                 delay = start
             else:
@@ -323,6 +330,20 @@ def read_entrances(element):
                 else:
                     held.setdefault("anims", []).append(dict(fields))
     return found
+
+
+def find_triggers(items, shapes):
+    """Animations that wait for a click on a shape get the object made from it; without one they come on the next click."""
+    from app.entrances import name_trigger, set_trigger, trigger_uid
+    for item in items:
+        for anim in [None, *item.get("anims", [])]:
+            number = trigger_uid(item, anim)
+            if number is None:
+                continue
+            chosen = shapes.get(number)
+            set_trigger(item, anim, name_trigger(items, chosen) if chosen is not None else None)
+            if chosen is None:
+                (item if anim is None else anim)["entry_start" if anim is None else "start"] = "click"
 
 
 def other_animation(timeline, kind):
@@ -2123,7 +2144,7 @@ def read_presentation(path, limit=None):
         # Objects with only an emphasis, exit or motion path (no entrance) keep those too.
         effects.update({spid: fields for spid, fields in timed.items() if spid not in effects})
         partial = bool(slide._element.xpath(".//p:timing"))
-        place, by_shape = Place(scale, dx, dy), {}
+        place, by_shape, by_group = Place(scale, dx, dy), {}, {}
         # What the layout and master draw on every slide (logos, bars, frames) comes first.
         layout, master = slide.slide_layout, slide.slide_layout.slide_master
         show_master = slide._element.get("showMasterSp") not in ("0", "false")
@@ -2162,6 +2183,10 @@ def read_presentation(path, limit=None):
                     item["group"] = where.group
             if found:
                 by_shape[str(shape.shape_id)] = found[0]
+                for around in shape._element.iterancestors(P + "grpSp"):
+                    for name in around.iterfind(f"{P}nvGrpSpPr/{P}cNvPr"):
+                        by_group.setdefault(name.get("id"), found[0])
+        find_triggers(items, {**by_group, **by_shape})
         try:
             read_pptx(slide, page, authors, lambda x, y: place.box(x, y, 0, 0)[:2], by_shape)
         except Exception:

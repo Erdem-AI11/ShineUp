@@ -1,4 +1,5 @@
 """Editing a presentation with a friend on the same network: the editor's side of app/together.py."""
+import sys
 import time
 from collections import Counter
 from copy import deepcopy
@@ -11,12 +12,12 @@ from app import together
 from app.core import MEDIA_DIR, msg
 
 SHARED_DIR = MEDIA_DIR.parent / "together"       # pictures and videos that came from a friend
+OPEN = not getattr(sys, "frozen", False)        # not in the installed app yet: untried between two real computers
 HAND_OFF = 60           # seconds without a change after which an object someone left selected is free again
 
 
 def available():
-    from app.account import ACCOUNTS_ENABLED
-    return ACCOUNTS_ENABLED
+    return OPEN
 
 
 def networks():
@@ -266,13 +267,12 @@ class TogetherMixin:
         """{tab: its shared editing}"""
         return self.__dict__.setdefault("_together", {})
 
-    def together_name(self):
-        """The name the other person sees, once signed in; None when they do not sign in."""
+    def together_name(self, then):
+        """The name the other person sees. Signed out: None, and `then` goes on once they have signed in."""
         from app.account import account
         if not account().signed_in:
-            self.open_account()
-            if not account().signed_in:
-                return None
+            self.open_account(then)
+            return None
         return self._account_profile.get("display_name") or account().email.split("@")[0]
 
     def share_together(self):
@@ -284,7 +284,7 @@ class TogetherMixin:
             return None
         session = self.together.get(key)
         if session is None:
-            name = self.together_name()
+            name = self.together_name(self.share_together)
             if name is None:
                 return None
             self.slide_canvas.finish_inline_edit()
@@ -302,7 +302,7 @@ class TogetherMixin:
 
     def join_together(self):
         from app.widgets.together_window import JoinWindow
-        name = self.together_name()
+        name = self.together_name(self.join_together)
         if name is None:
             return None
         window = JoinWindow(self, name)

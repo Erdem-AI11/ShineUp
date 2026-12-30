@@ -7,7 +7,7 @@ Qt turns a finger into a mouse's left button and stops there. Added here, for ev
 - a tap that trembles is still a tap, and a second finger or a palm does not turn into a press.
 
 What is dragged by nature (bars, dials, pens, tabs) gets the finger as it is. A widget can say more with
-`touch_way = "own"` (it handles holding itself), "pass" (its mouseMoveEvent only follows the pointer, so a finger may scroll
+`touch_way = "own"` (it handles holding itself; finger_takes(point): only there), "pass" (its mouseMoveEvent only follows the pointer, so a finger may scroll
 over it), "lift" (hold, then drag), and with finger_cancel(), which drops what a press began."""
 import time
 
@@ -185,6 +185,9 @@ class Fingers(QObject):
             return                                   # the slide being edited
         if any(getattr(one, "touch_way", None) == "own" or one.inherits("QQuickWidget") for one in above):
             return
+        takes = getattr(self.widget, "finger_takes", None)
+        if takes is not None and takes(QPointF(self.widget.mapFromGlobal(self.start))):
+            return                                   # something there is carried: a finger may rest on it first
         if running and self.area is not None and isValid(self.area) and self.area in above:
             self.mode = "wait"
             self.mute()                              # this finger only stops what was still running

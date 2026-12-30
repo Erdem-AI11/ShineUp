@@ -84,6 +84,7 @@ from app.widgets.canvas_comments import CommentMarks
 from app.widgets.canvas_camera import CameraMixin
 from app.widgets.canvas_code import CanvasCodeMixin
 from app.widgets.canvas_model import ModelMixin
+from app.widgets.canvas_triggers import TriggerMixin
 from app.widgets.canvas_turn import TurnMixin, plain_angle, seen_box
 from app.widgets.common import CanvasSurface, InlineTextEdit
 
@@ -140,7 +141,7 @@ def words_place(shape):
     return SHAPE_WORDS.get(shape.get("shape"), (.05, .07, .90, .86))
 
 
-class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, ScriptMixin, CropModeMixin, QWidget):
+class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMixin, CanvasTouchMixin, TextMarkMixin, ScriptMixin, CropModeMixin, QWidget):
     FRAME, HANDLE = QColor("#48A5FF"), QColor("#286BC5")
     def wheelEvent(self,event):
         # A pinch (Ctrl+wheel) over the selected object resizes it.
@@ -158,6 +159,10 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         if (event.type() == QEvent.Type.ShortcutOverride and getattr(self, "path_draw", None) is not None
                 and event.key() in (Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Backspace)):
             event.accept()         # while a path is drawn these keys finish, cancel or step back
+            return True
+        if (event.type() == QEvent.Type.ShortcutOverride and getattr(self, "trigger_pick", None) is not None
+                and event.key() == Qt.Key.Key_Escape):
+            event.accept()
             return True
         if (event.type() == QEvent.Type.ShortcutOverride and self.crop_alive()
                 and event.key() in (Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Left,
@@ -189,6 +194,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.slide_w, self.slide_h = slide_size(page_or_portrait)
     selectionChanged = Signal(int)
     previewChanged = Signal()
+    triggerFrame = Signal()             # what a click on an object started has moved on
     imageRequested = Signal()
     chartRequested = Signal(int)
     pollRequested = Signal(int)
@@ -232,6 +238,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.shape_animation.setEasingCurve(QEasingCurve.Type.Linear)
         self.shape_animation.valueChanged.connect(self.update_entry_frame)
         self.shape_animation.finished.connect(self._entry_finished)
+        self.init_triggers()
         self._preview_sequence = False
         self.entry_reveal = QVariantAnimation(self)
         self.entry_reveal.setDuration(160)
@@ -266,6 +273,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.drag_offset = (0, 0)
         self.guides = []
         self.snap_distance = 8
+        self.new_text = "Segoe UI", 36           # what a new text box is written in (Settings > Editing)
         self.hovered = -1
         self.empty_timers = {}
         self.snug_text = False
@@ -1089,10 +1097,13 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.redo_stack.clear()
 
     def _restore_history_snapshot(self, snapshot):
+        held = self.selected if any(self.layer_held(i) for i in self.selection_group or [self.selected]) else -1
         self.items = [{**item, "color": QColor(item.get("color", QColor("#FFFFFF")))} for item in snapshot["items"]]
         self.selected = snapshot["selected"] if 0 <= snapshot["selected"] < len(self.items) else -1
         if self.selected>=0 and self.items[self.selected].get("group"):
             self.selection_group = self.members(self.selected)
+        # Chosen in the Layers list before the step back, it still is: the objects themselves are new ones.
+        self.layer_target = self.items[held] if 0 <= held == self.selected else None
         self.background = QColor(snapshot["background"])
         self.background_image = snapshot.get("background_image","")
         self.background_style = deepcopy(snapshot.get("background_style"))
@@ -1355,7 +1366,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             return
         self.push_history()
         copies = deepcopy(source)
-        groups = {}
+        groups, taken, names = {}, {item.get("uid") for item in self.items}, {}
         left = min(item["x"] for item in copies)
         top = min(item["y"] for item in copies)
         start = len(self.items)
@@ -1369,6 +1380,11 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                 item["group"] = groups.setdefault(item["group"],uuid.uuid4().hex)
             if item.get("type") == "poll" or item.get("type") == "cloud" and item.get("poll_id"):
                 item["poll_id"] = uuid.uuid4().hex      # a copy takes votes of its own
+            if item.get("uid") and item["uid"] in taken:        # clicks and comments are for the first one
+                names[item["uid"]] = uuid.uuid4().hex[:16]
+                item["uid"] = names[item["uid"]]
+        from app.entrances import renamed_triggers
+        renamed_triggers(copies, names)
         self.items.extend(copies)
         self.set_selection(range(start,len(self.items)))
 
@@ -2266,6 +2282,33 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             return index
         return fallback
 
+    def layer_held(self, index):
+        """Was exactly this object chosen in the Layers list, and is it still the one chosen?"""
+        return (0 <= index < len(self.items) and self.items[index] is self.layer_target
+                and sorted(self.selection_group or [self.selected]) == self.members(index))
+
+    def held_at_point(self, x, y):
+        """The object chosen in the Layers list (or the part of its group) under a point, or -1.
+        It is taken hold of even where other objects lie over it."""
+        chosen = self.selection_group or [self.selected]
+        if self.layer_target is None or not any(self.layer_held(index) for index in chosen):
+            return -1
+        for index in reversed(chosen):
+            item, point = self.items[index], QPointF(x, y)
+            if item.get("type") in ("line", "stroke"):
+                if vector_hit(item, x, y):
+                    return index
+                if item["type"] == "line":
+                    continue
+            turn = item_turn(item)
+            if QRectF(item["x"], item["y"], item["w"], item["h"]).contains(turn.inverted()[0].map(point) if turn is not None else point):
+                return index
+        return -1
+
+    def pressed_item(self, x, y):
+        held = self.held_at_point(x, y)
+        return held if held >= 0 else self.item_at_point(x, y)
+
     def paint_blend_picture(self, painter, index):
         """A highlighter line or glass card with what lies under it, as a picture: a PDF can blend
         neither (it would draw the ink as a veil and the glass rim solid white)."""
@@ -2298,6 +2341,10 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
             layer.end()
         painter.drawImage(area, image)
 
+    even_letters = False     # a show: letters with grey edges, also where they are drawn straight onto the slide
+    get_ready = None         # called before an animation starts
+    stage = None             # a show that puts the slide together from kept pictures (app/still_stage.py)
+
     seen_area = None         # the part of the slide being painted now, when it is not all of it
 
     raised = {}         # in a show: id of an object that was carried -> how high it lies now (app/show_move.py)
@@ -2314,6 +2361,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
     def draw_scene(self, painter, show_selection=False, upto=None, still=False):
         """The slide on a painter in slide units. `upto` stops before that item (the backdrop of
         a glass card); `still` draws every object in place, as if no entrance were playing."""
+        stage = self.stage if upto is None and not still else None     # only some objects, from kept pictures (app/still_stage.py)
         painter.save()
         painter.setClipRect(QRectF(0, 0, self.slide_w, self.slide_h), Qt.ClipOperation.IntersectClip)
         paper = QRectF(0,0,self.slide_w,self.slide_h)
@@ -2324,7 +2372,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                 self._background_pixmap.loadFromData(QByteArray.fromBase64(self.background_image.encode("ascii")))
             self._background_sample = self._background_pixmap.scaled(48,27).toImage() if not self._background_pixmap.isNull() else QImage()
             self._background_source = self.background_image
-        if self.covered is not None:
+        if self.covered is not None or stage is not None and not stage.ground:
             pass
         elif self.background_style:
             self.paint_styled_background(painter, paper)
@@ -2352,8 +2400,10 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         for place, (index, item) in enumerate(drawn):
             if self.covered is not None and index < self.covered and id(item) not in self.raised:
                 continue
-            if place == backdrop and backdrop:
+            if place == backdrop and backdrop and (stage is None or stage.ground):
                 self.paint_background_lights(painter, paper)
+            if stage is not None and id(item) not in stage.only:
+                continue
             rect = QRectF(item["x"], item["y"], item["w"], item["h"])
             fx_rect = group_boxes.get(item.get("group"), rect)
             if show_selection and item.get("hidden"):
@@ -2439,91 +2489,21 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                 if shown is not None:
                     item = shown           # its colours as the emphasis has them, for this drawing only
 
-            if item_type in ("image", "shape") and soft_edge_amount(item) > 0:
-                # Soft edges: the picture, video or shape fades out towards its outline.
-                if item_type == "image":
-                    from app.crop import outline as crop_outline
-                    outline = crop_outline(item, rect)
-                    body = lambda target, item=item, rect=rect, index=index: self.paint_image_item(
-                        target, item, rect, index, show_selection)
-                else:
-                    body = lambda target, item=item: self.paint_shape_body(target, item, soft=True)
-                    outline = soft_outline(item)
-                if outline is None:
-                    body(painter)
-                else:
-                    paint_soft_edged(painter, outline, soft_edge_amount(item), body)
-                if item_type == "shape":
-                    self.paint_shape_words(painter, item, vector_path(item), show_selection)     # the words stay sharp
-
-            elif item_type == "image":
-                self.paint_image_item(painter, item, rect, index, show_selection)
-
-            elif item_type == "chart":
-                draw_chart(painter, item, rect)
-
-            elif item_type == "poll":
-                from app.poll_items import paint_poll
-                paint_poll(painter, item, rect, getattr(self, "live_polls", False), getattr(self, "contest", None))
-
-            elif item_type == "code":
-                from app.code_items import paint_code
-                paint_code(painter, item, rect, 0.0 if still else self.code_focus(self.items[index]),
-                           show_selection and self.code_writing() is self.items[index])
-
-            elif item_type == "table":
-                from app.table_items import paint_table
-                editing = self.table_editing
-                paint_table(painter, item, rect,
-                            editing[1:] if editing is not None and editing[0] is item else None)
-
-            elif item_type == "wheel":
-                from app.wheel import paint_wheel
-                paint_wheel(painter, item, rect, getattr(self, "wheels", {}).get(index))
-
-            elif item_type == "cloud":
-                if item.get("live"):
-                    from app.cloud_live import paint_live_cloud
-                    paint_live_cloud(painter, item, rect, self.ground_of(item), getattr(self, "clouds", {}).get(item.get("poll_id")))
-                else:
-                    from app.word_cloud import paint_cloud
-                    paint_cloud(painter, item, rect, self.ground_of(item))
-
-            elif item_type == "shape":
-                self.paint_shape_item(painter, item, show_selection)
-
-            elif item_type in ("line","stroke"):
-                if item_type == "stroke":
-                    paint_stroke(painter, item)
-                else:
-                    path = vector_path(item)
-                    pen = QPen(item["color"],item.get("thickness",3),Qt.PenStyle.SolidLine,
-                               Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)
-                    pattern = {"Dotted":[.05,2.8],"Dashed":[4,2.8]}.get(item.get("dash"))
-                    if pattern:
-                        pen.setDashPattern(pattern)
-                    painter.strokePath(path,pen)
-
-            elif item.get("countdown"):
-                from app.countdown import paint_countdown
-                paint_countdown(painter, self, item, rect, getattr(self, "countdowns", {}).get(index))
-
-            elif not (show_selection and self.edited_item is item):
-                layout = self.text_layout(item)
-                painter.setPen(item.get("color", QColor("#FFFFFF")))
-                layout.draw(painter, QPointF(rect.left(), rect.top()))
+            if stage is None or not stage.paint(painter, self.items[index], item):
+                self.draw_body(painter, item, index, show_selection, still)
 
             if emphasis_states:
                 from app.animations import picture_overlay
                 picture_overlay(painter, item, rect, emphasis_states)
             painter.restore()
-        if backdrop and backdrop >= len(drawn) and (upto is None or upto >= backdrop):
+        if backdrop and backdrop >= len(drawn) and (upto is None or upto >= backdrop) and (stage is None or stage.ground):
             self.paint_background_lights(painter, paper)
 
         if show_selection:
             self.paint_link_marks(painter)
             self.paint_table_cell_mark(painter)
             self.paint_motion_paths(painter)
+            self.paint_trigger_mark(painter)
         if show_selection and self.stroke_points and self.draw_tool in PENS:
             self.draw_live_ink(painter)
 
@@ -2612,6 +2592,83 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                 else:
                     painter.drawLine(QPointF(lo, coordinate), QPointF(hi, coordinate))
         painter.restore()
+
+    def draw_body(self, painter, item, index, show_selection=False, still=False):
+        """The object itself, once the painter is where its animations have it. `item` may be a copy in other colours."""
+        item_type, rect = item.get("type", "text"), QRectF(item["x"], item["y"], item["w"], item["h"])
+        if item_type in ("image", "shape") and soft_edge_amount(item) > 0:
+            # Soft edges: the picture, video or shape fades out towards its outline.
+            if item_type == "image":
+                from app.crop import outline as crop_outline
+                outline = crop_outline(item, rect)
+                body = lambda target, item=item, rect=rect, index=index: self.paint_image_item(
+                    target, item, rect, index, show_selection)
+            else:
+                body = lambda target, item=item: self.paint_shape_body(target, item, soft=True)
+                outline = soft_outline(item)
+            if outline is None:
+                body(painter)
+            else:
+                paint_soft_edged(painter, outline, soft_edge_amount(item), body)
+            if item_type == "shape":
+                self.paint_shape_words(painter, item, vector_path(item), show_selection)     # the words stay sharp
+
+        elif item_type == "image":
+            self.paint_image_item(painter, item, rect, index, show_selection)
+
+        elif item_type == "chart":
+            draw_chart(painter, item, rect)
+
+        elif item_type == "poll":
+            from app.poll_items import paint_poll
+            paint_poll(painter, item, rect, getattr(self, "live_polls", False), getattr(self, "contest", None))
+
+        elif item_type == "code":
+            from app.code_items import paint_code
+            paint_code(painter, item, rect, 0.0 if still else self.code_focus(self.items[index]),
+                       show_selection and self.code_writing() is self.items[index])
+
+        elif item_type == "table":
+            from app.table_items import paint_table
+            editing = self.table_editing
+            paint_table(painter, item, rect,
+                        editing[1:] if editing is not None and editing[0] is item else None)
+
+        elif item_type == "wheel":
+            from app.wheel import paint_wheel
+            paint_wheel(painter, item, rect, getattr(self, "wheels", {}).get(index))
+
+        elif item_type == "cloud":
+            if item.get("live"):
+                from app.cloud_live import paint_live_cloud
+                paint_live_cloud(painter, item, rect, self.ground_of(item), getattr(self, "clouds", {}).get(item.get("poll_id")))
+            else:
+                from app.word_cloud import paint_cloud
+                paint_cloud(painter, item, rect, self.ground_of(item))
+
+        elif item_type == "shape":
+            self.paint_shape_item(painter, item, show_selection)
+
+        elif item_type in ("line","stroke"):
+            if item_type == "stroke":
+                paint_stroke(painter, item)
+            else:
+                path = vector_path(item)
+                pen = QPen(QColor(item["color"]),item.get("thickness",3),Qt.PenStyle.SolidLine,
+                           Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)
+                pattern = {"Dotted":[.05,2.8],"Dashed":[4,2.8]}.get(item.get("dash"))
+                if pattern:
+                    pen.setDashPattern(pattern)
+                painter.strokePath(path,pen)
+
+        elif item.get("countdown"):
+            from app.countdown import paint_countdown
+            paint_countdown(painter, self, item, rect, getattr(self, "countdowns", {}).get(index))
+
+        elif not (show_selection and self.edited_item is item):
+            layout = self.text_layout(item)
+            painter.setPen(item.get("color", QColor("#FFFFFF")))
+            layout.draw(painter, QPointF(rect.left(), rect.top()))
 
     def paint_shape_item(self, painter, item, show_selection):
         self.paint_shape_words(painter, item, self.paint_shape_body(painter, item), show_selection)
@@ -2856,6 +2913,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         else:
             self.entry_plan, self.entry_steps = entry_plan(self.items, chain_clicks)
             self.entry_step = step
+            self.plan_triggers()
             total = self.entry_steps[step] if step < len(self.entry_steps) else 0
             if total <= 0:
                 self._entry_finished()
@@ -2864,6 +2922,8 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.shape_animation.setStartValue(0.0)
         self.shape_animation.setEndValue(float(total))
         self.shape_animation.setDuration(max(1, int(total)))
+        if self.get_ready is not None:
+            self.get_ready()             # before the clock runs, or the beginning would be skipped
         self.shape_animation.start()
 
     def _entry_finished(self):
@@ -2885,16 +2945,25 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.shape_target = None
         self.entry_plan, self.entry_steps = entry_plan(self.items)
         self.entry_step = max(0, min(step, len(self.entry_steps) - 1))
+        self.plan_triggers()
         QWidget.update(self)
 
     def clear_entry_sequence(self):
         self.shape_animation.stop()
         self.shape_target = None
         self.entry_plan, self.entry_steps, self.entry_step = {}, [0], None
+        self.forget_triggers()
+
+    def entering(self):
+        """Whether an animation of the slide runs right now."""
+        return self.shape_animation.state() == QVariantAnimation.State.Running or self.triggers_running()
 
     def anim_progress(self, item, anim):
         """How far one of the object's other animations has played: None or 0 = not begun, 1 = over."""
         from app.entrances import timing
+        clicked = self.trigger_progress(id(anim))
+        if clicked is not None:
+            return clicked
         clamp = lambda t: max(0.0, min(1.0, t))
         if self.entry_clock is not None:
             entry = self.entry_plan.get(id(anim))
@@ -2922,6 +2991,9 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         """None when the object is simply shown; otherwise how far it has come in (0 = not yet)."""
         if not animated_shape(item):
             return None
+        clicked = self.trigger_progress(id(item))
+        if clicked is not None:
+            return clicked if clicked < 1 else None
         # Plain time, 0..1: each effect eases in its own way (app/animations.py).
         ease_out = lambda t: max(0.0, min(1.0, t))
         if self.entry_clock is not None:
@@ -3902,7 +3974,8 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.unsetCursor()
         # Zoomed in, a new text box comes in at a size that looks normal at that zoom, not a giant one.
         zoom = max(1.0, float(getattr(self.parentWidget(), "zoom", 1.0) or 1.0))
-        width, height, size = 220 / zoom, 60 / zoom, max(4, round(36 / zoom))
+        family, size = self.new_text
+        width, height, size = 220 / zoom, max(60, size * 5 / 3) / zoom, max(4, round(size / zoom))
         drawn = wide >= 40 / zoom
         if drawn:
             width = wide
@@ -3911,6 +3984,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         sample = self.grab(QRect(point,QSize(1,1))).toImage()
         self.add_text(str(msg("New text")),x,y,width,height,size)
         item = self.items[self.selected]
+        item["font_family"] = family
         if not sample.isNull():
             item["color"] = self._auto_text_color(sample.pixelColor(0,0))
         if not drawn:
@@ -3920,6 +3994,9 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         self.fresh_text = (item, dict(item), len(self.undo_stack))
 
     def mousePressEvent(self, event):
+        if self.trigger_pick is not None:
+            self.trigger_pick_press(event)
+            return
         if self.path_draw is not None:
             self.path_draw_press(event)
             return
@@ -3938,7 +4015,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         if event.button() == Qt.MouseButton.LeftButton and not self.draw_tool:
             # A click on a table chooses the cell under it: the panel's row, column and colour act on it.
             point = self.scene_position(event.position())
-            hit = self.item_at_point(*point)
+            hit = self.pressed_item(*point)
             if 0 <= hit < len(self.items) and self.items[hit].get("type") == "table":
                 # The first click takes the whole table; a click on the chosen table picks a cell,
                 # Shift+click picks every cell from there to the one clicked.
@@ -3983,6 +4060,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.toggle_selection(hit)
             return
+        hit = self.pressed_item(x,y)
         if self.selection_group and not any(self.items[i].get("locked") for i in self.selection_group):
             if self.hits_group_turn(x, y):
                 self.start_group_turn(x, y)
@@ -4040,9 +4118,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
                 self.start_table_line_drag(boundary)
                 return
 
-        target = self.items[self.selected] if 0 <= self.selected < len(self.items) else None
-        if (target is None or target is not self.layer_target or
-                not QRectF(target["x"], target["y"], target["w"], target["h"]).contains(x, y)):
+        if self.held_at_point(x, y) < 0:
             self.layer_target = None
             self.selected = self.item_at_point(x, y)
         self.guides = []
@@ -4123,6 +4199,9 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
 
     def mouseMoveEvent(self, event):
         self.pointer_at = event.position()
+        if self.trigger_pick is not None:
+            self.trigger_pick_move(event)
+            return
         if self.path_draw is not None or self.path_grab is not None:
             self.path_draw_move(event)
             return
@@ -4418,6 +4497,8 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
 
 
     def mouseReleaseEvent(self, event):
+        if self.trigger_pick is not None:
+            return
         if self.path_draw is not None or self.path_grab is not None:
             self.path_draw_release(event)
             return
@@ -4564,7 +4645,7 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
         if self.crop_alive():
             return
         if event.button()==Qt.LeftButton and not event.modifiers() and not self.draw_tool:
-            index = self.item_at_point(*self.scene_position(event.position()))
+            index = self.pressed_item(*self.scene_position(event.position()))
             if index>=0 and trim.is_video(self.items[index]) and not self.layer_locked(index):
                 if self.selected != index:
                     self.set_selection([index])
@@ -4639,6 +4720,10 @@ class SlideCanvas(ModelMixin, CameraMixin, CommentMarks, CanvasCodeMixin, TurnMi
 
     def keyPressEvent(self, event):
         if self.crop_key(event):
+            return
+        if self.trigger_pick is not None:
+            if event.key() == Qt.Key.Key_Escape:
+                self.end_trigger_pick()
             return
         if self.path_draw is not None:
             if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):

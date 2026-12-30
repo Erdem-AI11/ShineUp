@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, QTimer, QVariantAnimation, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPixmap, QRegion
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -157,9 +157,6 @@ def paint_area(pixmap, canvas, items):
     """Draw only these objects' part of the slide anew on its finished picture: a camera's next frame comes sooner
     than with the whole slide."""
     across, down = pixmap.width() / canvas.slide_w, pixmap.height() / canvas.slide_h
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     area = QRegion()
     for item in items:
         box = QRectF(item["x"], item["y"], item["w"], item["h"])
@@ -170,6 +167,17 @@ def paint_area(pixmap, canvas, items):
         # Nothing under a camera shows through it: only itself and what lies over it are drawn.
         canvas.covered = next(n for n, item in enumerate(canvas.items) if item is items[0])
         area = QRegion(area.boundingRect().adjusted(3, 3, -3, -3))
+    whole, aside = area.boundingRect() & pixmap.rect(), None
+    if canvas.covered is None and not whole.isEmpty():
+        # On a picture with see-through pixels letters get grey edges, as everywhere in the show (app/still_stage.py).
+        aside = QImage(whole.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        painter = QPainter(aside)
+        painter.drawPixmap(aside.rect(), pixmap, whole)
+        painter.translate(-whole.topLeft())
+    else:
+        painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     painter.setClipRegion(area)
     painter.scale(across, down)
     try:
@@ -178,6 +186,11 @@ def paint_area(pixmap, canvas, items):
         canvas.draw_scene(painter, False)
     finally:
         canvas.covered = None
+        painter.end()
+    if aside is not None:
+        painter = QPainter(pixmap)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        painter.drawImage(whole.topLeft(), aside)
         painter.end()
     return QRectF(area.boundingRect())
 
@@ -199,6 +212,13 @@ class SlideMotion(QObject):
         self.redraw.setSingleShot(True)
         self.redraw.setInterval(33)
         self.redraw.timeout.connect(self.changed)
+
+    def keep_pace(self,took):
+        """The next picture of a video may come soon after this one if drawing it took this short (milliseconds)."""
+        rest = max(6,min(33,round(took)))
+        self.redraw.setInterval(rest)
+        if self.turning is not None and self.turning.clock.interval()!=(pace := 16 if took<11 else 33):
+            self.turning.clock.setInterval(pace)
 
     def request_frame(self):
         if not self.redraw.isActive():

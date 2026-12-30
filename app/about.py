@@ -1,4 +1,5 @@
 """About Shine Up: the maker, the version and the legal lines, in one plain card."""
+import math
 import platform
 
 from PySide6.QtCore import Qt
@@ -6,11 +7,11 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout,
                                QWidget)
 
-from app.brand import paint_mark
+from app.brand import company_room, paint_company, paint_mark
 from app.core import APP_DIR, msg
 from app.import_dialogs import _Card
 
-COMPANY = "Erdem Corporation"
+COMPANY = "Steelstead"
 FOUNDER = "Berkay Erdem"
 WEBSITE = "https://erdem-ai11.github.io/ShineUp/"
 REPOSITORY = "https://github.com/Erdem-AI11/ShineUp"
@@ -56,6 +57,19 @@ class AboutMark(QWidget):
 
     def paintEvent(self, event):
         paint_mark(QPainter(self), self.rect())
+
+
+class CompanyLogo(QWidget):
+    """The maker's logo, for the card's own ground."""
+
+    def __init__(self, height, light, parent=None):
+        super().__init__(parent)
+        self.light = light
+        self.setFixedSize(math.ceil(company_room(height)) + 1, height)
+        self.setAccessibleName(COMPANY)
+
+    def paintEvent(self, event):
+        paint_company(QPainter(self), self.rect(), self.light)
 
 
 class PartsDialog(_Card):
@@ -121,9 +135,8 @@ class AboutDialog(_Card):
         inner = QVBoxLayout()
         inner.setContentsMargins(24, 18, 24, 18)
         inner.setSpacing(0)
-        company = QLabel(COMPANY)
-        company.setStyleSheet("font-size: 10.5pt; font-weight: 600;")
-        inner.addWidget(company)
+        inner.addWidget(CompanyLogo(26, c["light"], self))
+        inner.addSpacing(10)
         person = QLabel(str(msg("Founder and lead developer: {0}", FOUNDER)))
         person.setStyleSheet(f"color: {c['muted']}; font-size: 9.5pt;")
         inner.addWidget(person)

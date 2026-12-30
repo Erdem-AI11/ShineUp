@@ -5,9 +5,9 @@ colours only. `installer/make_icons.py` writes the icon files from the same shap
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap, QTransform
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap, QTransform
 
-VIOLET, SKY = "#ea3d14", "#f6a28a"      # the one colour: the front drop in it, the other a lighter step
+VIOLET, SKY = "#ea3d14", "#f0704e"      # the one colour: the upper drop in it, the lower one a step lighter
 COLOURS = (VIOLET, SKY)
 GOLD = ("#f2b035", "#ffd67a")      # what belongs to Shine Up Pro
 WIDTH, HEIGHT = 94.0, 72.0         # the mark's own grid; its edges touch all four sides
@@ -38,6 +38,56 @@ def paint_mark(painter, rect, colours=COLOURS):
     painter.scale(scale, scale)
     for piece, colour in zip(mark_pieces(), colours):
         painter.fillPath(piece, QColor(colour))
+    painter.restore()
+
+
+_company = {}                                  # (light, pixels high): the maker's logo at that size
+
+
+def company_width(height):
+    """How wide the maker's logo is at this height."""
+    return height * 2400 / 416
+
+
+def company_sign(height):
+    """The © beside it: (how far from the logo, how tall its letter is written)."""
+    return max(2.5, height * .12), max(10, round(height * .5))
+
+
+def company_room(height):
+    """How wide the logo is with its ©."""
+    gap, tall = company_sign(height)
+    return company_width(height) + gap + tall
+
+
+def paint_company(painter, rect, light):
+    """Steelstead's logo at the left of `rect`, as high as it; the pictures are for a light and a dark ground."""
+    rect, turn = QRectF(rect), painter.combinedTransform()
+    high = max(1, round(rect.height() * math.hypot(turn.m21(), turn.m22())))
+    picture = _company.get((light, high))
+    if picture is None:
+        from app.core import APP_DIR
+        whole = QImage(str(APP_DIR / "assets" / "brand" / ("steelstead.png" if light else "steelstead-dark.png")))
+        if whole.isNull():
+            return
+        # Shrunk once to the very pixels it covers: left to the painter, its thin letters would be ragged.
+        whole = whole.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        picture = _company[(light, high)] = whole.scaledToHeight(high, Qt.TransformationMode.SmoothTransformation)
+    spot = turn.map(rect.topLeft())
+    painter.save()
+    painter.resetTransform()
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+    ratio = painter.device().devicePixelRatioF()
+    painter.drawImage(QRectF(round(spot.x()) / ratio, round(spot.y()) / ratio, picture.width() / ratio, picture.height() / ratio), picture)
+    painter.restore()
+    gap, tall = company_sign(rect.height())
+    painter.save()
+    font = QFont("Segoe UI")
+    font.setPixelSize(tall)
+    painter.setFont(font)
+    painter.setPen(QColor("#1a1c20" if light else "#ffffff"))
+    # Raised, its top about level with the tall letters'.
+    painter.drawText(QPointF(rect.left() + company_width(rect.height()) + gap, rect.top() + rect.height() * .32 + tall * .74), "©")
     painter.restore()
 
 

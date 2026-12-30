@@ -284,11 +284,14 @@ def _set_entrances(slide, pages_items, shape_ids, slide_w=960, slide_h=540):
     group per click (the first plays as the slide starts), each at its own start time within its group."""
     from lxml import etree
     from pptx.oxml.ns import qn
-    from app.entrances import entry_key, entry_plan, timeline
+    from app.entrances import by_uid, entry_key, entry_plan, timeline, trigger_plan
     sequence = [(item, anim) for item, anim in timeline(pages_items) if id(item) in shape_ids]
     if not sequence:
         return
-    plan, _ = entry_plan(pages_items, code=False)
+    here = by_uid(pages_items)
+    closed = frozenset(uid for uid, item in here.items() if id(item) not in shape_ids)     # not in the file: nobody can click it
+    plan, _ = entry_plan(pages_items, code=False, closed=closed)
+    waiting, _ = trigger_plan(pages_items, code=False, closed=closed)
     counter = iter(range(1, 100000))
 
     def ctn(parent, **attributes):
@@ -321,26 +324,23 @@ def _set_entrances(slide, pages_items, shape_ids, slide_w=960, slide_h=540):
     timing = etree.Element(qn("p:timing"))
     root = ctn(etree.SubElement(etree.SubElement(timing, qn("p:tnLst")), qn("p:par")),
                dur="indefinite", restart="never", nodeType="tmRoot")
-    seq = etree.SubElement(etree.SubElement(root, qn("p:childTnLst")), qn("p:seq"), concurrent="1", nextAc="seek")
-    main = ctn(seq, dur="indefinite", nodeType="mainSeq")
-    groups = etree.SubElement(main, qn("p:childTnLst"))
-    steps = {}
-    for item, anim in sequence:
-        steps.setdefault(plan[entry_key(item, anim)][0], []).append((item, anim))
-    for step, items in sorted(steps.items()):
+    everything = etree.SubElement(root, qn("p:childTnLst"))
+
+    def write_step(groups, step, items, main=None):
+        """One click's animations; with `main` in the slide's own sequence, whose step 0 begins with the slide."""
         outer = ctn(etree.SubElement(groups, qn("p:par")), fill="hold")
         conditions = etree.SubElement(outer, qn("p:stCondLst"))
-        etree.SubElement(conditions, qn("p:cond"), delay="indefinite")
-        if step == 0:
+        etree.SubElement(conditions, qn("p:cond"), delay="indefinite" if main is not None or step else "0")
+        if main is not None and step == 0:
             begin = etree.SubElement(conditions, qn("p:cond"), evt="onBegin", delay="0")
             etree.SubElement(begin, qn("p:tn"), val=main.get("id"))
         inner = ctn(etree.SubElement(etree.SubElement(outer, qn("p:childTnLst")), qn("p:par")), fill="hold")
         cond(inner, 0)
         effects = etree.SubElement(inner, qn("p:childTnLst"))
         for number, (item, anim) in enumerate(items):
-            _, start, duration = plan[entry_key(item, anim)]
+            start, duration = (plan.get(entry_key(item, anim)) or waiting[entry_key(item, anim)][1:])[1:]
             spid = shape_ids[id(item)]
-            kind = "clickEffect" if number == 0 and step > 0 else "withEffect"
+            kind = "clickEffect" if number == 0 and (step > 0 or main is None) else "withEffect"
             if anim is None:
                 from app.animations import preset_of
                 preset, subtype, wipe = preset_of(item)
@@ -367,17 +367,42 @@ def _set_entrances(slide, pages_items, shape_ids, slide_w=960, slide_h=540):
                     motion(parts, spid, duration, attribute, start_value, end_value)
             else:
                 _other_animation(parts, anim, item, spid, duration, wipe, behaviour, motion, slide_w, slide_h)
-    previous = etree.SubElement(seq, qn("p:prevCondLst"))
-    back = etree.SubElement(previous, qn("p:cond"), evt="onPrev", delay="0")
-    etree.SubElement(etree.SubElement(back, qn("p:tgtEl")), qn("p:sldTgt"))
-    following = etree.SubElement(seq, qn("p:nextCondLst"))
-    forward = etree.SubElement(following, qn("p:cond"), evt="onNext", delay="0")
-    etree.SubElement(etree.SubElement(forward, qn("p:tgtEl")), qn("p:sldTgt"))
+
+    def condition(parent, event):
+        one = etree.SubElement(parent, qn("p:cond"), evt=event, delay="0")
+        return etree.SubElement(one, qn("p:tgtEl"))
+
+    steps, clicked = {}, {}
+    for item, anim in sequence:
+        key = entry_key(item, anim)
+        if key in plan:
+            steps.setdefault(plan[key][0], []).append((item, anim))
+        else:
+            clicked.setdefault(waiting[key][0], {}).setdefault(waiting[key][1], []).append((item, anim))
+    if steps:
+        seq = etree.SubElement(everything, qn("p:seq"), concurrent="1", nextAc="seek")
+        main = ctn(seq, dur="indefinite", nodeType="mainSeq")
+        groups = etree.SubElement(main, qn("p:childTnLst"))
+        for step, items in sorted(steps.items()):
+            write_step(groups, step, items, main)
+        etree.SubElement(condition(etree.SubElement(seq, qn("p:prevCondLst")), "onPrev"), qn("p:sldTgt"))
+        etree.SubElement(condition(etree.SubElement(seq, qn("p:nextCondLst")), "onNext"), qn("p:sldTgt"))
+    for uid, steps in clicked.items():              # a sequence for each object that is clicked
+        target = {"spid": str(shape_ids[id(here[uid])])}
+        seq = etree.SubElement(everything, qn("p:seq"), concurrent="1", nextAc="seek")
+        own = ctn(seq, restart="whenNotActive", fill="hold", evtFilter="cancelBubble", nodeType="interactiveSeq")
+        etree.SubElement(condition(etree.SubElement(own, qn("p:stCondLst")), "onClick"), qn("p:spTgt"), **target)
+        ending = etree.SubElement(own, qn("p:endSync"), evt="end", delay="0")
+        etree.SubElement(ending, qn("p:rtn"), val="all")
+        groups = etree.SubElement(own, qn("p:childTnLst"))
+        for step, items in sorted(steps.items()):
+            write_step(groups, step, items)
+        etree.SubElement(condition(etree.SubElement(seq, qn("p:nextCondLst")), "onClick"), qn("p:spTgt"), **target)
     element = slide._element
     for video in list(element.iter(qn("p:video"))):          # what plays the videos goes along
         for node in video.iter(qn("p:cTn")):
             node.set("id", str(next(counter)))
-        root.find(qn("p:childTnLst")).append(video)
+        everything.append(video)
     for old in element.findall(qn("p:timing")):
         element.remove(old)
     # PowerPoint expects the timeline after the transition (or the colour map) and before extLst.
@@ -1215,13 +1240,14 @@ def write_presentation(path, pages, render_item, shape_caption):
             add_picture(slide, data, x, y, w, h)
             pictures += 1
 
-    from app.entrances import timeline
+    from app.entrances import by_uid, timeline, trigger_plan
     grouped = []     # [(page, group), its shapes, where the next one would be, slide]
     linked = []      # (slide, shape number, link) for objects that link somewhere
     for page in pages:
         slide = deck.slides.add_slide(blank)
         _slide_background(slide, page, slide_w, slide_h, add_picture)
-        shape_ids = {}
+        shape_ids, here = {}, by_uid(page.get("items", []))
+        starters = {id(here[uid]) for uid in trigger_plan(page.get("items", []))[1]}
         from app.morph import length_of
         if page.get("skipped"):
             slide._element.set("show", "0")
@@ -1329,7 +1355,7 @@ def write_presentation(path, pages, render_item, shape_caption):
             if fade < 100 and len(slide.shapes) == before + 1 and pictures == drawn_before and kind in ("text", "shape", "line", "image"):
                 _fade(slide.shapes[before]._element, fade)
             if len(slide.shapes) > before:
-                if item.get("group") and not timeline([item]):
+                if item.get("group") and not timeline([item]) and id(item) not in starters:      # PowerPoint moves and clicks whole groups only
                     if grouped and grouped[-1][0] == (id(page), item["group"]) and grouped[-1][2] == before:
                         grouped[-1][1].append(slide.shapes[before]._element)
                     else:

@@ -419,6 +419,58 @@ def test_the_show():
     show.close()
 
 
+def test_an_object_chosen_in_the_layers_moves_under_others():
+    """Reported on 2026-12-29: chosen in the Layers list, an object is dragged even where others cover it."""
+    rows, left = window.layer_list, Qt.MouseButton.LeftButton
+
+    def shape(x, y, w, h, **more):
+        return {"type": "shape", "shape": "rectangle", "x": x, "y": y, "w": w, "h": h, "color": QColor("#d02020"), "thickness": 0,
+                "dash": "Solid", "opacity": 100, "font": 36, **more}
+
+    def choose(index):
+        row = next(rows.item(n) for n in range(rows.count()) if rows.item(n).data(Qt.ItemDataRole.UserRole) in canvas.layer_members(index))
+        QTest.mouseClick(rows.viewport(), left, pos=rows.visualItemRect(row).center())
+
+    def drag(finger):
+        if finger:
+            hand.swipe(at(370, 250), at(470, 310) - at(370, 250))
+            return
+        start, end = (canvas.mapFromGlobal(at(*spot)) for spot in ((370, 250), (470, 310)))
+        QTest.mousePress(canvas, left, pos=start)
+        QTest.mouseMove(canvas, (start + end) / 2)
+        QTest.mouseMove(canvas, end)
+        QTest.mouseRelease(canvas, left, pos=end)
+
+    def moved(items, before=lambda: None, finger=False):
+        clear()
+        canvas.items = items
+        window.refresh_layer_list()
+        was = [(item["x"], item["y"]) for item in items]
+        before()
+        choose(0)
+        drag(finger)
+        return [(item["x"], item["y"]) != old for item, old in zip(canvas.items, was)]
+
+    low, cover = (lambda **more: shape(300, 200, 150, 100, **more)), (lambda **more: shape(200, 100, 500, 350, **more))
+    for finger in (False, True):
+        assert moved([low(), cover()], finger=finger) == [True, False]
+        assert moved([low(), cover(group="g"), shape(320, 220, 200, 60, group="g")], finger=finger) == [True, False, False]
+        assert moved([low(group="g"), shape(320, 320, 120, 50, group="g"), cover()], finger=finger) == [True, True, False]
+        # Its row is marked already, because the object was chosen on the slide.
+        assert moved([low(), cover()], lambda: canvas.set_selection([0]), finger) == [True, False]
+    line = {"type": "line", "shape": "line", "x": 300, "y": 250, "w": 200, "h": .01, "points": [(0, 0), (1, 0)], "color": QColor("red"),
+            "thickness": 4, "dash": "Solid", "opacity": 100, "font": 36}
+    assert moved([line, cover()]) == [True, False]
+    moved([low(), cover()])
+    canvas.undo()
+    drag(False)                                                              # still the chosen one after a step back
+    assert canvas.items[0]["x"] != 300 and canvas.items[1]["x"] == 200
+    QTest.mouseClick(canvas, left, pos=canvas.mapFromGlobal(at(680, 430)))   # another object chosen: the top one counts again
+    drag(False)
+    assert canvas.items[1]["x"] != 200
+    clear()
+
+
 def test_a_finger_carries_an_object_in_the_show():
     from app.widgets.solo_show import SoloShow
     page = {**window.design_pages[0], "items": [{"type": "shape", "shape": "rectangle", "x": 100, "y": 100, "w": 200, "h": 120, "movable": True,

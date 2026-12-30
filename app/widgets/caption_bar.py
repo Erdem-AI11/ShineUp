@@ -220,7 +220,7 @@ class ShowCaptions(QObject):
         QTimer.singleShot(60, self, lambda: self.prepare(captions, needed))      # first the strip that says so
 
     def used_up(self):
-        return self.spent >= pro.CAPTION_MINUTES * 60 and not pro.allowed()
+        return self.spent >= pro.CAPTION_MINUTES * 60 and not pro.unlimited()
 
     def count(self):
         if self.captions is not None and self.captions.state == "on":

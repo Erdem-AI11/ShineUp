@@ -1,5 +1,25 @@
 # Sürüm geçmişi
 
+## 3.3
+
+### Yeni
+- Hesap artık Ayarlar'da: Google ile ya da e-postana gelen kodla açılır. Ayarlarını öbür bilgisayarlarına taşır; sunum hazırlamak ve göstermek için gerekmez.
+- Gizlilik ayarları: hesabının sakladıklarını gör ve indir, her yerden çıkış yap, notların telefona gitmesini ya da yarışma sonuçlarının saklanmasını kapat.
+- Belli bir nesneye tıklayınca başlayan animasyonlar. PowerPoint'e gider, oradan da gelir.
+- Ayarlar'da arama ve çok daha fazla seçenek: yeni sunumlar, gösterim, video ve yedek için.
+- Anahtar kod Shine Up Pro'yu internetsiz açar: Ayarlar, Shine Up Pro.
+
+### Değişen
+- Sunumlar 4K ekranlarda ve akıllı tahtalarda çok daha akıcı.
+- Canlı kamera, ses kaydı, marka teması, öğrenci raporları, telefonla kumanda ve yedi geçiş artık Pro'da. Bir sunumda zaten kullanılanlar çalışmaya devam eder. Pro olmadan altyazı bir gösterimde 10 dakika sürer, bir sunuma 4 yeni 3D model eklenir.
+- Güncellemeler Shine Up açılmadan önce kurulur.
+- Logonun rengi daha canlı.
+
+### Düzelen
+- Katmanlar listesinden seçilen nesne, üstünde başkaları olsa da sürüklenebiliyor.
+- Kelime bulutu bazı Türkçe kelimeleri atlamıyor, uzunları kesmiyor, PDF'ten yapıştırılanları bütün okuyor.
+- Sunarken taşınan nesneler iz bırakmıyor, grup dağılmıyor.
+
 ## 3.2
 
 ### Yeni
