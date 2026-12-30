@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -51,6 +52,7 @@ def call(method, path, body=None, token=None, headers=None, raw=None, timeout=30
     if path.endswith("/my_plan"):
         return {"plan": server["plan"], "until": None, "used": 1024, "limit": 1024 ** 3}
     if "/cloud_projects" in path:
+        time.sleep(server.pop("slow", 0))
         return server["files"]
     if "/profiles" in path and method == "GET":
         return [{"display_name": "Deniz", "avatar": None}]
@@ -71,11 +73,18 @@ sign_in, me = window.sign_in, accounts.account()
 
 
 def soon(check, wait=3000):
-    for _ in range(wait // 20):
+    end = time.monotonic() + wait / 1000
+    while time.monotonic() < end:
         if check():
             return True
-        QTest.qWait(20)
+        rest(20)
     return check()
+
+
+def rest(ms):
+    """Waits as the running app does: QTest.qWait alone never lets the threads that ask the server go on."""
+    QTest.qWait(ms // 2)
+    time.sleep(ms / 2000)
 
 
 def went(path):
@@ -138,6 +147,15 @@ def test_signed_in_the_page_shows_the_account():
     server["plan"] = "pro"
     window.refresh_account_settings(ask=True)
     assert soon(window.cloud_part.backup.isVisible) and window.auto_backup_row.isVisible()
+    # An answer that was asked for earlier but comes later does not take the newer one's place.
+    server.update(plan="free", slow=.4)
+    window.refresh_account_settings(ask=True)
+    assert soon(lambda: "slow" not in server)
+    server["plan"] = "pro"
+    window.refresh_account_settings(ask=True)
+    for _ in range(40):
+        rest(20)
+    assert window.cloud_part.backup.isVisible() and window.auto_backup_row.isVisible()
     server.update(plan="free", files=[])
 
 
@@ -211,7 +229,10 @@ def test_deleting_asks_first():
         QMessageBox.question = lambda *_: QMessageBox.StandardButton.Yes
         window.delete_account()
         assert soon(lambda: not me.signed_in) and went("/rest/v1/rpc/delete_my_account")
-        assert soon(sign_in.isVisible) and window.account_note.text() == "Your account was deleted."
+        assert soon(lambda: window.account_note.text() == "Your account was deleted.") and sign_in.isVisible()
+        for _ in range(15):
+            rest(20)
+        assert window.account_note.text() == "Your account was deleted.", "a late answer took its place"
     finally:
         QMessageBox.question = old
 

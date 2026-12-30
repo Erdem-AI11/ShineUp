@@ -196,9 +196,10 @@ class AccountMixin:
         self.show_cloud()
         if ask:
             asked = me.user_id
+            self._plan_question = question = getattr(self, "_plan_question", 0) + 1
 
             def got(answer):
-                if account().user_id == asked:
+                if account().user_id == asked and question == self._plan_question:     # an older answer may come later
                     self._account_plan = answer
                     self.show_cloud()
             run_async(self, lambda: (me.plan(), me.cloud_projects()), got,
