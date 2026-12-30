@@ -290,7 +290,7 @@ class LinkClicks(QObject):
             self.pressed = event.position()
         elif kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
             start, self.pressed = self.pressed, None
-            if start is not None and (event.position() - start).manhattanLength() <= 8:
+            if start is not None and (event.position() - start).manhattanLength() <= 14:      # a finger trembles
                 try:
                     return bool(self.follow(watched, event.position()))
                 except RuntimeError:

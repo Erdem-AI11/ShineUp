@@ -87,7 +87,7 @@ def mark_colours(light):
     """The logo in the one colour of a white trial: the front drop in it, the other a lighter step of it;
     None where the logo keeps its own colours."""
     chosen = direction()
-    if chosen not in _ACCENTS:
+    if chosen not in _ACCENTS or chosen == "A2-1":       # Shine Up's own look: the logo is the same by day and by night
         return None
     accent = QColor(_ACCENTS[chosen][0 if light else 1])
     toward = QColor("#ffffff") if light else QColor(_WHITE[False]["ink"])

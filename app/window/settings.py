@@ -5,17 +5,20 @@ import re
 from PySide6.QtCore import QObject, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QApplication,
     QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from app.color_pick import color_dialog, get_color
 from app.core import (
@@ -23,7 +26,7 @@ from app.core import (
     LANGUAGE_NAMES,
     LIVE_TAB,
     UPDATE_TAB,
-    add_choice,
+    UiMessage,
     localized_widget,
     msg,
     set_caption,
@@ -33,7 +36,25 @@ from app.core import (
 from app.import_dialogs import colors_for
 from app.widgets.common import FrostedSidebar, ImageView, InlineTextEdit, ProjectorWindow, ToggleSwitch
 from app.widgets.canvas import SlideCanvas
-from app.widgets.settings_panel import SettingsPanel, SettingsRow, SettingsTab
+from app.widgets.settings_panel import SettingsPanel, SettingsRow, SettingsTab, SettingsTabs
+from app.widgets.theme_choice import ThemeSwitch
+
+
+DEFAULTS = {
+    "reopen_last_project": True, "theme_mode": "system", "language": "tr",
+    "startup_page": "home", "animations_enabled": True,
+    "shortcuts_enabled": True, "confirm_before_delete": True, "confirm_close_tab": True,
+    "default_slide_color": "#FFFFFF", "auto_full_resolution": True, "spell_check": True,
+    "whats_new_open": True, "snap_objects": True, "new_deck_size": "wide",
+    "new_text_font": "Segoe UI", "new_text_size": 36, "show_hints": True, "end_page": True, "contest_sounds": True,
+    "new_slide_transition": "none", "recovery_seconds": 15, "notify_mentions": True, "tabs_in_dock": True,
+    "hint_seconds": 2.6, "tap_turns": True, "tap_left_back": True, "show_board_button": True, "show_caption_button": True,
+    "video_quality": "1080", "video_seconds": 5, "video_motion": True, "video_music": True,
+    "home_recent_list": True, "keep_contest_results": True, "phone_notes": True, "open_links": True, "sign_out_at_close": False,
+}
+DECK_SIZES = (("Landscape (16:9)", "wide", None), ("Standard (4:3)", "standard", [720, 540]),
+              ("Portrait (9:16)", "portrait", "portrait"), ("Square (1:1)", "square", [540, 540]))
+TEXT_SIZES = (18, 24, 28, 32, 36, 40, 48, 60, 72)
 
 
 class SettingsMixin:
@@ -48,12 +69,7 @@ class SettingsMixin:
         self.save_settings()
 
     def load_settings(self):
-        defaults = {
-            "reopen_last_project": True, "theme_mode": "system", "language": "tr",
-            "startup_page": "home", "animations_enabled": True,
-            "shortcuts_enabled": True, "confirm_before_delete": True, "confirm_close_tab": True,
-            "default_slide_color": "#FFFFFF", "auto_full_resolution": True, "spell_check": True,
-        }
+        defaults = dict(DEFAULTS)
         try:
             stored = json.loads(self.settings_file.read_text(encoding="utf-8"))
             if isinstance(stored, dict):
@@ -199,7 +215,10 @@ class SettingsMixin:
         unsettled=[widget for widget in [self,*self.findChildren(QWidget)]
                    if widget.property("_sparkleSettledSheet")!=widget.styleSheet()]
         studio=getattr(self,"create_page",None)
-        if studio is not None and any(studio.isAncestorOf(widget) for widget in unsettled):
+        # What lies on the slide (writing fields) and All text over the editor dress themselves.
+        own=[part for part in (getattr(self,"slide_canvas",None),self.__dict__.get("all_text_view")) if part is not None]
+        if studio is not None and any(studio.isAncestorOf(widget) and not any(widget is part or part.isAncestorOf(widget) for part in own)
+                                      for widget in unsettled):
             return self.apply_theme()      # the editor styles its parts together
         for widget in unsettled:
             fresh=widget.property("sparkleLightTheme")!=light
@@ -209,12 +228,17 @@ class SettingsMixin:
                 widget.setStyleSheet(cleaned)
             elif fresh and widget.testAttribute(Qt.WidgetAttribute.WA_WState_Polished):
                 # A parent's [sparkleLightTheme] rules must see the new widget's theme.
-                widget.style().unpolish(widget)
-                widget.style().polish(widget)
-                widget.update()
+                self._polish_again(widget)
         self._settle(unsettled)
         if unsettled and hasattr(self,"nav_bar"):
             self.refresh_header_icons()
+
+    @staticmethod
+    def _polish_again(widget):
+        style=QWidget.style(widget)            # some widgets keep a look of their own in "style"
+        style.unpolish(widget)
+        style.polish(widget)
+        widget.update()
 
     @staticmethod
     def _settle(widgets):
@@ -245,12 +269,25 @@ class SettingsMixin:
             widget.setStyleSheet(themed)
         elif "sparkleLightTheme" in themed:
             # Same style sheet, but its [sparkleLightTheme] rules must be matched again.
-            widget.style().unpolish(widget)
-            widget.style().polish(widget)
-            widget.update()
+            self._polish_again(widget)
         widget.setProperty("_sparkleAppliedStyleSheet",themed)
 
     def apply_theme(self):
+        """The window in its theme. Restyling sends some hundred thousand small events; the two watchers of the whole
+        application that only wait for keys and message boxes sit it out, which saves a third of the time."""
+        app=QApplication.instance()
+        watchers=[one for one in (getattr(app,"_shine_message_cards",None),getattr(app,"_remote_filter",None)) if one is not None]
+        for one in watchers:
+            app.removeEventFilter(one)
+        try:
+            self._apply_theme()
+        finally:
+            for one in watchers:
+                app.installEventFilter(one)
+        if hasattr(self, "theme_switch"):
+            self.show_theme_choice()
+
+    def _apply_theme(self):
         light=self.theme_wants_light()
         self._theme_is_light=light
         studio = getattr(self, "create_page", None)
@@ -374,11 +411,14 @@ class SettingsMixin:
         for obj in [self, *self.findChildren(QObject)]:
             for setter, value in getattr(obj, "_ui_captions", {}).items():
                 getattr(obj, setter)(value.render())
-        for combo in (self.editor_transport.mode,self.theme_selector, self.startup_selector, self.context_controls["dash"][1]):
+        for combo in (self.editor_transport.mode, self.context_controls["dash"][1]):
             for index in range(combo.count()):
                 key = combo.itemData(index, Qt.ItemDataRole.UserRole + 1)
                 if key:
                     combo.setItemText(index, msg(key))
+        for combo in (self.theme_selector, self.startup_selector, *self.option_combos.values()):
+            for index, label in enumerate(getattr(combo, "labels", ())):
+                combo.setItemText(index, label.render())
         for i in range(self.slide_strip.count()):
             self.slide_strip.item(i).setText(f"{msg('Slide')} {i+1}")
         self.refresh_slide_position()
@@ -428,6 +468,10 @@ class SettingsMixin:
                 "confirm_close_tab":bool(self.confirm_tab_close_check.isChecked()),
                 "auto_full_resolution":bool(self.full_resolution_check.isChecked()),
             })
+            for key, toggle in self.option_switches.items():
+                self.settings[key] = bool(toggle.isChecked())
+            for key, combo in self.option_combos.items():
+                self.settings[key] = combo.currentData()
         self.settings.pop("default_slide_background",None)
         try:
             write_text_atomic(self.settings_file, json.dumps(self.settings,ensure_ascii=False,indent=2),encoding="utf-8")
@@ -438,8 +482,26 @@ class SettingsMixin:
 
     def on_theme_changed(self,_index):
         self.settings["theme_mode"]=self.theme_selector.currentData()
-        self.apply_theme()
+        if getattr(self,"_applying_remote_settings",False):
+            return                             # the account's settings give the theme themselves, once
         self.save_settings()
+        self.follow_device_theme()
+
+    def follow_device_theme(self):
+        """The window in the theme that is wanted now; nothing to do where it has it already."""
+        if self._theme_is_light != self.theme_wants_light():
+            self.apply_theme()                 # and the switches with it
+        else:
+            self.show_theme_choice()
+
+    def show_theme_choice(self):
+        self.theme_switch.show_dark(not self._theme_is_light)
+        self.device_theme_check.blockSignals(True)
+        self.device_theme_check.setChecked(self.settings["theme_mode"] == "system")
+        self.device_theme_check.blockSignals(False)
+
+    def choose_theme(self, mode):
+        self.theme_selector.setCurrentIndex(self.theme_selector.findData(mode))
 
     def on_language_changed(self,_index):
         if hasattr(self,"language_selector"): self.settings["language"]=self.language_selector.currentData()
@@ -455,6 +517,75 @@ class SettingsMixin:
         self.settings["spell_check"] = bool(enabled)
         spelling.set_enabled(enabled, self.findChildren(QTextEdit) + self.findChildren(QPlainTextEdit))
         self.save_settings()
+
+    def on_option_changed(self, *_value):
+        self.save_settings()
+        self.apply_options()
+        self.sync_nav_bar()
+        self.refresh_recent_activity()
+
+    def put_options(self, save=True, **values):
+        """Choices made outside this page, such as in the video window: its own controls show them too."""
+        for key, value in values.items():
+            toggle, combo = self.option_switches.get(key), self.option_combos.get(key)
+            for control in filter(None, (toggle, combo)):
+                control.blockSignals(True)
+            if toggle is not None:
+                toggle.setChecked(bool(value))
+            elif combo is not None and value is not None:
+                if combo.findData(value) < 0:
+                    combo.addItem(str(value), value)
+                combo.setCurrentIndex(combo.findData(value))
+            for control in filter(None, (toggle, combo)):
+                control.blockSignals(False)
+            if value is not None:
+                self.settings[key] = value
+        if save:
+            self.save_settings()
+
+    def apply_options(self):
+        """What the settings page says about the canvas and the sounds."""
+        from app import sounds
+        sounds.enabled = bool(self.settings.get("contest_sounds", True))
+        timer = getattr(self, "recovery_timer", None)
+        if timer is not None:
+            try:
+                wait = max(15, min(300, int(self.settings.get("recovery_seconds")))) * 1000
+            except (TypeError, ValueError):
+                wait = 15000
+            if timer.interval() != wait:
+                timer.start(wait)
+        canvas = getattr(self, "slide_canvas", None)
+        if canvas is not None:
+            canvas.snap_distance = 8 if self.settings.get("snap_objects", True) else -1
+            try:
+                size = max(4, min(400, int(self.settings.get("new_text_size") or 36)))
+            except (TypeError, ValueError):
+                size = 36
+            canvas.new_text = str(self.settings.get("new_text_font") or "Segoe UI"), size
+
+    def new_deck_size(self):
+        """The slide size new presentations begin with, as a page carries it (None: 16:9)."""
+        return next((size for _title, key, size in DECK_SIZES if key == self.settings.get("new_deck_size")), None)
+
+    def reset_settings(self):
+        """Everything on this page as on the first day; the language, the account and the backup folder stay."""
+        def put_back():
+            for key, name in (("startup_page", "startup_selector"), ("theme_mode", "theme_selector")):
+                combo = getattr(self, name)
+                combo.setCurrentIndex(max(0, combo.findData(DEFAULTS[key])))
+            for key, combo in self.option_combos.items():
+                combo.setCurrentIndex(max(0, combo.findData(DEFAULTS[key])))
+            for key, toggle in (("reopen_last_project", self.reopen_last_project_check), ("animations_enabled", self.animations_check),
+                                ("shortcuts_enabled", self.shortcuts_check), ("spell_check", self.spell_check),
+                                ("confirm_before_delete", self.confirm_delete_check), ("confirm_close_tab", self.confirm_tab_close_check),
+                                ("auto_full_resolution", self.full_resolution_check), *self.option_switches.items()):
+                toggle.setChecked(DEFAULTS[key])
+            self.settings_default_color = QColor(DEFAULTS["default_slide_color"])
+            self.settings["default_slide_color"] = DEFAULTS["default_slide_color"]
+            self.refresh_default_color_button()
+            self.reset_remote_keys()
+        self.confirm_library_action(msg("Put all settings back to how they first were?"), put_back)
 
     def on_animation_changed(self,_enabled):
         if not self.animations_check.isChecked():
@@ -493,8 +624,20 @@ class SettingsMixin:
         stack = QVBoxLayout(body)
         stack.setContentsMargins(0, 0, 14, 16)
         stack.setSpacing(0)
+        self.option_switches, self.option_combos = {}, {}
+        self.settings_search = QLineEdit()
+        self.settings_search.setObjectName("settingsSearch")
+        self.settings_search.setClearButtonEnabled(True)
+        self.settings_search.setFixedHeight(34)
+        set_caption(self.settings_search, "setPlaceholderText", msg("Search settings"))
+        set_caption(self.settings_search, "setAccessibleName", msg("Search settings"))
+        self.settings_search.textChanged.connect(self.search_settings)
+        tabs.addWidget(self.settings_search)
+        tabs.addSpacing(8)
         scroll.setWidget(body)
         sides.addWidget(scroll, 1)
+        self.settings_tabs = SettingsTabs()          # a low window scrolls the categories, not the whole page
+        tabs.addWidget(self.settings_tabs, 1)
         self.settings_parts = {}
         column = None
 
@@ -503,8 +646,8 @@ class SettingsMixin:
             nonlocal column
             tab = SettingsTab(icon)
             set_caption(tab, "setText", msg(title))
-            tab.clicked.connect(lambda: self.show_settings_part(key))
-            tabs.addWidget(tab)
+            tab.clicked.connect(lambda: self.pick_settings_part(key))
+            self.settings_tabs.column.addWidget(tab)
             part = QWidget()
             part.setObjectName("settingsPart")
             part.hide()
@@ -565,9 +708,13 @@ class SettingsMixin:
             return widget
 
         def choice(combo, options, key, default):
-            for label, value in options:
-                add_choice(combo, label, value)
+            combo.labels = [label if isinstance(label, UiMessage) else msg(label) for label, _value in options]
+            for label, (_text, value) in zip(combo.labels, options):
+                combo.addItem(label, value)
             combo.setCurrentIndex(max(0, combo.findData(self.settings.get(key, default))))
+            return dressed(combo)
+
+        def dressed(combo):
             combo.setFixedWidth(220)
             combo.setMinimumHeight(34)
             combo.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -578,16 +725,40 @@ class SettingsMixin:
             toggle.setChecked(bool(self.settings.get(key, default)))
             return toggle
 
+        def pick(layout, key, title, options, hint=None):
+            """The same for a choice among a few."""
+            combo = self.option_combos[key] = choice(QComboBox(), options, key, DEFAULTS[key])
+            return row(layout, title, hint, combo)
+
+        def option(layout, key, title, hint=None):
+            """An on/off setting that is only kept; whoever needs it looks it up (or apply_options does)."""
+            toggle = self.option_switches[key] = switch(key, DEFAULTS[key])
+            toggle.toggled.connect(self.on_option_changed)
+            return row(layout, title, hint, toggle)
+
         from app.account import ACCOUNTS_ENABLED
         if ACCOUNTS_ENABLED:
             category("account", "user", "Account", "Your sign-in, and what follows you to your other computers.")
-            self.build_account_settings(section, row, button, lambda widget: column.addWidget(widget))
+            self.build_account_settings(section, row, button, option, lambda widget: column.addWidget(widget))
+        category("privacy", "shield", "Privacy", "")
+        self.build_privacy_settings(section, row, button, option)
+        category("pro", "gem", "Shine Up Pro", "")
+        self.build_pro_settings(section, row, button)
 
         category("appearance", "contrast", "Appearance", "How Shine Up looks on this computer.")
         group = section()
-        self.theme_selector = choice(QComboBox(), [("Dark", "dark"), ("Light", "light"), ("Use device setting", "system")],
-                                     "theme_mode", "system")
-        row(group, "App theme", None, self.theme_selector)
+        looks = [("Dark", "dark"), ("Light", "light"), ("Use device setting", "system")]
+        self.theme_selector = choice(QComboBox(), looks, "theme_mode", "system")      # what the two switches stand for
+        self.theme_switch = ThemeSwitch(msg("App theme"))
+        self.theme_selector.setParent(self.theme_switch)
+        self.theme_selector.hide()
+        self.theme_switch.turned.connect(lambda dark: self.choose_theme("dark" if dark else "light"))
+        row(group, "App theme", None, self.theme_switch)
+        self.device_theme_check = ToggleSwitch()
+        self.device_theme_check.toggled.connect(
+            lambda on: self.choose_theme("system" if on else "light" if self._theme_is_light else "dark"))
+        row(group, "Use device setting", None, self.device_theme_check)
+        group = section()
         self.language_selector = QComboBox()
         for code, name in LANGUAGE_NAMES.items():
             self.language_selector.addItem(name, code)
@@ -599,6 +770,7 @@ class SettingsMixin:
 
         self.animations_check = switch("animations_enabled")
         row(group, "Use animations", None, self.animations_check)
+        option(group, "tabs_in_dock", "Open presentations at the bottom of the window")
 
         category("startup", "power", "Startup", "What you see when Shine Up opens.")
         group = section()
@@ -607,9 +779,13 @@ class SettingsMixin:
         row(group, "Startup page", None, self.startup_selector)
         self.reopen_last_project_check = switch("reopen_last_project")
         row(group, "Open last presentation at startup", None, self.reopen_last_project_check)
+        option(group, "whats_new_open", "Show what's new after an update")
 
         category("editing", "pencil", "Editing", "How you work while preparing a presentation.")
-        group = section()
+        group = section("New presentations")
+        sizes = choice(QComboBox(), [(title, key) for title, key, _size in DECK_SIZES], "new_deck_size", "wide")
+        self.option_combos["new_deck_size"] = sizes
+        row(group, "Slide size", None, sizes)
         self.default_color_button = QToolButton()
         self.default_color_button.setObjectName("colorSwatch")
         self.default_color_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -620,11 +796,43 @@ class SettingsMixin:
         self.default_color_button.clicked.connect(self.choose_default_slide_color)
         row(group, "Default slide color", None, self.default_color_button)
         self.refresh_default_color_button()
+        from app import pro
+        from app.graphics import TRANSITIONS
+        pick(group, "new_slide_transition", "Transition of new slides",
+             [(name, key) for key, name in TRANSITIONS.items() if key not in pro.TRANSITIONS])
+        self.option_combos["new_slide_transition"].setMaxVisibleItems(12)
 
+        from app.widgets.panels import text_fonts
+        group = section("New text boxes")
+        fonts, wanted = QComboBox(), str(self.settings.get("new_text_font") or "Segoe UI")
+        for name in dict.fromkeys(["Segoe UI", *text_fonts(), wanted]):
+            fonts.addItem(name, name)
+        fonts.setCurrentIndex(fonts.findData(wanted))
+        fonts.setMaxVisibleItems(12)
+        self.option_combos["new_text_font"] = dressed(fonts)
+        row(group, "Font", None, fonts)
+        heights = QComboBox()
+        for size in TEXT_SIZES:
+            heights.addItem(str(size), size)
+        heights.setCurrentIndex(max(0, heights.findData(self.settings.get("new_text_size", 36))))
+        self.option_combos["new_text_size"] = dressed(heights)
+        row(group, "Text size", None, heights)
+
+        group = section("While working")
+        option(group, "snap_objects", "Snap objects into line while moving them")
         self.shortcuts_check = switch("shortcuts_enabled")
         row(group, "Enable keyboard shortcuts", None, self.shortcuts_check)
         self.spell_check = switch("spell_check")
         row(group, "Spell check", None, self.spell_check)
+        pick(group, "recovery_seconds", "Keep a recovery copy every",
+             [(msg("{0} sec", 15), 15), (msg("{0} sec", 30), 30), (msg("{0} min", 1), 60), (msg("{0} min", 5), 300)],
+             "What you have not saved is brought back from it after a crash.")
+        from app.widgets.account_panel import field
+        group = section("Comments")
+        self.comment_name_field = field("Your name", 40, 220)
+        self.comment_name_field.editingFinished.connect(lambda: self.name_commenter(self.comment_name_field.text().strip()))
+        self.comment_name_row = row(group, "Your name in comments", None, self.comment_name_field)
+        option(group, "notify_mentions", "Tell me when someone mentions me")
         group = section("Ask me first")
         self.confirm_delete_check = switch("confirm_before_delete")
         row(group, "Confirm before deleting", None, self.confirm_delete_check)
@@ -637,8 +845,27 @@ class SettingsMixin:
         row(group, "Full resolution on the presentation screen",
             "When a show starts, a TV or smart board below its own resolution is switched to it, and set back afterwards.",
             self.full_resolution_check)
+        option(group, "show_hints", "Slide number and menu hint on the show")
+        option(group, "show_board_button", "Whiteboard button on the show")
+        option(group, "show_caption_button", "Live captions button on the show")
+        pick(group, "hint_seconds", "Buttons disappear after",
+             [(msg("{0} sec", 3), 2.6), (msg("{0} sec", 5), 5), (msg("{0} sec", 10), 10), (msg("{0} sec", 30), 30)])
+        group = section("Touching the slide")
+        option(group, "tap_turns", "A tap or click changes the slide")
+        option(group, "tap_left_back", "The left half goes back", "Off, a tap anywhere goes forward.")
+        group = section("Ending and sounds")
+        option(group, "end_page", "End page after the last slide")
+        option(group, "contest_sounds", "Contest sounds")
 
         self.build_remote_settings(section, row)
+
+        category("video", "film", "Video", "")
+        group = section("Exported videos")
+        pick(group, "video_quality", "Quality", [("4K (2160p)", "2160"), ("Full HD (1080p)", "1080"), ("HD (720p)", "720")])
+        pick(group, "video_seconds", "Seconds per slide", [(str(n), n) for n in (2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 60)])
+        self.put_options(save=False, video_seconds=self.settings.get("video_seconds"))
+        option(group, "video_motion", "Transitions and animations")
+        option(group, "video_music", "Music")
 
         category("backup", "save", "Backup", "")
         self.build_backup_settings(section, row, button)
@@ -652,9 +879,15 @@ class SettingsMixin:
         row(group, "What Shine Up stores", None, button("Open", self.open_privacy_page))
         row(group, "What's new", None, button("Open", lambda: self.show_whats_new_tab()))
         row(group, "About Shine Up", None, button("Open", self.open_about))
+        group = section()
+        row(group, "Default settings", None, button("Reset", self.reset_settings))
+        self.settings_nothing = localized_widget(QLabel, msg("Nothing here matches. Try another word."))
+        self.settings_nothing.setObjectName("settingsHint")
+        self.settings_nothing.hide()
+        stack.addWidget(self.settings_nothing)
 
         stack.addStretch(1)
-        tabs.addStretch(1)
+        self.settings_tabs.column.addStretch(1)
         self.settings_status = localized_widget(QLabel, msg('Changes save automatically.'))
         self.settings_status.setObjectName("settingsFooter")
         self.settings_status.setWordWrap(True)
@@ -671,31 +904,103 @@ class SettingsMixin:
         self.confirm_delete_check.toggled.connect(self.save_settings)
         self.confirm_tab_close_check.toggled.connect(self.set_confirm_tab_close)
         self.full_resolution_check.toggled.connect(self.save_settings)
+        for combo in self.option_combos.values():
+            combo.currentIndexChanged.connect(self.on_option_changed)
         return page
+
+    def pick_settings_part(self, key):
+        self.settings_search.blockSignals(True)
+        self.settings_search.clear()
+        self.settings_search.blockSignals(False)
+        self.show_settings_part(key)
+
+    def search_settings(self, words):
+        """The settings with these words, from every category."""
+        from app.icon_library import folded as fold
+        wanted = fold(words).split()
+        self.end_settings_search()
+        if not wanted:
+            return self.show_settings_part(self.settings_open)
+        found = False
+        for tab, part in self.settings_parts.values():
+            tab.setAutoExclusive(False)
+            tab.setChecked(False)
+            tab.setAutoExclusive(True)
+            some = False
+            for card in part.findChildren(QFrame, "settingsCard"):
+                if card.isHidden():
+                    continue
+                heading = getattr(card, "heading", None)
+                about = [tab.text()] + ([heading.text()] if heading is not None else [])
+                first = True
+                for line in card.findChildren(SettingsRow):
+                    if line.isHidden():
+                        continue
+                    text = fold(" ".join(about + [label.text() for label in line.findChildren(QLabel)]
+                                         + [one.text() for one in line.findChildren(QAbstractButton)]))
+                    if all(word in text for word in wanted):
+                        line.show_divider(not first)
+                        first = False
+                    else:
+                        line.hide()
+                        self.settings_put_away.append(line)
+                if first:
+                    for one in (card, heading):
+                        if one is not None:
+                            one.hide()
+                            self.settings_put_away.append(one)
+                else:
+                    some = True
+            part.setVisible(some)
+            found = found or some
+        self.settings_nothing.setVisible(not found)
+        self.settings_scroll.verticalScrollBar().setValue(0)
+
+    def end_settings_search(self):
+        for one in self.__dict__.get("settings_put_away", ()):
+            one.show()
+        self.settings_put_away = []
+        self.settings_nothing.hide()
+        for line in self.settings_panel.findChildren(SettingsRow):
+            line.show_divider(True)
 
     def show_settings_part(self, key):
         """Open one category of the settings page."""
         if key not in self.settings_parts:
             return
+        self.settings_open = key
+        self.end_settings_search()
         for name, (tab, part) in self.settings_parts.items():
             tab.setChecked(name == key)
             part.setVisible(name == key)
+        self.settings_tabs.ensureWidgetVisible(self.settings_parts[key][0], 0, 20)
         self.settings_scroll.verticalScrollBar().setValue(0)
         if key == "backup":
             self.refresh_backup_settings()
         if key == "account":
             self.say_account()
-            self.refresh_account_settings(ask_plan=True)
+        if key == "privacy":
+            self.say_privacy()
+        if key == "pro":
+            self.say_key()
+            self.refresh_pro_settings()
+        if key == "editing":
+            from app.account import account
+            self.comment_name_row.setVisible(not account().signed_in)
+            self.comment_name_field.setText(self.comment_author())
+        if key == "account" and self.isVisible():
+            self.refresh_account_settings(ask=True)
 
     def open_settings_part(self, key):
-        self.show_settings_part(key)
+        self.pick_settings_part(key)
         self.open_settings()
 
     @staticmethod
     def open_privacy_page():
+        from app.core import current_language
         from app.phone_remote import PRIVACY_PAGE
         from app.slide_links import open_address
-        open_address(PRIVACY_PAGE)
+        open_address(PRIVACY_PAGE.replace("privacy.html", "gizlilik.html") if current_language() == "tr" else PRIVACY_PAGE)
 
     def build_remote_settings(self, section, row):
         """Settings → Presenter remote: which keys (remote buttons) do what during a show."""
@@ -734,12 +1039,15 @@ class SettingsMixin:
             for action, chips in self.remote_chips.items():
                 chips.set_keys(DEFAULT_KEYS[action])
             self.save_settings()
+        self.reset_remote_keys = reset
         reset_button = self.make_button(msg("Reset"), "remoteReset", reset)
         reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
         row(group, "Default keys", "Page Down / Page Up, the arrow keys, B, W and F5 — what most remotes send.",
             reset_button)
 
         def pressed(name, action):
+            if not isValid(self.pages):          # the listener is the application's and outlives this window
+                return
             if self.pages.currentWidget() is not self.settings_page or listener.capturing is not None:
                 return
             if action:
@@ -810,6 +1118,18 @@ class SettingsMixin:
             QPushButton#remoteAdd {{background:transparent;color:{link};border:1px dashed {accent};border-radius:3px;
                 padding:4px 10px;font-size:12px;font-weight:600;min-height:20px;}}
             QPushButton#remoteAdd[listening="true"] {{background:{accent};color:white;border-style:solid;}}
+            QLineEdit#settingsField {{background:{control};color:{ink};border:1px solid {edge};border-radius:3px;padding:0 9px;
+                font-size:13px;selection-background-color:{accent};selection-color:white;}}
+            QLineEdit#settingsField:hover,QLineEdit#settingsField:focus {{border:1px solid {c["accent_hi"]};}}
+            QListWidget#settingsList {{background:{control};color:{ink};border:1px solid {edge};border-radius:3px;padding:4px;outline:0;
+                font-size:12px;}}
+            QListWidget#settingsList::item {{padding:6px;border-radius:3px;}}
+            QListWidget#settingsList::item:selected {{background:{hover};color:{ink};}}
+            QProgressBar {{background:{control};border:0;border-radius:3px;}}
+            QProgressBar::chunk {{background:{accent};border-radius:3px;}}
+            QLineEdit#settingsSearch {{background:{control};color:{ink};border:1px solid {edge};border-radius:3px;padding:0 9px;
+                font-size:12px;selection-background-color:{accent};selection-color:white;}}
+            QLineEdit#settingsSearch:hover,QLineEdit#settingsSearch:focus {{border:1px solid {c["accent_hi"]};}}
             QComboBox {{background:{control};color:{ink};border:1px solid {edge};border-radius:3px;padding:4px 10px;font-size:12px;}}
             QComboBox:hover,QComboBox:focus {{border-color:{c["accent_hi"]};}}
             QComboBox::drop-down {{border:0;width:26px;background:transparent;}}

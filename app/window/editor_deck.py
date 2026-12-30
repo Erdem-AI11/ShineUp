@@ -178,6 +178,10 @@ class EditorDeckMixin:
     def blank_design_page(self):
         theme_id = self.current_theme_id()
         size = {"size": self.deck_size()} if self.deck_size() else {}
+        from app import pro
+        style = self.settings.get("new_slide_transition")
+        if style in TRANSITIONS and style != "none" and style not in pro.TRANSITIONS:
+            size["transition"] = style
         if theme_id in THEMES:
             # A new slide in a themed presentation starts in that theme.
             return {"background":QColor(THEMES[theme_id]["background"]),"items":[],"theme":theme_id,**size}
@@ -792,7 +796,7 @@ class EditorDeckMixin:
             self.design_pages[self.design_index]["speaker_notes"] = notes.toPlainText()
             if every_slide.isChecked():
                 for other in self.design_pages:
-                    if style != other.get("transition", "none"):
+                    if style != other.get("transition", "none") and (style not in pro.TRANSITIONS or pro.allowed()):
                         choose_transition(other, style)
             for other in (self.design_pages if every_time.isChecked() else [self.design_pages[self.design_index]]):
                 if timing.value() > 0:
@@ -1212,7 +1216,13 @@ class EditorDeckMixin:
     def start_blank_slide(self):
         state = {"project_path": None, "slides": []}
         # It opens straight into the editor with a provisional name; the first save asks the real one.
-        return self.create_scratch_tab(state, select=True)
+        key = self.create_scratch_tab(state, select=True)
+        size = self.new_deck_size()
+        if size:
+            self.set_deck_size(size)
+            self._record_saved_signature(key, force=True)     # still untouched: nothing to save yet
+            self.discard_recovery_copy(key)
+        return key
 
     def start_portrait_slide(self):
         """A new presentation with a tall 9:16 slide."""

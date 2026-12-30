@@ -498,6 +498,7 @@ class EditorPageMixin:
         insert_button("model","3D model",self.choose_model)
         if pro.there():
             insert_button("camera","Camera",lambda: pro.part("camera_panel").place(self))
+            set_caption(self.insert_buttons["camera"],"setToolTip",msg("{0}  ·  {1}",msg("Camera"),pro.MARK))
         divider()
         chart_button = insert_button("chart","Chart")
         chart_button.setMenu(self.chart_menu(chart_button))
@@ -598,8 +599,9 @@ class EditorPageMixin:
             "QListWidget::item:selected { background: white; color: #232426; }"
         )
         self.layer_list.currentRowChanged.connect(self.select_canvas_layer)
-        self.layer_list.itemClicked.connect(lambda layer: self.select_canvas_layer(self.layer_list.row(layer))
-                                            if self.slide_canvas.selection_group else None)
+        # A click on the row that is already marked counts as well: the object was perhaps chosen on the slide.
+        self.layer_list.itemClicked.connect(lambda layer: None if self.slide_canvas.layer_held(layer.data(Qt.ItemDataRole.UserRole))
+                                            else self.select_canvas_layer(self.layer_list.row(layer)))
 
         layer_actions = QHBoxLayout()
         layer_actions.setSpacing(2)
@@ -1901,7 +1903,7 @@ class EditorPageMixin:
                 ("Compare slides", self.compare_slides), (None, None),
                 ("All text", self.open_all_text), ("Find and replace", self.deck_replace), ("Inspect presentation", self.inspect_deck),
                 ("Contest results", self.contest_results), *((("Password", self.edit_password),) if vault.available() else ()), (None, None),
-                *((("Voice recording", self.record_narration),) if pro.there() else ()),
+                *(((msg("{0}  ·  {1}", msg("Voice recording"), pro.MARK), self.record_narration),) if pro.there() else ()),
                 *((("Live captions", self.caption_settings),) if available() else ()),
                 ("Import presentation", self.import_presentation)]
 

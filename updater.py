@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
                                QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 REPOSITORY = "Erdem-AI11/ShineUp"
-VERSION = "3000.2.0"         # shown as 3.2 (see shown_version); the update check needs three numbers
+VERSION = "3000.3.0"         # shown as 3.3 (see shown_version); the update check needs three numbers
 
 
 def shown_version(value):
@@ -128,9 +128,8 @@ class NotesView(QTextBrowser):
 
 class UpdatePage(QWidget):
     """The update notice as a full page: a centred column with the version, what changed and the
-    two choices. The window shows it in its own tab; UpdateDialog wraps it for a plain window."""
+    key that brings it. The window shows it in its own tab; UpdateDialog wraps it for a plain window."""
     accepted = Signal()
-    later = Signal()
 
     def __init__(self, owner, translate, tag, notes, *, compact=False):
         super().__init__()
@@ -195,25 +194,19 @@ class UpdatePage(QWidget):
         layout.addLayout(header)
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
-        self.later_button = QPushButton(tr("Later"))
-        self.later_button.setObjectName("updateLater")
-        self.later_button.clicked.connect(self.later)
         self.now_button = QPushButton(tr("Update now"))
         self.now_button.setObjectName("updateNow")
         self.now_button.setDefault(True)
         self.now_button.clicked.connect(self.accepted)
-        for button in (self.later_button, self.now_button):
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.now_button.setCursor(Qt.CursorShape.PointingHandCursor)
         if compact:
             buttons.addStretch(1)
-            buttons.addWidget(self.later_button)
             buttons.addWidget(self.now_button)
         else:
             # On the page the main action sits right under the title, where the eye already is.
             if has_icon:
                 buttons.addSpacing(icon_size + 20)
             buttons.addWidget(self.now_button)
-            buttons.addWidget(self.later_button)
             buttons.addStretch(1)
             layout.addSpacing(22)
             layout.addLayout(buttons)
@@ -267,8 +260,6 @@ class UpdatePage(QWidget):
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical,
             QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;height:0;}}
             QPushButton {{min-height:{38 if big else 34}px;border-radius:3px;padding:0 {22 if big else 18}px;font-size:13px;font-weight:600;}}
-            QPushButton#updateLater {{background:{c['ghost']};color:{c['ink']};border:1px solid {c['edge']};}}
-            QPushButton#updateLater:hover {{border-color:{c['ink']};}}
             QPushButton#updateNow {{background:{c['accent']};color:white;border:none;}}
             QPushButton#updateNow:hover {{background:{c['accent_over']};}}
             QPushButton#updateNow:disabled {{background:{c['edge']};color:{c['soft']};}}
@@ -298,9 +289,8 @@ class UpdateDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         self.page = UpdatePage(owner, translate, tag, notes, compact=True)
         self.page.accepted.connect(self.accept)
-        self.page.later.connect(self.reject)
         layout.addWidget(self.page)
-        for name in ("title", "subtitle", "notes", "now_button", "later_button"):
+        for name in ("title", "subtitle", "notes", "now_button"):
             setattr(self, name, getattr(self.page, name))
         if not self.notes:
             self.resize(480, 200)
@@ -466,6 +456,8 @@ class UpdateController:
         self.owner, self.translate = owner, translate
         self.prepare_install, self.live_active = prepare_install, live_active
         self.job = None
+        self.quiet = None            # the download behind the window: it is installed the next time Shine Up starts
+        self.quiet_digest = ""
         self.pending = None          # (tag, notes, asset) of a version found on its own
         self.progress_dialog = None
         self.installer = None
@@ -474,9 +466,23 @@ class UpdateController:
         QApplication.instance().aboutToQuit.connect(self.stop)
 
     def stop(self):
-        if self.job and self.job.isRunning():
-            self.job.requestInterruption()
-            self.job.wait()
+        for job in (self.job, self.quiet):
+            if job and job.isRunning():
+                job.requestInterruption()
+                job.wait()
+
+    def fetch_quietly(self, asset):
+        """A version found while Shine Up is open comes in behind the window, so that the next start only installs it."""
+        if not getattr(sys, "frozen", False) or self.quiet or cached_installer(asset):
+            return
+        job = self.quiet = UpdateJob(asset, self.owner)
+        self.quiet_digest = asset["digest"]
+        job.finished.connect(job.deleteLater)
+        job.finished.connect(self.quiet_done)
+        job.start()
+
+    def quiet_done(self):
+        self.quiet = None
 
     def check(self, manual=True):
         """Looks for a newer version."""
@@ -521,6 +527,7 @@ class UpdateController:
         if announce and not manual:
             # Found on its own: a notification (bell and notice), not a tab opening by itself.
             announce(tag, notes, asset)
+            self.fetch_quietly(asset)
             return
         show_tab = getattr(self.owner, "show_update_tab", None)
         if show_tab:
@@ -549,10 +556,18 @@ class UpdateController:
                 pass
         rest(True)
         self.expected_digest = asset["digest"][7:].lower()
+        here = None if self.quiet else cached_installer(asset)
+        if here is not None:                       # it came in behind the window
+            rest(False)
+            self.downloaded(here)
+            return
         dialog = download_card(self.owner, self.translate)
         dialog.show()
         self.progress_dialog = dialog
-        job = UpdateJob(asset, self.owner)
+        # Already coming in behind the window: that one is shown from here on.
+        coming = self.quiet if self.quiet_digest == asset["digest"] else None
+        self.quiet = None if coming else self.quiet
+        job = coming or UpdateJob(asset, self.owner)
         self.job = job
         job.progress.connect(dialog.setValue)
         dialog.canceled.connect(job.requestInterruption)
@@ -564,7 +579,8 @@ class UpdateController:
         job.finished.connect(job.deleteLater)
         job.finished.connect(lambda: self.clear_job(job))
         job.finished.connect(lambda: rest(False))
-        job.start()
+        if not coming:
+            job.start()
 
     def start_failed(self, asset, fallback):
         """The download at start-up did not work (offline, cancelled): the usual notice instead."""
@@ -578,6 +594,8 @@ class UpdateController:
         if self.progress_dialog:
             self.progress_dialog.hide()
         ask, self.auto_install = not self.auto_install, False
+        if self.live_active():
+            return                                 # nothing opens over a show; the next start installs it
         self.offer_install(ask=ask)
 
     def offer_install(self, ask=True):

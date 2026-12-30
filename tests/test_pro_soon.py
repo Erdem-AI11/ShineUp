@@ -11,7 +11,10 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
+import tempfile  # noqa: E402
+from app import core  # noqa: E402
 from app.core import msg  # noqa: E402
+core.SETTINGS_FILE = Path(tempfile.mkdtemp()) / "settings.json"      # a key code kept on this computer is not for the test
 from app.widgets.nav_bar import NavBar  # noqa: E402
 from app.widgets.pro_page import ProPage, pro_state  # noqa: E402
 from app.window.market import MarketMixin  # noqa: E402

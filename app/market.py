@@ -21,7 +21,7 @@ from app.core import APP_DIR
 MARKET_ENABLED = not getattr(sys, "frozen", False)
 
 MARKET_DIR = APP_DIR / "assets" / "market"
-# What Shine Up will sell. Nothing that is free today belongs here, and whether someone has bought
+# What Shine Up will sell. Whether someone has bought
 # one must be decided by the server: this code is public, so a lock in it alone could be removed.
 FEATURES = (
     {"id": "cloud", "name": "Cloud backup",

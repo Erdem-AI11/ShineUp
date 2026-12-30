@@ -428,6 +428,8 @@ class HomeMixin:
         rank = {name:i for i,name in enumerate(self.home_recent)}
         pinned = {name:i for i,name in enumerate(self.pinned_projects)}
         folders.sort(key=lambda p:(p.name not in pinned,pinned.get(p.name,rank.get(p.name,len(rank)))))
+        if not self.settings.get("home_recent_list", True) and not self.home_search.text().strip():
+            folders = []                             # what was worked on is not everybody's business (Settings → Privacy)
         latest = self.refresh_continue_card(min(folders,key=lambda p:rank.get(p.name,len(rank)),default=None))
         some = bool(folders)
         query = self.home_search.text().strip().casefold().replace("̇","")
@@ -466,6 +468,8 @@ class HomeMixin:
             row = self.presentation_card(folder, RecentCard, self.recent_rows_container)
             self.recent_rows_container.add_row(row)
             self.recent_cards.append(row)
+        # The first card may have grown: the rows below move now, not after they were painted over it.
+        self.home_rows.activate()
 
     def presentation_card(self, folder, kind, parent):
         """One presentation as a card, for the home page and for All presentations."""

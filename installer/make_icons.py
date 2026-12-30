@@ -1,6 +1,7 @@
 """Write every icon file from the mark in app/brand.py: the app, the file types, the phone remote.
 
     python installer/make_icons.py
+    python installer/make_icons.py --site      # the website's as well, for a release
 
 Run it again whenever the mark changes. Each size is drawn on its own, not shrunk from a large one."""
 import struct
@@ -37,6 +38,10 @@ def canvas(size, paint):
 
 def bare(painter, size):
     paint_mark(painter, QRectF(4, 4, 248, 248))
+
+
+def whole(painter, size):
+    paint_mark(painter, QRectF(0, 0, 256, 256))
 
 
 def tile(painter, size):
@@ -100,7 +105,11 @@ def main():
         write_ico(ASSETS / f"{name}.ico", paint)
     canvas(512, tile).save(str(ASSETS / "brand" / "icon.png"))
     canvas(64, tile).save(str(ASSETS / "remote" / "favicon.png"))
-    canvas(64, bare).save(str(ROOT / "docs" / "favicon.png"))       # the website's
+    if "--site" in sys.argv:
+        docs = ROOT / "docs"
+        canvas(64, bare).save(str(docs / "favicon.png"))
+        canvas(68, whole).save(str(docs / "img" / "mark.png"))
+        canvas(176, tile).save(str(docs / "img" / "icon.png"))
     app.processEvents()
 
 

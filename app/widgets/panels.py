@@ -11,6 +11,7 @@ from PySide6.QtCore import (
     QRectF,
     QSize,
     QSizeF,
+    QTimer,
     QVariantAnimation,
     Qt,
     Signal,
@@ -392,10 +393,21 @@ class DesignPreview(QDialog):
         from app.show_move import ShowMoves
         self.moves = ShowMoves(self.renderer)
         self.renderer.motion = SlideMotion(self.renderer)
-        self.renderer.motion.changed.connect(self.render_frame)
+        self.renderer.motion.changed.connect(self.render_moving)
         self.renderer.motion.cameraFrame.connect(self.render_camera)
-        self.renderer.shape_animation.valueChanged.connect(lambda _: self.render_frame())
-        self.renderer.shape_animation.finished.connect(self.render_frame)  # last frame at full sharpness
+        self.unseen = None                           # when a frame was drawn that is not on the screen yet
+        self.renderer.shape_animation.valueChanged.connect(lambda _: self.next_frame())
+        self.renderer.shape_animation.finished.connect(self.render_moving)
+        self.renderer.triggerFrame.connect(self.render_moving)
+        from app.still_stage import StillStage
+        self.stage = StillStage(self.renderer)
+        self.finished.connect(lambda _: self.stage.clear())
+        self.renderer.get_ready = self.get_ready
+        self.warming = QTimer(self)                  # while the slide stands still
+        self.warming.setInterval(40)
+        self.warming.timeout.connect(self.warm)
+        self.finished.connect(lambda _: self.warming.stop())
+        self.finished.connect(lambda _: self.renderer.forget_triggers())
         self.finished.connect(lambda _: self.renderer.shape_animation.stop())
         self.finished.connect(lambda _:self.renderer.motion.sync([]))
         self.pixmap = QPixmap()
@@ -432,11 +444,14 @@ class DesignPreview(QDialog):
         from app.entrances import entry_plan
         if built:
             self.renderer.show_entry_step(len(entry_plan(self.renderer.items)[1]) - 1)
+            self.moves.recall()
         elif self.editor.settings.get("animations_enabled", True):
             self.renderer.play_shape_entrance()
         else:
             self.renderer.show_entry_step(0)
+        self.stage.round += 1
         self.render_frame()
+        self.warming.start()
 
     def map_picture(self, index):
         """A small picture of a slide for the map transition, drawn once per show."""
@@ -477,10 +492,11 @@ class DesignPreview(QDialog):
     def render_part(self, items):
         """Only these objects' part of the slide, drawn anew."""
         renderer = self.renderer
-        if self.pixmap.isNull() or renderer.shape_animation.state() == renderer.shape_animation.State.Running \
+        if self.pixmap.isNull() or renderer.entering() \
                 or getattr(renderer, "contest", None) is not None and renderer.contest.scene:
             return False
         from app.widgets.media import paint_area
+        self.stage.forget()                          # painted into its frame
         area = paint_area(self.pixmap, renderer, items)
         target, ratio = self.picture_rect(), self.devicePixelRatioF()
         shown = QRectF(target).width() / self.pixmap.width()
@@ -488,10 +504,62 @@ class DesignPreview(QDialog):
                             area.width() * shown / ratio, area.height() * shown / ratio).toAlignedRect().adjusted(-1, -1, 1, 1))
         return True
 
+    def moving_size(self):
+        from app.slide_size import fit
+        size, limit = real_size(self), 2560 if self.renderer.motion.models_move() else 7680
+        return fit((self.renderer.slide_w, self.renderer.slide_h), min(limit, size.width()), min(limit, size.height()))
+
+    def get_ready(self):
+        """An animation starts now. During a slide change nothing is made: it would stand still meanwhile."""
+        if self.__dict__.get("_transition_layer") is None and self.isVisible():
+            self.stage.ready(*self.moving_size())
+
+    def warm(self):
+        if self.__dict__.get("_transition_layer") is not None or self.renderer.entering():
+            return
+        if self.stage.ready(*self.moving_size(), one=True):
+            return
+        if self.index + 1 < len(self.pages):         # then the next slide's: it comes without a wait
+            from app.slide_size import fit, slide_size
+            page, size = self.pages[self.index + 1], real_size(self)
+            ahead = self.stage.next_slide(page)
+            more = ahead.ready(*fit(slide_size(page), size.width(), size.height()), one=True)
+            self.stage.weight = ahead.weight
+            if more:
+                return
+        self.warming.stop()
+
+    def next_frame(self):
+        """A step of an animation's clock. While the frame before is not on the screen yet, another would never be seen."""
+        if self.unseen is None or time.perf_counter() - self.unseen > .1:
+            self.render_moving()
+
+    def render_moving(self):
+        """The next frame of an animation or a video: only what moves is drawn anew, at the screen's full resolution."""
+        renderer, began = self.renderer, time.perf_counter()
+        drawn = self.stage.draw(*self.moving_size())
+        if drawn is None:
+            self.render_whole()
+        else:
+            self.pixmap, fresh = drawn
+            self.unseen = None if fresh.isEmpty() else began
+            target, ratio = self.picture_rect(), self.devicePixelRatioF()
+            grown = target.width() / self.pixmap.width() / ratio         # above 1: a slow computer's smaller frame
+            spare = 0 if target.size() == self.pixmap.size() else 2
+            for piece in fresh:
+                self.update(QRectF(target.x() / ratio + piece.x() * grown, target.y() / ratio + piece.y() * grown, piece.width() * grown,
+                                   piece.height() * grown).toAlignedRect().adjusted(-spare, -spare, spare, spare))
+        renderer.motion.keep_pace((time.perf_counter() - began) * 1000)
+
     def render_frame(self):
+        """Something on the slide may have changed: nothing of the frame before is used again."""
+        self.stage.forget()
+        self.render_moving()
+
+    def render_whole(self):
         # Drawn at the screen's real resolution, so a 4K smart board shows a sharp slide. Only
         # while shapes move in (half a second) is it drawn smaller, so every frame keeps up.
-        moving = self.renderer.shape_animation.state() == self.renderer.shape_animation.State.Running
+        moving = self.renderer.entering()
         contest = getattr(self.renderer, "contest", None)
         limit = 1920 if contest is not None and contest.moving() else 2560 if moving or self.renderer.motion.models_move() else 7680
         size = real_size(self)
@@ -509,7 +577,6 @@ class DesignPreview(QDialog):
         # Moved to a screen with other scaling (a 4K board after the laptop): the same size in
         # points is more real pixels there, so the slide is drawn again for them.
         if event.type() == QEvent.Type.DevicePixelRatioChange and self.pages:
-            from PySide6.QtCore import QTimer
             QTimer.singleShot(0, self.render_frame)
         return super().event(event)
 
@@ -527,10 +594,12 @@ class DesignPreview(QDialog):
         return QRectF(target.x() / ratio, target.y() / ratio, target.width() / ratio, target.height() / ratio)
 
     def paintEvent(self,event):
+        self.unseen = None
         painter = QPainter(self)
-        painter.fillRect(self.rect(),Qt.GlobalColor.black)
         target = self.picture_rect()
         ratio = self.devicePixelRatioF()
+        if target.size() != real_size(self):
+            painter.fillRect(self.rect(),Qt.GlobalColor.black)
         painter.scale(1/ratio,1/ratio)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform,target.size() != self.pixmap.size())
         painter.drawPixmap(target,self.pixmap)

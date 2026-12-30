@@ -43,6 +43,51 @@ def test_a_list_stays_a_list_and_a_text_becomes_words():
     assert counted("l'eau est dans la mer et l'eau", language="fr")["eau"] == 2
 
 
+def test_a_text_about_water_is_not_spanish():
+    """"su" is a little word in Spanish: the most important word of the lesson was left out and "ve" was shown."""
+    made = counted("Su döngüsü, suyun dolaşmasıdır. Güneş suyu ısıtır ve su buharlaşır. Su hayattır.")
+    assert made["su"] == 3 and "ve" not in made, made
+    assert counted("Su, su, buhar")["su"] == 2
+    assert "la" not in counted("La casa de la playa y el mar", language="tr"), "another language is still seen"
+
+
+def test_text_from_other_programs():
+    import unicodedata
+    apart = unicodedata.normalize("NFD", "ağaç güneş ağaç")
+    assert counted(apart) == {"ağaç": 2, "güneş": 1} and counted("ağaç\n" + unicodedata.normalize("NFD", "ağaç"), False) == {"ağaç": 2}
+    assert counted("öğret\u00admen öğret-\nmen öğretmen") == {"öğretmen": 3}, "words broken at the end of a line"
+    assert counted("हिन्दी भाषा हिन्दी", language="en")["हिन्दी"] == 2
+    assert set(counted("I don't know, it's good and we'll see the sea", language="en")) == {"know", "good", "see", "sea"}
+    assert counted("Atatürk'ün Atatürk`ün Atatürkʼün")["Atatürk"] == 3
+    assert "3,5" not in counted("3,5 kilo ve 1.000 lira") and "1.000" in counted("3,5 kilo ve 1.000 lira")
+
+
+def test_lists_lose_their_bullets_and_keep_their_names():
+    assert counted("- Hava\n• Su\n* Ateş\nSu", False) == {"Su": 2, "Hava": 1, "Ateş": 1}
+    assert counted("1. Deniz\n2. Kara\n3. Deniz", False) == {"Deniz": 2, "Kara": 1}
+    assert set(counted("1. Dünya Savaşı\n2. Dünya Savaşı", False)) == {"1. Dünya Savaşı", "2. Dünya Savaşı"}
+    assert set(counted("1. Murat\n2. Murat\n3. Murat", False)) == {"1. Murat", "2. Murat", "3. Murat"}
+    assert is_list("elma\tarmut\nelma\tkiraz") and counted("elma\tarmut\nelma\tkiraz", False)["elma"] == 2, "cells of a table"
+    long = "Cumhuriyetin ilanından sonraki önemli gelişmeler"
+    assert list(counted(long + "\nkısa", False)) == [long, "kısa"]
+    cut = list(counted("çok " * 30 + "uzun\nkısa", False))[0]
+    assert len(cut) <= 60 and cut.endswith("çok…")
+
+
+def test_upright_words_stand_on_both_sides():
+    words = [(f"kelime{n}", 1) for n in range(40)]
+    placed, whole = lay_out(words, 1.8, "Segoe UI", True)
+    left = sum(x < whole.center().x() for x, _y, _size, stands in placed if stands)
+    assert 3 <= left <= 10, left
+
+
+def test_many_long_entries_do_not_keep_anyone_waiting():
+    import time
+    began = time.perf_counter()
+    lay_out([(f"Sorumluluk sahibi vatandaşların hakları {n}", 1) for n in range(80)], 1.8, "Segoe UI")
+    assert time.perf_counter() - began < 3
+
+
 def test_capitals_join_and_different_words_do_not():
     assert counted("İstanbul\nistanbul\nİSTANBUL", False) == {"istanbul": 3} or counted("İstanbul\nistanbul\nİSTANBUL", False).popitem()[1] == 3
     made = counted("sınır\nSINIR\nsinir\nSİNİR", False)
@@ -117,6 +162,10 @@ def test_in_the_editor():
         dialog.changed()
         assert not dialog.switches["split"].isChecked() and [w for _k, w, _n in dialog.shown] == ["elma", "armut", "kiraz"]
         dialog.view.grab()
+        from app.word_cloud import layout_of
+        there, _ = layout_of(words_of(dialog.item), dialog.item["w"] / dialog.item["h"], dialog.item["font_family"])
+        shown = [box.center().x() - dialog.view.boxes[0].center().x() for box in dialog.view.boxes]
+        assert all((a > 0) == (b[0] - there[0][0] > 0) for a, b in zip(shown[1:], there[1:])), "as it will be on the slide"
         before = dialog.shown[1][2]
         QTest.mouseClick(dialog.view, Qt.MouseButton.LeftButton, pos=dialog.view.boxes[1].center().toPoint())
         assert dialog.view.pick == 1 and dialog.word_keys["remove"].isVisible()

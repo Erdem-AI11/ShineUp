@@ -14,13 +14,14 @@ SCREENS.write_text(json.dumps({"screens": [
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=screens.json"       # a colon in the path ends it, so from its folder
 os.chdir(ROOT)
+import apart  # noqa: E402,F401  (first: keeps the user's own files out of it)
 import app.core as core                                                    # noqa: E402
 
 core.PROJECTS_DIR, core.USER_DATA_DIR, core.SETTINGS_FILE, core.MEDIA_DIR = ROOT / "p", ROOT, ROOT / "s.json", ROOT / "assets" / "media"
 core.PROJECTS_DIR.mkdir()
 core.SETTINGS_FILE.write_text(json.dumps({"animations_enabled": False, "language": "en"}))
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt                     # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer             # noqa: E402
 from PySide6.QtGui import QColor, QKeyEvent                                # noqa: E402
 from PySide6.QtTest import QTest                                           # noqa: E402
 from PySide6.QtWidgets import QApplication                                 # noqa: E402
@@ -224,7 +225,7 @@ def test_a_tap_turns_the_wheel_and_the_hand_a_model():
     item = window.live_renderer.items[0]
     window.live_model_at = lambda *_: item
     motion = window.live_renderer.motion
-    before, motion.turning = motion.turning, SimpleNamespace(
+    before, motion.turning = motion.turning, SimpleNamespace(clock=QTimer(), held=None,
         grab=lambda one: calls.append("grab"), drop=lambda one: calls.append("drop"), pull=lambda one, x, y: calls.append(round(x)))
     try:
         QTest.mousePress(view, Qt.MouseButton.LeftButton, pos=QPoint(100, 100))

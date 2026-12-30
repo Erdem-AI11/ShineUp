@@ -13,6 +13,7 @@ ROOT = Path(tempfile.mkdtemp())
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=screens.json"
 os.chdir(ROOT)
+import apart  # noqa: E402,F401  (first: keeps the user's own files out of it)
 import app.core as core                                                    # noqa: E402
 
 core.PROJECTS_DIR, core.USER_DATA_DIR, core.SETTINGS_FILE, core.MEDIA_DIR = ROOT / "p", ROOT, ROOT / "s.json", ROOT / "assets" / "media"

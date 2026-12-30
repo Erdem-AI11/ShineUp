@@ -1,5 +1,5 @@
 """The update notice as a workspace tab: when a newer Shine Up is out, a tab opens with the
-version and the changelog laid out in the middle of the page, plus Update now / Later."""
+version and the changelog laid out in the middle of the page, plus Update now."""
 from PySide6.QtWidgets import QApplication
 
 from app.core import UPDATE_TAB, msg
@@ -25,7 +25,6 @@ class UpdateTabMixin:
         self.discard_update_page()
         page = UpdatePage(self, lambda key: str(msg(key)), tag, notes)
         page.accepted.connect(on_accept)
-        page.later.connect(self.close_update_tab)
         self.update_page, self.update_tag, self.update_kind = page, tag, "update"
         return self.place_update_page(page)
 
@@ -52,7 +51,7 @@ class UpdateTabMixin:
         fresh = seen is None and not self.has_projects()
         self.settings["whats_new_seen"] = VERSION
         self.save_settings()
-        if not fresh:
+        if not fresh and self.settings.get("whats_new_open", True):
             # Opened with a presentation (a file double-clicked), that stays in front.
             self.show_whats_new_tab(front=self.workspace_tabs.currentIndex() <= 0)
 

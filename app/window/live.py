@@ -453,6 +453,7 @@ class LiveMixin:
         from PySide6.QtCore import QSettings
         self.end_live_session()
         self.live_moves.places.clear()                 # a new show: everything where the presentation has it
+        self.live_moves.clicked.clear()
         self.session_started = time.monotonic()
         self.session_wall_start = time.time()
         first = self.stopwatches[0]
@@ -484,6 +485,8 @@ class LiveMixin:
     def end_live_session(self):
         """The presentation is over. Returns the results of its contest, or None without one."""
         self.live_advance.stop()
+        self.live_warming.stop()
+        self.live_stage.clear()
         self._live_waits = None
         self.drop_live_board()
         self.close_live_toolbox()
@@ -1146,6 +1149,7 @@ class LiveMixin:
         if self.pages.currentWidget() is not self.live_page or self.live_motion_key==path:
             return
         self.live_motion_key = path
+        self.live_stage.round += 1
         self.live_designed = False       # set once this slide is drawn live (see draw_live_motion)
         renderer = self.live_renderer
         renderer.shape_animation.stop()
@@ -1198,15 +1202,98 @@ class LiveMixin:
         if getattr(self, "_live_arrive_built", False):
             from app.entrances import entry_plan
             renderer.show_entry_step(len(entry_plan(renderer.items)[1]) - 1)
+            self.live_moves.recall()
         elif not animate:
             renderer.show_entry_step(0)      # no motion, but "on click" objects still wait
         if any(motion_item(i) or i.get("model") or i.get("camera") or (animate and animated_shape(i)) for i in renderer.items):
             renderer.motion.sync(renderer.items)
-            if animate and not getattr(self, "_live_arrive_built", False):
-                renderer.play_shape_entrance()
+        if animate and not getattr(self, "_live_arrive_built", False):
+            renderer.play_shape_entrance()
+
+    # ----- the slide on air while something on it moves (see app/still_stage.py) ---------------------------------------
+    def live_shown(self):
+        return (getattr(self, "live_designed", False) and not self.is_black and not self.held
+                and self.pages.currentWidget() is self.live_page)
+
+    def live_size(self, renderer=None):
+        """The slide's size in the pixels of the view that counts: the audience's, or else the presenter's own."""
+        from app.slide_size import fit
+        from app.widgets.common import real_size
+        renderer, view = renderer or self.live_renderer, self.current_view
+        if self.has_projector:
+            room = real_size(self.projector)
+        else:
+            ratio, inner = view.devicePixelRatioF(), view.contentsRect().size()
+            room = QSize(max(1, round(inner.width() * ratio)), max(1, round(inner.height() * ratio)))
+        limit = 2560 if renderer.motion is not None and renderer.motion.models_move() else 7680
+        return fit((renderer.slide_w, renderer.slide_h), min(limit, room.width()), min(limit, room.height()))
+
+    def live_changing(self):
+        """A slide change runs on the view that counts."""
+        return (self.projector.label if self.has_projector else self.current_view).__dict__.get("_transition_layer") is not None
+
+    def get_live_ready(self):
+        if self.live_shown() and not self.live_changing():
+            self.live_stage.ready(*self.live_size())
+
+    def warm_live(self):
+        if self.live_shown() and (self.live_changing() or self.live_renderer.entering()):
+            return
+        if self.live_shown() and self.live_stage.ready(*self.live_size(), one=True):
+            return
+        if self.live_shown() and getattr(self, "live_next", None) is not None:      # then the next slide's
+            ahead = self.live_stage.next_slide(self.live_next)
+            more = ahead.ready(*self.live_size(ahead.canvas), one=True)
+            self.live_stage.weight = ahead.weight
+            if more:
+                return
+        self.live_next = None
+        self.live_warming.stop()
+
+    def expect_live(self, path):
+        """The slide that probably comes next: its objects are drawn while this one stands still."""
+        manifest = self.live_manifest()
+        page = next((p for name, p in zip(manifest.get("design_files", []), manifest.get("design_pages", [])) if name == path.name), None)
+        if not page or not self.live_shown():
+            return
+        try:
+            page = deepcopy(page)
+            self.load_motion_paths(page, self.active_project_path)
+            self.live_next = {**page, "items": self.unpack_page(page)["items"]}
+        except (KeyError, TypeError, ValueError):
+            return
+        self.live_warming.start()
+
+    def next_live_frame(self):
+        """A step of an animation's clock: left out while the frame before has not been painted yet."""
+        label = self.projector.label
+        if not (self.has_projector and label.unseen and time.perf_counter() - label.unseen < .1):
+            self.draw_live_moving()
+
+    def draw_live_moving(self):
+        """The next frame of an animation or a video: only what moves is drawn anew."""
+        if not self.live_shown():
+            return
+        began = time.perf_counter()
+        drawn = self.live_stage.draw(*self.live_size()) if getattr(self, "live_frame", None) is not None else None
+        if drawn is None:
+            return self.draw_live_motion()
+        frame, fresh = drawn
+        self.current_view.original = self.live_frame = frame
+        if self.has_projector and not self.projector.loading:
+            self.projector.pixmap = frame
+            if not self.projector.label.show_moving(frame, fresh):
+                self.projector.refresh()
+            if began - getattr(self, "camera_seen", 0) > .06:        # the presenter's small view can take its time
+                self.camera_seen = began
+                self.current_view.show_moving(frame)
+        else:
+            self.current_view.refresh()
+        self.live_renderer.motion.keep_pace((time.perf_counter() - began) * 1000)
 
     def draw_live_motion(self):
         renderer = self.live_renderer
+        self.live_stage.forget()
         if self.pages.currentWidget() is self.live_page:
             self.refresh_step_buttons()        # a contest's steps come and go without a new slide
             hub = self.__dict__.get("_live_polls")
@@ -1222,14 +1309,15 @@ class LiveMixin:
         from app.widgets.common import real_size
         sizes = [real_size(self.current_view)] + ([real_size(self.projector)] if self.has_projector else [])
         playing = any(motion_item(i) or i.get("model") and i["model"].get("spin") for i in renderer.items)
-        entering = renderer.shape_animation.state() == renderer.shape_animation.State.Running
+        entering = renderer.entering()
         contest = getattr(renderer, "contest", None)
         limit = 1920 if contest is not None and contest.moving() else 2560 if entering or (playing and getattr(self, "live_draw_ms", 0) > 34) else 7680
         width = max(960, min(limit, max(s.width() for s in sizes)))
         height = max(960, min(limit, max(s.height() for s in sizes)))
         began = time.perf_counter()
-        frame = QPixmap.fromImage(self.create_slide_image(width, height, renderer))
-        if playing and limit > 2560:
+        drawn = self.live_stage.draw(*self.live_size())
+        frame = drawn[0] if drawn is not None else QPixmap.fromImage(self.create_slide_image(width, height, renderer))
+        if drawn is None and playing and limit > 2560:
             took = (time.perf_counter() - began) * 1000
             self.live_draw_ms = took if not getattr(self, "live_draw_ms", 0) else self.live_draw_ms * .8 + took * .2
         self.current_view.original = self.live_frame = frame
@@ -1237,6 +1325,7 @@ class LiveMixin:
         if self.has_projector and not self.projector.loading:
             self.projector.pixmap = frame
             self.projector.refresh()
+        self.live_warming.start()
 
     def draw_live_camera(self):
         """A camera's next frame: only its part of the slide is drawn, and the projector gets it first."""
@@ -1249,10 +1338,11 @@ class LiveMixin:
         renderer, frame = self.live_renderer, getattr(self, "live_frame", None)
         if (frame is None or self.current_view.original is not frame or not self.live_designed or self.is_black or self.held
                 or self.pages.currentWidget() is not self.live_page or getattr(renderer, "contest", None) is not None
-                and renderer.contest.scene or renderer.shape_animation.state() == renderer.shape_animation.State.Running):
+                and renderer.contest.scene or renderer.entering()):
             return False
         from app.widgets.media import paint_area
         began = time.perf_counter()
+        self.live_stage.forget()                    # painted into its frame
         paint_area(frame, renderer, items)
         projected = self.has_projector and not self.projector.loading
         if projected:
@@ -1330,6 +1420,8 @@ class LiveMixin:
             index = self.slides.index(path)
             for near in self.slides[max(0, index - 1):index + 4]:
                 self.small_live_picture(near)
+            if index + 1 < len(self.slides):
+                self.expect_live(self.slides[index + 1])
 
     def small_live_picture(self, path):
         """A slide's saved picture for the "next" view, kept: reading a full one took 40 ms at every change."""
@@ -1379,6 +1471,10 @@ class LiveMixin:
         if clouds is not None and spot and clouds.tap(*spot):
             return True
         item = linked_item_at([one for _n, one in renderer.layered()], *spot) if spot else None
+        uid = renderer.trigger_at(*spot) if spot and not self.held and getattr(self, "live_designed", False) else None
+        if uid is not None and (item is None or renderer.trigger_waits(uid)):       # a link on it follows after its last step
+            renderer.play_trigger(uid, self.settings.get("animations_enabled", True))
+            return True
         if item is None:
             hub = self.__dict__.get("_live_wheels")
             wheel = hub.at(*spot) if spot and hub is not None and hub.here else None
@@ -1389,7 +1485,8 @@ class LiveMixin:
         link, index, last = item["link"], self.selected_index, len(self.slides) - 1
         kind = link["kind"]
         if kind == "url":
-            open_address(link["url"])
+            if self.settings.get("open_links", True):
+                open_address(link["url"])
             return True
         if kind == "slide":
             manifest = self._project_manifest(self.active_project_path)
@@ -1618,6 +1715,8 @@ class LiveMixin:
     def phone_state(self):
         path = self.phone_slide_path()
         notes = getattr(self, "live_page_meta", {}).get(path.name, {}).get("speaker_notes", "") if path else ""
+        if not self.settings.get("phone_notes", True):
+            notes = ""
         ended = self.show_ended()
         mode = ("white" if getattr(self, "blank_white", False) else "black") if self.is_black and not ended else ""
         try:

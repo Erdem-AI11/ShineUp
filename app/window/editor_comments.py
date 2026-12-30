@@ -45,6 +45,8 @@ class EditorCommentsMixin:
 
     def tell_mentions(self):
         """Somebody named this person in a comment: the bell says so, once."""
+        if not self.settings.get("notify_mentions", True):
+            return
         told = self.__dict__.setdefault("_mentions_told", set())
         me = self.comment_author()
         fresh = [one for page in self.design_pages if page.get("comments") for root, answers in comments.threads(page) if not root.get("done")

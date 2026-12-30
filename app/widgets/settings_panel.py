@@ -1,7 +1,7 @@
 """The settings page's own parts: the list of categories on the left, and a setting's row."""
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
-from PySide6.QtWidgets import QAbstractButton, QBoxLayout, QFrame, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractButton, QBoxLayout, QFrame, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from app.graphics import ui_icon_pixmap
 from app.import_dialogs import colors_for
@@ -83,8 +83,9 @@ class SettingsRow(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        self.divider = None
         if not first:
-            divider = QFrame()
+            divider = self.divider = QFrame()
             divider.setObjectName("settingsDivider")
             divider.setFixedHeight(1)
             outer.addWidget(divider)
@@ -95,6 +96,10 @@ class SettingsRow(QWidget):
         self.box.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
         outer.addLayout(self.box)
 
+    def show_divider(self, shown):
+        if self.divider is not None:
+            self.divider.setVisible(shown)
+
     def set_below(self, below):
         """Told by the panel, not worked out from the row's own width: that width changes with it."""
         below = below and not getattr(self.control, "stays_beside", False)
@@ -103,6 +108,36 @@ class SettingsRow(QWidget):
             self.box.setDirection(way)
             self.box.setSpacing(10 if below else 28)
             self.box.setAlignment(self.control, Qt.AlignmentFlag.AlignLeft if below else Qt.AlignmentFlag.AlignVCenter)
+
+
+class SettingsTabs(QScrollArea):
+    """The categories under each other; where the window is too low for them all they scroll by themselves."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("settingsScroll")
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)     # it would lie on the names
+        self.viewport().setObjectName("settingsViewport")
+        body = QWidget()
+        body.setObjectName("settingsBody")
+        self.column = QVBoxLayout(body)
+        self.column.setContentsMargins(0, 0, 0, 0)
+        self.column.setSpacing(2)
+        self.setWidget(body)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        tabs = self.widget().findChildren(SettingsTab)
+        height = max(30, min(38, (self.height() + 2) // max(1, len(tabs)) - 2))    # closer together before they scroll
+        for tab in tabs:
+            tab.setFixedHeight(height)
+
+    def minimumSizeHint(self):
+        return QSize(NAV_NARROW, 78)
 
 
 class SettingsPanel(QWidget):
@@ -116,6 +151,12 @@ class SettingsPanel(QWidget):
         self.nav.setObjectName("settingsNav")
         self.nav.setFixedWidth(NAV_WIDTH)
 
+    def hasHeightForWidth(self):
+        return False            # both sides scroll by themselves, so a low window need not scroll the page round them
+
+    def sizeHint(self):
+        return self.minimumSizeHint()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         narrow = self.width() < NARROW_PANEL
@@ -126,7 +167,10 @@ class SettingsPanel(QWidget):
         self.nav.setFixedWidth(NAV_NARROW if narrow else NAV_WIDTH)
         for tab in self.nav.findChildren(SettingsTab):
             tab.set_narrow(narrow)
-        for note in self.nav.findChildren(QWidget, "settingsFooter"):
-            note.setVisible(not narrow)
+        for name in ("settingsFooter", "settingsSearch"):
+            for note in self.nav.findChildren(QWidget, name):
+                note.setVisible(not narrow)
+                if narrow and name == "settingsSearch":
+                    note.clear()                # no search goes on that cannot be seen
         for row in self.findChildren(SettingsRow):
             row.set_below(below)

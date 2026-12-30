@@ -188,7 +188,7 @@ class OpenDock(ToolDock):
             key = tabs.tabData(index)
             if key == "__home__" or not tabs.isTabVisible(index):
                 continue
-            title = tabs.tabText(index).replace("&&", "&").strip() or str(msg("Presentation"))
+            title = tabs.tabText(index).replace("&&", "&").strip() or str(msg("Untitled presentation"))
             picture = None
             folder = Path(str(key)) if isinstance(key, str) else None
             if folder is not None and (folder / "project.json").is_file():

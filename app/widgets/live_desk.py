@@ -255,6 +255,7 @@ class LiveHand(QObject):
 
     def watch(self, view):
         view.installEventFilter(self)
+        view.finger_takes = lambda point: self.desk.live_movable_at(view, point) is not None
 
     def eventFilter(self, view, event):
         kind = event.type()

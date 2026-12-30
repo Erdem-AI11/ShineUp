@@ -91,8 +91,6 @@ class TransitionGrid(QWidget):
             tile.setCursor(Qt.CursorShape.PointingHandCursor)
             for how in ("setToolTip", "setAccessibleName"):
                 set_caption(tile, how, msg(name))
-            if style in pro.TRANSITIONS:
-                tile.setToolTip(f"{msg(name)}  ·  {pro.MARK}")
             if menu:
                 tile.clicked.connect(menu.close)
             tile.clicked.connect(lambda _=False, chosen=style: (pick(chosen), self.mark()))
@@ -115,6 +113,8 @@ class TransitionGrid(QWidget):
         for style, tile in self.tiles.items():
             tile.setIcon(QIcon(self.picture(style)))
             words = str(msg(TRANSITIONS[style])) + (" · " + pro.MARK if style in pro.TRANSITIONS else "")
+            if style in pro.TRANSITIONS:
+                tile.setToolTip(f"{msg(TRANSITIONS[style])}  ·  {pro.mark()}")
             tile.setText(tile.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, tile.width() - 6))
         self.mark()
         self.setStyleSheet(f"""

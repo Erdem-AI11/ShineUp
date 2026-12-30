@@ -51,7 +51,7 @@ class SoloShow(DesignPreview):
         self.hint_fade.valueChanged.connect(self._set_hint)
         self.hint_idle = QTimer(self)
         self.hint_idle.setSingleShot(True)
-        self.hint_idle.setInterval(HINT_MS)
+        self.hint_idle.setInterval(self.hint_ms())
         self.hint_idle.timeout.connect(lambda: self.fade_hint(0.0))
         self.hint_idle.timeout.connect(self.close_music_bar)
         self.music_bar_open = False     # the seek bar of a slide's music, opened from its ♪
@@ -71,6 +71,16 @@ class SoloShow(DesignPreview):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.finished.connect(lambda _: self.stop_music())
         self.finished.connect(lambda _: self.stop_phone_remote())
+
+    def wants(self, key):
+        """An on/off choice from Settings → Presenting."""
+        return bool(self.editor.settings.get(key, True))
+
+    def hint_ms(self):
+        try:
+            return max(1000, min(60000, round(float(self.editor.settings.get("hint_seconds")) * 1000)))
+        except (TypeError, ValueError):
+            return HINT_MS
 
     # ----- guides ------------------------------------------------------------------------
     def _set_hint(self, value):
@@ -119,7 +129,7 @@ class SoloShow(DesignPreview):
     def caption_button_rect(self):
         """The captions' own button, over the slide number."""
         from app.widgets.caption_window import available
-        if self.kiosk or self.at_end or not available():
+        if self.kiosk or self.at_end or not self.wants("show_caption_button") or not available():
             return None
         return QRectF(self.width() - 22 - 52, self.height() - 34 - 60, 52, 36)
 
@@ -161,7 +171,7 @@ class SoloShow(DesignPreview):
 
     def board_button_rect(self):
         """Beside the captions' button, or in its place where there are no captions."""
-        if self.kiosk or self.at_end:
+        if self.kiosk or self.at_end or not self.wants("show_board_button"):
             return None
         beside = self.caption_button_rect()
         return QRectF(self.width() - 22 - 52 - (60 if beside is not None else 0), self.height() - 34 - 60, 52, 36)
@@ -344,6 +354,9 @@ class SoloShow(DesignPreview):
         if self.leave_zoom():
             return
         target = self.index + step
+        if target >= len(self.pages) and not self.editor.settings.get("end_page", True):
+            self.reject()
+            return
         if target >= len(self.pages):
             self.polls.leave()
             if self.__dict__.get("_countdowns"):
@@ -460,6 +473,7 @@ class SoloShow(DesignPreview):
                 painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
             bottom = rect.height() - 34
+        if level > .01 and self.editor.settings.get("show_hints", True):
             pill(str(msg("Hold or right-click for the menu")), QPointF(22, bottom), "left", 10, QFont.Weight.Normal)
             pill(f"{self.index + 1} / {len(self.pages)}", QPointF(rect.width() - 22, bottom), "right", 10, QFont.Weight.Normal)
         self.paint_board_button(painter)
@@ -579,8 +593,8 @@ class SoloShow(DesignPreview):
             return
         self._press = event.position()
         self._held = False
-        self._model = self.model_at(event.position())
         self._carry = self.carry_from(event.position())
+        self._model = self.model_at(event.position()) if self._carry is None else None       # carried, not turned
         if self._carry is None:
             self.hold_timer.start()             # resting on something that can be carried opens no menu
 
@@ -650,7 +664,12 @@ class SoloShow(DesignPreview):
                 return
             if self.kiosk:
                 return     # a kiosk turns its pages by itself
-            self.turn(1 if event.position().x() >= self.width() / 2 else -1, event.position())
+            plain = not (self.at_end or self.screen_mode or self.board_shown())     # there a tap always leads on
+            if plain and not self.wants("tap_turns"):
+                self.wake_hint()
+                return
+            onward = event.position().x() >= self.width() / 2 or plain and not self.wants("tap_left_back")
+            self.turn(1 if onward else -1, event.position())
 
     # An object marked for it is carried about on the slide (app/show_move.py).
     _carry = None
@@ -741,7 +760,7 @@ class SoloShow(DesignPreview):
         return spot is not None and clouds.tap(*spot)
 
     def follow_link(self, point):
-        """A tap on a linked object goes where it links to, instead of turning the page."""
+        """A tap on an object that starts an animation or has a link does that, instead of turning the page."""
         if self.screen_mode or self.at_end:
             return False
         pixmap = getattr(self, "pixmap", None)
@@ -754,11 +773,16 @@ class SoloShow(DesignPreview):
         target.moveCenter(self.rect().center())
         spot = slide_point(QRectF(target), self.renderer.slide_w, self.renderer.slide_h, point)
         item = linked_item_at([one for _n, one in self.renderer.layered()], *spot) if spot else None
+        uid = self.renderer.trigger_at(*spot) if spot else None
+        if uid is not None and (item is None or self.renderer.trigger_waits(uid)):      # a link on it follows after its last step
+            self.renderer.play_trigger(uid, self.editor.settings.get("animations_enabled", True))
+            return True
         if item is None:
             return False
         where = resolve(item["link"], self.pages, self.index)
         if where and where[0] == "url":
-            open_address(where[1])
+            if self.wants("open_links"):
+                open_address(where[1])
         elif where:
             if item.get("slide_zoom"):
                 from app.slide_zoom import Trail
@@ -778,8 +802,8 @@ class SoloShow(DesignPreview):
         self.go_by_hand(step)
 
     def held_down(self):
-        if self._press is None:
-            return
+        if self._press is None or not self.isVisible():
+            return                      # the show was closed under the hand
         self._held = True
         self.open_menu(self.mapToGlobal(self._press.toPoint()))
 
@@ -857,7 +881,10 @@ class SoloShow(DesignPreview):
         if remote is not None and remote.status == "paired":
             menu.addAction(str(msg("Turn off the phone remote")), self.stop_phone_remote)
         else:
-            menu.addAction(str(msg("Control with your phone")) + "\tPro", self.open_phone_remote)
+            from app import pro
+            open_to_all = pro.allowed()                       # nothing pops up over the slides: closed, it only says so
+            menu.addAction(str(msg("Control with your phone")) + "\tPro" + ("" if open_to_all else f" · {msg('Coming soon')}"),
+                           self.open_phone_remote).setEnabled(open_to_all)
         # Sound: the slide's music, the playlist and where the sound goes, in one place.
         sound = submenu("Sound")
         if self.current_slide_track() is not None:
@@ -893,7 +920,7 @@ class SoloShow(DesignPreview):
     def phone_state(self):
         page = self.pages[self.index] if self.pages else {}
         return {"slide": self.index + 1, "total": len(self.pages), "mode": self.screen_mode, "end": self.at_end,
-                "notes": page.get("speaker_notes", ""), "elapsed": time.monotonic() - self.shown_at,
+                "notes": page.get("speaker_notes", "") if self.wants("phone_notes") else "", "elapsed": time.monotonic() - self.shown_at,
                 "light": bool(getattr(self.editor, "_theme_is_light", False)),
                 "thumb_key": (self.index, self.at_end)}
 

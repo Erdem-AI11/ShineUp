@@ -439,6 +439,7 @@ class ShellMixin:
         if results and not QApplication.instance().isSavingSession():
             from app.widgets.contest_results import show_results
             show_results(self, results)
+        self.sign_out_at_close()
         super().closeEvent(event)
 
     def toggle_window_fullscreen(self):
@@ -736,10 +737,17 @@ class ShellMixin:
         from app.show_move import ShowMoves
         self.live_moves = ShowMoves(self.live_renderer)
         self.live_renderer.motion = SlideMotion(self.live_renderer)
-        self.live_renderer.motion.changed.connect(self.draw_live_motion)
+        self.live_renderer.motion.changed.connect(self.draw_live_moving)
         self.live_renderer.motion.cameraFrame.connect(self.draw_live_camera)
-        self.live_renderer.shape_animation.valueChanged.connect(lambda _: self.draw_live_motion())
+        self.live_renderer.shape_animation.valueChanged.connect(lambda _: self.next_live_frame())
         self.live_renderer.shape_animation.finished.connect(self.draw_live_motion)
+        self.live_renderer.triggerFrame.connect(self.draw_live_moving)
+        from app.still_stage import StillStage
+        self.live_stage = StillStage(self.live_renderer)
+        self.live_renderer.get_ready = self.get_live_ready
+        self.live_warming = QTimer(self)             # while the slide stands still
+        self.live_warming.setInterval(40)
+        self.live_warming.timeout.connect(self.warm_live)
         self.live_renderer.motion.failed.connect(lambda message:self.show_status(message,8000))
         self.live_motion_key = None
         self.live_transport = VideoTransport(self.live_renderer.motion)

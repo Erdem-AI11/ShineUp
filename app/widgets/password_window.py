@@ -68,7 +68,7 @@ class PasswordWindow(ToolWindow):
         """As tall as its words need; they wrap."""
         for label in self.findChildren(QLabel):
             if label.wordWrap():
-                label.setMinimumHeight(label.heightForWidth(self.width() - 2 * EDGE))
+                label.setMinimumHeight(max(0, label.heightForWidth(self.width() - 2 * EDGE)))   # -1: nothing in it
         self.layout().activate()
         self.setFixedHeight(self.layout().minimumSize().height())
 

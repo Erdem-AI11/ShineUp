@@ -421,8 +421,11 @@ def keep_results(polls, name):
     results = contest.results() if contest is not None else None
     if results is None:
         return None
+    from app.pro import main_window
     try:
-        return store.keep(results, name)
+        if getattr(main_window(), "settings", {}).get("keep_contest_results", True):
+            return store.keep(results, name)
     except OSError:
-        from datetime import datetime
-        return {**results, "name": str(name or ""), "when": datetime.now().isoformat(timespec="seconds"), "path": None}
+        pass
+    from datetime import datetime
+    return {**results, "name": str(name or ""), "when": datetime.now().isoformat(timespec="seconds"), "path": None}

@@ -326,6 +326,9 @@ def test_the_video_runs_without_asking():
         stage.close()
     finally:
         web_view.WebBox = kept
+        host.close()
+        host.deleteLater()           # as the show does: left to Python, it is taken apart in the middle of an event
+        QTest.qWait(20)
 
 
 def test_the_page_is_handed_out_on_this_computer_only():

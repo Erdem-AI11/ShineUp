@@ -126,6 +126,9 @@ EN = [
          ("h", "Shape effects"),
          ("p", "Give an object an entrance effect in the Properties panel: <b>Fade</b>, <b>Rise</b>, <b>Grow</b>, "
                "<b>Slide in</b> or <b>Typewriter</b> (text appears letter by letter). Effects play while you present."),
+         ("p", "In the <b>Animation</b> drawer, <b>Begins</b> says when an effect starts. With <b>On clicking an object</b> it waits "
+               "for a click on that object during the show: click the question and its answer comes in, in any order you like. "
+               "A click anywhere else goes on as usual."),
      ]},
     {"id": "media", "title": "Pictures, video and music", "summary": "Adding pictures, GIFs and videos, backgrounds and slide music.",
      "blocks": [
@@ -362,15 +365,24 @@ EN = [
              "<b>App theme</b>: light, dark, or follow Windows.",
              "<b>Language</b>: Turkish, English, German, French, Spanish, Italian, Portuguese or Dutch.",
              "<b>Startup page</b> and <b>Open last presentation at startup</b>: what you see when Shine Up opens.",
+             "<b>Search settings</b>: type a word to find a setting in any category.",
              "<b>Default slide color</b>: the background of new slides.",
+             "<b>Slide size</b>, <b>Font</b> and <b>Text size</b> under Editing: what new presentations and new text boxes begin with.",
+             "<b>Account</b>: create an account or sign in with Google or a code by email; your name and picture, signing out and "
+             "deleting the account are here too.",
+             "<b>Privacy</b>: what stays on this computer, what goes to the phone, and <b>Download my data</b>.",
+             "<b>Shine Up Pro</b>: paste a <b>key code</b> here to open Pro on this computer; it works without an account and offline.",
+             "<b>Presenting</b> and <b>Video</b>: the buttons on the show, what a tap on the slide does, and how videos are exported.",
+             "<b>Default settings</b> under About puts everything back; your language and presentations stay.",
              "<b>Use animations</b>, <b>Enable keyboard shortcuts</b>, <b>Confirm before deleting</b> and <b>Confirm before closing a tab</b>.",
              "<b>Presenter remote</b>: see <i>Presenter remote</i> in this help.",
          ]),
      ]},
     {"id": "updates", "title": "Updates and feedback", "summary": "Getting new versions and telling us what you think.",
      "blocks": [
-         ("p", "Shine Up checks for a new version when it starts. When one is ready, an update tab shows the version and "
-               "what changed; one click downloads and installs it. Your settings and presentations stay where they are."),
+         ("p", "Shine Up checks for a new version when it starts. When there is one, it is installed before the "
+               "window opens. Your settings and presentations stay where they are. Without internet Shine Up opens as usual, and a slow "
+               "download goes on behind the window and is installed at the next start. Nothing interrupts a running show."),
          ("list", [
              "Check by hand: <b>Help</b> in the bar below › <b>Check for updates</b>.",
              "If Windows asks for permission, choose <b>Yes</b> to let the update install.",
@@ -573,6 +585,9 @@ TR = [
          ("h", "Şekil efektleri"),
          ("p", "Özellikler panelinden bir nesneye giriş efekti ver: <b>Soldurma</b>, <b>Yüksel</b>, <b>Büyü</b>, "
                "<b>Kayarak gel</b> ya da <b>Daktilo</b> (metin harf harf çıkar). Efektler sunum sırasında oynar."),
+         ("p", "<b>Animasyon</b> bölümündeki <b>Başlangıç</b>, efektin ne zaman başlayacağını söyler. <b>Bir nesneye tıklayınca</b> "
+               "seçilirse sunumda o nesneye tıklanmasını bekler: soruya tıklarsın, cevabı gelir; hangisini istersen onu önce açarsın. "
+               "Başka bir yere tıklamak her zamanki gibi ilerletir."),
      ]},
     {"id": "media", "title": "Resim, video ve müzik", "summary": "Resim, GIF ve video ekleme, arka planlar ve slayt müziği.",
      "blocks": [
@@ -804,7 +819,15 @@ TR = [
              "<b>Uygulama teması</b>: açık, koyu ya da cihaza göre (Windows'a uyar).",
              "<b>Dil</b>: Türkçe, İngilizce, Almanca, Fransızca, İspanyolca, İtalyanca, Portekizce ya da Felemenkçe.",
              "<b>Açılış sayfası</b> ve <b>Açılışta son sunumu aç</b>: Shine Up açıldığında ne göreceğin.",
+             "<b>Ayarlarda ara</b>: bir kelime yaz, ayar hangi sınıfta olursa olsun bulunur.",
              "<b>Varsayılan slayt rengi</b>: yeni slaytların arka planı.",
+             "Düzenleme'deki <b>Slayt boyutu</b>, <b>Yazı tipi</b> ve <b>Yazı boyutu</b>: yeni sunumlar ve yeni metin kutuları bunlarla başlar.",
+             "<b>Hesap</b>: Google ile ya da e-postana gelen kodla hesap oluştur veya giriş yap; adın, resmin, çıkış ve hesabı "
+             "silmek de burada.",
+             "<b>Gizlilik</b>: bu bilgisayarda ne kalsın, telefona ne gitsin; <b>Verilerimi indir</b> de burada.",
+             "<b>Shine Up Pro</b>: <b>anahtar kodu</b> buraya yapıştırınca Pro bu bilgisayarda açılır; hesapsız ve internetsiz de çalışır.",
+             "<b>Sunum yapma</b> ve <b>Video</b>: sunumdaki düğmeler, slayta dokununca ne olacağı ve videoların nasıl kaydedileceği.",
+             "Hakkında'daki <b>Varsayılan ayarlar</b> her şeyi ilk hâline döndürür; dilin ve sunumların kalır.",
              "<b>Animasyonları kullan</b>, <b>Klavye kısayollarını etkinleştir</b>, <b>Silmeden önce onay iste</b> ve "
              "<b>Sekme kapatırken onay iste</b>.",
              "<b>Sunum kumandası</b>: bu yardımdaki <i>Sunum kumandası</i> bölümüne bak.",
@@ -812,8 +835,9 @@ TR = [
      ]},
     {"id": "updates", "title": "Güncellemeler ve geri bildirim", "summary": "Yeni sürümleri almak ve düşüncelerini bize iletmek.",
      "blocks": [
-         ("p", "Shine Up açılırken yeni sürüm olup olmadığını kontrol eder. Yeni sürüm hazır olduğunda bir güncelleme sekmesi "
-               "sürümü ve yenilikleri gösterir; tek tıkla indirilip kurulur. Ayarların ve sunumların yerinde kalır."),
+         ("p", "Shine Up açılırken yeni sürüm olup olmadığını kontrol eder. Yeni sürüm varsa pencere açılmadan önce "
+               "kurulur. Ayarların ve sunumların yerinde kalır. İnternet yoksa Shine Up her zamanki gibi açılır; yavaş bir indirme arkada "
+               "sürer ve bir sonraki açılışta kurulur. Süren bir sunum bölünmez."),
          ("list", [
              "Elle kontrol: alt bardaki <b>Yardım</b> › <b>Güncellemeleri kontrol et</b>.",
              "Windows izin isterse güncellemenin kurulması için <b>Evet</b>'i seç.",

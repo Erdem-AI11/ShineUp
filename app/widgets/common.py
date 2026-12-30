@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStyle,
     QStyledItemDelegate,
     QTextEdit,
     QToolButton,
@@ -59,7 +60,6 @@ class StartupSplash(QWidget):
         self.percent = None       # that download's progress, 0-100
         self.coming = None        # the version coming in and its size, for the update card
         self.question = None      # (words, again, go on) when the update could not come in
-        self.later = None         # (words, what it does): the key that puts the update off
         # The look the window will open with: glow() and bar_colours() read these from the window.
         self.settings = self.saved_settings()
         self._theme_is_light = self.wants_light()
@@ -129,14 +129,6 @@ class StartupSplash(QWidget):
             self.motion.start()            # the caret on the sheet keeps blinking while it comes in
         self.repaint()
 
-    def offer_later(self, words="", call=None):
-        """A key that opens this version now and leaves the new one for another time; without words it goes."""
-        if bool(words) != bool(self.later):
-            self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, not words)
-            self.show()
-        self.later = (words, call) if words else None
-        self.update()
-
     def ask_again(self, question, again, go_on):
         """The update could not come in: the question and two keys on the card. True for again."""
         from PySide6.QtCore import QEventLoop
@@ -174,8 +166,6 @@ class StartupSplash(QWidget):
                 self.answer_with(True)
             elif go_on.contains(point):
                 self.answer_with(False)
-        elif self.later and self.coming and self.key_rects()[1].contains(event.position() / self.zoom):
-            self.later[1]()
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event):
@@ -274,20 +264,8 @@ class StartupSplash(QWidget):
                 speed = (seen[-1][1] - seen[0][1]) / (seen[-1][0] - seen[0][0]) / mb
                 amount += f"  ·  {speed:.1f} MB/s"
             p.drawText(QRectF(x, track.bottom() + 10, 300, 16), left, amount)
-        edge = track.right()
-        if self.later:
-            box = self.key_rects()[1]
-            edge = box.left() - 16
-            p.save()
-            p.setPen(QPen(rule, 1))
-            p.setBrush(paper)
-            p.drawRoundedRect(box.adjusted(.5, .5, -.5, -.5), 3, 3)
-            p.setPen(ink)
-            p.setFont(text_font(12, QFont.Weight.DemiBold))
-            p.drawText(box, Qt.AlignmentFlag.AlignCenter, self.later[0])
-            p.restore()
         if self.percent is not None:
-            p.drawText(QRectF(edge - 80, track.bottom() + 10, 80, 16),
+            p.drawText(QRectF(track.right() - 80, track.bottom() + 10, 80, 16),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{int(done * 100)}%")
         p.end()
 
@@ -374,6 +352,13 @@ class StartupSplash(QWidget):
                 p.drawEllipse(QPointF(x, y), 2.6, 2.6)
         p.restore()
 
+    def paint_maker(self, p, left, right):
+        """The foot of the card: who makes Shine Up with its ©, and the year at the other end."""
+        from app.brand import paint_company
+        foot = self.CARD.bottom() - 31.5
+        paint_company(p, QRectF(left, foot, 110, 17), self._theme_is_light)
+        p.drawText(QRectF(right - 100, foot, 100, 17), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "2026")
+
     def paint_trial(self, trial):
         """The start-up card in a trial identity: made of type and rules, no glow, no glass.
         Print: a paper card, the name large in a serif, a small stack of sheets at the right being ruled one line
@@ -445,7 +430,7 @@ class StartupSplash(QWidget):
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "SHINE UP / " + version)
         p.setFont(text_font(10))
         p.setPen(muted)
-        p.drawText(QRectF(x, card.bottom() - 30, 300, 14), left, "© 2026 Erdem Corporation")
+        self.paint_maker(p, x, card.right() - 40)
         p.end()
 
     def paintEvent(self, event):
@@ -541,7 +526,7 @@ class StartupSplash(QWidget):
         tiny.setPixelSize(10)
         p.setFont(tiny)
         p.setPen(muted)
-        p.drawText(QRectF(card.left() + 42, card.bottom() - 30, 300, 14), left, "© 2026 Erdem Corporation")
+        self.paint_maker(p, card.left() + 42, card.right() - 42)
         track = QRectF(card.left() + 42, card.bottom() - 44, card.width() - 84, 3)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(20, 40, 70, 22) if light else QColor(255, 255, 255, 22))
@@ -790,6 +775,17 @@ class ImageView(QLabel):
         set_caption(self, 'setText', "")
         self.setPixmap(sharp_scaled(self.original, self, self.contentsRect().size()))
 
+    def show_moving(self, frame):
+        """The same slide a moment later, made smaller the quick way: sharp again once nothing moves."""
+        ratio = self.pixmap().devicePixelRatio()
+        small = QPixmap(self.pixmap().size())
+        painter = QPainter(small)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.drawPixmap(QRectF(small.rect()), frame, QRectF(frame.rect()))
+        painter.end()
+        small.setDevicePixelRatio(ratio)
+        self.setPixmap(small)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.refresh()
@@ -799,6 +795,50 @@ class ImageView(QLabel):
         if event.type() == QEvent.Type.DevicePixelRatioChange:
             QTimer.singleShot(0, self.refresh)
         return super().event(event)
+
+
+class ShownSlide(QLabel):
+    """The projector's picture. While something on the slide moves, only those places are painted, straight from the
+    frame that is being drawn: handing over a whole 4K picture sixty times a second took too long."""
+    frame = unseen = None       # `unseen`: when a frame came that is not on the screen yet
+
+    def setPixmap(self, pixmap):
+        self.frame = self.unseen = None
+        super().setPixmap(pixmap)
+
+    def show_moving(self, frame, fresh):
+        """`fresh`: the new part of `frame`, in its pixels. False when the picture on show is of another size."""
+        whole = self.pixmap().size()
+        grown = whole.width() / max(1, frame.width())           # above 1: a slow computer's smaller frame
+        if grown < 1 or abs(frame.height() * grown - whole.height()) > 2:
+            return False
+        self.frame, place, ratio = frame, self.place(), grown / self.devicePixelRatioF()
+        self.unseen = None if fresh.isEmpty() else time.perf_counter()
+        spare = 0 if grown == 1 else 2
+        for piece in fresh:
+            self.update(QRectF(place.x() + piece.x() * ratio, place.y() + piece.y() * ratio, piece.width() * ratio,
+                               piece.height() * ratio).toAlignedRect().adjusted(-spare, -spare, spare, spare))
+        return True
+
+    def place(self):
+        size = self.pixmap().deviceIndependentSize().toSize()      # where QLabel puts it
+        return QStyle.alignedRect(self.layoutDirection(), self.alignment(), size, self.contentsRect()).topLeft()
+
+    def paintEvent(self, event):
+        self.unseen = None
+        if self.frame is None:
+            return super().paintEvent(event)
+        painter, ratio = QPainter(self), self.devicePixelRatioF()
+        if self.pixmap().deviceIndependentSize().toSize() != self.size():
+            painter.fillRect(self.rect(), Qt.GlobalColor.black)
+        painter.translate(self.place())
+        painter.scale(1 / ratio, 1 / ratio)
+        if self.frame.size() == self.pixmap().size():
+            painter.drawPixmap(0, 0, self.frame)
+        else:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawPixmap(QRectF(self.pixmap().rect()), self.frame, QRectF(self.frame.rect()))
+        painter.end()
 
 
 class ProjectorWindow(QWidget):
@@ -821,7 +861,7 @@ class ProjectorWindow(QWidget):
         self.redraw_timer.setInterval(120)
         self.redraw_timer.timeout.connect(lambda: self.redraw and self.isVisible() and self.redraw())
 
-        self.label = QLabel()
+        self.label = ShownSlide()
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.label.setStyleSheet("background: #000000;")
 

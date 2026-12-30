@@ -48,15 +48,16 @@ class CloudView(QWidget):
         painter.setBrush(self.ground)
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), CORNER, CORNER)
         room = QRectF(self.rect()).adjusted(18, 16, -18, -16)
+        # As wide for its height as on the slide: the words lie there just as they do here.
+        shape = QRectF(0, 0, max(1, self.item["w"]), max(1, self.item["h"]))
+        scale = min(room.width() / shape.width(), room.height() / shape.height())
+        shape = QRectF(0, 0, shape.width() * scale, shape.height() * scale)
+        shape.moveCenter(room.center())
         if self.item.get("live"):
             self.boxes = []
-            shape = QRectF(0, 0, self.item["w"], self.item["h"])
-            scale = min(room.width() / shape.width(), room.height() / shape.height())
-            shape = QRectF(0, 0, shape.width() * scale, shape.height() * scale)
-            shape.moveCenter(room.center())
             paint_live_cloud(painter, self.item, shape, self.ground)
         else:
-            self.boxes = paint_cloud(painter, self.item, room, self.ground, self.pick if self.pick >= 0 else None)
+            self.boxes = paint_cloud(painter, self.item, shape, self.ground, self.pick if self.pick >= 0 else None)
         painter.end()
 
 

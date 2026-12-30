@@ -1,5 +1,25 @@
 # Version history
 
+## 3.3
+
+### New
+- Account in Settings: make one with Google or with a code sent to your email. It carries your settings to your other computers and is not needed to make or show presentations.
+- Privacy settings: see and download what your account keeps, sign out everywhere, and turn off sending your notes to the phone or keeping contest results.
+- Animations that start when a certain object is clicked. They travel to PowerPoint and back.
+- Settings has a search and many more options, for new presentations, the show, video and backup.
+- A key code opens Shine Up Pro without internet: Settings, Shine Up Pro.
+
+### Changed
+- Shows run much more smoothly on 4K screens and smart boards.
+- The live camera, voice recording, brand theme, student reports, phone remote and seven transitions now belong to Pro. What a presentation already uses keeps working. Without Pro, captions run for 10 minutes in a show and a presentation takes 4 new 3D models.
+- Updates are installed before Shine Up opens.
+- The logo has a stronger colour.
+
+### Fixed
+- An object chosen in the Layers list can be dragged even when others lie over it.
+- The word cloud no longer leaves out some Turkish words or cuts long ones, and reads words pasted from a PDF whole.
+- Objects carried during the show leave no marks, and a group stays together.
+
 ## 3.2
 
 ### New

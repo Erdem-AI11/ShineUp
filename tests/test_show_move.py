@@ -14,6 +14,7 @@ SCREENS.write_text(json.dumps({"screens": [
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=screens.json"       # a colon in the path ends it, so from its folder
 os.chdir(ROOT)
+import apart  # noqa: E402,F401  (first: keeps the user's own files out of it)
 import app.core as core                                                    # noqa: E402
 
 core.PROJECTS_DIR, core.USER_DATA_DIR, core.SETTINGS_FILE, core.MEDIA_DIR = ROOT / "p", ROOT, ROOT / "s.json", ROOT / "assets" / "media"
@@ -150,6 +151,55 @@ def test_one_screen():
     show.close()
 
 
+def test_nothing_is_left_behind():
+    """A wide shadow or an echo reaches far out of the object: its old place is drawn anew as well."""
+    item = window.design_pages[0]["items"][0]
+    for effect in ({"kind": "echo", "distance": 40, "copies": 3, "angle": 0}, {"kind": "shadow", "angle": 90, "blur": 60, "distance": 60, "opacity": 90}):
+        item["effect"] = effect
+        show = show_now()
+        carry(show, spot(show, 120, 100), spot(show, 420, 400))
+        part = show.pixmap.toImage()
+        show.render_frame()
+        whole = show.pixmap.toImage()
+        show.close()
+        assert all(abs(one - two) <= 1 for x in range(0, whole.width(), 7) for y in range(0, whole.height(), 7)       # 1: rounding
+                   for one, two in zip(whole.pixelColor(x, y).getRgb(), part.pixelColor(x, y).getRgb())), effect
+    item.pop("effect")
+
+
+def test_a_group_goes_as_one():
+    items = window.design_pages[0]["items"]
+    items[3].pop("movable")                                                 # marked first, grouped later
+    show = show_now()
+    try:
+        carry(show, spot(show, 660, 100), spot(show, 660, 200))
+        carry(show, spot(show, 790, 200), spot(show, 790, 300))             # also by the part that was not marked
+        assert [show.renderer.items[n]["y"] for n in (2, 3)] == [260, 260] and show.index == 0
+    finally:
+        items[3]["movable"] = True
+        show.close()
+
+
+def test_a_trembling_tap_follows_the_link():
+    item = window.design_pages[0]["items"][0]
+    item["link"] = {"kind": "next"}
+    show = show_now()
+    start = spot(show, 120, 100)
+    carry(show, start, start + QPoint(7, 5), 2)
+    assert show.index == 1
+    show.close()
+    item.pop("link")
+
+
+def test_a_model_that_is_carried_is_not_turned():
+    show = show_now()
+    show.model_at = lambda _point: show.renderer.items[0]
+    carry(show, spot(show, 120, 100), spot(show, 300, 300))
+    QTest.mouseMove(show, spot(show, 700, 400))                             # the hand goes on, nothing is pressed
+    assert show._model is None and show.renderer.items[0]["x"] == 240
+    show.close()
+
+
 def test_not_before_it_came_in():
     window.settings["animations_enabled"] = True
     item = window.design_pages[0]["items"][0]
@@ -201,6 +251,8 @@ def test_two_screens():
     live.tool_keys["pen"].click()
     assert live.live_movable_at(view, QPointF(at(view, 120, 450))) is None  # the pen writes
     live.tool_keys["pen"].click()
+    assert view.finger_takes(QPointF(at(view, 120, 450))) and label.finger_takes(QPointF(at(label, 120, 450)))
+    assert not view.finger_takes(QPointF(at(view, 500, 450)))               # elsewhere holding opens the menu
     next(a for a in live.live_menu(slides=True).actions() if a.text() == "Put the objects back").trigger()
     assert wall(120, 100) == RED and wall(120, 450) == "#ffffff"
     assert json.loads((window.active_project_path / "project.json").read_text(encoding="utf-8"))["design_pages"][0]["items"] == kept

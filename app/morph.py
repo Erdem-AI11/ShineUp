@@ -17,7 +17,7 @@ from app import trim
 
 # What says nothing about how an object looks.
 SILENT = {"uid", "morph_id", "name", "group", "movable", "link", "slide_zoom", "locked", "role", "hidden", "from_master", "master_ref", "heading", "anims", "poster", "trim",
-          "poll_id", "entry_effect", "entry_order", "entry_start", "entry_delay", "entry_duration", "entry_direction", "alt", "alt_text"}
+          "poll_id", "entry_effect", "entry_order", "entry_start", "entry_trigger", "entry_delay", "entry_duration", "entry_direction", "alt", "alt_text"}
 PLACE = {"x", "y", "w", "h", "rotation", "opacity"}
 MOST = 4096             # pixels along one side of an object's picture
 
@@ -223,7 +223,7 @@ def settle(old, new, only=False):
     if not any(animated_shape(item) for item in new):
         return new
     steps = entry_plan(new)[0]
-    here = {j for _i, j in pairs(old, new, only) if animated_shape(new[j]) and steps[id(new[j])][0] == 0}
+    here = {j for _i, j in pairs(old, new, only) if animated_shape(new[j]) and steps.get(id(new[j]), (1,))[0] == 0}
     return [{key: value for key, value in item.items() if key != "entry_effect"} if n in here else item for n, item in enumerate(new)]
 
 

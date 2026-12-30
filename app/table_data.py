@@ -182,6 +182,8 @@ def from_text(words, separator="\t"):
 
 def looks_copied(mime):
     """True when the clipboard holds spreadsheet cells, not a page or plain words."""
+    if mime is None:                # another program holds the clipboard right now
+        return False
     if mime.hasHtml():
         page = mime.html()[:20000]
         if "Excel.Sheet" in page or "google-sheets-html-origin" in page or 'content="LibreOffice' in page and "<table" in page:

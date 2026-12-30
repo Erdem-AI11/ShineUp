@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QDir, QObject, QTemporaryDir, QUrl
 
 RATE = 22050
+enabled = True                                 # Settings > Presenting > Contest sounds
 TUNES = {                                      # name: (length, loudness, the notes: (begins at, pitch, how quickly it fades))
     "go": (.5, .24, ((0.0, 880.0, 9),)),
     "over": (.9, .24, ((0.0, 523.25, 6), (.14, 392.0, 5))),
@@ -45,6 +46,8 @@ class Sounds(QObject):
         maker.shutdown(wait=False)
 
     def play(self, name):
+        if not enabled:
+            return
         from app.audio_route import route
         effect = self.effects.get(name)
         if effect is None:

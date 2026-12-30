@@ -482,9 +482,10 @@ class NavBar(QWidget):
         for widget in tools + [self.more]:
             widget.setVisible(widget in shown_tools)
         if shown_tools == [self.more]:
-            x = self.width() - 14 - 36 - (search_wide + 12 if search_wide else 0)
+            x = self.width() - 14 - 36
             if search_wide:
                 self.search.move(round(x - search_wide - 12), round(middle - 16))
+                self.search.setVisible(self.search.x() >= start + across + 8)      # never over the pages' symbols
         for widget in shown_tools:
             if isinstance(widget, NavButton):
                 widget.named = False

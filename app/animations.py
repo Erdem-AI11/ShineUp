@@ -119,8 +119,11 @@ def _scale_about(painter, centre, sx, sy):
     painter.translate(-centre)
 
 
-def _clip(painter, path):
+def _clip(painter, path, parts=False):
+    """`parts`: stripes or squares that overlap a little; counted twice, their seams would be holes."""
     from PySide6.QtCore import Qt
+    if parts:
+        path.setFillRule(Qt.FillRule.WindingFill)
     painter.setClipPath(path, Qt.ClipOperation.IntersectClip)
 
 
@@ -288,7 +291,7 @@ def paint_entrance(painter, item, rect, paper, t, typewriter=None):
                 for col in range(cols):
                     if rng.random() < t:
                         path.addRect(QRectF(area.left() + col * w, area.top() + row * h, w + .6, h + .6))
-        _clip(painter, path)
+        _clip(painter, path, parts=True)
     elif key == "blinds":
         slats = 6
         path = QPainterPath()
@@ -299,7 +302,7 @@ def paint_entrance(painter, item, rect, paper, t, typewriter=None):
             else:
                 h = area.height() / slats
                 path.addRect(QRectF(area.left(), area.top() + slat * h, area.width(), h * e + .4))
-        _clip(painter, path)
+        _clip(painter, path, parts=True)
     elif key == "checkerboard":
         # Every square fills at once, each line of squares half a square out of step with the next.
         across = side == "across"
@@ -321,7 +324,7 @@ def paint_entrance(painter, item, rect, paper, t, typewriter=None):
                 else:
                     w = area.width() / lines
                     path.addRect(QRectF(area.left() + line * w, area.top() + lo, w + .4, hi - lo + .4))
-        _clip(painter, path)
+        _clip(painter, path, parts=True)
     elif key == "strips":
         down = side.startswith("down")
         right = side.endswith("right")
