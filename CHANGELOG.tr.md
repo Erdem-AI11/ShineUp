@@ -1,5 +1,20 @@
 # Sürüm geçmişi
 
+## 3.4
+
+### Yeni
+- Telefonla lazer: telefonu hareket ettirdikçe slayttaki lazer de hareket eder. Hassasiyet ayarı ve lazeri ortalayan bir düğmesi var. İnternet yoksa parmağınla sürüklersin. Telefon kumandasının parçasıdır.
+- Sunarken çizdiklerin için Silgi ve Geri al. Ctrl+Z de çalışır.
+- Bir video Canlı Kontrol'den tekrara alınabilir.
+- Listedeki müzikler dinlenebilir, sürüklenerek sıralanabilir ve süreleri görünür.
+
+### Değişen
+- Müzik oynatıcı açık ve koyu temaya uyar, istediğin boya getirilir. Mini oynatıcı ince bir şerittir.
+- Canlı Kontrol'deki slayt, izleyici ekranındaki kadar akıcı.
+
+### Düzelen
+- Slaytı Ctrl ve tekerlekle büyütmek, içine yazılan kod kutusunun satırlarını artık bozmuyor.
+
 ## 3.3
 
 ### Yeni

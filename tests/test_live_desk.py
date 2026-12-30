@@ -132,6 +132,77 @@ def test_ink_reaches_the_wall_and_goes_with_the_slide():
     assert window.live_tool() is None and not window.tool_keys["pen"].isChecked()
 
 
+def test_what_was_drawn_can_be_erased_and_taken_back():
+    window = desk()
+    keys = window.tool_keys
+    window.tool_keys["pen"].click()
+    layer, rect = window.live_tools.layer, window.live_tools.layer.slide_rect()
+
+    def drag(button, *spots):
+        at = [QPoint(round(rect.x() + x * rect.width()), round(rect.y() + y * rect.height())) for x, y in spots]
+        QTest.mousePress(layer, button, pos=at[0])
+        for spot in at[1:]:
+            QTest.mouseMove(layer, spot)
+        QTest.mouseRelease(layer, button, pos=at[-1])
+    left, state = Qt.MouseButton.LeftButton, window.live_tools.state
+    for y in (.3, .5, .7):
+        drag(left, (.2, y), (.8, y))
+    ink = lambda: [wall(window, .5, y) != COLOURS[0] for y in (.3, .5, .7)]
+    assert ink() == [True] * 3 and keys["undo"].isEnabled()
+    keys["undo"].click()
+    assert ink() == [True, True, False]
+    keys["eraser"].click()
+    assert window.live_tool() == "eraser" and keys["eraser"].isChecked() and not keys["pen"].isChecked()
+    drag(left, (.4, .4), (.42, .41))
+    assert ink() == [True, True, False], "beside the lines nothing goes"
+    drag(left, (.5, .4), (.5, .6))                              # across the middle one, between its two points
+    state.point(None)
+    assert ink() == [True, False, False]
+    press(window, Qt.Key.Key_Z)                                 # without Ctrl it is no undo
+    assert ink() == [True, False, False]
+    window.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier))
+    assert ink() == [True, True, False]
+    keys["clear"].click()
+    assert ink() == [False] * 3 and keys["undo"].isEnabled() and not keys["clear"].isEnabled()
+    keys["undo"].click()
+    assert ink() == [True, True, False]
+    window.next_slide()
+    assert not state.strokes and not keys["undo"].isEnabled(), "another slide: nothing to bring back"
+    window.close_live_toolbox()
+
+
+def test_the_presenters_view_moves_with_the_wall():
+    """While something moves, only the new places are painted into the presenter's smaller picture: it looks like the wall's."""
+    window = desk()
+    renderer, view = window.live_renderer, window.current_view
+    box = {"type": "shape", "shape": "rectangle", "x": 300, "y": 200, "w": 150, "h": 90, "color": QColor("#ea3d14"), "opacity": 100,
+           "thickness": 0, "dash": "Solid", "entry_effect": "rise", "entry_duration": 1500, "entry_start": "click"}
+    renderer.items[:] = [box]
+    pictures, moving = [], view.show_moving
+    view.show_moving = lambda frame, fresh: (moving(frame, fresh), pictures.append((view.pixmap().toImage(), frame.toImage())))
+    window.view_took = 0
+    try:
+        window.draw_live_motion()
+        renderer.play_shape_entrance(step=1)
+        QTest.qWait(700)
+        assert len(pictures) > 12, len(pictures)
+        window.view_took = 1                    # a very slow computer: about ten pictures a second, nothing lost
+        slow = len(pictures)
+        QTest.qWait(500)
+        assert 2 <= len(pictures) - slow <= 6, len(pictures) - slow
+    finally:
+        del view.show_moving
+    from PySide6.QtGui import QImage
+    for small, frame in (pictures[5], pictures[-1]):
+        small.setDevicePixelRatio(1)
+        small = small.convertToFormat(QImage.Format.Format_RGB32)
+        should = frame.scaled(small.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        for x in range(4, small.width() - 4, 9):
+            for y in range(4, small.height() - 4, 9):
+                a, near = small.pixelColor(x, y), [should.pixelColor(x + n, y + m) for n in (-2, 0, 2) for m in (-2, 0, 2)]
+                assert min(abs(a.red() - b.red()) + abs(a.green() - b.green()) for b in near) < 40, (x, y, a.name())
+
+
 def test_the_whiteboard_is_written_on_both():
     window = desk()
     window.board_key.click()

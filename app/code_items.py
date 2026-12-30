@@ -142,9 +142,9 @@ def laid(item):
     return made
 
 
-def paint_code(painter, item, rect, focus=0.0, writing=False):
+def paint_code(painter, item, rect, focus=0.0, writing=None):
     """`focus`: how far the show has come through the parts it points at (1.5: half way from the first to the
-    second). `writing`: the code itself is in the typing box laid over it."""
+    second). `writing`: the typing box laid over it, which holds the code itself; the numbers follow it."""
     made, look = laid(item), colours(item)
     painter.save()
     painter.setRenderHint(painter.RenderHint.Antialiasing)
@@ -156,7 +156,7 @@ def paint_code(painter, item, rect, focus=0.0, writing=False):
     before, share = steps[int(now)], now - int(now)
     after = steps[min(len(steps) - 1, int(now) + 1)]
     share = share * share * (3 - 2 * share)
-    up = made.scroll(before) * (1 - share) + made.scroll(after) * share
+    up = writing.moved_up() if writing else made.scroll(before) * (1 - share) + made.scroll(after) * share
     painter.setClipRect(rect.adjusted(0, made.pad * .5, 0, -made.pad * .5), Qt.ClipOperation.IntersectClip)
     painter.translate(rect.x(), rect.y() + made.pad - up)
     first = max(0, int((up - made.pad) / made.row))

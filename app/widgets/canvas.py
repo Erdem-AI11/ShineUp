@@ -835,8 +835,7 @@ class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCod
         super().resizeEvent(event)
         self.position_inline_editor()
         self.place_table_editor()
-        if self.code_writing() is not None:
-            self.code_editor.place(self.width() / self.slide_w)
+        self.follow_code()
 
     # ----- tables --------------------------------------------------------------------------------
     @property
@@ -2626,7 +2625,7 @@ class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCod
         elif item_type == "code":
             from app.code_items import paint_code
             paint_code(painter, item, rect, 0.0 if still else self.code_focus(self.items[index]),
-                       show_selection and self.code_writing() is self.items[index])
+                       show_selection and self.code_writing() is self.items[index] and self.code_editor)
 
         elif item_type == "table":
             from app.table_items import paint_table

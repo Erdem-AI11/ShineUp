@@ -143,7 +143,7 @@ EN = [
          ("h", "Slide music"),
          ("steps", [
              "Choose <b>Music</b> in the insert bar.",
-             "Add one or more tracks to the slide's playlist; remove them the same way.",
+             "<b>Choose music</b> adds a track, or drop a file on the window. The key at its left plays it, the cross takes it out.",
              "While presenting, play, pause and seek the music in Live Control.",
          ]),
          ("tip", "Each slide can have its own music, so a song can start exactly when a slide appears."),
@@ -281,9 +281,11 @@ EN = [
          ("tip", "With only one screen, choose the preview in Live Control to rehearse."),
          ("h", "Live Control"),
          ("p", "The keys under the slide are what you use on the audience screen: pen, highlighter, laser, spotlight, magnifier, "
-               "stopwatch, <b>whiteboard</b>, black and white screen, freeze and captions. Draw straight on the slide."),
+               "eraser and undo, stopwatch, <b>whiteboard</b>, black and white screen, freeze and captions. Draw straight on the slide."),
          ("p", "Click a slide on the left to look at it first, then <b>Take to air</b>. <b>Slide 2 / 10</b> above the slide jumps to any slide. "
                "The phone key at the top lets a phone move the slides. In a small window, keys that do not fit are in the <b>⋯</b> menu."),
+         ("p", "On the phone, <b>Laser</b> turns the phone into a pointer: turn it and the dot on the slide follows. <b>Sensitivity</b> sets how "
+               "far it goes, <b>Centre</b> puts it in the middle. Without internet, drag the dot with a finger."),
          ("h", "Objects to move during the show"),
          ("p", "For matching, sorting and filling gaps: choose an object and turn on <b>Can be moved in the show</b> on the right, or with "
                "a right click. In the show it is dragged with a finger, a pen or the mouse; what is not marked stays where it is."),
@@ -602,7 +604,7 @@ TR = [
          ("h", "Slayt müziği"),
          ("steps", [
              "Ekleme çubuğunda <b>Müzik</b>'i seç.",
-             "Slaytın çalma listesine bir ya da daha fazla parça ekle; aynı yerden kaldırabilirsin.",
+             "<b>Müzik seç</b> parça ekler; dosyayı pencereye de bırakabilirsin. Soldaki tuş dinletir, çarpı kaldırır.",
              "Sunum sırasında müziği Canlı Kontrol'den oynat, duraklat ve ileri-geri sar.",
          ]),
          ("tip", "Her slaytın kendi müziği olabilir; böylece bir şarkı tam slayt göründüğünde başlar."),
@@ -735,9 +737,11 @@ TR = [
          ("tip", "Tek ekranın varsa prova için Canlı Kontrol'de önizlemeyi seç."),
          ("h", "Canlı Kontrol"),
          ("p", "Slaytın altındaki tuşlar seyirci ekranında kullandıklarındır: kalem, fosforlu kalem, lazer, spot ışığı, büyüteç, "
-               "kronometre, <b>boş tahta</b>, siyah ve beyaz ekran, dondurma ve altyazı. Doğrudan slaytın üzerine çiz."),
+               "silgi ve geri al, kronometre, <b>boş tahta</b>, siyah ve beyaz ekran, dondurma ve altyazı. Doğrudan slaytın üzerine çiz."),
          ("p", "Soldan bir slayta tıklayınca önce sen görürsün, <b>Yayına al</b> deyince seyirci görür. Slaytın üstündeki <b>Slayt 2 / 10</b> "
                "istediğin slayta götürür. Üstteki telefon tuşuyla slaytları telefondan değiştirirsin. Küçük pencerede sığmayan tuşlar <b>⋯</b> menüsündedir."),
+         ("p", "Telefondaki <b>Lazer</b> telefonu işaretçi yapar: telefonu hareket ettirdikçe slayttaki nokta da hareket eder. <b>Hassasiyet</b> ne "
+               "kadar gideceğini ayarlar, <b>Ortala</b> ortaya getirir. İnternet yoksa noktayı parmağınla sürükle."),
          ("h", "Sunarken taşınan nesneler"),
          ("p", "Eşleştirme, sıralama ve boşluk doldurma için: bir nesneyi seç, sağdaki <b>Sunarken taşınabilir</b> düğmesini aç; sağ tıkla da "
                "olur. Sunumda parmakla, kalemle ya da fareyle sürüklenir; açılmayan nesneler yerinde kalır."),

@@ -120,6 +120,15 @@ svg .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap:
 .mini { display: flex; align-items: center; gap: 4px; flex: none; border: 1px solid var(--line); border-radius: 3px; background: var(--card); }
 .mini-name { flex: 1; min-width: 0; height: 44px; border: 0; text-align: left; padding: 0 12px 0 4px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* The laser: nearly black, so that it lights up neither the hand nor the room */
+.lasering { --bg: #000; --card: #000; --line: #1d1e21; --ink: #8b9098; --muted: #5d626a; --track: #26282c; --pick: #131416; --pattern: transparent; color-scheme: dark; }
+.lasering .foot, .lasering .bar { visibility: hidden; }
+.lasering .turn .next { background: #3a1006; border-color: #3a1006; color: #c9ccd1; }
+.lasering input[type="range"] { --accent-hi: #7a2a15; }
+.pad { position: relative; flex: 1; min-height: 120px; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; display: grid; place-items: center; touch-action: none; }
+.pad p { margin: 0; align-self: end; padding: 0 24px 18px; text-align: center; color: var(--muted); font-size: 14px; pointer-events: none; }
+.dot { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #a3202f; pointer-events: none; }
+
 /* Previous and next, always there */
 .turn { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; flex: none; }
 .turn button { height: 56px; font-size: 16px; }

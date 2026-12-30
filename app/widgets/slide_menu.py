@@ -240,6 +240,11 @@ def menu_icon(kind, colour, side=18):
         turn.cubicTo(QPointF(21.5, 8.5), QPointF(21.5, 18.5), QPointF(14.5, 18.5))
         turn.lineTo(9, 18.5)
         p.drawPath(turn)
+    elif kind == "repeat":
+        p.drawPolyline([QPointF(3.5, 11.5), QPointF(3.5, 9), QPointF(6, 6.5), QPointF(19.5, 6.5)])
+        p.drawPolyline([QPointF(16.5, 3.5), QPointF(19.5, 6.5), QPointF(16.5, 9.5)])
+        p.drawPolyline([QPointF(20.5, 12.5), QPointF(20.5, 15), QPointF(18, 17.5), QPointF(4.5, 17.5)])
+        p.drawPolyline([QPointF(7.5, 14.5), QPointF(4.5, 17.5), QPointF(7.5, 20.5)])
     elif kind == "marker":
         p.drawPolygon([QPointF(7.5, 12.5), QPointF(15.5, 4.5), QPointF(19.5, 8.5), QPointF(11.5, 16.5)])
         p.drawPolyline([QPointF(7.5, 12.5), QPointF(6, 16), QPointF(8, 18), QPointF(11.5, 16.5)])

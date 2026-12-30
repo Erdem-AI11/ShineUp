@@ -1,39 +1,20 @@
 """Music during a show: the presentation's playlist window and the bar for a slide's own music.
 
-Both look the same in the live control panel and in a show on one screen: a card with what is
-playing, a round play button, previous / next, a seek line with the time, and the volume.
-"""
+The playlist window is as large as one pulls it: a list with the keys at its foot, or, as the mini player, a strip
+of two lines that stays above other windows. All in the "Atölye" greys of the window it belongs to (app/design.py)."""
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (
-    QDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QListWidget,
-    QListWidgetItem,
-    QToolButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFontMetricsF, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QAbstractButton, QDialog, QFrame, QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QWidget
 
-from app.core import msg
+from app.core import msg, set_caption
+from app.design import CORNER, NAME, NOTE, SCROLL, SMALL, face, tokens
 from app.widgets.value_bar import ValueBar
-
-DARK = {"back": "#17181c", "card": "#202227", "ink": "#eceef2", "muted": "#9095a0", "line": "#33363d",
-        "hover": "#2a2c32", "accent": "#EA3D14", "accent_hi": "#e68168", "pick": "#303437"}
-LIGHT = {"back": "#f6f7f9", "card": "#ffffff", "ink": "#22252b", "muted": "#6b7079", "line": "#dcdfe4",
-         "hover": "#eef0f3", "accent": "#EA3D14", "accent_hi": "#e68168", "pick": "#fbebe7"}
-
-
-def palette_for(light):
-    return LIGHT if light else DARK
 
 
 def transport_icon(kind, color, size=20, badge=""):
-    """Play, pause, previous, next, skip 10 s, repeat, mini player, volume and note marks."""
+    """Play, pause, previous, next, skip 10 s, repeat, mini player, volume, close, level and note marks."""
     ratio = 2
     pix = QPixmap(size * ratio, size * ratio)
     pix.setDevicePixelRatio(ratio)
@@ -123,11 +104,13 @@ def transport_icon(kind, color, size=20, badge=""):
             p.drawRoundedRect(QRectF(12, 12, 7, 5), 1.2, 1.2)
         else:
             p.drawRoundedRect(QRectF(5, 7, 14, 10), 1.5, 1.5)
-    elif kind in ("minus", "plus"):
-        p.setPen(QPen(ink, 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        p.drawLine(QPointF(7, 12), QPointF(17, 12))
-        if kind == "plus":
-            p.drawLine(QPointF(12, 7), QPointF(12, 17))
+    elif kind == "close":
+        p.setPen(QPen(ink, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(6.5, 6.5), QPointF(17.5, 17.5))
+        p.drawLine(QPointF(17.5, 6.5), QPointF(6.5, 17.5))
+    elif kind == "playing":                 # three bars of a level meter: this one is on
+        for x, tall in ((5, 8), (10.5, 14), (16, 10)):
+            p.drawRoundedRect(QRectF(x, 19 - tall, 3.2, tall), .8, .8)
     else:   # a note
         p.setPen(QPen(ink, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(QPointF(15, 5), QPointF(15, 16))
@@ -144,153 +127,214 @@ def clock(ms):
     return f"{minutes}:{seconds:02d}"
 
 
+SOUNDS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus", ".wma", ".aif", ".aiff", ".mp4", ".webm"}
+
+
 def track_name(track):
-    return str(track.get("name") or Path(str(track.get("path", ""))).name)
+    """A track's name as people say it: without the file's ending."""
+    name = str(track.get("name") or Path(str(track.get("path", ""))).name)
+    return name[:-len(Path(name).suffix)] if Path(name).suffix.lower() in SOUNDS else name
 
 
-def _style(c):
-    return f"""
-        QWidget#musicTransport {{ background: transparent; }}
-        QLabel {{ background: transparent; color: {c['ink']}; }}
-        QLabel#musicTitle {{ font-size: 13pt; font-weight: 600; }}
-        QLabel#musicKicker {{ color: {c['muted']}; font-size: 8.5pt; font-weight: 600; letter-spacing: .4px; }}
-        QLabel#musicNow {{ font-size: 10.5pt; font-weight: 600; }}
-        QLabel#musicTime {{ color: {c['muted']}; font-size: 9pt; }}
-        QListWidget#musicList {{ background: {c['card']}; color: {c['ink']}; border: 1px solid {c['line']};
-            border-radius: 10px; padding: 4px; outline: 0; font-size: 10pt; }}
-        QListWidget#musicList::item {{ padding: 7px 8px; border-radius: 7px; }}
-        QListWidget#musicList::item:hover {{ background: {c['hover']}; }}
-        QListWidget#musicList::item:selected {{ background: {c['pick']}; color: {c['ink']}; }}
-        QToolButton#musicButton {{ background: transparent; border: none; border-radius: 17px; }}
-        QToolButton#musicButton:hover {{ background: {c['hover']}; }}
-        QToolButton#musicButton:disabled {{ background: transparent; }}
-        QToolButton#musicButton:checked {{ background: {c['pick']}; }}
-        QToolButton#musicPlay {{ background: {c['accent']}; border: none; border-radius: 24px; }}
-        QToolButton#musicPlay:hover {{ background: {c['accent_hi']}; }}
-        QToolButton#musicPlay:disabled {{ background: {c['line']}; }}
-    """
+def light_of(widget):
+    """Whether the app is in its light theme: a show on one screen has none of its own, its editor has."""
+    for one in (widget, getattr(widget, "editor", None)):
+        if hasattr(one, "_theme_is_light"):
+            return bool(one._theme_is_light)
+    return False
 
 
-class _Transport(QWidget):
-    """Seek line, play button, 10 s back / forward and the volume for one QMediaPlayer.
+class MusicKey(QAbstractButton):
+    """A symbol to press: bare, or `main` on the accent. Checked, its symbol takes the accent."""
 
-    full: the playlist window's set, with previous / next, repeat and the mini player switch."""
-    playRequested = Signal()
-    previousRequested = Signal()
-    nextRequested = Signal()
-    repeatRequested = Signal()
-    miniRequested = Signal()
-
-    def __init__(self, colors, steps=False, parent=None, full=False):
+    def __init__(self, parent, kind, caption, action, main=False, side=34):
         super().__init__(parent)
-        self.setObjectName("musicTransport")
-        self.c = colors
+        self.kind, self.main, self.badge = kind, main, ""
+        self.setFixedSize(side, side)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.tell(caption)
+        self.clicked.connect(lambda _=False: action())
+
+    def tell(self, caption):
+        set_caption(self, "setToolTip", msg(caption))
+        set_caption(self, "setAccessibleName", msg(caption))
+
+    def turn_into(self, kind):
+        if kind != self.kind:
+            self.kind = kind
+            self.update()
+
+    def paintEvent(self, _event):
+        c, p, box = tokens(self), QPainter(self), QRectF(self.rect())
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        over = self.isEnabled() and (self.underMouse() or self.isDown())
+        fill = c["accent_over" if over else "accent"] if self.main else c["field_over"] if over else None
+        p.setOpacity(1 if self.isEnabled() else .4)
+        if fill:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(fill))
+            p.drawRoundedRect(box, CORNER, CORNER)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(c["ink"] if self.main else c["mark"]), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(box.adjusted(.5, .5, -.5, -.5), CORNER, CORNER)
+        side = 22 if self.main else 20
+        ink = "#ffffff" if self.main else c["accent"] if self.isChecked() else c["ink"]
+        picture = transport_icon(self.kind, ink, side, self.badge).pixmap(QSize(side, side), self.devicePixelRatioF())
+        p.drawPixmap(QPointF((box.width() - side) / 2, (box.height() - side) / 2), picture)
+        p.end()
+
+
+class Line(QWidget):
+    """One line of words, shortened with … when its place is too narrow; whole in its tooltip then."""
+
+    def __init__(self, parent, size, strong=False, colour="ink", align=Qt.AlignmentFlag.AlignLeft):
+        super().__init__(parent)
+        self.words, self.shape, self.colour, self.align = "", (size, strong), colour, align
+
+    def text(self):
+        return self.words
+
+    def setText(self, words):
+        words = str(words)
+        if words != self.words:
+            self.words = words
+            self.setAccessibleName(words)
+            self.fit()
+            self.update()
+
+    def needed(self):
+        return round(QFontMetricsF(face(*self.shape)).horizontalAdvance(self.words) + 1.5)
+
+    def fit(self):
+        self.setToolTip(self.words if self.needed() > self.width() else "")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setFont(face(*self.shape))
+        p.setPen(QColor(tokens(self)[self.colour]))
+        words = QFontMetricsF(p.font()).elidedText(self.words, Qt.TextElideMode.ElideRight, self.width())
+        p.drawText(QRectF(self.rect()), self.align | Qt.AlignmentFlag.AlignVCenter, words)
+        p.end()
+
+
+class Transport(QWidget):
+    """The name of what plays, its seek line, the keys and the volume for one QMediaPlayer, laid out for its width.
+
+    `shape`: "full" (three lines, in the playlist window), "mini" (two lines) or "bar" (one line, on the live desk)."""
+    TALL = {"full": 112, "mini": 66, "bar": 44}
+
+    def __init__(self, parent=None, shape="bar"):
+        super().__init__(parent)
         self.player = self.output = None
-        self.volume_value = 70
-        self.volume_before_mute = 70
-        rows = QVBoxLayout(self)
-        rows.setContentsMargins(0, 0, 0, 0)
-        rows.setSpacing(8)
-        seek_row = QHBoxLayout()
-        seek_row.setSpacing(10)
-        self.position = QLabel("0:00")
-        self.position.setObjectName("musicTime")
-        self.seek = ValueBar()
-        self.seek.setAccessibleName(str(msg("Seek")))
+        self.volume_value = self.volume_before_mute = 70
+        self.title = Line(self, SMALL, True)
+        self.count = Line(self, NOTE, False, "muted", Qt.AlignmentFlag.AlignRight)
+        self.position = Line(self, NOTE, False, "muted")
+        self.length = Line(self, NOTE, False, "muted", Qt.AlignmentFlag.AlignRight)
+        key = lambda kind, words, action, **more: MusicKey(self, kind, words, action, **more)
+        nothing = lambda: None
+        self.play = key("play", "Play / pause", nothing, main=True, side=40)
+        self.previous = key("previous", "Previous", nothing)
+        self.next = key("next", "Next", nothing)
+        self.back = key("back10", "Back 10 seconds", lambda: self.skip(-10000))
+        self.forward = key("forward10", "Forward 10 seconds", lambda: self.skip(10000))
+        self.repeat = key("repeat", "Repeat: off", nothing)
+        self.repeat.setCheckable(True)
+        self.speaker = key("volume", "Mute", self.toggle_mute)
+        self.seek = ValueBar(parent=self)
         self.seek.setEnabled(False)
+        set_caption(self.seek, "setAccessibleName", msg("Seek"))
         self.seek.sliderMoved.connect(self.jump)
         self.seek.sliderReleased.connect(lambda: self.jump(self.seek.value()))
-        self.length = QLabel("0:00")
-        self.length.setObjectName("musicTime")
-        seek_row.addWidget(self.position)
-        seek_row.addWidget(self.seek, 1)
-        seek_row.addWidget(self.length)
-        rows.addLayout(seek_row)
-
-        buttons = QHBoxLayout()
-        buttons.setSpacing(4)
-        self.previous = self.next = self.repeat = self.mini = None
-        if full:
-            buttons.addStretch(1)
-            self.repeat = self._button("repeat", str(msg("Repeat: off")), self.repeatRequested.emit)
-            self.repeat.setCheckable(True)
-            buttons.addWidget(self.repeat)
-            buttons.addSpacing(6)
-        self.back = self._button("back10", str(msg("Back 10 seconds")), lambda: self.skip(-10000))
-        buttons.addWidget(self.back)
-        if steps:
-            self.previous = self._button("previous", str(msg("Previous")), self.previousRequested.emit)
-            buttons.addWidget(self.previous)
-        self.play = QToolButton()
-        self.play.setObjectName("musicPlay")
-        self.play.setFixedSize(48, 48)
-        self.play.setIconSize(QSize(22, 22))
-        self.play.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.play.setAccessibleName(str(msg("Play / pause")))
-        self.play.setToolTip(str(msg("Play / pause")))
-        self.play.clicked.connect(self.playRequested.emit)
-        buttons.addSpacing(4)
-        buttons.addWidget(self.play)
-        buttons.addSpacing(4)
-        if steps:
-            self.next = self._button("next", str(msg("Next")), self.nextRequested.emit)
-            buttons.addWidget(self.next)
-        self.forward = self._button("forward10", str(msg("Forward 10 seconds")), lambda: self.skip(10000))
-        buttons.addWidget(self.forward)
-        if full:
-            buttons.addSpacing(6)
-            self.mini = self._button("mini", str(msg("Mini player")), self.miniRequested.emit)
-            buttons.addWidget(self.mini)
-            buttons.addStretch(1)
-            rows.addLayout(buttons)
-            volume_row = QHBoxLayout()
-            volume_row.setSpacing(4)
-            self.volume_box = volume_row
-        else:
-            buttons.addStretch(1)
-            volume_row = buttons
-        self.speaker = self._button("volume", str(msg("Mute")), self.toggle_mute)
-        volume_row.addWidget(self.speaker)
-        self.quieter = self._button("minus", str(msg("Quieter")), lambda: self.volume.setValue(self.volume.value() - 10))
-        volume_row.addWidget(self.quieter)
-        self.volume = ValueBar()
+        self.volume = ValueBar(parent=self)
         self.volume.setRange(0, 100)
-        self.volume.setMinimumWidth(90)
-        if not full:
-            self.volume.setFixedWidth(110)
-        self.volume.setAccessibleName(str(msg("Volume")))
-        self.volume.setToolTip(str(msg("Volume")))
+        set_caption(self.volume, "setAccessibleName", msg("Volume"))
+        set_caption(self.volume, "setToolTip", msg("Volume"))
         self.volume.valueChanged.connect(self.set_volume)
-        volume_row.addWidget(self.volume, 1 if full else 0)
-        self.louder = self._button("plus", str(msg("Louder")), lambda: self.volume.setValue(self.volume.value() + 10))
-        volume_row.addWidget(self.louder)
-        self.volume_label = QLabel("70%")
-        self.volume_label.setObjectName("musicTime")
-        self.volume_label.setFixedWidth(36)
-        self.volume_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        volume_row.addWidget(self.volume_label)
-        rows.addLayout(volume_row if full else buttons)
         self.volume.setValue(70)
-        self.show_playing(False)
+        self.set_shape(shape)
+        self.refresh()
 
-    def _button(self, kind, tip, slot):
-        button = QToolButton()
-        button.setObjectName("musicButton")
-        button.setFixedSize(36, 36)
-        button.setIcon(transport_icon(kind, self.c["ink"]))
-        button.setIconSize(QSize(20, 20))
-        button.setToolTip(tip)
-        button.setAccessibleName(tip)
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.clicked.connect(slot)
-        return button
+    # ----- places -------------------------------------------------------------------------------------------------
+    def set_shape(self, shape):
+        self.shape = shape
+        self.title.shape = (NAME if shape == "full" else SMALL, True)
+        self.play.setFixedSize(*[{"full": 44, "mini": 34, "bar": 36}[shape]] * 2)
+        self.setFixedHeight(self.TALL[shape])
+        self.arrange()
 
-    def ink(self, colors):
-        self.c = colors
-        for button, kind in ((self.back, "back10"), (self.forward, "forward10"), (self.quieter, "minus"), (self.louder, "plus"),
-                             (self.speaker, "muted" if self.volume_value == 0 else "volume")):
-            button.setIcon(transport_icon(kind, colors["ink"]))
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.arrange()
 
+    def arrange(self):
+        wide, shape, seen = self.width(), self.shape, set()
+
+        def put(part, x, y, w=None, h=None):
+            seen.add(part)
+            if w is None:
+                part.move(round(x), round(y - part.height() / 2))
+                return x + part.width()
+            part.setGeometry(round(x), round(y - h / 2), max(0, round(w)), h)
+            return x + w
+
+        def time_line(left, right, y):
+            put(self.position, left, y, 34, 20)
+            put(self.length, right - 34, y, 34, 20)
+            put(self.seek, left + 38, y, right - left - 76, 22)
+        if shape == "full":
+            count = self.count.needed() + 12 if self.count.text() else 0
+            put(self.title, 0, 12, wide - count, 24)
+            if count:
+                put(self.count, wide - count, 12, count, 24)
+            time_line(0, wide, 43)
+            y, tens = 88, wide >= 400
+            keys = [self.back, self.previous, self.play, self.next, self.forward] if tens else [self.previous, self.play, self.next]
+            across = sum(key.width() for key in keys) + 6 * (len(keys) - 1)
+            x = (wide - across) / 2
+            put(self.repeat, -7, y)
+            for key in keys:
+                x = put(key, x, y) + 6
+            room = min(150, wide - x - 34 - 14)
+            if room < 50:
+                room = -7                                  # no room for its line: the key alone, in the corner
+            else:
+                put(self.volume, wide - room, y, room, 22)
+            put(self.speaker, wide - room - (38 if room > 0 else 34), y)
+        elif shape == "mini":
+            put(self.title, 0, 12, wide - 70, 22)           # the window's own two keys stand beside it
+            x = -5
+            for key in (self.previous, self.play, self.next):
+                x = put(key, x, 47) + 4
+            put(self.speaker, wide - 28, 47)
+            time_line(x + 6, wide - 34, 47)
+        else:
+            x = put(self.play, 0, 22) + 10
+            named = min(self.title.needed(), max(70, wide * .26))
+            x = put(self.title, x, 22, named, 22) + 12
+            right = wide
+            if wide >= 560:
+                put(self.volume, right - 90, 22, 90, 22)
+                right -= 94
+            put(self.speaker, right - 34, 22)
+            time_line(x, right - 40, 22)
+        for part in (self.title, self.count, self.position, self.length, self.seek, self.volume, self.play, self.previous, self.next,
+                     self.back, self.forward, self.repeat, self.speaker):
+            part.setVisible(part in seen)
+
+    def name(self, words, count=""):
+        self.title.setText(words)
+        self.count.setText(count)
+        self.arrange()
+
+    # ----- the player ----------------------------------------------------------------------------------------------
     def skip(self, delta):
         player = self.player
         if player is not None and player.isSeekable():
@@ -305,12 +349,10 @@ class _Transport(QWidget):
 
     def set_repeat(self, count):
         """0: no repeat, 1 or 2: the track plays that many more times."""
-        tips = {0: "Repeat: off", 1: "Repeat once more", 2: "Repeat twice more"}
         self.repeat.setChecked(bool(count))
-        self.repeat.setIcon(transport_icon("repeat", self.c["accent"] if count else self.c["ink"], 20,
-                                           str(count) if count else ""))
-        self.repeat.setToolTip(str(msg(tips[count])))
-        self.repeat.setAccessibleName(str(msg(tips[count])))
+        self.repeat.badge = str(count) if count else ""
+        self.repeat.tell({0: "Repeat: off", 1: "Repeat once more", 2: "Repeat twice more"}[count])
+        self.repeat.update()
 
     def attach(self, player, output):
         if player is self.player:
@@ -323,15 +365,12 @@ class _Transport(QWidget):
         self.set_volume(self.volume.value())
 
     def show_playing(self, playing):
-        self.play.setIcon(transport_icon("pause" if playing else "play", "#ffffff"))
+        self.play.turn_into("pause" if playing else "play")
 
     def set_volume(self, value):
         self.volume_value = value
-        self.volume_label.setText(f"{value}%")
-        self.speaker.setIcon(transport_icon("muted" if value == 0 else "volume", self.c["ink"]))
-        self.speaker.setToolTip(str(msg("Unmute" if value == 0 else "Mute")))
-        self.quieter.setEnabled(value > 0)
-        self.louder.setEnabled(value < 100)
+        self.speaker.turn_into("muted" if value == 0 else "volume")
+        self.speaker.tell("Unmute" if value == 0 else "Mute")
         if self.output is not None:
             self.output.setVolume(value / 100)
 
@@ -341,107 +380,324 @@ class _Transport(QWidget):
 
     def refresh(self, *_):
         player = self.player
-        if player is None:
-            self.seek.setEnabled(False)
-            self.position.setText("0:00")
-            self.length.setText("0:00")
-            return
-        position, duration = player.position(), max(0, player.duration())
-        self.seek.setRange(0, duration)
-        self.seek.setEnabled(player.isSeekable() and duration > 0)
+        position, duration = (player.position(), max(0, player.duration())) if player is not None else (0, 0)
+        self.seek.setEnabled(duration > 0 and player.isSeekable())
         if not self.seek.isSliderDown():
             self.seek.blockSignals(True)
+            self.seek.setRange(0, duration)
             self.seek.setValue(position)
             self.seek.blockSignals(False)
+            self.seek.update()
         self.position.setText(clock(position))
         self.length.setText(clock(duration))
 
     def reset(self):
-        self.seek.setRange(0, 0)
         self.refresh()
         self.show_playing(False)
 
 
-class PlaylistPlayer(QDialog):
-    """The presentation's music in its own small window, to keep beside the show (or on the other screen)."""
+# ----- the list -----------------------------------------------------------------------------------------------------
+class Lengths(QObject):
+    """How long tracks are, read from the files one after the other, without a sound. Known ones are kept."""
+    found = Signal(str, int)            # the file, milliseconds
+    known = {}
 
-    def __init__(self, parent, tracks, folder, light=False):
-        super().__init__(parent, Qt.WindowType.Tool)
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.waiting, self.now, self.player = [], None, None
+        self.late = QTimer(self)
+        self.late.setSingleShot(True)
+        self.late.setInterval(3000)                     # a file that says nothing does not hold up the others
+        self.late.timeout.connect(self.following)
+
+    @classmethod
+    def of(cls, path):
+        try:
+            return cls.known.get((str(path), Path(path).stat().st_mtime_ns))
+        except OSError:
+            return None
+
+    def ask(self, paths):
+        self.waiting += [str(path) for path in paths if self.of(path) is None and Path(path).is_file()]
+        if self.waiting and self.now is None:
+            QTimer.singleShot(0, self, self.following)
+
+    def following(self):
+        self.late.stop()
+        if not self.waiting:
+            self.stop()
+            return
+        from PySide6.QtCore import QUrl
+        from PySide6.QtMultimedia import QMediaPlayer
+        if self.player is None:
+            self.player = QMediaPlayer(self)            # with no output: it can not be heard
+            self.player.mediaStatusChanged.connect(self.read)
+        self.now = self.waiting.pop(0)
+        self.late.start()
+        self.player.setSource(QUrl.fromLocalFile(self.now))
+
+    def read(self, status):
+        from PySide6.QtMultimedia import QMediaPlayer
+        if self.now is None or status not in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.InvalidMedia):
+            return
+        path, long = self.now, max(0, self.player.duration())
+        if long:
+            try:
+                self.known[(path, Path(path).stat().st_mtime_ns)] = long
+            except OSError:
+                pass
+            self.found.emit(path, long)
+        QTimer.singleShot(0, self, self.following)
+
+    def stop(self):
+        self.late.stop()
+        self.waiting, self.now = [], None
+        if self.player is not None:
+            self.player.deleteLater()
+            self.player = None
+
+
+class TrackRows(QStyledItemDelegate):
+    """A track's row: its number (or a level mark while it is the one that plays), its name and how long it is."""
+    TALL, LEFT, RIGHT = 38, 40, 52
+
+    def __init__(self, view, current):
+        super().__init__(view)
+        self.view, self.current = view, current         # current(): the row that plays, or -1
+
+    def sizeHint(self, _option, _index):
+        return QSize(100, self.TALL)
+
+    def mark(self, row, _over):
+        """The symbol in the number's place, or None for the number."""
+        return "playing" if row == self.current() else None
+
+    def paint(self, p, option, index):
+        c, row, box = tokens(self.view), index.row(), QRectF(option.rect)
+        over, chosen = bool(option.state & QStyle.StateFlag.State_MouseOver), bool(option.state & QStyle.StateFlag.State_Selected)
+        plays = row == self.current()
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if over or chosen or plays:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(c["field"]))
+            p.drawRoundedRect(box.adjusted(0, 1, 0, -1), CORNER, CORNER)
+        mark = self.mark(row, over or chosen)
+        place = QRectF(box.x(), box.y(), self.LEFT, box.height())
+        if mark:
+            picture = transport_icon(mark, c["accent"] if plays else c["ink"], 18).pixmap(QSize(18, 18), self.view.devicePixelRatioF())
+            p.drawPixmap(QPointF(place.center().x() - 9, place.center().y() - 9), picture)
+        else:
+            p.setFont(face(NOTE))
+            p.setPen(QColor(c["muted"]))
+            p.drawText(place, Qt.AlignmentFlag.AlignCenter, str(row + 1))
+        right = self.end(p, c, row, box, over or chosen)
+        p.setFont(face(SMALL, plays))
+        p.setPen(QColor(c["ink"]))
+        room = QRectF(box.x() + self.LEFT + 2, box.y(), right - box.x() - self.LEFT - 10, box.height())
+        words = QFontMetricsF(p.font()).elidedText(index.data(), Qt.TextElideMode.ElideRight, room.width())
+        p.drawText(room, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, words)
+        p.restore()
+
+    def end(self, p, c, row, box, _over):
+        """The row's right end; gives where it begins."""
+        path = self.view.item(row).data(Qt.ItemDataRole.UserRole + 1)
+        long = Lengths.of(path) if path else None
+        if long:
+            p.setFont(face(NOTE))
+            p.setPen(QColor(c["muted"]))
+            p.drawText(QRectF(box.right() - self.RIGHT - 10, box.y(), self.RIGHT, box.height()),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, clock(long))
+        return box.right() - self.RIGHT
+
+
+def list_style():
+    return "QListWidget {background:transparent;border:0;padding:0;outline:0;} QListWidget::item {padding:0;}" + SCROLL
+
+
+def dress_list(rows, name):
+    rows.setMouseTracking(True)
+    rows.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover)
+    rows.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    rows.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+    rows.setStyleSheet(list_style())
+    rows.setFrameShape(QFrame.Shape.NoFrame)
+    set_caption(rows, "setAccessibleName", msg(name))
+
+
+class PlaylistPlayer(QDialog):
+    """The presentation's music in a window of its own, to keep beside the show (or on the other screen)."""
+    FULL_SIZE, LEAST = (460, 560), (340, 300)
+    MINI_SIZE, MINI_LEAST, MINI_MOST = (440, 90), 320, 900
+    EDGE, HEAD = 7, 46
+
+    def __init__(self, parent, tracks, folder, light=None):
+        super().__init__(parent, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
         from app.widgets.media import SlideMusic
+        self._theme_is_light = light_of(parent) if light is None else light
         self.tracks = [dict(t) for t in tracks if t and t.get("path")]
         self.folder = Path(folder) if folder else None
-        self.c = palette_for(light)
         self.setObjectName("playlistPlayer")
-        self.setWindowTitle(str(msg("Presentation music")))
+        set_caption(self, "setWindowTitle", msg("Presentation music"))
+        self.setMouseTracking(True)
         self.repeat_count = 0          # 0, 1 or 2 more plays of each track
         self.repeats_left = 0
-        self.compact = False
-        self.setStyleSheet(f"QDialog#playlistPlayer {{ background: {self.c['back']}; }}" + _style(self.c))
+        self.compact, self.full_size, self.mini_width = False, QSize(*self.FULL_SIZE), self.MINI_SIZE[0]
         self.audio = SlideMusic(self)
         self.audio.failed.connect(self.failed)
         self.index = -1
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(10)
-        kicker = QLabel(str(msg("Presentation music")))
-        kicker.setObjectName("musicKicker")
-        layout.addWidget(kicker)
-        self.now = QLabel(str(msg("Choose a track to play")))
-        self.now.setObjectName("musicTitle")
-        self.now.setMinimumWidth(10)
-        layout.addWidget(self.now)
-        self.rows = QListWidget()
-        self.rows.setObjectName("musicList")
-        self.rows.setIconSize(QSize(16, 16))
-        for number, track in enumerate(self.tracks, 1):
-            item = QListWidgetItem(f"{number}.  {track_name(track)}")
+        self.heading = Line(self, NAME, True)
+        self.heading.setText(msg("Presentation music"))
+        self.heading.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.rows = QListWidget(self)
+        dress_list(self.rows, "Presentation music")
+        self.rows.setItemDelegate(TrackRows(self.rows, lambda: self.index))
+        for track in self.tracks:
+            item = QListWidgetItem(track_name(track))
             item.setToolTip(track_name(track))
+            item.setData(Qt.ItemDataRole.UserRole + 1, self.file_of(track))
             self.rows.addItem(item)
         self.rows.itemActivated.connect(lambda item: self.start(self.rows.row(item)))
         self.rows.itemClicked.connect(lambda item: self.start(self.rows.row(item)))
-        layout.addWidget(self.rows, 1)
-        self.transport = _Transport(self.c, steps=True, full=True)
-        self.transport.repeatRequested.connect(self.cycle_repeat)
-        self.transport.miniRequested.connect(self.toggle_mini)
-        self.transport.set_repeat(0)
-        self.transport.playRequested.connect(self.toggle)
-        self.transport.previousRequested.connect(lambda: self.step(-1))
-        self.transport.nextRequested.connect(lambda: self.step(1))
-        layout.addWidget(self.transport)
-        self.kicker = kicker
+        self.transport = Transport(self, "full")
+        self.transport.play.clicked.connect(lambda _=False: self.toggle())
+        self.transport.previous.clicked.connect(lambda _=False: self.step(-1))
+        self.transport.next.clicked.connect(lambda _=False: self.step(1))
+        self.transport.repeat.clicked.connect(lambda _=False: self.cycle_repeat())
+        self.now = self.transport.title
+        for part in (self.rows, self.transport):          # not the arrows of the window's edges
+            part.setCursor(Qt.CursorShape.ArrowCursor)
+        self.mini = MusicKey(self, "mini", "Mini player", self.toggle_mini, side=30)
+        self.cross = MusicKey(self, "close", "Close", self.reject, side=30)
+        self.lengths = Lengths(self)
+        self.lengths.found.connect(lambda *_: self.rows.viewport().update())
+        self.tell_now(msg("Choose a track to play"))
         self.refresh_steps()
-        self.setFixedSize(*self.FULL_SIZE)
+        self.setMinimumSize(*self.LEAST)
+        self.resize(self.full_size)
 
-    FULL_SIZE = (460, 600)
-    MINI_SIZE = (460, 196)
+    def file_of(self, track):
+        from app.widgets.media import music_path
+        try:
+            return str(music_path(track, self.folder))
+        except ValueError:
+            return ""
 
+    def restyle(self, light):
+        self._theme_is_light = bool(light)
+        for part in (self, *self.findChildren(QWidget)):
+            part.update()
+
+    # ----- the window: its places, its edges and its two sizes --------------------------------------------------------
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.arrange()
+
+    def arrange(self):
+        wide, tall, side = self.width(), self.height(), 14 if self.compact else 18
+        self.heading.setVisible(not self.compact)
+        self.rows.setVisible(not self.compact)
+        top = 8 if self.compact else 10
+        self.cross.move(wide - side - 24, top)
+        self.mini.move(wide - side - 56, top)
+        self.cross.raise_()
+        self.mini.raise_()
+        if self.compact:
+            self.transport.setGeometry(side, 11, wide - 2 * side, self.transport.height())
+            return
+        self.heading.setGeometry(side, 12, wide - 2 * side - 66, 26)
+        foot = tall - 14 - self.transport.height()
+        self.transport.setGeometry(side, foot, wide - 2 * side, self.transport.height())
+        self.rows.setGeometry(side - 8, self.HEAD, wide - 2 * side + 16, max(0, foot - self.HEAD - 13))
+
+    def paintEvent(self, _event):
+        c, p, box = tokens(self), QPainter(self), QRectF(self.rect())
+        p.fillRect(box, QColor(c["panel"]))
+        if not self.compact:
+            p.fillRect(QRectF(18, self.transport.y() - 8, box.width() - 36, 1), QColor(c["rule"]))
+        p.setPen(QPen(QColor(c["rule"]), 1))
+        p.drawRect(box.adjusted(.5, .5, -.5, -.5))
+        p.end()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        from app.message_style import round_corners
+        round_corners(self)
+        self.lengths.ask([self.file_of(track) for track in self.tracks])
+
+    def edges_at(self, spot):
+        edges, room = Qt.Edge(0), self.EDGE
+        if spot.x() < room:
+            edges |= Qt.Edge.LeftEdge
+        elif spot.x() >= self.width() - room:
+            edges |= Qt.Edge.RightEdge
+        if not self.compact and spot.y() < room:
+            edges |= Qt.Edge.TopEdge
+        elif not self.compact and spot.y() >= self.height() - room:
+            edges |= Qt.Edge.BottomEdge
+        return edges
+
+    def mouseMoveEvent(self, event):
+        edges = self.edges_at(event.position()) if not event.buttons() else None
+        if edges is not None:
+            across, down = edges & (Qt.Edge.LeftEdge | Qt.Edge.RightEdge), edges & (Qt.Edge.TopEdge | Qt.Edge.BottomEdge)
+            falling = edges in (Qt.Edge.LeftEdge | Qt.Edge.TopEdge, Qt.Edge.RightEdge | Qt.Edge.BottomEdge)
+            shape = Qt.CursorShape
+            self.setCursor((shape.SizeFDiagCursor if falling else shape.SizeBDiagCursor) if across and down else
+                           shape.SizeHorCursor if across else shape.SizeVerCursor if down else shape.ArrowCursor)
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event):
+        window = self.windowHandle()
+        if event.button() == Qt.MouseButton.LeftButton and window is not None:
+            edges = self.edges_at(event.position())
+            if edges:
+                window.startSystemResize(edges)
+            elif self.compact or event.position().y() < self.HEAD:
+                window.startSystemMove()
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and (self.compact or event.position().y() < self.HEAD):
+            self.toggle_mini()
+
+    def toggle_mini(self):
+        """A small strip with just what is playing and the keys, kept above other windows; and back."""
+        geometry, visible = self.geometry(), self.isVisible()
+        if self.compact:
+            self.mini_width = self.width()
+        else:
+            self.full_size = self.size()
+        self.compact = not self.compact
+        self.mini.turn_into("expand" if self.compact else "mini")
+        self.mini.tell("Full player" if self.compact else "Mini player")
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self.compact)
+        self.transport.set_shape("mini" if self.compact else "full")
+        tall = self.MINI_SIZE[1]
+        self.setMinimumSize(*((self.MINI_LEAST, tall) if self.compact else self.LEAST))
+        self.setMaximumSize(*((self.MINI_MOST, tall) if self.compact else (16777215, 16777215)))
+        size = QSize(self.mini_width, tall) if self.compact else self.full_size
+        self.resize(size)
+        self.arrange()
+        # The corner nearest to the screen's own corner stays where it was, and all of the window on the screen.
+        room = self.screen().availableGeometry()
+        x = geometry.right() - size.width() + 1 if geometry.center().x() > room.center().x() else geometry.x()
+        y = geometry.bottom() - size.height() + 1 if geometry.center().y() > room.center().y() else geometry.y()
+        self.move(max(room.left(), min(room.right() - size.width() + 1, x)), max(room.top(), min(room.bottom() - size.height() + 1, y)))
+        if visible:
+            self.show()
+
+    # ----- playing --------------------------------------------------------------------------------------------------
     def cycle_repeat(self):
         self.repeat_count = (self.repeat_count + 1) % 3
         self.repeats_left = self.repeat_count
         self.transport.set_repeat(self.repeat_count)
 
-    def toggle_mini(self):
-        """A small strip with just what is playing and the buttons, kept above other windows."""
-        self.compact = not self.compact
-        self.rows.setVisible(not self.compact)
-        self.kicker.setVisible(not self.compact)
-        mini = self.transport.mini
-        mini.setIcon(transport_icon("expand" if self.compact else "mini", self.c["ink"]))
-        tip = str(msg("Full player" if self.compact else "Mini player"))
-        mini.setToolTip(tip)
-        mini.setAccessibleName(tip)
-        geometry = self.geometry()
-        visible = self.isVisible()
-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self.compact)
-        width, height = self.MINI_SIZE if self.compact else self.FULL_SIZE
-        self.setFixedSize(width, height)
-        # Keep the bottom edge where it was, so the buttons stay under the pointer.
-        self.move(geometry.x(), geometry.bottom() - height + 1)
-        if visible:
-            self.show()
+    def tell_now(self, words):
+        self.transport.name(words, f"{self.index + 1} / {len(self.tracks)}" if self.index >= 0 else "")
 
     def failed(self, message):
-        self.now.setText(str(message))
+        self.tell_now(message)
 
     def start(self, index):
         if not 0 <= index < len(self.tracks):
@@ -466,7 +722,7 @@ class PlaylistPlayer(QDialog):
             self.audio.player.play()
         self.rows.setCurrentRow(index)
         self.mark_playing()
-        self.now.setText(track_name(track))
+        self.tell_now(track_name(track))
         self.refresh_steps()
 
     def status_changed(self, status):
@@ -482,12 +738,7 @@ class PlaylistPlayer(QDialog):
                 self.transport.show_playing(False)
 
     def mark_playing(self):
-        for row in range(self.rows.count()):
-            item = self.rows.item(row)
-            font = item.font()
-            font.setBold(row == self.index)
-            item.setFont(font)
-            item.setIcon(transport_icon("note", self.c["accent"], 16) if row == self.index else QIcon())
+        self.rows.viewport().update()
 
     def refresh_steps(self):
         self.transport.previous.setEnabled(self.index > 0)
@@ -507,6 +758,7 @@ class PlaylistPlayer(QDialog):
         return bool(self.audio.player and self.audio.player.isPlaying())
 
     def stop(self):
+        self.lengths.stop()
         self.audio.clear()
         self.transport.reset()
 
@@ -519,44 +771,23 @@ class PlaylistPlayer(QDialog):
         super().reject()
 
 
-class SlideMusicBar(QFrame):
-    """A slide's own music while that slide is shown: its name, play / pause, seek and volume."""
+class SlideMusicBar(QWidget):
+    """A slide's own music on the live desk while that slide is shown: one line, like the video's above it."""
 
-    def __init__(self, colors, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
         from app.widgets.media import SlideMusic
-        self.setObjectName("slideMusicBar")
-        self.c = colors
         self.audio = SlideMusic(self)
-        self.apply_colors(colors)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(14, 10, 14, 10)
-        row.setSpacing(12)
-        self.note = QLabel()
-        self.note.setPixmap(transport_icon("note", colors["accent"], 22).pixmap(22, 22))
-        row.addWidget(self.note, 0, Qt.AlignmentFlag.AlignTop)
-        body = QVBoxLayout()
-        body.setSpacing(4)
-        self.kicker = QLabel(str(msg("Slide music")))
-        self.kicker.setObjectName("musicKicker")
-        self.name = QLabel()
-        self.name.setObjectName("musicNow")
-        self.name.setMinimumWidth(10)
-        body.addWidget(self.kicker)
-        body.addWidget(self.name)
-        self.transport = _Transport(colors)
-        self.transport.playRequested.connect(self.toggle)
-        body.addWidget(self.transport)
-        row.addLayout(body, 1)
+        self.transport = Transport(self, "bar")
+        self.transport.play.clicked.connect(lambda _=False: self.toggle())
+        self.name = self.transport.title
+        self.setFixedHeight(self.transport.height() + 4)
+        set_caption(self, "setAccessibleName", msg("Slide music"))
         self.hide()
 
-    def apply_colors(self, colors):
-        """On the live desk, with no box of its own; the symbols are drawn anew in the theme's ink."""
-        self.c = colors
-        self.setStyleSheet("QFrame#slideMusicBar { background: transparent; border: 0; }" + _style(colors))
-        if hasattr(self, "transport"):
-            self.note.setPixmap(transport_icon("note", colors["accent"], 22).pixmap(22, 22))
-            self.transport.ink(colors)
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.transport.setGeometry(8, 2, self.width() - 16, self.transport.height())
 
     @property
     def key(self):
@@ -574,7 +805,7 @@ class SlideMusicBar(QFrame):
         self.transport.attach(self.audio.player, self.audio.output)
         self.transport.volume.setValue(max(0, min(100, int(track.get("volume", 70)))))
         self.audio.output.setVolume(self.transport.volume_value / 100)
-        self.name.setText(track_name(track))
+        self.transport.name(track_name(track))
         self.transport.show_playing(self.audio.player.isPlaying())
         self.transport.refresh()
         self.show()

@@ -775,13 +775,20 @@ class ImageView(QLabel):
         set_caption(self, 'setText', "")
         self.setPixmap(sharp_scaled(self.original, self, self.contentsRect().size()))
 
-    def show_moving(self, frame):
-        """The same slide a moment later, made smaller the quick way: sharp again once nothing moves."""
-        ratio = self.pixmap().devicePixelRatio()
-        small = QPixmap(self.pixmap().size())
+    def show_moving(self, frame, fresh):
+        """The same slide a moment later: only `fresh`, the new part of `frame` in its pixels, is made smaller, and the
+        quick way; it is sharp again once nothing moves."""
+        small = QPixmap(self.pixmap())
+        ratio = small.devicePixelRatio()
+        small.setDevicePixelRatio(1)
+        across, down = small.width() / max(1, frame.width()), small.height() / max(1, frame.height())
         painter = QPainter(small)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.drawPixmap(QRectF(small.rect()), frame, QRectF(frame.rect()))
+        for piece in fresh:
+            # Whole pixels of the small picture, and one more around: no seam where the old picture goes on.
+            spot = QRectF(piece.x() * across, piece.y() * down, piece.width() * across, piece.height() * down).toAlignedRect()
+            spot = spot.adjusted(-1, -1, 1, 1).intersected(small.rect())
+            painter.drawPixmap(QRectF(spot), frame, QRectF(spot.x() / across, spot.y() / down, spot.width() / across, spot.height() / down))
         painter.end()
         small.setDevicePixelRatio(ratio)
         self.setPixmap(small)

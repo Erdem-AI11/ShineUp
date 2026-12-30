@@ -10,7 +10,8 @@ from app.widgets.common import FrostedSidebar, ImageView, LiveSlideDelegate, Sli
 from app.widgets.live_desk import AirSign, DeskBar, DeskKey, LiveHand
 from app.widgets.media import OperatorNote
 
-TOOLS = (("pen", "Pen", "Pen"), ("highlighter", "Highlighter", "Highlighter"), ("laser", "Laser pointer", "Laser"),
+TOOLS = (("pen", "Pen", "Pen"), ("highlighter", "Highlighter", "Highlighter"),
+         ("eraser", "Eraser", "Eraser"), ("undo", "Undo", "Undo"), ("laser", "Laser pointer", "Laser"),
          ("spotlight", "Spotlight", "Spotlight"), ("magnifier", "Magnifier", "Magnifier"),
          ("timer", "Stopwatch", "Stopwatch"), ("clear", "Clear drawings", "Clear"))
 FULL = 16777215
@@ -147,7 +148,7 @@ class LiveDeskMixin:
         self.tool_keys = {}
         for kind, caption, words in TOOLS:
             self.tool_keys[kind] = bar.add(DeskKey(kind, caption, lambda kind=kind: self.use_live_tool(kind), words=words,
-                                                   checkable=kind != "clear"))
+                                                   hint="Ctrl+Z" if kind == "undo" else "", checkable=kind not in ("clear", "undo")))
         bar.gap()
         self.board_key = bar.add(DeskKey("board", "Whiteboard", self.toggle_live_board, words="Whiteboard", hint="D", checkable=True))
         self.black_button = bar.add(DeskKey("screen-black", "Black screen", lambda: self.blank_screen(False), words="Black",
@@ -451,17 +452,19 @@ class LiveDeskMixin:
 
     # ----- pen, laser, spotlight … on the live slide and on the audience's --------------------------------------
     def open_live_toolbox(self):
-        from app.widgets.toolbox import PresenterTools
         tools = getattr(self, "live_tools", None)
         if tools is None or not tools.is_open():
-            view, label = self.current_view, self.projector.label
-            # The audience screen shows the same ink, laser dot and spotlight, also one connected later.
-            tools = self.live_tools = PresenterTools(
-                view, lambda: self.shown_slide_rect(view), lambda: view.original,
-                [(label, lambda: self.shown_slide_rect(label), lambda: self.projector.pixmap)], boxed=False)
+            tools = self.live_tools = self.make_live_tools()
             tools.state.changed.connect(self.show_live_tool)
             tools.state.inked.connect(lambda _count: self.show_live_tool())
         return tools
+
+    def make_live_tools(self, by_hand=True):
+        """The audience screen shows the same ink, laser dot and spotlight, also one connected later."""
+        from app.widgets.toolbox import PresenterTools
+        view, label = self.current_view, self.projector.label
+        return PresenterTools(view, lambda: self.shown_slide_rect(view), lambda: view.original,
+                              [(label, lambda: self.shown_slide_rect(label), lambda: self.projector.pixmap)], boxed=False, by_hand=by_hand)
 
     def close_live_toolbox(self):
         tools = getattr(self, "live_tools", None)
@@ -474,8 +477,8 @@ class LiveDeskMixin:
         if self.live_board_shown():
             self._desk_board.leave()
         state = self.open_live_toolbox().state
-        if kind == "clear":
-            state.clear()
+        if kind in ("clear", "undo"):
+            getattr(state, kind)()
         elif kind == "timer":
             state.toggle_timer()
         else:
@@ -490,8 +493,8 @@ class LiveDeskMixin:
         tools = getattr(self, "live_tools", None)
         state = tools.state if tools is not None and tools.is_open() else None
         for kind, key in self.tool_keys.items():
-            if kind == "clear":
-                key.setEnabled(bool(state is not None and state.strokes))
+            if kind in ("clear", "undo"):
+                key.setEnabled(bool(state is not None and (state.strokes if kind == "clear" else state.past)))
             else:
                 key.setChecked(state is not None and (state.timer_on if kind == "timer" else state.tool == kind))
                 key.setEnabled(bool(self.output_path))

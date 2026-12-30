@@ -266,10 +266,13 @@ class CanvasTouchMixin:
             item["_auto_base_w"], item["_auto_base_x"] = item["w"], item["x"]
             if item.get("type", "text") == "text" and values.get("font"):
                 item["font"] = max(6, round(values["font"] * scale, 1))
+            if item.get("type") == "code":
+                item["font"] = max(4, min(200, round(values.get("font", 20) * scale, 1)))      # the code grows with its box
             if item.get("type") == "stroke" and values.get("thickness"):
                 item["thickness"] = values["thickness"] * scale      # a drawing grows as a whole
             turned = dict(values, x=item["x"], y=item["y"], w=item["w"], h=item["h"])
             turn_item(item, turned, centre, turn)
+        self.follow_code()
         self.update()
         self.selectionChanged.emit(self.selected)
 

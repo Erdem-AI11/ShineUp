@@ -16,6 +16,7 @@ A host (the single-screen show or Live Control) gives:
     phone_state()      -> {"slide", "total", "mode", "end", "notes", "elapsed", "thumb_key"}
     phone_thumbnail()  -> QImage of the slide, asked for only when thumb_key changes
     phone_action(name) -> "next", "previous", "black" or "white" from the phone
+    phone_laser        -> the show's app.phone_laser.PhoneLaser: the dot the phone moves (a host without one has none)
     phone_music        -> the show's app.phone_music.PhoneMusic (a host without music has none)
 """
 import base64
@@ -520,6 +521,10 @@ class PhoneRemote(QObject):
         elif kind == "cmd" and phone == self.phone and message.get("do") in ACTIONS:
             self.host.phone_action(message["do"])
             self.push_state()
+        elif kind == "laser" and phone == self.phone:
+            laser = getattr(self.host, "phone_laser", None)
+            if laser is not None:
+                laser.message(message)
         elif kind == "music" and phone == self.phone and message.get("do") in MUSIC:
             music = getattr(self.host, "phone_music", None)
             if music is not None:
@@ -546,6 +551,7 @@ class PhoneRemote(QObject):
             return
         thumb_key = state.pop("thumb_key", None)
         elapsed = state.pop("elapsed", None)
+        state["laser"] = hasattr(self.host, "phone_laser")      # an older page knows nothing of it, an older Shine Up says nothing
         state["notes"] = str(state.get("notes") or "")[:NOTES_LIMIT]
         if state == self.sent_state and thumb_key == self.sent_thumb:
             return
@@ -564,6 +570,9 @@ class PhoneRemote(QObject):
         """The show ended or the remote was turned off: the phone says so, and the token is spent."""
         if self.status == "stopped":
             return
+        laser = self.host.__dict__.get("_phone_laser")
+        if laser is not None:
+            laser.stop()
         if self.joined:
             self.send({"t": "bye"})
             if self.socket is not None:

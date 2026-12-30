@@ -184,7 +184,7 @@ def test_code_that_is_being_written_is_not_drawn_twice():
     canvas = window.slide_canvas
     canvas.items[:] = [new_code(40, 60, 400, 200, "a = 1", "python", "light"), new_code(40, 300, 400, 200, "b = 2", "python", "light")]
     told, paint = [], code_items.paint_code
-    code_items.paint_code = lambda painter, item, rect, focus=0.0, writing=False: told.append((item["text"], writing))
+    code_items.paint_code = lambda painter, item, rect, focus=0.0, writing=None: told.append((item["text"], bool(writing)))
     try:
         canvas.start_code_edit(1)
         told.clear()
@@ -196,6 +196,61 @@ def test_code_that_is_being_written_is_not_drawn_twice():
         code_items.paint_code = paint
         canvas.finish_inline_edit()
     assert told == [("a = 1", False), ("b = 2", True)], told
+
+
+def test_code_being_written_keeps_its_lines_when_it_grows():
+    """Ctrl + wheel over the open typing box makes the whole box larger: letters, lines and numbers together."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QWheelEvent
+    from app.code_items import laid
+    window.start_blank_slide()
+    canvas = window.slide_canvas
+    item = canvas.add_code("\n".join(f"line_{n} = {n} * 2" for n in range(1, 16)))
+    canvas.start_code_edit(0)
+    QTest.qWait(50)
+    editor = canvas.code_editor
+
+    def fits():
+        made, scale = laid(item), canvas.width() / canvas.slide_w
+        letters = editor.document().defaultFont()
+        assert letters.family() == "Consolas" and abs(letters.pointSizeF() * editor.logicalDpiY() / 72 - made.size * scale) < .1
+        assert abs(editor.x() - (item["x"] + made.left) * scale) <= 1 and abs(editor.y() - (item["y"] + made.pad) * scale) <= 1
+        lines = editor.document().documentLayout()
+        for number in (4, 14):
+            assert abs(lines.blockBoundingRect(editor.document().findBlockByNumber(number)).y() - number * made.row * scale) <= 1.5
+
+    def wheel(steps):
+        for _ in range(abs(steps)):
+            at = QPointF(editor.viewport().rect().center())
+            QApplication.sendEvent(editor.viewport(), QWheelEvent(
+                at, QPointF(editor.viewport().mapToGlobal(at.toPoint())), QPoint(), QPoint(0, 120 if steps > 0 else -120),
+                Qt.MouseButton.NoButton, Qt.KeyboardModifier.ControlModifier, Qt.ScrollPhase.NoScrollPhase, False))
+    fits()
+    wide, size = item["w"], laid(item).size
+    wheel(4)
+    assert item["w"] > wide * 1.3 and laid(item).size > size * 1.3
+    fits()
+    wheel(-9)
+    assert item["w"] < wide * .8 and canvas.code_writing() is item
+    fits()
+    canvas.finish_inline_edit()
+
+
+def test_the_line_numbers_follow_long_code_while_it_is_written():
+    window.start_blank_slide()
+    canvas = window.slide_canvas
+    canvas.add_code("\n".join(f"line_{n}" for n in range(1, 90)))
+    canvas.start_code_edit(0)
+    QTest.qWait(50)
+    editor = canvas.code_editor
+    bar = editor.verticalScrollBar()
+    assert bar.maximum() > 0
+    seen = []
+    for value in (0, bar.maximum()):
+        bar.setValue(value)
+        seen.append(round(editor.moved_up() * canvas.width() / canvas.slide_w))
+    assert seen == [0, bar.maximum()]
+    canvas.finish_inline_edit()
 
 
 def test_lines_to_highlight():
