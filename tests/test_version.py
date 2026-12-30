@@ -1,4 +1,4 @@
-"""Shine Up 3.3: its real number 3000.3.0 is seen as newer by every earlier version, it reads 3.3 everywhere, fits the
+"""Shine Up 3.4: its real number 3000.4.0 is seen as newer by every earlier version, it reads 3.4 everywhere, fits the
 Windows and Store version numbers, and What's new finds its notes.  Run: python tests/test_version.py, or pytest."""
 import os
 import sys
@@ -18,24 +18,24 @@ def release(tag, **more):
              browser_download_url=f"https://github.com/{updater.REPOSITORY}/releases/download/{tag}/x.exe")], **more)
 
 
-def test_version_is_3_2():
-    assert updater.VERSION == "3000.3.0" and updater.shown_version(updater.VERSION) == "3.3"
+def test_version_is_3_4():
+    assert updater.VERSION == "3000.4.0" and updater.shown_version(updater.VERSION) == "3.4"
 
 
 def test_earlier_versions_see_it_as_newer():
     saved = updater.VERSION
     try:
-        for old in ("3.1.0", "2312.1.0", "2612.26.0", "2712.26.0", "3000.0.0", "3000.1.0", "3000.2.0"):
+        for old in ("3.1.0", "2312.1.0", "2612.26.0", "2712.26.0", "3000.0.0", "3000.1.0", "3000.2.0", "3000.3.0"):
             updater.VERSION = old
-            chosen = updater.select_release([release("v3000.2.0"), release("v3000.3.0"), release("v3000.0.0"), release("v2712.26.0"), release("v3.1.0"), release("v3.0.0")])
-            assert chosen is not None and chosen[1] == "v3000.3.0", old
+            chosen = updater.select_release([release("v3000.3.0"), release("v3000.4.0"), release("v3000.0.0"), release("v2712.26.0"), release("v3.1.0"), release("v3.0.0")])
+            assert chosen is not None and chosen[1] == "v3000.4.0", old
     finally:
         updater.VERSION = saved
 
 
 def test_it_does_not_offer_itself_or_older():
-    assert not updater.select_release([release("v3000.3.0"), release("v3000.2.0"), release("v3000.0.0"), release("v2712.26.0"), release("v2612.26.0"), release("v3.1.0")])
-    assert updater.select_release([release("v3000.4.0"), release("v3000.3.0")])[1] == "v3000.4.0"
+    assert not updater.select_release([release("v3000.4.0"), release("v3000.3.0"), release("v3000.0.0"), release("v2712.26.0"), release("v2612.26.0"), release("v3.1.0")])
+    assert updater.select_release([release("v3000.5.0"), release("v3000.4.0")])[1] == "v3000.5.0"
 
 
 def test_shown_as_2712_26():
@@ -71,9 +71,9 @@ def test_the_privacy_page_speaks_turkish_in_turkish():
 
 def test_windows_and_store_numbers_fit():
     import version_info
-    four = version_info.numbers("3000.3.0")
-    assert four == (3000, 3, 0, 0) and all(0 <= n <= 65535 for n in four)
-    store = version_info.msix_version("3000.3.0")
+    four = version_info.numbers("3000.4.0")
+    assert four == (3000, 4, 0, 0) and all(0 <= n <= 65535 for n in four)
+    store = version_info.msix_version("3000.4.0")
     assert all(0 <= int(n) <= 65535 for n in store.split(".")) and store.endswith(".0")
 
 
@@ -83,10 +83,10 @@ def test_whats_new_shows_only_the_newest():
     app = QApplication.instance() or QApplication([])
     for language in ("en", "tr"):
         notes = release_notes(language)
-        assert number(notes[0][0]) == "3.3" and label(notes[0][0]) == "Shine Up 3.3"
+        assert number(notes[0][0]) == "3.4" and label(notes[0][0]) == "Shine Up 3.4"
         page = WhatsNewPage(language)
         said = [x.text() for x in page.findChildren(QLabel)]
-        assert "Shine Up 3.3" in said and "Shine Up 3.2" not in said
+        assert "Shine Up 3.4" in said and "Shine Up 3.3" not in said
         assert all(item in said for _heading, items in notes[0][1] for item in items), language
         assert not any(item in said for _name, groups in notes[1:] for _heading, items in groups for item in items), language
         page.deleteLater()

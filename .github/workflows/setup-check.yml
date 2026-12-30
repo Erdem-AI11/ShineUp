@@ -7,12 +7,21 @@ on:
     branches:
       - "ci/**"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: The Windows machine to ask GitHub for
+        default: windows-latest
+      ref:
+        description: The commit to check (empty, the branch's newest)
+        default: ""
 
 jobs:
   setup-check:
-    runs-on: windows-latest
+    runs-on: ${{ inputs.runner || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - name: Get Shine Up Pro
         # A read-only deploy key of the private repository, kept as this repository's secret.
         continue-on-error: true

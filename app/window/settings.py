@@ -367,10 +367,9 @@ class SettingsMixin:
                 QComboBox::down-arrow {{image:url({arrow});width:12px;height:12px;margin-right:8px;}}
             """
             self.live_page.setStyleSheet(self.borderless_buttons(live_style))
-            bar = getattr(self,"live_music_bar",None)
-            if bar is not None:
-                bar.apply_colors({"back":desk["panel"],"card":desk["panel"],"ink":ink,"muted":muted,"line":desk["rule"],
-                                  "hover":field,"accent":mark,"accent_hi":desk["accent_over"],"pick":field})
+        playlist = getattr(self,"playlist_window",None)
+        if playlist is not None:
+            playlist.restyle(self._theme_is_light)
         for widget in [self,*self.findChildren(QWidget)]:
             current = widget.styleSheet()
             cleaned = self.borderless_buttons(current)

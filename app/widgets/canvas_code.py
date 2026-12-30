@@ -34,6 +34,7 @@ class CanvasCodeMixin:
             self.code_editor = SlideCodeEdit(self)
             self.code_editor.finished.connect(self.leave_code_edit)
             self.code_editor.textChanged.connect(self.code_typed)
+            self.code_editor.verticalScrollBar().valueChanged.connect(lambda _: self.update())      # the line numbers go along
         editor = self.code_editor
         self.code_before = None
         editor.open(self.items[index])
@@ -45,6 +46,11 @@ class CanvasCodeMixin:
         else:
             editor.setTextCursor(editor.cursorForPosition(editor.mapFrom(self, point)))
         self.update()
+
+    def follow_code(self):
+        """The box being written in was moved or made larger: the letters go along."""
+        if self.code_writing() is not None:
+            self.code_editor.place(self.width() / self.slide_w)
 
     def code_typed(self):
         editor = self.code_editor

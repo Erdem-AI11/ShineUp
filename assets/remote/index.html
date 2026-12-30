@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#191a1d">
   <title>Shine Up · Kumanda</title>
   <link rel="icon" type="image/png" href="../favicon.png">
-  <link rel="stylesheet" href="remote.css?v=4">
-  <script src="remote.js?v=3" defer></script>
+  <link rel="stylesheet" href="remote.css?v=5">
+  <script src="remote.js?v=4" defer></script>
 </head>
 <body>
   <main class="remote">
@@ -33,6 +33,7 @@
           <button id="miniPlay" class="icon" data-label="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l11-6.5z"/><path class="i-pause" d="M6.5 5.5h4v13h-4zM13.5 5.5h4v13h-4z"/></svg></button>
           <button id="miniName" class="mini-name"></button>
         </div>
+        <button id="laser" class="mode" hidden data-text="laser">Lazer</button>
         <div class="screens">
           <button id="black" class="mode" data-text="black">Siyah ekran</button>
           <button id="white" class="mode" data-text="white">Beyaz ekran</button>
@@ -83,6 +84,22 @@
       <div class="turn">
         <button id="previous" class="back" data-label="previous"><span aria-hidden="true">‹</span> <span data-text="back">Önceki</span></button>
         <button id="next" class="next" data-label="nextLabel"><span data-text="next">Sonraki</span> <span aria-hidden="true">›</span></button>
+      </div>
+    </section>
+
+    <section id="pointer" class="pointer" hidden>
+      <div id="pad" class="pad"><span id="dot" class="dot"></span><p id="padText"></p></div>
+      <div class="volume">
+        <span class="time" data-text="speed">Hassasiyet</span>
+        <input id="speed" type="range" min="1" max="10" value="5" step="1" data-label="speed">
+      </div>
+      <div class="screens">
+        <button id="centre" class="mode" data-text="centre">Ortala</button>
+        <button id="laserOff" class="mode" data-text="laserOff">Lazeri kapat</button>
+      </div>
+      <div class="turn">
+        <button id="laserPrevious" class="back" data-label="previous"><span aria-hidden="true">‹</span> <span data-text="back">Önceki</span></button>
+        <button id="laserNext" class="next" data-label="nextLabel"><span data-text="next">Sonraki</span> <span aria-hidden="true">›</span></button>
       </div>
     </section>
 

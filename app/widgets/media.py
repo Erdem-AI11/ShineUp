@@ -1,18 +1,14 @@
 """Video playback, slide music and the presentation playlist."""
-from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, QTimer, QVariantAnimation, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QListWidget,
-    QMessageBox,
     QPushButton,
     QSizePolicy,
     QStyle,
@@ -36,6 +32,7 @@ class MotionClip(QObject):
         self.first,self.last = part or (0,None)
         self.opening = None                 # the first picture of a trimmed video, small
         self.waits,self.over,self.autoplay = bool(part),False,autoplay
+        self.loop = False                   # chosen in the show: from its end it starts again
         self._frame = QPixmap()
         self.pending_frame = None
         self.player = self.movie = None
@@ -67,6 +64,8 @@ class MotionClip(QObject):
         from PySide6.QtMultimedia import QMediaPlayer
         if state==QMediaPlayer.MediaStatus.EndOfMedia:
             self.over = True
+            if self.loop:
+                QTimer.singleShot(0,self,self.again)        # not from inside the player's own signal
         elif self.waits and state in (QMediaPlayer.MediaStatus.LoadedMedia,QMediaPlayer.MediaStatus.BufferedMedia):
             self.waits = False
             length = self.player.duration()
@@ -87,6 +86,17 @@ class MotionClip(QObject):
     def finish(self):
         self.over = True
         self.player.pause()
+        if self.loop:
+            QTimer.singleShot(0,self,self.again)
+
+    def again(self):
+        if self.loop and self.over and self.player and self.length()>0:
+            self.toggle()
+
+    def set_loop(self,on):
+        """A video that has ended already starts at once."""
+        self.loop = on
+        self.again()
 
     def playing(self):
         return bool(self.player) and self.player.isPlaying()
@@ -205,6 +215,7 @@ class SlideMotion(QObject):
         """alive: 3D models turn by themselves (in the show, not while the slide is being made)."""
         super().__init__(parent)
         self.clips = {}
+        self.looping = set()                # videos to be repeated in this show, also after another slide
         self.alive,self.turning = alive,None
         self.feeds,self.frame_asked = {},False
         self.frameWaits.connect(self.pass_frame,Qt.ConnectionType.QueuedConnection)
@@ -288,6 +299,7 @@ class SlideMotion(QObject):
             if path not in self.clips:
                 item = paths[path]
                 clip = self.clips[path] = MotionClip(item["path"],self,item.get("video_autoplay",True),trim.part(item))
+                clip.loop = path in self.looping
                 clip.name = item.get("media_name") or Path(item["path"]).stem
                 clip.frameChanged.connect(self.request_frame)
         self.tracksChanged.emit()
@@ -355,6 +367,9 @@ class VideoTransport(QFrame):
             both.addLayout(row)
             both.addWidget(self.mode)
         else:
+            from app.widgets.live_desk import DeskKey
+            self.repeat = DeskKey("repeat","Repeat the video",self.repeat_video,checkable=True)
+            row.addWidget(self.repeat)
             row.setContentsMargins(8,3,8,3)
             self.setLayout(row)
         if self.mode:
@@ -399,6 +414,12 @@ class VideoTransport(QFrame):
             if trim.key(item)==self.tracks.currentData():
                 item["video_autoplay"] = index==0
 
+    def repeat_video(self):
+        if self.player():
+            path = self.tracks.currentData()
+            (self.motion.looping.add if self.repeat.isChecked() else self.motion.looping.discard)(path)
+            self.clip().set_loop(self.repeat.isChecked())
+
     def clip(self):
         return self.motion.clips.get(self.tracks.currentData())
 
@@ -428,6 +449,8 @@ class VideoTransport(QFrame):
         self.slider.blockSignals(False)
         self.slider.setEnabled(player.isSeekable())
         self.play.setChecked(player.isPlaying())
+        if not self.mode:
+            self.repeat.setChecked(clip.loop)
         self.clock.setText(f"{trim.clock(position)} / {trim.clock(duration)}")
 
 
@@ -485,137 +508,6 @@ class SlideMusic(QObject):
                 self.player.pause()
             else:
                 self.player.play()
-
-
-class SlidePlaylist(QDialog):
-    extensions = {".mp3",".wav",".m4a",".aac",".ogg",".flac",".opus",".wma",".aif",".aiff",".mp4",".webm"}
-
-    def __init__(self, owner, tracks, editable=False, single_track=False):
-        super().__init__(owner, Qt.Window)
-        self.setWindowTitle(msg("Slide music" if single_track else "Presentation music"))
-        self.single_track = single_track
-        self.resize(348,268)
-        self.tracks = deepcopy(tracks)
-        self.owner = owner
-        self.editable = editable
-        layout = QVBoxLayout(self)
-        self.rows = QListWidget()
-        self.rows.addItems([t.get("name",Path(t["path"]).name) for t in self.tracks])
-        layout.addWidget(self.rows)
-        controls = QHBoxLayout()
-        layout.addLayout(controls)
-        def button(label, callback):
-            b = QPushButton(label)
-            b.clicked.connect(callback)
-            controls.addWidget(b)
-            return b
-        if editable:
-            button("+",self.browse).setToolTip(msg("Choose music"))
-            button("−",self.remove).setToolTip(msg("Remove"))
-            button(str(msg("Apply")),self.accept)
-            self.setAcceptDrops(True)
-            self.rows.viewport().setAcceptDrops(False)
-        self.rows.setSelectionMode(QListWidget.SingleSelection)
-        if not editable:
-            self.audio = SlideMusic(self)
-            self.slider = ValueBar(light=owner._theme_is_light)
-            self.slider.setAccessibleName(msg("Seek"))
-            self.slider.setEnabled(False)
-            layout.insertWidget(1,self.slider)
-            self.slider.sliderMoved.connect(self.seek)
-            self.slider.sliderReleased.connect(lambda:self.seek(self.slider.value()))
-            self.play = button("▶",self.toggle)
-            self.play.setAccessibleName(msg("Play / pause"))
-            button("−10 s",lambda:self.seek(max(0,self.slider.value()-10000)))
-            self.time = QLabel("0:00 / 0:00")
-            controls.addWidget(self.time)
-            controls.addStretch()
-            self.rows.itemClicked.connect(lambda item:self.start(self.rows.row(item)))
-            self.rows.itemActivated.connect(lambda item:self.start(self.rows.row(item)))
-            self.audio.failed.connect(lambda error:QMessageBox.warning(self,msg("Slide playlist"),error))
-            self.audio.playingChanged.connect(lambda playing:self.play.setText("Ⅱ" if playing else "▶"))
-            self.finished.connect(lambda _:self.audio.clear())
-        light = owner._theme_is_light
-        bg,card,ink,edge = ("#f6f7f8","#ffffff","#252830","#d9dce1") if light else ("#191b1f","#23262b","#e2e5eb","#373b42")
-        self.setStyleSheet(owner.borderless_buttons(f"QDialog {{background:{bg};}} QListWidget,QPushButton {{background:{card};color:{ink};border:1px solid {edge};border-radius:6px;padding:4px;}} QListWidget::item {{padding:5px;}} QLabel {{color:{ink};}}"))
-
-    def closeEvent(self,event):
-        if not self.editable:
-            self.audio.clear()
-        super().closeEvent(event)
-
-    def seek(self,position):
-        if self.audio.player and self.audio.player.isSeekable():
-            self.audio.player.setPosition(position)
-
-    def refresh_time(self,*_):
-        player = self.audio.player
-        position,duration = player.position(),max(0,player.duration())
-        self.slider.setRange(0,duration)
-        self.slider.setEnabled(player.isSeekable() and duration>0)
-        if not self.slider.isSliderDown():
-            self.slider.setValue(position)
-        def stamp(ms):
-            minutes,seconds = divmod(ms//1000,60)
-            return f"{minutes}:{seconds:02d}"
-        self.time.setText(f"{stamp(position)} / {stamp(duration)}")
-
-    def start(self,index):
-        if not 0 <= index < len(self.tracks):
-            return
-        track = self.tracks[index]
-        key = track["path"]
-        first = self.audio.player is None
-        self.audio.enter(key,{**track,"autoplay":True,"loop":False},self.owner.active_project_path)
-        if first:
-            self.audio.player.positionChanged.connect(self.refresh_time)
-            self.audio.player.durationChanged.connect(self.refresh_time)
-            self.audio.player.seekableChanged.connect(self.refresh_time)
-        self.audio.player.play()
-        self.refresh_time()
-
-    def toggle(self):
-        if self.audio.key is None and self.tracks:
-            index = max(0,self.rows.currentRow())
-            self.rows.setCurrentRow(index)
-            self.start(index)
-        else:
-            self.audio.toggle()
-
-    def append_paths(self,paths):
-        eligible = [p for p in map(Path,paths) if p.is_file() and p.suffix.lower() in self.extensions]
-        if self.single_track and eligible:
-            self.tracks.clear()
-            self.rows.clear()
-            eligible = eligible[:1]
-        for path in eligible:
-            self.tracks.append({"name":path.name,"path":str(path)})
-            self.rows.addItem(path.name)
-
-    def browse(self):
-        pattern = " ".join("*"+s for s in sorted(self.extensions))
-        filters = f"{msg('Audio files')} ({pattern});;{msg('All files')} (*)"
-        if self.single_track:
-            path,_ = QFileDialog.getOpenFileName(self,msg("Choose music"),str(Path.home()/"Downloads"),filters)
-            self.append_paths([path] if path else [])
-        else:
-            paths,_ = QFileDialog.getOpenFileNames(self,msg("Choose music"),str(Path.home()/"Downloads"),filters)
-            self.append_paths(paths)
-
-    def dragEnterEvent(self,event):
-        if self.editable and event.mimeData().hasUrls():
-            event.acceptProposedAction()
-
-    def dropEvent(self,event):
-        if self.editable:
-            self.append_paths(url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile())
-            event.acceptProposedAction()
-
-    def remove(self):
-        index = self.rows.currentRow()
-        if index >= 0:
-            del self.tracks[index]
-            self.rows.takeItem(index)
 
 
 class OperatorNote(QTextEdit):

@@ -1,23 +1,18 @@
-# Shine Up 3.3
+# Shine Up 3.4
 
-Download **ShineUp-Setup-3000.3.0-x64.exe** from the assets below (3.3 is written 3000.3.0 in file names, so that earlier versions see it as newer). Shine Up 0.2.0 and later install this update by themselves the next time they open. Your settings and presentations stay where they are.
+Download **ShineUp-Setup-3000.4.0-x64.exe** from the assets below (3.4 is written 3000.4.0 in file names, so that earlier versions see it as newer). Shine Up 0.2.0 and later install this update by themselves the next time they open. Your settings and presentations stay where they are.
 
 ## New
-- Account in Settings: make one with Google or with a code sent to your email. It carries your settings to your other computers and is not needed to make or show presentations.
-- Privacy settings: see and download what your account keeps, sign out everywhere, and turn off sending your notes to the phone or keeping contest results.
-- Animations that start when a certain object is clicked. They travel to PowerPoint and back.
-- Settings has a search and many more options, for new presentations, the show, video and backup.
-- A key code opens Shine Up Pro without internet: Settings, Shine Up Pro.
+- Phone laser: turn the phone and the laser on the slide follows. It has a sensitivity setting and a key that centres it. Without internet, drag it with a finger. It is part of the phone remote.
+- Eraser and Undo for what you draw during a show. Ctrl+Z works too.
+- A video can be set to repeat from Live Control.
+- Music in the list can be listened to, put in order by dragging, and seen with its length.
 
 ## Changed
-- Shows run much more smoothly on 4K screens and smart boards.
-- The live camera, voice recording, brand theme, student reports, phone remote and seven transitions now belong to Pro. What a presentation already uses keeps working. Without Pro, captions run for 10 minutes in a show and a presentation takes 4 new 3D models.
-- Updates are installed before Shine Up opens.
-- The logo has a stronger colour.
+- The music player follows the light and dark theme and can be made any size. Its mini player is a thin strip.
+- The slide in Live Control moves as smoothly as the one on the audience screen.
 
 ## Fixed
-- An object chosen in the Layers list can be dragged even when others lie over it.
-- The word cloud no longer leaves out some Turkish words or cuts long ones, and reads words pasted from a PDF whole.
-- Objects carried during the show leave no marks, and a group stays together.
+- Enlarging the slide with Ctrl and the wheel no longer breaks the lines of a code box that is being written in.
 
 See [CHANGELOG.md](https://github.com/Erdem-AI11/ShineUp/blob/main/CHANGELOG.md) for earlier versions.

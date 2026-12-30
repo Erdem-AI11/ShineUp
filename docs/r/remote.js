@@ -22,6 +22,8 @@
     ended: "Sunum bitti", endedText: "Yeni bir sunumda QR kodu yeniden okut.",
     missing: "QR kodu yeniden okut", missingText: "Bu bağlantı eksik. Shine Up'taki QR kodu kamerayla okut.",
     offline: "Bağlantı yok", offlineText: "İnternet gelince kendiliğinden yeniden bağlanır.",
+    laser: "Lazer", laserOff: "Lazeri kapat", centre: "Ortala", speed: "Hassasiyet",
+    aim: "Telefonu tahtaya doğru tut ve oynat", drag: "Parmağını burada gezdir",
     privacy: "Yalnızca bu sunumu yönetir; hiçbir şey saklanmaz.", privacyLink: "Gizlilik",
   } : {
     title: "Shine Up · Remote", next: "Next", previous: "Previous slide", nextLabel: "Next slide",
@@ -37,6 +39,8 @@
     ended: "The presentation has ended", endedText: "Scan the QR code again in a new presentation.",
     missing: "Scan the QR code again", missingText: "This link is incomplete. Scan the QR code in Shine Up with your camera.",
     offline: "No connection", offlineText: "It connects again by itself when the internet is back.",
+    laser: "Laser", laserOff: "Turn off laser", centre: "Centre", speed: "Sensitivity",
+    aim: "Point the phone at the screen and move it", drag: "Move your finger here",
     privacy: "It runs only this presentation; nothing is stored.", privacyLink: "Privacy",
   };
   document.documentElement.lang = turkish ? "tr" : "en";
@@ -53,10 +57,12 @@
   function message(title, text) {
     $("messageTitle").textContent = title;
     $("messageText").textContent = text || "";
+    laserOff();
     $("message").hidden = false;
     $("control").hidden = true;
   }
 
+  const laser = { on: false };
   if (!/^[0-9a-f]{32}$/.test(token)) {
     message(TEXT.missing, TEXT.missingText);
     return;
@@ -167,14 +173,14 @@
     } else if (data.t === "welcome") {
       paired = true;
       $("message").hidden = true;
-      $("control").hidden = false;
+      $("control").hidden = laser.on;
       keepAwake();
       clearTimeout(hello);
       hello = setTimeout(sayHello, 20000);
     } else if (data.t === "state") {
       paired = true;
       $("message").hidden = true;
-      $("control").hidden = false;
+      $("control").hidden = laser.on;
       showState(data);
     } else if (data.t === "music") {
       showMusic(data);
@@ -190,7 +196,7 @@
     $("noNotes").hidden = !!notes;
     if ("light" in state) {
       document.documentElement.classList.toggle("light", !!state.light);
-      document.querySelector('meta[name="theme-color"]').content = state.light ? "#f7f8f9" : "#191a1d";
+      if (!laser.on) document.querySelector('meta[name="theme-color"]').content = state.light ? "#f7f8f9" : "#191a1d";
     }
     if ("thumb" in state) {
       const thumb = String(state.thumb || "");
@@ -202,7 +208,8 @@
     $("white").classList.toggle("on", mode === "white");
     $("shade").hidden = !mode;
     $("shade").classList.toggle("white", mode === "white");
-    $("previous").disabled = !state.end && Number(state.slide) <= 1;
+    $("previous").disabled = $("laserPrevious").disabled = !state.end && Number(state.slide) <= 1;
+    $("laser").hidden = !state.laser;
     if (typeof state.elapsed === "number") clockBase = Date.now() - state.elapsed * 1000;
     tick();
   }
@@ -360,6 +367,121 @@
     if (musicTab && $("tracks").children[index]) $("tracks").children[index].scrollIntoView({ block: "nearest" });
   }
 
+  // ----- laser ------------------------------------------------------------------------------------
+  // The phone is held like a pointer: the place on the slide follows the direction of its top edge. Only places
+  // on the slide are sent, never what the sensors say. Browsers give the sensors only to https pages: served by
+  // the computer itself (no internet), or without the permission, a finger moves the dot instead.
+  // Over the internet several places travel together, ten times a second; Shine Up draws the way between them.
+  Object.assign(laser, { x: .5, y: .5, seen: 0, last: null, way: [], sent: 0, timer: null, wait: null, finger: null });
+  const EVERY = local ? 33 : 100;
+  const degrees = () => 78 - 6 * Number($("speed").value);          // the turn that crosses the whole slide: 72 to 18
+  const shape = () => ($("thumb").naturalWidth / $("thumb").naturalHeight) || 16 / 9;
+  const between = (value) => Math.max(0, Math.min(1, value));
+
+  function laserTo(x, y) {
+    laser.x = between(x);
+    laser.y = between(y);
+    $("dot").style.left = laser.x * 100 + "%";
+    $("dot").style.top = laser.y * 100 + "%";
+    laser.way.push([Math.round(performance.now()), Math.round(laser.x * 10000), Math.round(laser.y * 10000)]);
+  }
+  function sendLaser() {
+    const now = performance.now(), last = laser.way[laser.way.length - 1];
+    const still = !last || (laser.sentAt && last[1] === laser.sentAt[1] && last[2] === laser.sentAt[2]
+      && laser.way.every((spot) => spot[1] === last[1] && spot[2] === last[2]));
+    if (still) {
+      laser.way = [];
+      if (now - laser.sent > 1500) { laser.sent = now; send({ t: "laser", every: EVERY, way: [[Math.round(now), Math.round(laser.x * 10000), Math.round(laser.y * 10000)]] }); }
+      return;
+    }
+    const step = Math.ceil(laser.way.length / 6);                    // six places in a message are enough for a smooth line
+    const way = laser.way.filter((_, number) => (laser.way.length - 1 - number) % step === 0);
+    laser.way = [];
+    laser.sentAt = last;
+    laser.sent = now;
+    send({ t: "laser", every: EVERY, way });
+  }
+  // The direction the phone's top edge points to, in degrees: [to the left, up]. Turning the phone about that edge changes nothing.
+  function direction(event) {
+    const a = event.alpha * Math.PI / 180, b = event.beta * Math.PI / 180;
+    return [Math.atan2(Math.sin(a) * Math.cos(b), Math.cos(a) * Math.cos(b)) * 180 / Math.PI, Math.asin(Math.sin(b)) * 180 / Math.PI];
+  }
+  function turned(event) {
+    if (!laser.on || event.alpha === null || event.beta === null) return;
+    const now = direction(event), last = laser.last;
+    laser.last = now;
+    if (!laser.seen) { laser.seen = 1; clearTimeout(laser.wait); $("padText").textContent = TEXT.aim; }
+    if (!last || laser.finger !== null) return;
+    let side = last[0] - now[0];
+    side -= 360 * Math.round(side / 360);
+    const up = now[1] - last[1];
+    if (Math.abs(side) > 40 || Math.abs(now[1]) > 80) return;        // pointing straight up or down there is no left and right
+    // The dot stops at the slide's edge, and turning back moves it at once.
+    laserTo(laser.x + side / degrees(), laser.y - up * shape() / degrees());
+  }
+  async function laserOn() {
+    if (!paired || laser.on) return;
+    buzz();
+    let sensors = window.isSecureContext && "DeviceOrientationEvent" in window;
+    if (sensors && typeof DeviceOrientationEvent.requestPermission === "function") {
+      try { sensors = await DeviceOrientationEvent.requestPermission() === "granted"; } catch (_) { sensors = false; }
+      if (!paired || finished) return;
+    }
+    Object.assign(laser, { on: true, seen: 0, last: null, way: [], sentAt: null, finger: null });
+    document.documentElement.classList.add("lasering");
+    document.querySelector('meta[name="theme-color"]').content = "#000000";
+    $("control").hidden = true;
+    $("pointer").hidden = false;
+    $("padText").textContent = sensors ? TEXT.aim : TEXT.drag;
+    laserTo(.5, .5);
+    laser.timer = setInterval(sendLaser, EVERY);
+    keepAwake();
+    if (sensors) {
+      window.addEventListener("deviceorientation", turned);
+      laser.wait = setTimeout(() => { $("padText").textContent = TEXT.drag; }, 1500);      // a phone without the sensor
+    }
+  }
+  function laserOff() {
+    if (!laser.on) return;
+    laser.on = false;
+    clearInterval(laser.timer);
+    clearTimeout(laser.wait);
+    window.removeEventListener("deviceorientation", turned);
+    send({ t: "laser", off: true });
+    document.documentElement.classList.remove("lasering");
+    document.querySelector('meta[name="theme-color"]').content = document.documentElement.classList.contains("light") ? "#f7f8f9" : "#191a1d";
+    $("pointer").hidden = true;
+    $("control").hidden = false;
+  }
+  const pad = $("pad");
+  pad.addEventListener("pointerdown", (event) => {
+    if (laser.finger !== null) return;
+    laser.finger = event.pointerId;
+    laser.from = [event.clientX, event.clientY];
+    pad.setPointerCapture(event.pointerId);
+  });
+  pad.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== laser.finger) return;
+    const reach = pad.clientWidth * degrees() / 48;                  // at the middle setting the pad is as wide as the slide
+    const [x, y] = laser.from;
+    laser.from = [event.clientX, event.clientY];
+    laserTo(laser.x + (event.clientX - x) / reach, laser.y + (event.clientY - y) * shape() / reach);
+  });
+  for (const name of ["pointerup", "pointercancel"]) pad.addEventListener(name, (event) => { if (event.pointerId === laser.finger) laser.finger = null; });
+  const speed = $("speed");
+  try { speed.value = localStorage.getItem("shineup-laser-speed") || "5"; } catch (_) { /* private mode */ }
+  fillSpeed();
+  function fillSpeed() { speed.style.setProperty("--fill", (Number(speed.value) - 1) / 9 * 100 + "%"); }
+  speed.addEventListener("input", () => {
+    fillSpeed();
+    try { localStorage.setItem("shineup-laser-speed", speed.value); } catch (_) { /* kept for this visit only */ }
+  });
+  $("laser").addEventListener("click", laserOn);
+  $("laserOff").addEventListener("click", () => { buzz(); laserOff(); });
+  $("centre").addEventListener("click", () => { buzz(); laserTo(.5, .5); });
+  $("laserNext").addEventListener("click", () => command("next"));
+  $("laserPrevious").addEventListener("click", () => command("previous"));
+
   // ----- buttons ------------------------------------------------------------------------------
   function buzz() { if (navigator.vibrate) navigator.vibrate(12); }
   function command(name) {
@@ -396,6 +518,8 @@
   }
 
   document.addEventListener("visibilitychange", () => {
+    // With the screen off the browser stops the page, and its sensors: the dot goes with it.
+    if (document.visibilityState !== "visible") laserOff();
     if (document.visibilityState !== "visible" || finished) return;
     if (paired) keepAwake();
     if (!socket || socket.readyState > WebSocket.OPEN) connect();

@@ -3,7 +3,7 @@
 Right-click the slide (or press and hold) and choose "Open toolbox". The round logo appears at the
 top right; tap it and the tools fold out below it:
 
-pen, highlighter, laser pointer, spotlight, magnifier, clear ink, stopwatch, close.
+pen, highlighter, eraser, undo, laser pointer, spotlight, magnifier, clear ink, stopwatch, close.
 
 What the tools draw is kept in slide coordinates (0..1) in one ToolState, so the same ink, laser
 dot and spotlight can be shown on a second screen too (Live Control's audience screen): every
@@ -19,11 +19,13 @@ from PySide6.QtWidgets import QToolButton, QWidget
 from app.brand import brand_icon
 from app.core import msg, set_caption
 
-TOOLS = (("pen", "Pen"), ("highlighter", "Highlighter"), ("laser", "Laser pointer"),
+TOOLS = (("pen", "Pen"), ("highlighter", "Highlighter"), ("eraser", "Eraser"), ("undo", "Undo"), ("laser", "Laser pointer"),
          ("spotlight", "Spotlight"), ("magnifier", "Magnifier"), ("clear", "Clear drawings"),
          ("timer", "Stopwatch"), ("close", "Close toolbox"))
-DRAWING = ("pen", "highlighter", "laser", "spotlight", "magnifier")
+DRAWING = ("pen", "highlighter", "eraser", "laser", "spotlight", "magnifier")
 INK = {"pen": (QColor("#ff3b4f"), .006), "highlighter": (QColor(255, 222, 40, 120), .028)}
+RUB = .02       # how far from its middle the eraser reaches, of the slide's height
+STEPS = 100     # so many steps can be taken back
 PIECE = 16      # the line being drawn is kept in pieces of so many points, to find the ones near the tip
 
 
@@ -41,7 +43,9 @@ class ToolState(QObject):
         self.drawing = False       # the last stroke is still being drawn
         self.cleared = 0           # how many times the slide was wiped clean
         self.pieces = []           # its [left, top, right, bottom] for every PIECE points
-        self.pointer = None        # QPointF in 0..1, for laser, spotlight and magnifier
+        self.past = []             # the strokes as they were before each step
+        self.rubbed = False        # this rub of the eraser has taken something away
+        self.pointer = None        # QPointF in 0..1, for eraser, laser, spotlight and magnifier
         self.trail = []            # recent laser points with their time
         self.timer_on = False
         self.timer_start = 0.0
@@ -71,9 +75,33 @@ class ToolState(QObject):
             self.trail = self.trail[-24:]
             if not self.fade.isActive():
                 self.fade.start()
-        self.ticked.emit() if self.tool == "laser" else self.changed.emit()
+        self.ticked.emit() if self.tool in ("laser", "eraser") else self.changed.emit()
+
+    def remember(self):
+        self.past = [*self.past[1 - STEPS:], list(self.strokes)]
+
+    def undo(self):
+        """The last line drawn goes, or what was erased or cleared last comes back."""
+        if self.past and not self.drawing:
+            self.strokes = self.past.pop()
+            self.cleared += 1
+            self.changed.emit()
+
+    def rub(self, start, end, shape):
+        """Every line the eraser touches between two places goes. `shape`: width of the slide against its height."""
+        if self.drawing:
+            return
+        kept = [stroke for stroke in self.strokes if not touched(*stroke, start, end, shape)]
+        if len(kept) < len(self.strokes):
+            if not self.rubbed:
+                self.remember()
+            self.rubbed = True
+            self.strokes = kept
+            self.cleared += 1
+            self.changed.emit()
 
     def begin_ink(self, spot):
+        self.remember()
         self.strokes.append((self.tool, [spot]))
         self.drawing = True
         self.pieces = [[spot.x(), spot.y(), spot.x(), spot.y()]]
@@ -101,10 +129,19 @@ class ToolState(QObject):
         self.drawing = False
 
     def clear(self):
+        """All lines go; undo brings them back."""
         self.drawing = False
         self.cleared += 1
         if self.strokes:
+            self.remember()
             self.strokes = []
+            self.changed.emit()
+
+    def forget(self):
+        """Another slide: its lines are gone for good."""
+        self.clear()
+        if self.past:
+            self.past = []
             self.changed.emit()
 
     def toggle_timer(self):
@@ -120,8 +157,42 @@ class ToolState(QObject):
             f"{seconds // 60:02d}:{seconds % 60:02d}"
 
 
+def apart(a, b, c, d):
+    """How far the stretches a-b and c-d (pairs of numbers) are from each other; 0 when they cross."""
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    def away(p, q, r):
+        x, y = r[0] - q[0], r[1] - q[1]
+        long = x * x + y * y
+        t = max(0.0, min(1.0, ((p[0] - q[0]) * x + (p[1] - q[1]) * y) / long)) if long else 0.0
+        return math.hypot(p[0] - q[0] - t * x, p[1] - q[1] - t * y)
+    if side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0:
+        return 0.0
+    return min(away(a, c, d), away(b, c, d), away(c, a, b), away(d, a, b))
+
+
+def touched(kind, points, start, end, shape):
+    """Whether the eraser, moved from start to end, comes upon this line. Measured in heights of the slide."""
+    reach = RUB + INK.get(kind, INK["pen"])[1] / 2
+    a, b = (start.x() * shape, start.y()), (end.x() * shape, end.y())
+    left, right = min(a[0], b[0]) - reach, max(a[0], b[0]) + reach
+    top, bottom = min(a[1], b[1]) - reach, max(a[1], b[1]) + reach
+    before = None
+    for point in points:
+        now = (point.x() * shape, point.y())
+        last, before = before or now, now
+        if (min(last[0], now[0]) <= right and max(last[0], now[0]) >= left and min(last[1], now[1]) <= bottom
+                and max(last[1], now[1]) >= top and apart(a, b, last, now) <= reach):
+            return True
+    return False
+
+
 def tool_icon(kind, size=26, ink="#ffffff"):
     """Line icons for the tool buttons, white on the round ones."""
+    if kind in ("eraser", "undo"):
+        from app.widgets.slide_menu import menu_icon
+        return menu_icon(kind, ink, size)
     pix = QPixmap(size * 2, size * 2)
     pix.setDevicePixelRatio(2)
     pix.fill(Qt.GlobalColor.transparent)
@@ -214,7 +285,7 @@ class ToolLayer(QWidget):
         self.state, self.slide_rect, self.source, self.interactive = state, slide_rect, source, interactive
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setMouseTracking(True)
-        self.drawing = False
+        self.drawing, self.rubbing = False, None        # where the eraser was last, while it is pressed
         from app.pointer_trail import PointerTrail
         self.way = PointerTrail(self)
         self.ink = None            # picture of the finished strokes, so they are not drawn again and again
@@ -239,7 +310,7 @@ class ToolLayer(QWidget):
         takes_pointer = self.interactive and self.state.tool in DRAWING
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not takes_pointer)
         cursor = {"pen": Qt.CursorShape.CrossCursor, "highlighter": Qt.CursorShape.CrossCursor,
-                  "laser": Qt.CursorShape.BlankCursor, "spotlight": Qt.CursorShape.BlankCursor,
+                  "eraser": Qt.CursorShape.BlankCursor, "laser": Qt.CursorShape.BlankCursor, "spotlight": Qt.CursorShape.BlankCursor,
                   "magnifier": Qt.CursorShape.BlankCursor}.get(self.state.tool)
         if takes_pointer and cursor is not None:
             self.setCursor(cursor)
@@ -275,6 +346,9 @@ class ToolLayer(QWidget):
             for spot in [p for p, _ in state.trail] + ([state.pointer] if state.pointer is not None else []):
                 at = self.to_screen(spot)
                 area = area.united(QRectF(at.x() - room, at.y() - room, 2 * room, 2 * room))
+        if state.tool == "eraser" and state.pointer is not None:
+            at, room = self.to_screen(state.pointer), rect.height() * RUB + 4
+            area = area.united(QRectF(at.x() - room, at.y() - room, 2 * room, 2 * room))
         if state.timer_on:
             size = max(14, round(rect.height() * .034))
             area = area.united(QRectF(rect.left() + 10, rect.top() + 10, size * 8, size * 1.9 + 16))
@@ -379,8 +453,16 @@ class ToolLayer(QWidget):
             self.way.start()
             self.state.begin_ink(spot)
         else:
+            if self.state.tool == "eraser" and event.button() == Qt.MouseButton.LeftButton:
+                self.rubbing, self.state.rubbed = spot, False
+                self.rub_to(spot)
             self.state.point(spot)
         event.accept()
+
+    def rub_to(self, spot):
+        rect = self.slide_rect()
+        self.state.rub(self.rubbing, spot, rect.width() / rect.height())
+        self.rubbing = spot
 
     def mouseMoveEvent(self, event):
         spot = self.to_slide(event.position())
@@ -388,7 +470,9 @@ class ToolLayer(QWidget):
             return
         if self.drawing:
             self.state.add_ink(*(self.to_slide(place) for place in self.way.places(event)))
-        elif self.state.tool in ("laser", "spotlight", "magnifier"):
+        elif self.state.tool in ("eraser", "laser", "spotlight", "magnifier"):
+            if self.rubbing is not None and self.state.tool == "eraser":
+                self.rub_to(spot)
             self.state.point(spot)
         event.accept()
 
@@ -399,10 +483,12 @@ class ToolLayer(QWidget):
                 self.state.add_ink(spot)
             self.drawing = False
             self.state.end_ink()
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.rubbing = None
         event.accept()
 
     def leaveEvent(self, event):
-        if self.interactive and self.state.tool in ("laser", "spotlight", "magnifier"):
+        if self.interactive and self.state.tool in ("eraser", "laser", "spotlight", "magnifier"):
             self.state.point(None)
         super().leaveEvent(event)
 
@@ -432,6 +518,13 @@ class ToolLayer(QWidget):
             p.fillPath(shade.subtracted(hole), QColor(0, 0, 0, 175))
         elif state.tool == "magnifier" and spot is not None:
             self.paint_lens(p, rect, spot)
+        if state.tool == "eraser" and spot is not None:
+            reach = rect.height() * RUB
+            p.setBrush(QColor(255, 255, 255, 60))
+            for colour, wide in ((QColor(0, 0, 0, 150), 3), (QColor(255, 255, 255), 1.4)):        # seen on light and dark slides
+                p.setPen(QPen(colour, wide))
+                p.drawEllipse(self.to_screen(spot), reach, reach)
+                p.setBrush(Qt.BrushStyle.NoBrush)
         if state.tool == "laser":
             now = time.monotonic()
             p.setPen(Qt.PenStyle.NoPen)
@@ -559,7 +652,7 @@ class Toolbox(QWidget):
         gap, top, step = 10, 18, 46 + 8
         count = len(self.buttons) if self.logo.isChecked() else 0
         below = 58 + gap + count * step
-        if not count or top + below <= host.height() - 8:
+        if not count or top + below <= host.height() - 94:         # the show's own keys stand at the foot
             self.setGeometry(host.width() - 58 - 22, top, 58, (below if count else 58) + 4)
             self.logo.move(0, 0)
             for index, button in enumerate(self.buttons.values()):
@@ -580,8 +673,8 @@ class Toolbox(QWidget):
                 self.state.toggle_timer()
             self.closed.emit()
             return
-        if kind == "clear":
-            self.state.clear()
+        if kind in ("clear", "undo"):
+            getattr(self.state, kind)()
             return
         if kind == "timer":
             self.state.toggle_timer()
@@ -600,10 +693,11 @@ class PresenterTools(QObject):
     """One toolbox for a showing slide, with its layer, and optional mirror layers elsewhere. Live Control has the
     tools on its own keys: there the round box is left out."""
 
-    def __init__(self, host, slide_rect, source, mirrors=(), boxed=True):
+    def __init__(self, host, slide_rect, source, mirrors=(), boxed=True, by_hand=True):
+        """`by_hand`: the pointer on this screen uses the tool; else it is moved from elsewhere (the phone's laser)."""
         super().__init__(host)
         self.state = ToolState(self)
-        self.layer = ToolLayer(host, self.state, slide_rect, source)
+        self.layer = ToolLayer(host, self.state, slide_rect, source, interactive=by_hand)
         self.mirrors = [ToolLayer(widget, self.state, rect, src, interactive=False) for widget, rect, src in mirrors]
         self.box = Toolbox(host, self.state) if boxed else None
         if boxed:
@@ -626,7 +720,7 @@ class PresenterTools(QObject):
 
     def new_slide(self):
         """A new slide came up: the ink belonged to the old one."""
-        self.state.clear()
+        self.state.forget()
 
     def is_open(self):
         return not self.closed

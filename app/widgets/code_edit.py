@@ -1,8 +1,8 @@
 """Typing code: colours while writing, Tab and Enter as programs expect them, and the box over code on a slide."""
 from bisect import bisect_right
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextOption
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextOption, QWheelEvent
 from PySide6.QtWidgets import QFrame, QTextEdit
 
 from app.code_colours import clean, parts
@@ -128,7 +128,7 @@ class SlideCodeEdit(QTextEdit):
 
     def __init__(self, canvas):
         super().__init__(canvas)
-        self.item, self.closing = None, False
+        self.item, self.closing, self.letters = None, False, None
         self.setAcceptRichText(False)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -148,13 +148,13 @@ class SlideCodeEdit(QTextEdit):
 
     def place(self, scale):
         """Its letters exactly where the drawing has them."""
-        item, made = self.item, laid(self.item)
+        item, made, self.scale = self.item, laid(self.item), scale
         blocked = self.blockSignals(True)
         self.setGeometry(round((item["x"] + made.left) * scale), round((item["y"] + made.pad) * scale),
                          max(8, round((made.w - made.left - made.pad * .3) * scale)), max(8, round((made.h - 2 * made.pad) * scale) + 2))
-        font = _unit_font()
-        font.setPixelSize(max(1, round(made.size * scale)))
-        self.document().setDefaultFont(font)
+        self.letters = _unit_font()                  # in points: whole pixels would make the lines longer or shorter than drawn
+        self.letters.setPointSizeF(max(1.0, made.size * scale * 72 / self.logicalDpiY()))
+        self.document().setDefaultFont(self.letters)
         form = QTextBlockFormat()
         form.setLineHeight(made.row * scale, QTextBlockFormat.LineHeightTypes.FixedHeight.value)
         whole = QTextCursor(self.document())
@@ -163,6 +163,25 @@ class SlideCodeEdit(QTextEdit):
         whole.mergeBlockFormat(form)
         whole.endEditBlock()
         self.blockSignals(blocked)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)                   # the window's style, given when the box is shown, brings its own letters
+        if self.item is not None and self.letters is not None and self.document().defaultFont() != self.letters:
+            self.document().setDefaultFont(self.letters)
+
+    def moved_up(self):
+        """How far code too long for its box is scrolled, in slide units."""
+        return self.verticalScrollBar().value() / self.scale
+
+    def wheelEvent(self, event):
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            # The box grows, or the slide around it: as when nothing is being written.
+            spot = QPointF(self.viewport().mapTo(self.parentWidget(), event.position().toPoint()))
+            self.parentWidget().wheelEvent(QWheelEvent(spot, event.globalPosition(), event.pixelDelta(), event.angleDelta(),
+                                                       event.buttons(), event.modifiers(), event.phase(), event.inverted()))
+            event.accept()
+        else:
+            super().wheelEvent(event)
 
     def insertFromMimeData(self, source):
         if source.hasText():

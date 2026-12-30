@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -1284,12 +1284,25 @@ class LiveMixin:
             self.projector.pixmap = frame
             if not self.projector.label.show_moving(frame, fresh):
                 self.projector.refresh()
-            if began - getattr(self, "camera_seen", 0) > .06:        # the presenter's small view can take its time
-                self.camera_seen = began
-                self.current_view.show_moving(frame)
+            self.follow_live(frame, fresh, began)
         else:
             self.current_view.refresh()
         self.live_renderer.motion.keep_pace((time.perf_counter() - began) * 1000)
+
+    def follow_live(self, frame, fresh, began):
+        """The presenter's view beside a projector: as smooth as the audience's while that costs little. On a slow
+        computer it leaves frames out, so that at most about a sixth of the time is spent on it, and never the audience's."""
+        size, waiting = frame.size(), self.__dict__.get("_view_waits")
+        if waiting is not None:                     # what changed in the frames left out
+            fresh = fresh.united(waiting[1]) if waiting[0] == size else QRegion(frame.rect())
+        self._view_waits = size, QRegion(fresh)
+        if began - getattr(self, "camera_seen", 0) < min(.1, getattr(self, "view_took", 0) * 6):
+            return
+        self.camera_seen, self._view_waits = began, None
+        start = time.perf_counter()
+        self.current_view.show_moving(frame, fresh)
+        took = time.perf_counter() - start
+        self.view_took = getattr(self, "view_took", took) * .8 + took * .2
 
     def draw_live_motion(self):
         renderer = self.live_renderer
@@ -1739,6 +1752,14 @@ class LiveMixin:
                 lambda volume: self.live_music.transport.volume.setValue(volume))
         return music
 
+    @property
+    def phone_laser(self):
+        laser = self.__dict__.get("_phone_laser")
+        if laser is None:
+            from app.phone_laser import PhoneLaser
+            laser = self._phone_laser = PhoneLaser(self, lambda: self.make_live_tools(by_hand=False))
+        return laser
+
     def phone_tracks(self):
         panel = getattr(self, "playlist_window", None)
         if panel is not None:
@@ -1830,6 +1851,8 @@ class LiveMixin:
             self.previous_slide()
         elif live and key in (Qt.Key.Key_Home, Qt.Key.Key_End):
             self.navigate_live(0 if key == Qt.Key.Key_Home else len(self.slides) - 1)
+        elif key == Qt.Key.Key_Z and event.modifiers() == Qt.KeyboardModifier.ControlModifier and self.tool_keys["undo"].isEnabled():
+            self.use_live_tool("undo")
         elif live and key == Qt.Key.Key_D:
             self.toggle_live_board()
         elif live and key == Qt.Key.Key_W:

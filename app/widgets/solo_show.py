@@ -933,6 +933,16 @@ class SoloShow(DesignPreview):
                 lambda: self.playlist_tracks, self.playlist_panel, self.phone_slide_music)
         return music
 
+    @property
+    def phone_laser(self):
+        laser = self.__dict__.get("_phone_laser")
+        if laser is None:
+            from app.phone_laser import PhoneLaser
+            from app.widgets.toolbox import PresenterTools
+            laser = self._phone_laser = PhoneLaser(
+                self, lambda: PresenterTools(self, self.slide_rect, lambda: self.pixmap, boxed=False, by_hand=False))
+        return laser
+
     def phone_slide_music(self):
         from app.widgets.music_player import track_name
         track = self.current_slide_track()
@@ -1028,6 +1038,8 @@ class SoloShow(DesignPreview):
             self.wheels.spin()
         elif self.countdown_shown() and key in (Qt.Key.Key_T, Qt.Key.Key_R, Qt.Key.Key_Plus):
             self.countdown_command({Qt.Key.Key_T: "toggle", Qt.Key.Key_R: "again"}.get(key, "more"))
+        elif key == Qt.Key.Key_Z and event.modifiers() == Qt.KeyboardModifier.ControlModifier and self.__dict__.get("tools"):
+            self.tools.state.undo()
         elif key == Qt.Key.Key_D and not event.modifiers() and not event.isAutoRepeat():
             if self.board_shown():
                 self._board.leave()

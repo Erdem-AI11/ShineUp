@@ -752,8 +752,8 @@ class ShellMixin:
         self.live_motion_key = None
         self.live_transport = VideoTransport(self.live_renderer.motion)
         # The slide's own music: name, play / pause, seek and volume, shown while that slide is on air.
-        from app.widgets.music_player import DARK, SlideMusicBar
-        self.live_music = self.live_music_bar = SlideMusicBar(DARK)
+        from app.widgets.music_player import SlideMusicBar
+        self.live_music = self.live_music_bar = SlideMusicBar()
         self.live_music.audio.failed.connect(lambda error:self.show_status(error,8000))
         self.stage_audio = StageAudio(self)
         self.finish_live_desk()

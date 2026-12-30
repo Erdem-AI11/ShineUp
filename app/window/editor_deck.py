@@ -22,7 +22,7 @@ from app.core import APP_DIR, add_choice, localized_widget, menu_caption, msg, p
 from app.graphics import TRANSITIONS
 from app.slide_size import is_portrait, put_size, refit_items, slide_size
 from app.themes import LAYOUT_NAMES, LAYOUTS, THEMES, build_layout, derived_theme, restyle_page
-from app.widgets.media import SlidePlaylist
+from app.widgets.music_edit import SlidePlaylist
 from app.widgets.panels import DesignPreview
 
 
@@ -57,7 +57,7 @@ class EditorDeckMixin:
         return tracks
 
     def edit_playlist(self,checked=False,row=None):
-        dialog = SlidePlaylist(self,self.project_playlist,editable=True)
+        dialog = SlidePlaylist(self,self.project_playlist)
         if dialog.exec() == QDialog.Accepted:
             self.project_playlist = dialog.tracks
         self.refresh_music_badge()
@@ -67,7 +67,7 @@ class EditorDeckMixin:
     def edit_slide_music(self,checked=False,row=None):
         index = self.design_index if row is None else row
         track = self.design_pages[index].get("slide_audio")
-        dialog = SlidePlaylist(self,[track] if track else [],editable=True,single_track=True)
+        dialog = SlidePlaylist(self,[track] if track else [],single_track=True)
         if dialog.exec() == QDialog.Accepted:
             self.design_pages[index]["slide_audio"] = dialog.tracks[0] if dialog.tracks else None
         dialog.deleteLater()

@@ -62,7 +62,7 @@ class EditorPageMixin:
         from app.code_colours import SUFFIXES as CODE_SUFFIXES
         from app.models import SUFFIXES as MODEL_SUFFIXES
         from app.table_data import OLD_SUFFIXES as OLD_TABLE_SUFFIXES, SUFFIXES as TABLE_SUFFIXES
-        from app.widgets.media import SlidePlaylist
+        from app.widgets.music_edit import SlidePlaylist
         x, y = self.slide_canvas.scene_position(position)
         audio_extensions = SlidePlaylist.extensions - VIDEO_SUFFIXES - MOTION_SUFFIXES
         for filename in paths:

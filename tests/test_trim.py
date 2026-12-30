@@ -331,6 +331,42 @@ def test_in_the_show_and_when_saved():
     assert trim.part(one) == (1000, 2000) and Path(one["path"]).parent == folder / "media" and Path(one["path"]).is_file()
 
 
+def test_repeated_from_the_desk():
+    """The desk's key lets a video begin again at its end, a whole one and a part, also when it has ended already."""
+    if not plays:
+        return
+    canvas = editor()
+    canvas.items.extend([item_of(), item_of(x=460)])
+    canvas.items[1].update(trim=[1000, 2200])
+    motion = media.SlideMotion(canvas)
+    bar = media.VideoTransport(motion)
+    try:
+        for item in canvas.items:
+            motion.sync([])
+            motion.sync([item])
+            clip = next(iter(motion.clips.values()))
+            assert until(lambda: clip.length() > 0 and clip.playing())
+            bar.populate()
+            assert not bar.repeat.isChecked() and not clip.loop
+            clip.seek(clip.first + max(0, clip.length() - 200))
+            assert until(lambda: clip.over), "without the key it stops at its end"
+            bar.repeat.click()
+            assert until(lambda: clip.playing() and clip.position() < clip.first + 300), "an ended one starts at once"
+            clip.seek(clip.first + max(0, clip.length() - 200))
+            assert until(lambda: clip.position() > clip.first + clip.length() - 250)
+            assert until(lambda: clip.playing() and clip.position() < clip.first + 300), "and again at its end"
+            motion.sync([])                                     # another slide, and back
+            motion.sync([item])
+            clip = next(iter(motion.clips.values()))
+            bar.populate()
+            assert clip.loop and bar.repeat.isChecked()
+            bar.repeat.click()
+            assert not clip.loop and not motion.looping
+    finally:
+        motion.sync([])
+        bar.deleteLater()
+
+
 def test_words_are_translated():
     for name in ("Trim video", "Starts at", "Ends at", "Whole video", "This video could not be opened.", "The video file is missing.", "Video"):
         assert name in core.LANGUAGE_TABLE, name
