@@ -1,0 +1,106 @@
+diff --git a/Makefile.envs b/Makefile.envs
+index 689f506..98fa4a1 100644
+--- a/Makefile.envs
++++ b/Makefile.envs
+@@ -3,7 +3,7 @@ export PYODIDE_EMSCRIPTEN_VERSION ?= 5.0.3
+ export PYODIDE_VERSION ?= 314.0.8
+ export PYODIDE_ABI_VERSION ?= 2026_0
+ 
+-export PYTHON_ARCHIVE_SHA256=c609e078adab90e2c6bacb6afafacd5eaf60cd94cf670f1e159565725fcd448d
++export PYTHON_ARCHIVE_SHA256=d99c7e8636697f9339deceee6a4a1cbe660b5cbf5467275c20978fc2d33b49c9
+ 
+ export SED ?= sed
+ 
+@@ -210,7 +210,8 @@ export MAIN_MODULE_LDFLAGS= $(MAIN_MODULE_LDFLAGS_COMMON) \
+ 	-Wl,--wrap=__syscall_sendto \
+ 	-Wl,--wrap=__syscall_shutdown \
+ 	-Wl,--wrap=__syscall_fcntl64 \
+-	-Wl,--wrap=__syscall_poll
++	-Wl,--wrap=__syscall_poll \
++	@/tmp/w/q/link.txt
+ 
+ EXPORTS=_main \
+    ,_free \
+diff --git a/emsdk/Makefile b/emsdk/Makefile
+index d8095cb..1902024 100644
+--- a/emsdk/Makefile
++++ b/emsdk/Makefile
+@@ -8,7 +8,6 @@ emsdk/.complete: ../Makefile.envs $(wildcard patches/*.patch)
+ 	git clone --depth 1 https://github.com/emscripten-core/emsdk.git
+ 	cd emsdk && ./emsdk install --build=Release $(PYODIDE_EMSCRIPTEN_VERSION)
+ 	cd emsdk/upstream/emscripten/ && cat ../../../patches/*.patch | patch -p1 --verbose
+-	cd emsdk && ./emsdk install --build=Release $(PYODIDE_EMSCRIPTEN_VERSION) ccache-git-emscripten-64bit
+ 	cd emsdk && ./emsdk activate --embedded --build=Release $(PYODIDE_EMSCRIPTEN_VERSION)
+ 
+ 	# Check that generated_struct_info is up to date.
+diff --git a/pyodide_env.sh b/pyodide_env.sh
+index e3fd504..0b68c9e 100755
+--- a/pyodide_env.sh
++++ b/pyodide_env.sh
+@@ -14,6 +14,6 @@ EM_DIR=$(dirname "$EMCC_PATH")
+ export EM_DIR
+ 
+ # Following two variables are set by emsdk activated otherwise
+-export _EMCC_CCACHE=1
++command -v ccache >/dev/null 2>&1 && export _EMCC_CCACHE=1
+ # mtime of this file is checked by ccache, we set it to avoid cache misses.
+ export EM_CONFIG="$ROOT/emsdk/emsdk/.emscripten"
+diff --git a/src/core/main.c b/src/core/main.c
+index 2afab06..ad400b0 100644
+--- a/src/core/main.c
++++ b/src/core/main.c
+@@ -11,6 +11,17 @@
+ #define STDLIB_ZIP_(major, minor) STDLIB_ZIP_HELPER(major, minor)
+ #define STDLIB_ZIP STDLIB_ZIP_(PY_MAJOR_VERSION, PY_MINOR_VERSION)
+ 
++/* PySide6, linked in statically */
++PyObject* PyInit_Shiboken(void);
++PyObject* PyInit_QtCore(void);
++PyObject* PyInit_QtGui(void);
++PyObject* PyInit_QtWidgets(void);
++PyObject* PyInit_QtNetwork(void);
++PyObject* PyInit_QtSvg(void);
++PyObject* PyInit_QtSvgWidgets(void);
++PyObject* PyInit_QtPrintSupport(void);
++PyObject* PyInit_QtWebSockets(void);
++
+ // Initialize python. exit() and print message to stderr on failure.
+ static void
+ initialize_python(int argc, char** argv)
+@@ -73,6 +84,15 @@ main(int argc, char** argv)
+   // This exits and prints a message to stderr on failure,
+   // no status code to check.
+   PyImport_AppendInittab("_pyodide_core", PyInit__pyodide_core);
++  PyImport_AppendInittab("shiboken6.Shiboken", PyInit_Shiboken);
++  PyImport_AppendInittab("PySide6.QtCore", PyInit_QtCore);
++  PyImport_AppendInittab("PySide6.QtGui", PyInit_QtGui);
++  PyImport_AppendInittab("PySide6.QtWidgets", PyInit_QtWidgets);
++  PyImport_AppendInittab("PySide6.QtNetwork", PyInit_QtNetwork);
++  PyImport_AppendInittab("PySide6.QtSvg", PyInit_QtSvg);
++  PyImport_AppendInittab("PySide6.QtSvgWidgets", PyInit_QtSvgWidgets);
++  PyImport_AppendInittab("PySide6.QtPrintSupport", PyInit_QtPrintSupport);
++  PyImport_AppendInittab("PySide6.QtWebSockets", PyInit_QtWebSockets);
+   initialize_python(argc, argv);
+   // Normally the runtime would exit when main() returns, don't let that
+   // happen.
+diff --git a/src/core/stack_switching/suspenders.c b/src/core/stack_switching/suspenders.c
+index 005e89d..ddd910e 100644
+--- a/src/core/stack_switching/suspenders.c
++++ b/src/core/stack_switching/suspenders.c
+@@ -123,3 +123,16 @@ syscall_syncify(__externref_t promise)
+   PyGILState_Release(gilstate);
+   return ret;
+ }
++
++/* Qt's event loop: sleep until qwasmsuspendresumecontrol.cpp's handler wakes us. */
++EM_JS(JsVal, qt_suspend_promise, (void), {
++  return new Promise((done) => {
++    Module.qtSuspendResumeControl.resume = () => done(0);
++  });
++})
++
++void
++qt_pyodide_suspend(void)
++{
++  syscall_syncify(qt_suspend_promise());
++}

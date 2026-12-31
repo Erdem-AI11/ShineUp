@@ -1,0 +1,59 @@
+diff --git a/src/multimedia/wasm/qwasmjs.cpp b/src/multimedia/wasm/qwasmjs.cpp
+index 36e7f6f..14ab5f9 100644
+--- a/src/multimedia/wasm/qwasmjs.cpp
++++ b/src/multimedia/wasm/qwasmjs.cpp
+@@ -1,6 +1,7 @@
+ // Copyright (C) 2025 The Qt Company Ltd.
+ // SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+ 
++#include <QtCore/qmap.h>
+ #include "qwasmjs_p.h"
+ #include <qaudiodevice.h>
+ #include <qcameradevice.h>
+diff --git a/src/multimedia/wasm/qwasmmediadevices.cpp b/src/multimedia/wasm/qwasmmediadevices.cpp
+index d44b83d..56ba51e 100644
+--- a/src/multimedia/wasm/qwasmmediadevices.cpp
++++ b/src/multimedia/wasm/qwasmmediadevices.cpp
+@@ -469,9 +469,9 @@ void QWasmMediaDevices::getMediaDevices()
+         return;
+     }
+ 
+-    if (qstdweb::haveAsyncify()) {
++    if (false) {       // Pyodide links without -sJSPI, so val::await() is not there
+ 
+-#ifdef QT_HAVE_EMSCRIPTEN_ASYNCIFY
++#if 0
+         auto asyncEnumerate = [](void *arg){
+             QWasmMediaDevices *mediaDevices = static_cast<QWasmMediaDevices *>(arg);
+             mediaDevices->devicesList = mediaDevices->m_jsMediaDevicesInterface.call<emscripten::val>("enumerateDevices").await();
+diff --git a/src/plugins/multimedia/wasm/common/qwasmvideooutput.cpp b/src/plugins/multimedia/wasm/common/qwasmvideooutput.cpp
+index 1a99d55..9958466 100644
+--- a/src/plugins/multimedia/wasm/common/qwasmvideooutput.cpp
++++ b/src/plugins/multimedia/wasm/common/qwasmvideooutput.cpp
+@@ -1071,6 +1071,17 @@ void QWasmVideoOutput::videoFrameCallback(void *context)
+         return;
+     emscripten::val videoElement = videoOutput->currentVideoElement();
+ 
++    // The page refreshes more often than the video changes: the same picture is not copied again.
++    if (EM_ASM_INT({
++            const v = Emval.toValue($0);
++            const n = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().totalVideoFrames : -1;
++            if (n > 0 && v.qtShown === n)
++                return 1;
++            v.qtShown = n;
++            return 0;
++        }, videoElement.as_handle()))
++        return;
++
+     // The VideoFrame constructor throws InvalidStateError when the browser compositor
+     // has not yet committed the first decoded frame, even if readyState == 4 and
+     // videoWidth > 0. Use a JS try-catch so the exception does not propagate into
+@@ -1098,6 +1109,8 @@ void QWasmVideoOutput::videoFrameCallback(void *context)
+     rectOptions.set("width", displayWidth);
+     rectOptions.set("height", displayHeight);
+     options.set("rect", rectOptions);
++    // The buffer below is announced as RGBA; without this the frame's own planes (I420, NV12) are copied.
++    options.set("format", std::string("RGBA"));
+ 
+     emscripten::val frameBytesAllocationSize = oneVideoFrame.call<emscripten::val>("allocationSize", options);
+     emscripten::val frameBuffer =

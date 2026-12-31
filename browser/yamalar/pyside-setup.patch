@@ -1,0 +1,316 @@
+diff --git a/sources/pyside6/PySide6/QtCore/CMakeLists.txt b/sources/pyside6/PySide6/QtCore/CMakeLists.txt
+index 1bb0422..418a633 100644
+--- a/sources/pyside6/PySide6/QtCore/CMakeLists.txt
++++ b/sources/pyside6/PySide6/QtCore/CMakeLists.txt
+@@ -15,8 +15,7 @@ set(QtCore_static_sources
+ 
+ if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+     set(SPECIFIC_OS_FILES
+-      ${QtCore_GEN_DIR}/qwineventnotifier_wrapper.cpp
+-    )
++          )
+ endif()
+ 
+ set(QtCore_SRC
+@@ -30,7 +29,6 @@ ${QtCore_GEN_DIR}/qabstractproxymodel_wrapper.cpp
+ ${QtCore_GEN_DIR}/qabstracttablemodel_wrapper.cpp
+ ${QtCore_GEN_DIR}/qanimationgroup_wrapper.cpp
+ ${QtCore_GEN_DIR}/qbasicmutex_wrapper.cpp
+-${QtCore_GEN_DIR}/qbasicreadwritelock_wrapper.cpp
+ ${QtCore_GEN_DIR}/qbasictimer_wrapper.cpp
+ ${QtCore_GEN_DIR}/qbitarray_wrapper.cpp
+ ${QtCore_GEN_DIR}/qbuffer_wrapper.cpp
+@@ -161,7 +159,6 @@ ${QtCore_GEN_DIR}/qstringdecoder_wrapper.cpp
+ ${QtCore_GEN_DIR}/qstringencoder_wrapper.cpp
+ ${QtCore_GEN_DIR}/qstringlistmodel_wrapper.cpp
+ ${QtCore_GEN_DIR}/qsysinfo_wrapper.cpp
+-${QtCore_GEN_DIR}/qsystemsemaphore_wrapper.cpp
+ ${QtCore_GEN_DIR}/qt_wrapper.cpp
+ ${QtCore_GEN_DIR}/qtcorehelper_qdirlistingiterator_wrapper.cpp
+ ${QtCore_GEN_DIR}/qtcorehelper_qgenericargumentholder_wrapper.cpp
+@@ -235,9 +232,9 @@ if("process" IN_LIST QtCore_disabled_features)
+     list(APPEND QtCore_DROPPED_ENTRIES QProcess)
+     message(STATUS "Qt${QT_MAJOR_VERSION}Core: Dropping QProcess")
+ else()
+-    list(APPEND QtCore_SRC ${QtCore_GEN_DIR}/qprocess_wrapper.cpp)
++    list(APPEND QtCore_SRC )
+     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
+-        list(APPEND QtCore_SRC ${QtCore_GEN_DIR}/qprocess_unixprocessparameters_wrapper.cpp)
++        list(APPEND QtCore_SRC )
+     endif()
+ endif()
+ 
+diff --git a/sources/pyside6/PySide6/QtGui/CMakeLists.txt b/sources/pyside6/PySide6/QtGui/CMakeLists.txt
+index ffe6192..6ec4ad2 100644
+--- a/sources/pyside6/PySide6/QtGui/CMakeLists.txt
++++ b/sources/pyside6/PySide6/QtGui/CMakeLists.txt
+@@ -68,13 +68,10 @@ ${QtGui_GEN_DIR}/qshaderkey_wrapper.cpp
+ 
+ if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
+     list(APPEND QtGui_SRC_RHI
+-         ${QtGui_GEN_DIR}/qrhid3d11initparams_wrapper.cpp
+-         ${QtGui_GEN_DIR}/qrhid3d11nativehandles_wrapper.cpp
+-         ${QtGui_GEN_DIR}/qrhid3d12initparams_wrapper.cpp
+-         ${QtGui_GEN_DIR}/qrhid3d12nativehandles_wrapper.cpp)
++                                    )
+ elseif (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+     list(APPEND QtGui_SRC_RHI
+-         ${QtGui_GEN_DIR}/qrhimetalinitparams_wrapper.cpp)
++         )
+ endif()
+ 
+ set(QtGui_SRC
+@@ -294,17 +291,17 @@ get_property(QtGui_enabled_features TARGET Qt${QT_MAJOR_VERSION}::Gui
+ 
+ if("xcb" IN_LIST QtGui_enabled_features)
+     list(APPEND QtGui_SRC
+-         ${QtGui_GEN_DIR}/qnativeinterface_qx11application_wrapper.cpp)
++         )
+ endif()
+ 
+ if("wayland" IN_LIST QtGui_enabled_features)
+     list(APPEND QtGui_SRC
+-         ${QtGui_GEN_DIR}/qnativeinterface_qwaylandapplication_wrapper.cpp)
++         )
+ endif()
+ 
+ if(WIN32)
+     list(APPEND QtGui_SRC
+-         ${QtGui_GEN_DIR}/qnativeinterface_qwindowsscreen_wrapper.cpp)
++         )
+ endif()
+ 
+ if("opengl" IN_LIST QtGui_enabled_features OR "opengles2" IN_LIST QtGui_enabled_features
+diff --git a/sources/pyside6/PySide6/QtMultimedia/CMakeLists.txt b/sources/pyside6/PySide6/QtMultimedia/CMakeLists.txt
+index 35988b7..836b82e 100644
+--- a/sources/pyside6/PySide6/QtMultimedia/CMakeLists.txt
++++ b/sources/pyside6/PySide6/QtMultimedia/CMakeLists.txt
+@@ -25,7 +25,6 @@ ${QtMultimedia_GEN_DIR}/qmediadevices_wrapper.cpp
+ ${QtMultimedia_GEN_DIR}/qmediaformat_wrapper.cpp
+ ${QtMultimedia_GEN_DIR}/qmediametadata_wrapper.cpp
+ ${QtMultimedia_GEN_DIR}/qmediaplayer_wrapper.cpp
+-# ${QtMultimedia_GEN_DIR}/qmediaplaylist_wrapper.cpp
+ ${QtMultimedia_GEN_DIR}/qmediarecorder_wrapper.cpp
+ ${QtMultimedia_GEN_DIR}/qmediatimerange_wrapper.cpp
+ ${QtMultimedia_GEN_DIR}/qmediatimerange_interval_wrapper.cpp
+diff --git a/sources/pyside6/PySide6/QtNetwork/CMakeLists.txt b/sources/pyside6/PySide6/QtNetwork/CMakeLists.txt
+index dace2d7..6f232aa 100644
+--- a/sources/pyside6/PySide6/QtNetwork/CMakeLists.txt
++++ b/sources/pyside6/PySide6/QtNetwork/CMakeLists.txt
+@@ -7,50 +7,30 @@ set(QtNetwork_SRC
+ ${QtNetwork_GEN_DIR}/qabstractnetworkcache_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qabstractsocket_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qauthenticator_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qdnsdomainnamerecord_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qdnshostaddressrecord_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qdnslookup_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qdnsmailexchangerecord_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qdnsservicerecord_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qdnstextrecord_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qdnstlsassociationrecord_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qformdatabuilder_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qformdatapartbuilder_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qhostaddress_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qhostinfo_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qhstspolicy_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qhttp1configuration_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qhttpheaderrangeset_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qhttpheaders_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qhttpmultipart_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qhttppart_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qhttp2configuration_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qipv6address_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qlocalserver_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qlocalsocket_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkaccessmanager_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qnetworkaddressentry_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkcachemetadata_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkcookie_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkcookiejar_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkdatagram_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkdiskcache_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkinformation_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qnetworkinterface_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkproxy_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkproxyfactory_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkproxyquery_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkreply_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qnetworkrequest_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qnetworkrequestfactory_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qpassworddigestor_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qrestaccessmanager_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qrestreply_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qssl_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qsslcertificate_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qsslcertificateextension_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qsslellipticcurve_wrapper.cpp
+-${QtNetwork_GEN_DIR}/qsslkeyingmaterial_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qtcpserver_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qtcpsocket_wrapper.cpp
+ ${QtNetwork_GEN_DIR}/qudpsocket_wrapper.cpp
+@@ -70,15 +50,7 @@ else()
+     # Problems with operator==(QSslEllipticCurve,QSslEllipticCurve)
+     # check_qt_class(QtNetwork QSslEllipticCurve QtNetwork_OPTIONAL_SRC QtNetwork_DROPPED_ENTRIES)
+     list(APPEND QtNetwork_SRC
+-         ${QtNetwork_GEN_DIR}/qsslcipher_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qsslconfiguration_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qssldiffiehellmanparameters_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qsslerror_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qsslkey_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qsslpresharedkeyauthenticator_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qsslserver_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qsslsocket_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qocspresponse_wrapper.cpp)
++                                                                                 )
+     message(STATUS "Qt${QT_MAJOR_VERSION}Network: Adding SSL classes")
+ endif()
+ 
+@@ -87,9 +59,7 @@ if("dtls" IN_LIST QtNetwork_disabled_features)
+     message(STATUS "Qt${QT_MAJOR_VERSION}Network: Dropping DTLS classes")
+ else()
+     list(APPEND QtNetwork_SRC
+-         ${QtNetwork_GEN_DIR}/qdtls_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qdtlsclientverifier_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qdtlsclientverifier_generatorparameters_wrapper.cpp)
++                           )
+     message(STATUS "Qt${QT_MAJOR_VERSION}Network: Adding DTLS classes")
+ endif()
+ 
+@@ -98,8 +68,7 @@ if("sctp" IN_LIST QtNetwork_disabled_features)
+     message(STATUS "Qt${QT_MAJOR_VERSION}Network: Dropping SCTP classes")
+ else()
+     list(APPEND QtNetwork_SRC
+-         ${QtNetwork_GEN_DIR}/qsctpserver_wrapper.cpp
+-         ${QtNetwork_GEN_DIR}/qsctpsocket_wrapper.cpp)
++                  )
+     message(STATUS "Qt${QT_MAJOR_VERSION}Network: Adding SCTP classes")
+ endif()
+ 
+diff --git a/sources/pyside6/cmake/Macros/PySideModules.cmake b/sources/pyside6/cmake/Macros/PySideModules.cmake
+index 420d633..ffa7264 100644
+--- a/sources/pyside6/cmake/Macros/PySideModules.cmake
++++ b/sources/pyside6/cmake/Macros/PySideModules.cmake
+@@ -417,7 +417,7 @@ macro(create_pyside_module)
+         "${CMAKE_INSTALL_PREFIX}" "${PYTHON_SITE_PACKAGES}")
+     set(install_path "${relative_python_site_packages}/PySide6")
+ 
+-    if(IOS)
++    if(IOS OR EMSCRIPTEN)
+         set(library_type STATIC)
+         set(artifact_type ARCHIVE)
+         set(install_destination "PySide6")
+@@ -449,7 +449,7 @@ macro(create_pyside_module)
+ 
+     target_compile_definitions(${module_NAME} PRIVATE -DQT_LEAN_HEADERS=1)
+ 
+-    if(IOS)
++    if(IOS OR EMSCRIPTEN)
+         set_target_properties(${module_NAME} PROPERTIES
+                               OUTPUT_NAME "${module_NAME}"
+                               ARCHIVE_OUTPUT_DIRECTORY ${PYSIDE_PACKAGE_BINARY_DIR})
+diff --git a/sources/pyside6/libpyside/CMakeLists.txt b/sources/pyside6/libpyside/CMakeLists.txt
+index 44d281e..4630443 100644
+--- a/sources/pyside6/libpyside/CMakeLists.txt
++++ b/sources/pyside6/libpyside/CMakeLists.txt
+@@ -96,7 +96,7 @@ file(GLOB setup_folder_py_files "../../../*.py")
+ set(other_files ${pyside_folder_py_files} ${setup_folder_py_files})
+ add_other_files(${other_files})
+ 
+-if(IOS)
++if(IOS OR EMSCRIPTEN)
+     set(library_type STATIC)
+ else()
+     set(library_type SHARED)
+@@ -128,7 +128,7 @@ target_link_libraries(pyside6
+                       PRIVATE Shiboken6::libshiboken ${libpyside_libraries})
+ 
+ set(set_props_args DEFINE_SYMBOL BUILD_LIBPYSIDE)
+-if(IOS)
++if(IOS OR EMSCRIPTEN)
+     list(APPEND set_props_args OUTPUT_NAME "pyside6${pyside6_SUFFIX}")
+ else()
+     list(APPEND set_props_args
+diff --git a/sources/shiboken6/libshiboken/CMakeLists.txt b/sources/shiboken6/libshiboken/CMakeLists.txt
+index 39921ef..0babaed 100644
+--- a/sources/shiboken6/libshiboken/CMakeLists.txt
++++ b/sources/shiboken6/libshiboken/CMakeLists.txt
+@@ -108,7 +108,7 @@ signature/signature_helper.cpp
+ # Note: This must be set on the cpp file!
+ set_property(SOURCE "pep384impl.cpp" PROPERTY SKIP_UNITY_BUILD_INCLUSION ON)
+ 
+-if(IOS)
++if(IOS OR EMSCRIPTEN)
+     set(library_type STATIC)
+ else()
+     set(library_type SHARED)
+@@ -178,7 +178,7 @@ elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
+ endif()
+ 
+ set(set_props_args DEFINE_SYMBOL BUILD_LIBSHIBOKEN)
+-if(IOS)
++if(IOS OR EMSCRIPTEN)
+     list(APPEND set_props_args OUTPUT_NAME "shiboken6${shiboken6_SUFFIX}")
+ else()
+     list(APPEND set_props_args
+diff --git a/sources/shiboken6/libshiboken/basewrapper.cpp b/sources/shiboken6/libshiboken/basewrapper.cpp
+index 06099d7..d11aa23 100644
+--- a/sources/shiboken6/libshiboken/basewrapper.cpp
++++ b/sources/shiboken6/libshiboken/basewrapper.cpp
+@@ -2049,6 +2049,8 @@ void removeParent(SbkObject *child, bool giveOwnershipBack, bool keepReference)
+     Py_DECREF(child);
+ }
+ 
++static bool isAncestorOf(const SbkObject *ancestor, SbkObject *obj);
++
+ void setParent(PyObject *parent, PyObject *child)
+ {
+     if (!child || child == Py_None || child == parent)
+@@ -2088,6 +2090,9 @@ void setParent(PyObject *parent, PyObject *child)
+             }
+             return;
+         }
++        // Shine Up: never a parent of one's own parent: walking up such a ring has no end.
++        if (isAncestorOf(child_, parent_))
++            return;
+     }
+ 
+     ParentInfo *pInfo = child_->d->parentInfo;
+diff --git a/sources/shiboken6/shibokenmodule/CMakeLists.txt b/sources/shiboken6/shibokenmodule/CMakeLists.txt
+index f7c14cc..c2cb962 100644
+--- a/sources/shiboken6/shibokenmodule/CMakeLists.txt
++++ b/sources/shiboken6/shibokenmodule/CMakeLists.txt
+@@ -23,7 +23,7 @@ add_custom_command(
+     COMMENT "Running generator for 'Shiboken'..."
+ )
+ 
+-if(IOS)
++if(IOS OR EMSCRIPTEN)
+     set(library_type STATIC)
+ else()
+     set(library_type MODULE)
+@@ -48,7 +48,7 @@ target_include_directories(shibokenmodule PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+ 
+ set(set_props_args "")
+ set_target_properties(shibokenmodule PROPERTIES PREFIX "")
+-if(IOS)
++if(IOS OR EMSCRIPTEN)
+     list(APPEND set_props_args
+         OUTPUT_NAME "Shiboken"
+         ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+diff --git a/sources/shiboken6_generator/ApiExtractor/clangparser/compilersupport.cpp b/sources/shiboken6_generator/ApiExtractor/clangparser/compilersupport.cpp
+index f639f6d..e7ffcbf 100644
+--- a/sources/shiboken6_generator/ApiExtractor/clangparser/compilersupport.cpp
++++ b/sources/shiboken6_generator/ApiExtractor/clangparser/compilersupport.cpp
+@@ -413,6 +413,12 @@ static void appendClangBuiltinIncludes(HeaderPaths *p)
+ // Returns clang options needed for emulating the host compiler
+ QByteArrayList emulatedCompilerOptions(LanguageLevel level)
+ {
++    if (qEnvironmentVariableIsSet("SHIBOKEN_WASM_SYSROOT")) {
++        const QByteArray inc = qgetenv("SHIBOKEN_WASM_SYSROOT") + "/include";
++        return {"--target=wasm32-unknown-emscripten"_ba, "-nostdinc"_ba, "-nostdinc++"_ba, "-D__EMSCRIPTEN_major__=5"_ba, "-D__EMSCRIPTEN_minor__=0"_ba, "-D__EMSCRIPTEN_tiny__=3"_ba,
++                "-isystem"_ba + inc + "/compat"_ba, "-isystem"_ba + inc + "/c++/v1"_ba,
++                "-isystem"_ba + QFile::encodeName(findClangBuiltInIncludesDir()), "-isystem"_ba + inc};
++    }
+     QByteArrayList result;
+     HeaderPaths headerPaths;
+     switch (_optionsTriplet.compiler()) {

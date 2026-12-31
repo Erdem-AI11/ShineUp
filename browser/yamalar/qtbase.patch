@@ -1,0 +1,183 @@
+diff --git a/cmake/QtCompilerOptimization.cmake b/cmake/QtCompilerOptimization.cmake
+index aa45730a..ba126044 100644
+--- a/cmake/QtCompilerOptimization.cmake
++++ b/cmake/QtCompilerOptimization.cmake
+@@ -138,5 +138,5 @@ endif()
+ # Emscripten Clang
+ if(WASM)
+     set(QT_CFLAGS_OPTIMIZE_DEBUG "-O2 -g") # -Og is not supported
+-    set(QT_CFLAGS_SSE2 "-O2 -msimd128 -msse -msse2")
++    set(QT_CFLAGS_SSE2 -O2 -msimd128 -msse -msse2)
+ endif()
+diff --git a/configure.cmake b/configure.cmake
+index 668b4ac3..49aa2a97 100644
+--- a/configure.cmake
++++ b/configure.cmake
+@@ -846,7 +846,7 @@ qt_feature("x86intrin" PRIVATE
+     AUTODETECT NOT WASM
+ )
+ qt_feature("sse2" PRIVATE
+-    CONDITION QT_FEATURE_x86intrin
++    CONDITION QT_FEATURE_x86intrin OR WASM
+ )
+ qt_feature_definition("sse2" "QT_COMPILER_SUPPORTS_SSE2" VALUE "1")
+ qt_feature_config("sse2" QMAKE_PRIVATE_CONFIG)
+@@ -1586,7 +1586,7 @@ qt_configure_add_report_entry(
+     CONDITION QT_FEATURE_thread AND WASM
+ )
+ qt_configure_add_report_entry(
+-    TYPE ERROR
++    TYPE WARNING
+     MESSAGE "You should use the recommended Emscripten version ${QT_EMCC_RECOMMENDED_VERSION} with this Qt. You have ${EMCC_VERSION}."
+     CONDITION WASM AND ${EMCC_VERSION} VERSION_LESS ${QT_EMCC_RECOMMENDED_VERSION}
+ )
+diff --git a/src/corelib/global/qendian.cpp b/src/corelib/global/qendian.cpp
+index 844f067a..9a3792e3 100644
+--- a/src/corelib/global/qendian.cpp
++++ b/src/corelib/global/qendian.cpp
+@@ -8,6 +8,9 @@
+ #include "qalgorithms.h"
+ #include <private/qsimd_p.h>
+ 
++#ifdef __wasm__
++#undef __SSE2__
++#endif
+ QT_BEGIN_NAMESPACE
+ 
+ /*!
+diff --git a/src/corelib/global/qnumeric.h b/src/corelib/global/qnumeric.h
+index db32ae73..a7478f18 100644
+--- a/src/corelib/global/qnumeric.h
++++ b/src/corelib/global/qnumeric.h
+@@ -536,7 +536,7 @@ constexpr inline double qRound(double d)
+ { return __builtin_round(d); }
+ constexpr inline float qRound(float f)
+ { return __builtin_roundf(f); }
+-#elif defined(__SSE2__) && (__has_builtin(__builtin_copysign) || defined(Q_CC_GNU))
++#elif defined(__SSE2__) && !defined(__wasm__) && (__has_builtin(__builtin_copysign) || defined(Q_CC_GNU))
+ // SSE has binary operations directly on floating point making copysign fast
+ constexpr inline double qRound(double d)
+ { return d + __builtin_copysign(0.5, d); }
+diff --git a/src/corelib/global/qnumeric_p.h b/src/corelib/global/qnumeric_p.h
+index 7d55777e..ea34dbd6 100644
+--- a/src/corelib/global/qnumeric_p.h
++++ b/src/corelib/global/qnumeric_p.h
+@@ -302,7 +302,7 @@ convertDoubleTo(double v, T *value, bool allow_precision_upgrade = true)
+         return true;
+     }
+ 
+-#if defined(__SSE2__) && (defined(Q_CC_GNU) || __has_extension(gnu_asm))
++#if defined(__SSE2__) && !defined(__wasm__) && (defined(Q_CC_GNU) || __has_extension(gnu_asm))
+     // The x86 CVTSD2SH instruction from SSE2 does what we want:
+     // - converts out-of-range doubles to ±infinity and sets #O
+     // - converts underflows to zero and sets #U
+diff --git a/src/corelib/platform/wasm/qstdweb.cpp b/src/corelib/platform/wasm/qstdweb.cpp
+index 194251b5..4ff122da 100644
+--- a/src/corelib/platform/wasm/qstdweb.cpp
++++ b/src/corelib/platform/wasm/qstdweb.cpp
+@@ -94,9 +94,8 @@ private:
+ 
+ #if defined(QT_STATIC)
+ 
+-EM_JS(bool, jsHaveAsyncify, (), { return typeof Asyncify !== "undefined"; });
+-EM_JS(bool, jsHaveJspi, (),
+-      { return typeof Asyncify !== "undefined" && !!Asyncify.makeAsyncFunction && (!!WebAssembly.Function || !!WebAssembly.Suspending); });
++EM_JS(bool, jsHaveAsyncify, (), { return !!Module.jspiSupported; });
++EM_JS(bool, jsHaveJspi, (), { return !!Module.jspiSupported; });
+ 
+ #else
+ 
+diff --git a/src/corelib/platform/wasm/qwasmsuspendresumecontrol.cpp b/src/corelib/platform/wasm/qwasmsuspendresumecontrol.cpp
+index 840010c1..be073f6c 100644
+--- a/src/corelib/platform/wasm/qwasmsuspendresumecontrol.cpp
++++ b/src/corelib/platform/wasm/qwasmsuspendresumecontrol.cpp
+@@ -3,6 +3,9 @@
+ // Qt-Security score:significant reason:default
+ 
+ #include "qwasmsuspendresumecontrol_p.h"
++
++#include <QtCore/qcoreapplication.h>
++#include <QtCore/qcoreevent.h>
+ #include "qstdweb_p.h"
+ 
+ #include <QtCore/qapplicationstatic.h>
+@@ -59,11 +62,8 @@ void qtSuspendResumeControlClearJs() {
+ }
+ 
+ // Suspends the calling thread
+-EM_ASYNC_JS(void, qtSuspendJs, (), {
+-    return new Promise(resolve => {
+-        Module.qtSuspendResumeControl.resume = resolve;
+-    });
+-});
++extern "C" void qt_pyodide_suspend(void);      // src/core/stack_switching/suspenders.c in Pyodide
++static void qtSuspendJs() { qt_pyodide_suspend(); }
+ 
+ // Registers a JS event handler which when called registers its index
+ // as the "current" event handler, and then resumes the wasm instance.
+@@ -256,7 +256,7 @@ void qtSendPendingEvents()
+ }
+ 
+ EMSCRIPTEN_BINDINGS(qtSuspendResumeControl) {
+-    emscripten::function("qtSendPendingEvents", qtSendPendingEvents QT_WASM_EMSCRIPTEN_ASYNC);
++    emscripten::function("qtSendPendingEvents", qtSendPendingEvents);
+ }
+ 
+ //
+@@ -421,6 +421,11 @@ void QWasmAnimationFrameMultiHandler::handleAnimationFrame(double timestamp)
+     for (const auto &pair : animateCallbacksCopy)
+         pair.second(timestamp);
+ 
++    // Shine Up: what the animations changed is painted now, for this frame. Left to the event loop it
++    // was shown one frame later, and only every second frame was drawn.
++    if (!animateCallbacksCopy.empty())
++        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
++
+     // Draw the frame. Note that draw callbacks are cleared after each
+     // frame, matching QWindow::requestUpdate() behavior. Copy the callbacks
+     // list in case new callbacks are registered while drawing the frame
+diff --git a/src/corelib/text/qstring.cpp b/src/corelib/text/qstring.cpp
+index 4faaff09..172e37d4 100644
+--- a/src/corelib/text/qstring.cpp
++++ b/src/corelib/text/qstring.cpp
+@@ -69,6 +69,9 @@
+         hashHaystack -= decltype(hashHaystack)(a) << sl_minus_1; \
+     hashHaystack <<= 1
+ 
++#ifdef __wasm__
++#undef __SSE2__
++#endif
+ QT_BEGIN_NAMESPACE
+ 
+ using namespace Qt::StringLiterals;
+diff --git a/src/corelib/text/qstringconverter.cpp b/src/corelib/text/qstringconverter.cpp
+index 48865270..24d8d931 100644
+--- a/src/corelib/text/qstringconverter.cpp
++++ b/src/corelib/text/qstringconverter.cpp
+@@ -52,6 +52,9 @@
+ #include <QtCore/q26numeric.h>
+ #endif // !QT_BOOTSTRAPPED
+ 
++#ifdef __wasm__
++#undef __SSE2__
++#endif
+ QT_BEGIN_NAMESPACE
+ 
+ using namespace QtMiscUtils;
+diff --git a/src/corelib/thread/qyieldcpu.h b/src/corelib/thread/qyieldcpu.h
+index 954c49ad..bdd17d92 100644
+--- a/src/corelib/thread/qyieldcpu.h
++++ b/src/corelib/thread/qyieldcpu.h
+@@ -41,10 +41,10 @@ void qYieldCpu(void)
+     _YIELD_PROCESSOR();     // Generic; MSVC's <atomic>
+ 
+ #elif __has_builtin(__builtin_ia32_pause)
+-    __builtin_ia32_pause();
++    (void)0;
+ #elif defined(Q_PROCESSOR_X86) && defined(Q_CC_GNU)
+     // GCC < 10 didn't have __has_builtin()
+-    __builtin_ia32_pause();
++    (void)0;
+ #elif defined(Q_PROCESSOR_X86) && defined(Q_CC_MSVC)
+     _mm_pause();
+ #elif defined(Q_PROCESSOR_X86)
