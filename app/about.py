@@ -11,7 +11,7 @@ from app.brand import company_room, paint_company, paint_mark
 from app.core import APP_DIR, msg
 from app.import_dialogs import _Card
 
-COMPANY = "Steelstead"
+COMPANY = "Steelstead Studios"
 FOUNDER = "Berkay Erdem"
 WEBSITE = "https://erdem-ai11.github.io/ShineUp/"
 REPOSITORY = "https://github.com/Erdem-AI11/ShineUp"

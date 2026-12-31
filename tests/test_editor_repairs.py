@@ -6,7 +6,10 @@ import tempfile
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")         # names have their real width
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
+import apart  # noqa: E402,F401
 
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QMouseEvent, QPixmap  # noqa: E402
@@ -140,6 +143,76 @@ def test_taking_one_notification_away_keeps_the_rest():
     keeper.changed.emit()                             # something else arrives in the middle of it
     assert [item["id"] for item in keeper.items] == ["2", "4"]
     window.close()
+
+
+def test_an_editor_is_not_tied_in_a_ring_with_its_spelling():
+    """The highlighter was the document's child and its owner at once: with Qt 6.12.1 "All text" never came back."""
+    from PySide6.QtWidgets import QTextEdit
+    from app.spelling import attach
+    root = Path(__file__).resolve().parents[1]
+    assert "setParent" not in (root / "app" / "spelling.py").read_text(encoding="utf-8")
+    assert "PySide6==" in (root / "requirements.txt").read_text(encoding="utf-8")      # what is tested is what is shipped
+    editor = QTextEdit()
+    marks = attach(editor)
+    editor.setPlainText("One line\nand another")
+    assert marks.document() is editor.document() and attach(editor) is marks
+    editor.document().documentLayout().documentSize()
+    editor.deleteLater()
+    app.processEvents()
+
+
+def test_a_remote_key_passes_a_dialog_that_keeps_a_window():
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QDialog, QWidget
+    import app.remote as remote
+    show, keep = QWidget(), remote.QApplication
+    show.remote_action = lambda _action: None
+    dialog = QDialog(show)
+    dialog.window = show                                        # hides Qt's own window()
+    remote.QApplication = SimpleNamespace(instance=lambda: SimpleNamespace(
+        activeModalWidget=lambda: dialog, activePopupWidget=lambda: None, activeWindow=lambda: dialog))
+    try:
+        assert remote.RemoteFilter().show_target() is show
+    finally:
+        remote.QApplication = keep
+
+
+def test_the_animation_drawer_is_not_cut_at_its_edge():
+    import app.core as core
+    core.PROJECTS_DIR, core.USER_DATA_DIR, core.SETTINGS_FILE = FOLDER / "p", FOLDER, FOLDER / "s.json"
+    core.PROJECTS_DIR.mkdir(exist_ok=True)
+    from PySide6.QtWidgets import QScrollArea
+    import app.widgets.name_dialog as name_dialog
+    import app.widgets.notifications as notifications
+    notifications.store().save = lambda: None
+    from app.window.main_window import StageOne
+    keep, name_dialog.ask_presentation_name = name_dialog.ask_presentation_name, lambda *_: "Drawer"
+    window = StageOne(None)
+    window.recovery_dir = FOLDER
+    window.resize(1420, 860)
+    window.show()
+    QTest.qWait(300)
+    window.start_blank_slide()
+    QTest.qWait(200)
+    name_dialog.ask_presentation_name = keep
+    canvas = window.slide_canvas
+    for _ in range(2):
+        canvas.add_shape("rectangle")
+        canvas.items[-1].update(entry_effect="fade", entry_start="click")
+    canvas.set_selection([0])
+    window.settings["look_sections"] = {f"anims.{kind}.more": True for kind in ("entr", "emph", "exit", "path")}
+    window.choose_shape_animation()
+    assert window.anim_pane_hint.wordWrap()
+    for language in ("tr", "nl", "ru"):
+        core.set_ui_language(language)
+        window._arrange_chips()
+        for kind in window.anim_tabs:
+            window.set_anim_kind(kind)
+            QTest.qWait(40)
+            view = next(one for one in window.entrance_drawer.findChildren(QScrollArea) if one.widget().isAncestorOf(window.anim_pages))
+            assert window.anim_pages.width() >= view.viewport().width() - 6, (language, kind)
+            assert view.widget().width() <= view.viewport().width(), (language, kind, view.widget().width(), view.viewport().width())
+    core.set_ui_language("en")
 
 
 if __name__ == "__main__":

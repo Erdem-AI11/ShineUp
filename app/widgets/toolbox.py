@@ -280,8 +280,9 @@ class ToolLayer(QWidget):
     slide_rect() gives where the slide sits in this widget; source() the slide picture (for the
     magnifier). With `interactive` the layer also takes the pointer while a tool is in hand."""
 
-    def __init__(self, host, state, slide_rect, source, interactive=True):
+    def __init__(self, host, state, slide_rect, source, interactive=True, blank=None):
         super().__init__(host)
+        self.blank = blank or (lambda: False)       # a black screen or the end: only the stopwatch is shown
         self.state, self.slide_rect, self.source, self.interactive = state, slide_rect, source, interactive
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setMouseTracking(True)
@@ -446,7 +447,8 @@ class ToolLayer(QWidget):
 
     def mousePressEvent(self, event):
         spot = self.to_slide(event.position())
-        if spot is None:
+        if spot is None or self.blank():
+            event.ignore()              # there is no slide to draw on: the show under it takes the tap
             return
         if self.state.tool in INK and event.button() == Qt.MouseButton.LeftButton:
             self.drawing = True
@@ -477,6 +479,9 @@ class ToolLayer(QWidget):
         event.accept()
 
     def mouseReleaseEvent(self, event):
+        if self.blank() and not self.drawing and self.rubbing is None:
+            event.ignore()
+            return
         if self.drawing and event.button() == Qt.MouseButton.LeftButton:
             spot = self.to_slide(event.position())
             if spot is not None:
@@ -499,6 +504,11 @@ class ToolLayer(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.blank():
+            if state.timer_on:
+                self.paint_timer(p, rect)
+            p.end()
+            return
         p.setClipRect(rect)
         area = event.rect()
         ink = self.finished_ink(rect)
@@ -693,11 +703,11 @@ class PresenterTools(QObject):
     """One toolbox for a showing slide, with its layer, and optional mirror layers elsewhere. Live Control has the
     tools on its own keys: there the round box is left out."""
 
-    def __init__(self, host, slide_rect, source, mirrors=(), boxed=True, by_hand=True):
+    def __init__(self, host, slide_rect, source, mirrors=(), boxed=True, by_hand=True, blank=None):
         """`by_hand`: the pointer on this screen uses the tool; else it is moved from elsewhere (the phone's laser)."""
         super().__init__(host)
         self.state = ToolState(self)
-        self.layer = ToolLayer(host, self.state, slide_rect, source, interactive=by_hand)
+        self.layer = ToolLayer(host, self.state, slide_rect, source, interactive=by_hand, blank=blank)
         self.mirrors = [ToolLayer(widget, self.state, rect, src, interactive=False) for widget, rect, src in mirrors]
         self.box = Toolbox(host, self.state) if boxed else None
         if boxed:

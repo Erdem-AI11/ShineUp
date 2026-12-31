@@ -237,7 +237,7 @@ class SignatureDialog(ToolWindow):
 
     def __init__(self, window):
         super().__init__(window, "My signatures")
-        self.window = window
+        self.home = window
         self.chosen = None
         self.saved_scroll = QScrollArea()
         self.saved_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -301,7 +301,7 @@ class SignatureDialog(ToolWindow):
             if widget is not None:
                 widget.hide()
                 widget.deleteLater()
-        signatures = self.window.load_signatures()
+        signatures = self.home.load_signatures()
         for number, signature in enumerate(signatures):
             tile = SavedSignature(signature)
             tile.clicked.connect(lambda _=False, value=signature: self.choose(value))
@@ -314,7 +314,7 @@ class SignatureDialog(ToolWindow):
             QTimer.singleShot(0, self.adjustSize)
 
     def remove(self, key):
-        self.window.store_signatures([s for s in self.window.load_signatures() if s.get("id") != key])
+        self.home.store_signatures([s for s in self.home.load_signatures() if s.get("id") != key])
         self.fill_saved()
 
     def choose(self, signature):
@@ -325,7 +325,7 @@ class SignatureDialog(ToolWindow):
         signature = normalized_signature(self.pad.parts, self.pad.color)
         if signature is None:
             return
-        self.window.store_signatures([*self.window.load_signatures(), signature])
+        self.home.store_signatures([*self.home.load_signatures(), signature])
         self.pad.clear()
         if insert:
             self.choose(signature)

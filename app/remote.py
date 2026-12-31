@@ -94,13 +94,14 @@ class RemoteFilter(QObject):
         for candidate in (app.activeModalWidget(), app.activePopupWidget(), app.activeWindow()):
             if candidate is None:
                 continue
-            window = candidate.window()
+            window = QWidget.window(candidate)      # not candidate.window: a dialog may keep something else by that name
             if hasattr(window, "remote_action"):
                 return window
             owner = window.parentWidget()
             while owner is not None:
-                if hasattr(owner.window(), "remote_action"):
-                    return owner.window()
+                top = QWidget.window(owner)
+                if hasattr(top, "remote_action"):
+                    return top
                 owner = owner.parentWidget()
         return None
 

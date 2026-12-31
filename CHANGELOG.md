@@ -1,5 +1,19 @@
 # Version history
 
+## 3.6
+
+### Changed
+- On a black or white screen, the first "next" or "previous" only brings the slide back.
+
+### Fixed
+- "All text" (Ctrl+F) no longer freezes Shine Up.
+- What you draw on a slide is still there after a black or frozen screen, and no longer shows over the black screen.
+- Objects that wait for a click stay hidden when a frozen screen turns black and comes back.
+- "Next" and "previous" no longer open or close a vote while the screen is black or frozen.
+- A white screen stays white when the audience screen is connected again.
+- Going back from the end of a show brings the last slide back complete.
+- The edge of the animation panel is no longer cut off.
+
 ## 3.5
 
 ### New

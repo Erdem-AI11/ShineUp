@@ -123,6 +123,8 @@ class DeskKey(QAbstractButton):
             return
         metrics = p.fontMetrics()
         room = box.width() - (self.side + 7 if symbol else 0) - (14 if self.menu else 0) - 12
+        if words and symbol and not self.menu and room < metrics.horizontalAdvance(words) <= box.width() - 12:
+            symbol, room = None, box.width() - 12       # a narrow key: the whole name before the symbol
         words = metrics.elidedText(words, Qt.TextElideMode.ElideRight, max(0, round(room)))
         wide = metrics.horizontalAdvance(words)
         whole = (self.side if symbol else 0) + (7 if symbol and words else 0) + wide + (14 if self.menu else 0)

@@ -1,5 +1,19 @@
 # Sürüm geçmişi
 
+## 3.6
+
+### Değişen
+- Siyah veya beyaz ekranda ilk "sonraki" ya da "önceki" yalnızca slaydı geri getirir.
+
+### Düzelen
+- "Tüm metin" (Ctrl+F) artık Shine Up'ı dondurmuyor.
+- Slayda çizdiklerin siyah veya dondurulmuş ekrandan sonra yerinde kalır, siyah ekranın üstünde de görünmez.
+- Tıklama bekleyen nesneler, dondurulmuş ekran kararıp geri gelince gizli kalır.
+- Ekran siyah veya dondurulmuşken "sonraki" ve "önceki" oylamayı açıp kapatmaz.
+- İzleyici ekranı yeniden bağlanınca beyaz ekran beyaz kalır.
+- Sunumun sonundan geri dönünce son slayt eksiksiz gelir.
+- Animasyon panelinin kenarı artık kesilmiyor.
+
 ## 3.5
 
 ### Yeni
