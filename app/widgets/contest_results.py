@@ -6,10 +6,11 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QToolTip, QWidget,
+    QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QToolTip, QWidget,
 )
 
 from app import contest_results as store, pro
+from app.widgets.choice_box import ChoiceBox
 from app.contest import TEAMS, right_words
 from app.contest_paint import RIGHT, number, tick
 from app.core import localized_widget, msg
@@ -262,7 +263,7 @@ class ResultsWindow(ToolWindow):
             self.all.insert(0, results)            # it could not be kept: it can still be saved from here
         row = QHBoxLayout()
         row.setSpacing(4)
-        self.choice = QComboBox()
+        self.choice = ChoiceBox()
         self.choice.setAccessibleName(str(msg("Contest results")))
         self.choice.addItems([store.title_of(one) for one in self.all])
         self.bin = icon_button("delete", msg("Delete"), self.delete)

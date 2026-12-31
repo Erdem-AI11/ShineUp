@@ -158,7 +158,8 @@ def test_a_text_box_by_finger():
     window.arm_text_box()
     hand.tap(at(500, 350))
     hand.tap(at(100, 480))
-    assert canvas.items == [box]                                             # put down by mistake, nothing written
+    assert len(canvas.items) == 2 and canvas.items[1]["unwritten"]            # nothing written: it waits where it was put
+    canvas.items.pop()
     window.arm_text_box()
     start, end = at(100, 300), at(500, 380)
     hand.report(down={0: start})

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
 )
 
 from app import displays
+from app.widgets.choice_box import ChoiceBox
 from app.core import localized_widget, msg, set_caption
 from app.design import CORNER, NOTE, face, tokens
 from app.widgets.tool_parts import ToolWindow
@@ -231,7 +232,7 @@ class ScreensWindow(ToolWindow):
         row.setContentsMargins(0, 8, 0, 0)
         row.setSpacing(16)
         words = localized_widget(QLabel, msg("Sound output"))
-        self.sound = QComboBox()
+        self.sound = ChoiceBox()
         self.sound.setAccessibleName(str(msg("Sound output")))
         self.sound.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.sound.activated.connect(lambda _n: setattr(self, "sound_touched", True))

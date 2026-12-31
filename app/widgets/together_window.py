@@ -1,8 +1,9 @@
 """The windows of editing together: the code for a friend, and the place to type one."""
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
+from app.widgets.choice_box import ChoiceBox
 from app.core import localized_widget, msg
 from app.widgets.tool_parts import ToolWindow
 
@@ -56,7 +57,7 @@ class ShareWindow(ToolWindow):
             self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self.code.setStyleSheet(f"font-size:26px;font-weight:600;letter-spacing:1px;color:{self.colors['ink']};")
             self.body.addWidget(self.code)
-            self.network = QComboBox()                  # the Wi-Fi or, say, a Hamachi network
+            self.network = ChoiceBox()                  # the Wi-Fi or, say, a Hamachi network
             self.network.activated.connect(self.choose_network)
             self.body.addWidget(self.network)
             self.hint = localized_widget(QLabel, msg("Your friends choose “Join with a code and edit” on Home. "

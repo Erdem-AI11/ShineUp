@@ -6,7 +6,6 @@ from PySide6.QtCore import QPoint, QSize, QTimer, Qt
 from PySide6.QtGui import QGuiApplication, QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
     QGridLayout,
     QHBoxLayout,
@@ -18,6 +17,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.widgets.choice_box import ChoiceBox, DecimalBox
 from app.core import APP_DIR, add_choice, localized_widget, menu_caption, msg, presentation_menu, set_caption
 from app.graphics import TRANSITIONS
 from app.slide_size import is_portrait, put_size, refit_items, slide_size
@@ -759,7 +759,7 @@ class EditorDeckMixin:
         notes.setMinimumHeight(110)
         layout.addWidget(notes)
         layout.addWidget(localized_widget(QLabel,msg("Transition")))
-        transition = QComboBox()
+        transition = ChoiceBox()
         from app import pro
         for value,label in TRANSITIONS.items():
             add_choice(transition,label,value)
@@ -771,9 +771,8 @@ class EditorDeckMixin:
         every_slide = QCheckBox(msg("Use this transition on every slide"))
         set_caption(every_slide, "setText", msg("Use this transition on every slide"))
         layout.addWidget(every_slide)
-        from PySide6.QtWidgets import QDoubleSpinBox
         layout.addWidget(localized_widget(QLabel,msg("Move to the next slide")))
-        timing = QDoubleSpinBox()
+        timing = DecimalBox()
         timing.setRange(0, 3600)
         timing.setDecimals(1)
         timing.setSingleStep(1)

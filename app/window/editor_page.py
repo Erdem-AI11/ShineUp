@@ -13,7 +13,6 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
-    QComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -23,7 +22,6 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpacerItem,
-    QSpinBox,
     QStackedWidget,
     QStyle,
     QToolButton,
@@ -33,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from app import pro
+from app.widgets.choice_box import ChoiceBox, NumberBox
 from app.core import (
     DASHES,
     LINES,
@@ -50,7 +49,7 @@ from app.widgets.common import CanvasSurface, FrostedSidebar, StudioBackdrop, To
 from app.widgets.media import SlideMotion, VideoTransport
 from app.widgets.canvas import SlideCanvas
 from app.widgets.inspector_controls import SliderField, inspector_icon
-from app.widgets.panels import FontPicker, LayerList, SlideStrip, SlideThumbDelegate, TypographySizeBox
+from app.widgets.panels import FontPicker, LayerList, SlideStrip, SlideThumbDelegate
 from app.widgets.value_bar import ValueBar
 
 
@@ -236,7 +235,7 @@ class EditorPageMixin:
                 label = localized_widget(QLabel,msg(caption))
                 label.setObjectName("sectionTitle")
                 layout.addWidget(label)
-                control = QComboBox()
+                control = ChoiceBox()
                 control.setFixedHeight(34)
             else:
                 control = SliderField(caption, 0 if field in ("opacity","soft_edge") else 1, 100,
@@ -369,41 +368,20 @@ class EditorPageMixin:
         tools_layout.setSpacing(8)
 
         # INSERT BAR: one labelled row for everything that adds content to the slide.
-        from app.widgets.tool_dock import ToolDock
-        self.bottom_dock = ToolDock(page)
-        dock_layout = QHBoxLayout(self.bottom_dock)
-        dock_layout.setContentsMargins(*ToolDock.margins())
-        dock_layout.setSpacing(2)
-        self.bottom_dock.setFixedHeight(52 + sum(ToolDock.margins()[1::2]))
-        self.dock_dividers = []
-
-        def divider():
-            line = QFrame()
-            line.setObjectName("dockDivider")
-            line.setFixedSize(1, 30)
-            dock_layout.addSpacing(6)
-            dock_layout.addWidget(line, 0, Qt.AlignVCenter)
-            dock_layout.addSpacing(6)
-            self.dock_dividers.append(line)
+        from app.widgets.insert_strip import InsertStrip
+        self.insert_strip = InsertStrip(page)
+        divider = self.insert_strip.new_group
         self.dock_tools = []
         self.pen_buttons = {}
         self.insert_buttons = {}
 
         def insert_button(key, caption, callback=None):
-            button = QToolButton()
-            button.setObjectName("insertButton")
+            button = self.insert_strip.add()
             set_caption(button,"setText",msg(caption))
-            set_caption(button,"setToolTip",msg(caption))
             set_caption(button,"setAccessibleName",msg(caption))
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            button.setIconSize(QSize(22,22))
-            button.setFixedHeight(52)
-            button.setMinimumWidth(54)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
             if callback:
                 button.clicked.connect(callback)
             self.insert_buttons[key] = button
-            dock_layout.addWidget(button)
             return button
 
         def tool_menu(button, options, pens=False):
@@ -480,8 +458,8 @@ class EditorPageMixin:
             button.setMenu(menu)
             button.setPopupMode(QToolButton.InstantPopup)
 
-        # Left of the logo: what goes on the slide, then data. Right of it: what the audience takes part
-        # in and hears, then what the chosen object does.
+        # What goes on the slide, then data, then what the audience takes part in and hears, then what the
+        # chosen object does.
         insert_button("text","Text",self.arm_text_box)
         insert_button("code","Code",lambda: self.add_canvas_code())
         tool_menu(insert_button("shape","Shapes"),SHAPES)
@@ -507,9 +485,7 @@ class EditorPageMixin:
         table_button = insert_button("table","Table")
         table_button.setMenu(self.table_menu(table_button))
         table_button.setPopupMode(QToolButton.InstantPopup)
-        # Room for the big bar's logo, which stands up into the middle of the bar while it rests on it.
-        self.bottom_dock.hub = QSpacerItem(0, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
-        dock_layout.addItem(self.bottom_dock.hub)
+        divider()
         insert_button("poll","Poll",self.add_canvas_poll)
         countdown_button = insert_button("countdown","Countdown")
         countdown_button.setMenu(self.countdown_menu(countdown_button))
@@ -709,31 +685,8 @@ class EditorPageMixin:
         self.page_renderer.setParent(page)
         self.page_renderer.hide()
         self.page_renderer.image_cache = self.slide_canvas.image_cache
-        # FOOTER: insert bar in the middle, slide position and zoom on the right.
-        footer = QGridLayout()
-        footer.setContentsMargins(0,0,0,0)
-        footer.setColumnStretch(0,1)
-        footer.setColumnStretch(2,1)
-        # The insert bar and the slide's place with the zoom stand on the big bar (see DockLift); the
-        # page only keeps room for them here.
-        self.dock_room = QWidget()
-        self.dock_room.setFixedHeight(40)
-        footer.addWidget(self.dock_room,0,1)
-        from app.widgets.tool_dock import SINK
-        # The slide's place at the left of the insert bar, the zoom at its right: the row stands balanced.
-        def small_dock(name):
-            dock = ToolDock(page)
-            dock.setObjectName(name)
-            dock.setFixedHeight(48)
-            row = QHBoxLayout(dock)
-            left, _top, right, _bottom = ToolDock.margins()
-            # The buttons stay on the dock's flat top, clear of its round corners and the curve at its feet.
-            row.setContentsMargins(left - 2, 10, right - 2, 10 + SINK)
-            row.setSpacing(2)
-            return dock, row
-        self.editor_nav, nav_row = small_dock("editorNav")
-        self.editor_zoom, zoom_row = small_dock("editorZoom")
-        self.editor_status = self.editor_zoom          # older code asks for the one small dock by this name
+        # At the insert bar's two ends: the slide's place, and the zoom.
+        nav_row, zoom_row = (end.layout() for end in self.insert_strip.ends)
 
         def status_button(name, caption, callback, width=26, row=None):
             button = QToolButton()
@@ -797,19 +750,6 @@ class EditorPageMixin:
         self.add_page_button = add_page
         self.style_add_page_button(getattr(self, "_theme_is_light", False))
 
-        center_column.addLayout(footer)
-        from app.widgets.tool_dock import DockLift
-        if hasattr(self, "nav_bar") and hasattr(self, "pages"):
-            self.dock_lift = DockLift(self, page, preview_panel, self.dock_room,
-                                      [(self.bottom_dock, "centre"), (self.editor_nav, "left"),
-                                       (self.editor_zoom, "right")])
-            self.dock_lift.restyle = self.restyle_docks
-            for dock in (self.bottom_dock, self.editor_nav, self.editor_zoom):
-                dock.recolour = self.dock_lift.place
-        else:
-            footer.addWidget(self.editor_nav,0,0,Qt.AlignLeft|Qt.AlignVCenter)
-            footer.addWidget(self.bottom_dock,0,1,Qt.AlignCenter)
-            footer.addWidget(self.editor_zoom,0,2,Qt.AlignRight|Qt.AlignVCenter)
         self.thumb_timer = QTimer(self)
         self.thumb_timer.setSingleShot(True)
         self.thumb_timer.setInterval(120)
@@ -908,12 +848,12 @@ class EditorPageMixin:
         self.property_font.setCursor(Qt.CursorShape.PointingHandCursor)
         field('Font family', presets, self.property_font, stretch=1)
 
-        self.property_size = TypographySizeBox()
+        self.property_size = NumberBox()
         self.property_size.setRange(8, 1000)
         self.property_size.setValue(36)
         self.property_size.setSuffix(" px")
         self.property_size.setMinimumHeight(34)
-        self.property_size.setFixedWidth(92)
+        self.property_size.setFixedWidth(124)
 
         self.property_color_button = self.make_button(
             msg('Text color'), "secondary", self.choose_text_color
@@ -1155,6 +1095,7 @@ class EditorPageMixin:
         self.inspector_layout.addStretch()
 
         root.addLayout(workspace, 1)
+        root.addWidget(self.insert_strip)
 
 
 
@@ -1663,8 +1604,6 @@ class EditorPageMixin:
                 f"min-height:34px;max-height:34px;padding:0 10px;font:600 12px 'Segoe UI';}}"
                 f" QPushButton:hover {{background:{hover};border-color:{lit};}}")
         self._dock_theme = (light, surface, field, ink, muted, edge, hover)
-        if hasattr(self, "dock_lift"):
-            self.dock_lift.place()          # the big bar has new colours too
         self.restyle_docks()
         self.style_inspector(light, surface, field, ink, muted, edge, hover)
         if self.all_text_open():
@@ -1676,63 +1615,28 @@ class EditorPageMixin:
         """)
 
     def restyle_docks(self):
-        """The insert bar and the slide's place: in the big bar's colours while they stand on it, in the
-        editor's own where they float."""
-        theme = getattr(self, "_dock_theme", None)
-        if theme is None:
-            return
-        from app.widgets.tool_dock import glyph_icon
-        light, surface, field = theme[:3]
-
-        def palette(bar):
-            ink, muted, edge, hover = theme[3:]
-            tint, tint_ink = (("rgba(98,104,110,0.13)", "#9d2c0f") if light else ("rgba(241,137,111,0.20)", "#fde1da"))
-            faint = edge
-            if bar:
-                from app.widgets.bar_colour import blend
-                css = lambda c: f"rgba({c.red()},{c.green()},{c.blue()},{c.alphaF():.3f})"
-                ink = QColor(bar["ink"]).name()
-                muted = blend(bar["ink"], bar["top"], .2).name()
-                edge = blend(bar["top"], bar["ink"], .22).name()
-                faint = blend(bar["top"], bar["ink"], .38).name()
-                over = QColor(bar["over"])
-                hover = css(over)
-                stronger = QColor(over)
-                stronger.setAlphaF(min(1.0, over.alphaF() * 2.2))
-                tint, tint_ink = css(stronger), ink
-            return ink, muted, edge, faint, hover, tint, tint_ink
-        for dock in (self.bottom_dock, self.editor_nav, self.editor_zoom):
-            dock.set_colors(field if light else surface, theme[5], light)
-        ink, muted, edge, faint, hover, tint, tint_ink = palette(self.bottom_dock.attached)
-        self.bottom_dock.setStyleSheet(f"""
-            QFrame#designerToolDock {{background:transparent;border:0;}}
-            QFrame#dockDivider {{background:{edge};border:0;}}
-            QToolButton#insertButton {{color:{muted};background:transparent;border:0;border-radius:11px;
-                                       padding:5px 6px 4px 6px;font-size:11px;font-weight:600;}}
-            QToolButton#insertButton:hover {{background:{hover};color:{ink};}}
-            QToolButton#insertButton:pressed {{background:{tint};}}
-            QToolButton#insertButton:checked,QToolButton#insertButton:open {{background:{tint};color:{tint_ink};}}
-            QToolButton#insertButton:disabled {{color:{faint};}}
-            QToolButton#insertButton::menu-indicator {{image:none;width:0;}}
-        """)
-        for key, icon in self.insert_icons(ink).items():
+        """The insert bar with the slide's place and the zoom at its ends, in the theme's colours."""
+        from app import design
+        c = design.tokens(self)
+        for key, icon in self.insert_icons(c["ink"]).items():
             if key in self.insert_buttons:           # the camera is there with the Pro part only
                 self.insert_buttons[key].setIcon(icon)
-        for dock in (self.editor_nav, self.editor_zoom):
-            ink, muted, edge, faint, hover, tint, tint_ink = palette(dock.attached)
-            dock.setStyleSheet(f"""
-                QFrame#editorNav, QFrame#editorZoom {{background:transparent;border:0;}}
-                QLabel#slidePosition {{color:{ink};background:transparent;font-size:12px;font-weight:600;}}
-                QToolButton#zoomButton, QToolButton#slideStep {{color:{ink};background:transparent;border:0;
-                                           border-radius:12px;font-size:12px;font-weight:600;}}
-                QToolButton#zoomButton:hover, QToolButton#slideStep:hover {{background:{hover};}}
-                QToolButton#zoomButton:pressed, QToolButton#slideStep:pressed {{background:{tint};}}
-                QToolButton#zoomButton:disabled, QToolButton#slideStep:disabled {{color:{faint};}}
+        faint = design.shade(c["panel"], c["ink"], .4).name()
+        for end in self.insert_strip.ends:
+            end.setStyleSheet(f"""
+                QWidget {{background:transparent;}}
+                QLabel#slidePosition {{color:{c['ink']};background:transparent;font-family:{design.MEDIUM};font-size:12px;font-weight:600;}}
+                QToolButton {{color:{c['ink']};background:transparent;border:0;border-radius:3px;
+                              font-family:{design.MEDIUM};font-size:12px;font-weight:600;}}
+                QToolButton:hover {{background:{c['field']};}}
+                QToolButton:pressed {{background:{c['field_over']};}}
+                QToolButton:focus {{border:1.5px solid {c['accent']};}}
+                QToolButton:disabled {{color:{faint};background:transparent;}}
             """)
-            kinds = ((zip(self.slide_step_buttons, ("back", "forward"))) if dock is self.editor_nav else
-                     zip((self.zoom_buttons[0], self.zoom_buttons[2]), ("minus", "plus")))
-            for button, kind in kinds:
-                self.dock_glyph(button, kind, ink, faint)
+        for button, kind in zip((*self.slide_step_buttons, self.zoom_buttons[0], self.zoom_buttons[2]),
+                                ("back", "forward", "minus", "plus")):
+            self.dock_glyph(button, kind, c["ink"], faint)
+        self.insert_strip.arrange_soon()
 
     def dock_glyph(self, button, kind, ink, faint):
         """A small dock's back, forward, minus or plus, dimmed when it cannot be used."""

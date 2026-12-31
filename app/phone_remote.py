@@ -9,6 +9,8 @@ Two ways to meet, with the same page and the same messages:
   the phone talks to it directly. Phone and computer only need one network between them: the
   same Wi-Fi, or the phone's own hotspot (Shine Up asks for it and shows how).
 
+What a hand moves takes a shorter way when both are on the same network anyway: see app/phone_direct.py.
+
 Either way the first phone that says hello becomes the remote; another phone that opens the
 same code is told the remote is taken.
 
@@ -17,6 +19,7 @@ A host (the single-screen show or Live Control) gives:
     phone_thumbnail()  -> QImage of the slide, asked for only when thumb_key changes
     phone_action(name) -> "next", "previous", "black" or "white" from the phone
     phone_laser        -> the show's app.phone_laser.PhoneLaser: the dot the phone moves (a host without one has none)
+    phone_models       -> the show's app.phone_models.PhoneModels: the 3D models a finger on the phone turns
     phone_music        -> the show's app.phone_music.PhoneMusic (a host without music has none)
 """
 import base64
@@ -38,6 +41,7 @@ PRIVACY_PAGE = "https://erdem-ai11.github.io/ShineUp/privacy.html"
 SOCKET = f"wss://fiykzrspqpibppsijkvk.supabase.co/realtime/v1/websocket?apikey={KEY}&vsn=1.0.0"
 ACTIONS = ("next", "previous", "black", "white")
 MUSIC = ("toggle", "next", "previous", "play", "repeat", "seek", "volume")
+MOVED = {"laser": "phone_laser", "turn": "phone_models"}         # what a hand moves -> who moves it in the host
 NOTES_LIMIT = 6000
 LOCAL_PORTS = range(8790, 8800)      # a fixed port first, so the phone's address stays the same
 CLOUD_WAIT_MS = 8000                 # no channel by then: say so, and say why (see judge)
@@ -274,6 +278,7 @@ class PhoneRemote(QObject):
         self.waited = False             # enough time has passed to say the channel does not open
         self.reason = ""                # the last connection error, in Qt's words
         self.checked.connect(self.internet_checked)
+        self.direct = None              # app.phone_direct.DirectLine, once the phone asked for one
         self.beat = QTimer(self)
         self.beat.setInterval(25_000)       # the server drops a socket that stays quiet for a minute
         self.beat.timeout.connect(self.heartbeat)
@@ -521,15 +526,35 @@ class PhoneRemote(QObject):
         elif kind == "cmd" and phone == self.phone and message.get("do") in ACTIONS:
             self.host.phone_action(message["do"])
             self.push_state()
-        elif kind == "laser" and phone == self.phone:
-            laser = getattr(self.host, "phone_laser", None)
-            if laser is not None:
-                laser.message(message)
+        elif kind in MOVED and phone == self.phone:
+            self.moved({**message, "direct": self.mode == "local"})
+        elif kind == "direct" and phone == self.phone and self.mode == "cloud":
+            self.meet_directly(message.get("offer"))
         elif kind == "music" and phone == self.phone and message.get("do") in MUSIC:
             music = getattr(self.host, "phone_music", None)
             if music is not None:
                 music.command(message.get("target"), message["do"], message.get("value"))
                 self.push_music()
+
+    def moved(self, message):
+        """The laser or a model, moved by a hand on the phone."""
+        mover = getattr(self.host, MOVED[message["t"]], None)
+        if mover is not None:
+            mover.message(message)
+
+    # ----- the short way, on the same network ---------------------------------------------------------
+    def meet_directly(self, offer):
+        if self.direct is None:
+            from app.phone_direct import DirectLine
+            self.direct = DirectLine(self)
+            self.direct.answered.connect(lambda answer: self.send({"t": "direct", "to": self.phone, "answer": answer}))
+            self.direct.heard.connect(self.heard_directly)
+        self.direct.start(offer)
+
+    def heard_directly(self, message):
+        """Only what a hand moves comes this way. The line was opened with a word from the paired phone."""
+        if self.status != "stopped" and message.get("t") in MOVED and message.get("id") == self.phone:
+            self.moved({**message, "direct": True})
 
     def push_music(self, everything=False):
         music = getattr(self.host, "phone_music", None)
@@ -547,11 +572,14 @@ class PhoneRemote(QObject):
             return
         try:
             state = dict(self.host.phone_state())
+            models = getattr(self.host, "phone_models", None)
+            state["models"] = models.places() if models is not None else []
         except RuntimeError:          # the show closed under us
             return
         thumb_key = state.pop("thumb_key", None)
         elapsed = state.pop("elapsed", None)
         state["laser"] = hasattr(self.host, "phone_laser")      # an older page knows nothing of it, an older Shine Up says nothing
+        state["direct"] = self.mode == "cloud"
         state["notes"] = str(state.get("notes") or "")[:NOTES_LIMIT]
         if state == self.sent_state and thumb_key == self.sent_thumb:
             return
@@ -570,9 +598,13 @@ class PhoneRemote(QObject):
         """The show ended or the remote was turned off: the phone says so, and the token is spent."""
         if self.status == "stopped":
             return
-        laser = self.host.__dict__.get("_phone_laser")
+        laser, models = self.host.__dict__.get("_phone_laser"), self.host.__dict__.get("_phone_models")
         if laser is not None:
             laser.stop()
+        if models is not None:
+            models.let_go()
+        if self.direct is not None:
+            self.direct.stop()
         if self.joined:
             self.send({"t": "bye"})
             if self.socket is not None:

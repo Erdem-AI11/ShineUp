@@ -1,11 +1,12 @@
 """Trim a video: it plays large, its pictures lie in a strip below, and two grips say where it starts and ends."""
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut, QValidator
-from PySide6.QtWidgets import QAbstractSpinBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSpinBox, QWidget
+from PySide6.QtWidgets import QAbstractSpinBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from app import trim
 from app.core import localized_widget, msg, set_caption
 from app.design import tokens
+from app.widgets.choice_box import NumberBox
 from app.widgets.media import MotionClip, PlayButton
 from app.widgets.tool_parts import ToolWindow
 
@@ -256,7 +257,7 @@ class Strip(QWidget):
         p.end()
 
 
-class TimeBox(QSpinBox):
+class TimeBox(NumberBox):
     """A time that can be typed (1:05.3) or stepped by a tenth of a second."""
 
     def __init__(self, name):
@@ -264,7 +265,7 @@ class TimeBox(QSpinBox):
         self.setSingleStep(100)
         self.setKeyboardTracking(False)
         self.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
-        self.setFixedWidth(108)
+        self.setFixedWidth(124)
         self.setAccelerated(True)
         set_caption(self, "setAccessibleName", msg(name))
 

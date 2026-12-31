@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSpinBox,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -23,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from app import design
+from app.widgets.choice_box import ChoiceBox, NumberBox
 from app.color_pick import get_color
 from app.core import localized_widget, msg, set_caption
 from app.graphics import (
@@ -358,7 +358,7 @@ class ShapeEffectsMixin:
             grid.addWidget(holder, number, 1)
             self.effect_rows[key] = (label, holder)
 
-        self.effect_fill = QComboBox()
+        self.effect_fill = ChoiceBox()
         self.effect_fill.setObjectName("effectChoice")
         self.effect_fill.setMinimumHeight(30)
         for value, caption in FILL_STYLES.items():
@@ -418,12 +418,12 @@ class ShapeEffectsMixin:
         return button
 
     def _spin(self, low, high, suffix, callback):
-        box = QSpinBox()
+        box = NumberBox()
         box.setObjectName("effectNumber")
         box.setRange(low, high)
         box.setSuffix(suffix)
         box.setMinimumHeight(28)
-        box.setFixedWidth(70)
+        box.setFixedWidth(108)
         box.valueChanged.connect(callback)
         return box
 

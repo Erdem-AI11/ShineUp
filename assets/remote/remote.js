@@ -54,15 +54,17 @@
   const token = (location.hash || "").slice(1).toLowerCase();
   const topic = "realtime:shineup-remote-" + token;
 
+  const laser = { on: false };
+  const models = { list: "", touch: null, count: 0, timer: null };
   function message(title, text) {
     $("messageTitle").textContent = title;
     $("messageText").textContent = text || "";
     laserOff();
+    letGo();
     $("message").hidden = false;
     $("control").hidden = true;
   }
 
-  const laser = { on: false };
   if (!/^[0-9a-f]{32}$/.test(token)) {
     message(TEXT.missing, TEXT.missingText);
     return;
@@ -102,6 +104,47 @@
     write({ topic, event: "broadcast", ref: String(ref), join_ref: joinRef,
       payload: { type: "broadcast", event: "m", payload: { id: me, ...payload } } });
   }
+
+  // ----- the short way ------------------------------------------------------------------------------
+  // What a hand moves goes straight to the computer when both are on the same network (WebRTC, with no server in between:
+  // the two find each other with one message each way over the channel above). Until then, and wherever a network does
+  // not let them meet, it goes over the internet like everything else.
+  const direct = { pc: null, channel: null, tries: 0, offered: false, wanted: false, timer: null };
+  direct.open = () => !!direct.channel && direct.channel.readyState === "open";
+  direct.close = () => {
+    clearTimeout(direct.timer);
+    const { pc } = direct;
+    direct.pc = direct.channel = null;
+    if (pc) pc.close();
+  };
+  direct.want = () => {
+    direct.wanted = true;
+    if (local || !direct.offered || direct.pc || direct.tries >= 4 || !("RTCPeerConnection" in window)) return;
+    direct.tries += 1;
+    direct.meet().catch(() => direct.close());
+  };
+  direct.meet = async () => {
+    const pc = direct.pc = new RTCPeerConnection({ iceServers: [] });
+    const channel = direct.channel = pc.createDataChannel("hand", { ordered: true, maxRetransmits: 0 });
+    const again = () => { if (pc === direct.pc) { direct.close(); if (direct.wanted && paired && !finished) direct.timer = setTimeout(direct.want, 3000 * direct.tries); } };
+    channel.onopen = () => { if (pc === direct.pc) { direct.tries = 0; clearTimeout(direct.timer); } };
+    channel.onclose = again;
+    pc.onconnectionstatechange = () => { if (pc.connectionState === "failed" || pc.connectionState === "disconnected") again(); };
+    direct.timer = setTimeout(again, 15000);
+    await pc.setLocalDescription(await pc.createOffer());
+    if (pc.iceGatheringState !== "complete")
+      await new Promise((done) => { pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") done(); }; setTimeout(done, 1000); });
+    if (pc === direct.pc) send({ t: "direct", offer: pc.localDescription.sdp });
+  };
+  direct.answer = (sdp) => {
+    const { pc } = direct;
+    if (pc && pc.signalingState === "have-local-offer") pc.setRemoteDescription({ type: "answer", sdp }).catch(() => {});
+  };
+  function quick(payload) {
+    if (!direct.open()) { send(payload); return; }
+    try { direct.channel.send(JSON.stringify({ id: me, ...payload })); } catch (_) { send(payload); }
+  }
+
   function sayHello() {
     clearTimeout(hello);
     if (!joined || finished) return;
@@ -161,6 +204,7 @@
       finished = true;
       clockBase = null;
       releaseWake();
+      direct.close();
       message(TEXT.ended, TEXT.endedText);
       if (socket) socket.close();
       return;
@@ -184,6 +228,8 @@
       showState(data);
     } else if (data.t === "music") {
       showMusic(data);
+    } else if (data.t === "direct") {
+      direct.answer(String(data.answer || ""));
     }
   }
 
@@ -210,6 +256,8 @@
     $("shade").classList.toggle("white", mode === "white");
     $("previous").disabled = $("laserPrevious").disabled = !state.end && Number(state.slide) <= 1;
     $("laser").hidden = !state.laser;
+    direct.offered = !!state.direct;
+    showModels(Array.isArray(state.models) ? state.models : []);
     if (typeof state.elapsed === "number") clockBase = Date.now() - state.elapsed * 1000;
     tick();
   }
@@ -367,13 +415,88 @@
     if (musicTab && $("tracks").children[index]) $("tracks").children[index].scrollIntoView({ block: "nearest" });
   }
 
+  // ----- the slide's 3D models: a finger on one turns it ---------------------------------------------------------------
+  // Sent is how far the finger came since it touched, in degrees; the whole picture's width is half a turn.
+  function showModels(list) {
+    const text = JSON.stringify(list);
+    if (text !== models.list) {
+      models.list = text;
+      const kept = models.touch && list.some((one) => one[0] === models.touch.model) ? models.touch.node : null;
+      if (models.touch && !kept) letGo();
+      $("models").replaceChildren(...list.map((one) => {
+        const node = kept && one[0] === models.touch.model ? kept : makeModel(one[0]);
+        const [, left, top, right, bottom] = one;
+        node.style.cssText = `left:${left / 100}%;top:${top / 100}%;width:${(right - left) / 100}%;height:${(bottom - top) / 100}%`;
+        return node;
+      }));
+      placeModels();
+      if (list.length) direct.want();
+    }
+  }
+  function placeModels() {          // over the picture itself, which may not fill its frame
+    const box = $("thumb").parentElement, wide = box.clientWidth, high = box.clientHeight, form = shape();
+    const width = Math.min(wide, high * form), height = width / form;
+    $("models").style.cssText = `width:${width}px;height:${height}px;left:${(wide - width) / 2}px;top:${(high - height) / 2}px`;
+  }
+  $("thumb").addEventListener("load", placeModels);
+  window.addEventListener("resize", placeModels);
+  function makeModel(number) {
+    const node = document.createElement("span");
+    node.className = "model";
+    node.append($("turnMark").content.cloneNode(true));
+    node.addEventListener("pointerdown", (event) => {
+      if (models.touch || !paired) return;
+      event.preventDefault();
+      models.count += 1;
+      // Its own number for every touch, also after the page was opened anew.
+      models.touch = { node, model: number, pointer: event.pointerId, turn: Date.now() % 1e9 * 10 + models.count % 10, from: [event.clientX, event.clientY], x: 0, y: 0, told: 0 };
+      node.setPointerCapture(event.pointerId);
+      node.classList.add("held");
+      direct.want();
+      tellTurn();
+    });
+    node.addEventListener("pointermove", (event) => {
+      const { touch } = models;
+      if (!touch || event.pointerId !== touch.pointer) return;
+      const degree = 180 / ($("models").clientWidth || 300);
+      touch.x = Math.round((event.clientX - touch.from[0]) * degree * 10) / 10;
+      touch.y = Math.round((event.clientY - touch.from[1]) * degree * 10) / 10;
+      touch.moved = true;
+    });
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"])
+      node.addEventListener(name, (event) => { if (models.touch && event.pointerId === models.touch.pointer) letGo(); });
+    return node;
+  }
+  function tellTurn() {
+    const { touch } = models;
+    if (!touch) return;
+    if (touch.moved || Date.now() - touch.told > 1000) {
+      touch.moved = false;
+      touch.told = Date.now();
+      quick({ t: "turn", turn: touch.turn, model: touch.model, x: touch.x, y: touch.y });
+    }
+    models.timer = setTimeout(tellTurn, every());
+  }
+  function letGo() {
+    const { touch } = models;
+    if (!touch) return;
+    models.touch = null;
+    clearTimeout(models.timer);
+    touch.node.classList.remove("held");
+    // The last word goes the sure way too: the short one may lose a message.
+    const last = { t: "turn", turn: touch.turn, model: touch.model, x: touch.x, y: touch.y };
+    if (direct.open()) quick(last);
+    send({ ...last, end: true });
+  }
+
   // ----- laser ------------------------------------------------------------------------------------
   // The phone is held like a pointer: the place on the slide follows the direction of its top edge. Only places
   // on the slide are sent, never what the sensors say. Browsers give the sensors only to https pages: served by
   // the computer itself (no internet), or without the permission, a finger moves the dot instead.
-  // Over the internet several places travel together, ten times a second; Shine Up draws the way between them.
+  // Over the internet several places travel together, fifteen times a second; Shine Up draws the way between them.
+  // On the same network they go straight to the computer, each at once (see "the short way").
   Object.assign(laser, { x: .5, y: .5, seen: 0, last: null, way: [], sent: 0, timer: null, wait: null, finger: null });
-  const EVERY = local ? 33 : 100;
+  const every = () => (local || direct.open() ? 16 : 66);
   const degrees = () => 78 - 6 * Number($("speed").value);          // the turn that crosses the whole slide: 72 to 18
   const shape = () => ($("thumb").naturalWidth / $("thumb").naturalHeight) || 16 / 9;
   const between = (value) => Math.max(0, Math.min(1, value));
@@ -391,7 +514,7 @@
       && laser.way.every((spot) => spot[1] === last[1] && spot[2] === last[2]));
     if (still) {
       laser.way = [];
-      if (now - laser.sent > 1500) { laser.sent = now; send({ t: "laser", every: EVERY, way: [[Math.round(now), Math.round(laser.x * 10000), Math.round(laser.y * 10000)]] }); }
+      if (now - laser.sent > 1500) { laser.sent = now; quick({ t: "laser", every: every(), way: [[Math.round(now), Math.round(laser.x * 10000), Math.round(laser.y * 10000)]] }); }
       return;
     }
     const step = Math.ceil(laser.way.length / 6);                    // six places in a message are enough for a smooth line
@@ -399,21 +522,43 @@
     laser.way = [];
     laser.sentAt = last;
     laser.sent = now;
-    send({ t: "laser", every: EVERY, way });
+    quick({ t: "laser", every: every(), way });
+  }
+  function laserBeat() {
+    sendLaser();
+    laser.timer = setTimeout(laserBeat, every());
   }
   // The direction the phone's top edge points to, in degrees: [to the left, up]. Turning the phone about that edge changes nothing.
   function direction(event) {
     const a = event.alpha * Math.PI / 180, b = event.beta * Math.PI / 180;
     return [Math.atan2(Math.sin(a) * Math.cos(b), Math.cos(a) * Math.cos(b)) * 180 / Math.PI, Math.asin(Math.sin(b)) * 180 / Math.PI];
   }
+  // A hand is never still. What it does slowly is evened out much, what it does fast hardly at all, so that the dot
+  // rests where it is held and still follows a quick turn (the "one euro" filter).
+  function steady() {
+    const share = (cutoff, seconds) => 1 / (1 + 1 / (2 * Math.PI * cutoff * seconds));
+    let at = null, raw = 0, pace = 0, before = 0;
+    return (value, time) => {
+      if (at === null) { at = raw = value; before = time; return at; }
+      const seconds = Math.min(.1, Math.max(.001, (time - before) / 1000));
+      before = time;
+      pace += ((value - raw) / seconds - pace) * share(3, seconds);
+      raw = value;
+      at += (value - at) * share(1 + .35 * Math.abs(pace), seconds);
+      return at;
+    };
+  }
   function turned(event) {
     if (!laser.on || event.alpha === null || event.beta === null) return;
-    const now = direction(event), last = laser.last;
+    const seen = direction(event), raw = laser.raw;
+    if (raw) seen[0] = raw[0] + (seen[0] - raw[0]) - 360 * Math.round((seen[0] - raw[0]) / 360);      // goes on past a full turn
+    if (!raw || Math.abs(seen[0] - raw[0]) > 40) laser.even = [steady(), steady()];
+    laser.raw = seen;
+    const now = laser.even.map((even, number) => even(seen[number], performance.now())), last = laser.last;
     laser.last = now;
     if (!laser.seen) { laser.seen = 1; clearTimeout(laser.wait); $("padText").textContent = TEXT.aim; }
     if (!last || laser.finger !== null) return;
-    let side = last[0] - now[0];
-    side -= 360 * Math.round(side / 360);
+    const side = last[0] - now[0];
     const up = now[1] - last[1];
     if (Math.abs(side) > 40 || Math.abs(now[1]) > 80) return;        // pointing straight up or down there is no left and right
     // The dot stops at the slide's edge, and turning back moves it at once.
@@ -427,14 +572,16 @@
       try { sensors = await DeviceOrientationEvent.requestPermission() === "granted"; } catch (_) { sensors = false; }
       if (!paired || finished) return;
     }
-    Object.assign(laser, { on: true, seen: 0, last: null, way: [], sentAt: null, finger: null });
+    Object.assign(laser, { on: true, seen: 0, last: null, raw: null, way: [], sentAt: null, finger: null });
     document.documentElement.classList.add("lasering");
     document.querySelector('meta[name="theme-color"]').content = "#000000";
     $("control").hidden = true;
     $("pointer").hidden = false;
     $("padText").textContent = sensors ? TEXT.aim : TEXT.drag;
     laserTo(.5, .5);
-    laser.timer = setInterval(sendLaser, EVERY);
+    if (!direct.pc) direct.tries = 0;
+    direct.want();
+    laserBeat();
     keepAwake();
     if (sensors) {
       window.addEventListener("deviceorientation", turned);
@@ -444,7 +591,7 @@
   function laserOff() {
     if (!laser.on) return;
     laser.on = false;
-    clearInterval(laser.timer);
+    clearTimeout(laser.timer);
     clearTimeout(laser.wait);
     window.removeEventListener("deviceorientation", turned);
     send({ t: "laser", off: true });
@@ -519,7 +666,7 @@
 
   document.addEventListener("visibilitychange", () => {
     // With the screen off the browser stops the page, and its sensors: the dot goes with it.
-    if (document.visibilityState !== "visible") laserOff();
+    if (document.visibilityState !== "visible") { laserOff(); letGo(); }
     if (document.visibilityState !== "visible" || finished) return;
     if (paired) keepAwake();
     if (!socket || socket.readyState > WebSocket.OPEN) connect();

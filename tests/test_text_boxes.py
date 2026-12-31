@@ -97,10 +97,68 @@ def test_a_new_box_widens_with_the_words():
     assert box["w"] > 400                                                      # not a thin column by the edge
 
 
-def test_untouched_box_goes_a_written_one_stays():
+def inked(image, box):
+    """How many points of the box are not the slide's own colour."""
+    wide, high = image.width() / canvas.slide_w, image.height() / canvas.slide_h
+    ground = image.pixel(round(20 * wide), round(500 * high))
+    return sum(image.pixel(x, y) != ground
+               for x in range(round((box["x"] + 6) * wide), round((box["x"] + box["w"] - 6) * wide), 2)
+               for y in range(round((box["y"] + 6) * high), round((box["y"] + box["h"] - 6) * high), 2))
+
+
+def test_a_box_with_nothing_in_it_stays_where_it_was_put():
+    from app.widgets.solo_show import SoloShow
+    ways = (lambda: put(200, 100), lambda: put(200, 100, to=(500, 200)), lambda: canvas.place_text(200, 100))
+    for way in ways:
+        canvas.release_selection()
+        canvas.items, canvas.undo_stack, canvas.redo_stack = [], [], []
+        way()
+        box = canvas.items[0]
+        QTest.mouseClick(canvas, Left, No, at(800, 480))
+        QTest.qWait(3300 if way is ways[0] else 20)                             # an emptied one would be gone by now
+        assert canvas.items == [box] and box["text"] == "" and canvas.selected == -1 and canvas.inline_editor is None
+        assert len(canvas.undo_stack) == 1 and canvas.saved_items() == [box]
+    QTest.mouseMove(canvas, at(800, 480))
+    QTest.qWait(50)
+    # The editor says what it is; the small pictures, the show, print and every file do not have it.
+    assert inked(canvas.grab().toImage(), box) > 20
+    window.capture_design_page()
+    page = window.design_pages[window.design_index]
+    assert page["items"] and inked(window.render_design_page(page, 960, 960), box) == 0
+    assert inked(window.create_slide_image(960, 960), box) == 0
+    show = SoloShow(window, [page], 0)
+    show.resize(960, 540)
+    show.show_page()
+    assert inked(show.pixmap.toImage(), box) == 0
+    show.close()
+    show.deleteLater()
+    assert [row[1] for row in window._layer_labels()] == ["Yeni metin"]
+    # Later it is written in, and is a box like any other.
+    canvas.start_inline_edit(box, QPoint())
+    QTest.keyClicks(canvas.inline_editor, "Su")
+    QTest.mouseClick(canvas, Left, No, at(800, 480))
+    assert box["text"] == "Su" and "unwritten" not in box and canvas.items == [box]
+
+
+def test_an_unwritten_box_is_kept_in_the_file_and_is_empty_in_powerpoint():
     put(200, 100)
     QTest.mouseClick(canvas, Left, No, at(800, 480))
-    assert canvas.items == [] and not canvas.undo_stack
+    assert window.save_design_project()
+    window.open_project(window.active_project_path)
+    QTest.qWait(200)
+    found = [item for item in canvas.items if item.get("unwritten")]
+    assert len(found) == 1 and found[0]["text"] == "" and abs(found[0]["x"] - 200) < 1
+    from pptx import Presentation
+    import shine_export
+    file = ROOT / "waiting.pptx"
+    shine_export.write_presentation(file, window.capture_design_page(), window.export_item_png, window.export_shape_caption)
+    words = [shape.text_frame.text for slide in Presentation(str(file)).slides for shape in slide.shapes if shape.has_text_frame]
+    assert "Yeni metin" not in words, words
+    window.start_blank_slide()
+    QTest.qWait(100)
+
+
+def test_a_written_box_stays_and_goes_in_one_step():
     box = put(200, 100)
     window.property_bold.toggle()                                              # it was given a look: it is wanted
     QTest.mouseClick(canvas, Left, No, at(800, 480))

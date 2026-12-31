@@ -4,7 +4,6 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, QTimer, QVariantAnimation, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPixmap, QRegion
 from PySide6.QtWidgets import (
-    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -17,6 +16,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.widgets.choice_box import ChoiceBox
 from app.core import localized_widget, msg, set_caption
 from app import design,trim
 from app.graphics import item_turn, motion_item, playback_mode
@@ -344,7 +344,7 @@ class VideoTransport(QFrame):
         self.motion = motion
         self.canvas = canvas
         row = QHBoxLayout()
-        self.tracks = QComboBox()
+        self.tracks = ChoiceBox()
         self.tracks.setMaximumWidth(200)
         self.play = PlayButton(self.toggle) if canvas else LiveIconButton("playback",msg("Play / pause video"),self.toggle)
         self.mode = playback_mode() if canvas else None

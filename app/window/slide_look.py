@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
     QComboBox,
-    QDoubleSpinBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -33,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from app import design
+from app.widgets.choice_box import ChoiceBox, DecimalBox
 from app.backgrounds import (
     BACKGROUND_KINDS,
     BACKGROUND_PRESETS,
@@ -196,7 +196,7 @@ class SlideLookMixin:
             if widget is None:
                 line.addStretch(1)
             else:
-                line.addWidget(widget, 1 if isinstance(widget, (QComboBox, ValueBar)) else 0)
+                line.addWidget(widget, 1 if isinstance(widget, (ChoiceBox, DecimalBox, ValueBar)) else 0)
         number = grid.rowCount()
         grid.addWidget(label, number, 0)
         grid.addWidget(holder, number, 1)
@@ -337,7 +337,7 @@ class SlideLookMixin:
         body.addLayout(grid)
 
         holder, rows = self._look_grid()
-        self.look_kind = QComboBox()
+        self.look_kind = ChoiceBox()
         self.look_kind.setObjectName("effectChoice")
         self.look_kind.setMinimumHeight(30)
         for value, caption in BACKGROUND_KINDS.items():
@@ -351,14 +351,13 @@ class SlideLookMixin:
         self.look_third = self._tool("+", "Third color", self.toggle_third_color)
         self.look_angle = self._spin(0, 359, "°", lambda value: self.change_background("angle", value))
         self.look_angle.setWrapping(True)
-        self.look_angle.setFixedWidth(84)
         self._look_row(rows, "Colors", *self.look_swatches, self.look_third, None)
         self.look_angle_row = self._look_row(rows, "Angle", self.look_angle, None)
         body.addWidget(holder)
 
         pattern = self._look_section(body, "Pattern", "pattern")
         holder, rows = self._look_grid()
-        self.look_pattern = QComboBox()
+        self.look_pattern = ChoiceBox()
         self.look_pattern.setObjectName("effectChoice")
         self.look_pattern.setMinimumHeight(30)
         for value, caption in PATTERNS.items():
@@ -762,7 +761,7 @@ class SlideLookMixin:
 
         holder, rows = self._look_grid()
         self.anim_settings = holder
-        self.entrance_start = QComboBox()
+        self.entrance_start = ChoiceBox()
         self.entrance_start.setObjectName("effectChoice")
         self.entrance_start.setMinimumHeight(30)
         for value, caption in ENTRY_STARTS.items():
@@ -770,7 +769,7 @@ class SlideLookMixin:
         self.entrance_start.currentIndexChanged.connect(
             lambda _: self.set_entrance_field("start", self.entrance_start.currentData()))
         self.entrance_rows = [self._look_row(rows, "Begins", self.entrance_start)]
-        self.entrance_trigger = QComboBox()
+        self.entrance_trigger = ChoiceBox()
         self.entrance_trigger.setObjectName("effectChoice")
         self.entrance_trigger.setMinimumHeight(30)
         self.entrance_trigger.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -782,7 +781,7 @@ class SlideLookMixin:
         self.trigger_on_slide.setCursor(Qt.CursorShape.PointingHandCursor)
         self.trigger_on_slide.clicked.connect(lambda: self.slide_canvas.pick_trigger(self._trigger_choices, self.choose_trigger))
         self.trigger_rows = [self._look_row(rows, "Object", self.entrance_trigger), self._look_row(rows, "", self.trigger_on_slide, None)]
-        self.entrance_direction = QComboBox()
+        self.entrance_direction = ChoiceBox()
         self.entrance_direction.setObjectName("effectChoice")
         self.entrance_direction.setMinimumHeight(30)
         self.entrance_direction.currentIndexChanged.connect(
@@ -802,21 +801,20 @@ class SlideLookMixin:
         self.path_redraw_row = self._look_row(rows, "Custom Path", self.path_redraw, None)
 
         def seconds(low, high, key):
-            box = QDoubleSpinBox()
+            box = DecimalBox()
             box.setObjectName("effectNumber")
             box.setRange(low, high)
             box.setSingleStep(0.1)
             box.setDecimals(1)
             box.setSuffix(" s")
             box.setMinimumHeight(28)
-            box.setFixedWidth(84)
             box.valueChanged.connect(lambda value: self.set_entrance_field(key, round(value * 1000)))
             return box
 
         self.entrance_delay = seconds(0.0, 20.0, "delay")
-        self.entrance_rows.append(self._look_row(rows, "Delay", self.entrance_delay, None))
+        self.entrance_rows.append(self._look_row(rows, "Delay", self.entrance_delay))
         self.entrance_duration = seconds(0.1, 20.0, "duration")
-        self.entrance_rows.append(self._look_row(rows, "Duration", self.entrance_duration, None))
+        self.entrance_rows.append(self._look_row(rows, "Duration", self.entrance_duration))
         body.addWidget(holder)
 
         buttons = QHBoxLayout()

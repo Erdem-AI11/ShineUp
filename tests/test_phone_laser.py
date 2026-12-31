@@ -82,6 +82,30 @@ def test_it_goes_out_when_the_phone_is_silent_and_takes_no_nonsense():
     assert not dot.shown()
 
 
+def test_the_short_way_is_close_behind_and_a_stumbling_network_never_takes_the_dot_back():
+    clock = phone_laser.time = Clock()
+    dot = laser()
+    places, late, waiting = [], (0, 3, 1, 30, 2, 0, 12, 1), []
+    for step in range(1, 1001):                         # a millisecond each; a place every 16
+        clock.now = 100 + step / 1000
+        if step % 16 == 0:
+            arrives = max(step + late[step // 16 % 8], waiting[-1][0] if waiting else 0)
+            waiting.append((arrives, {"way": [[5000 + step, step * 10, 5000]], "every": 16, "direct": True}))
+        while waiting and waiting[0][0] <= step:
+            dot.message(waiting.pop(0)[1])
+        if step % 16 == 5 and dot.shown():
+            dot.step()
+            places.append((step / 1000, dot.tools.state.pointer.x()))
+    behind = [now - place for now, place in places[10:]]
+    assert max(behind) < .07, max(behind)
+    assert all(b[1] >= a[1] for a, b in zip(places, places[1:]))
+    # A message that went the long way comes after its time: nothing happens.
+    before = list(dot.way)
+    dot.message({"way": [[5900, 100, 100]], "every": 66})
+    assert dot.way == before and dot.direct
+    dot.stop()
+
+
 def test_the_layer_leaves_the_mouse_alone():
     from PySide6.QtCore import Qt
     dot = laser()

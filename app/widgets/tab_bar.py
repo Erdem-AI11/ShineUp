@@ -106,6 +106,7 @@ def tinted(ground):
 class WorkspaceTabBar(QTabBar):
     HEIGHT, PILL, INSET = 38, 28, 5              # the line, a pill, the room at each of its ends
     NARROW, WIDE, PAD = 108, 220, 14
+    LINE, FOOT = 2, 8                            # the line round the open tab, and how far its foot curves out
     SURE = 8                                     # how far past a neighbour's middle the two change places
     detachRequested = Signal(int)
     newRequested = Signal()
@@ -218,12 +219,12 @@ class WorkspaceTabBar(QTabBar):
 
     def tabSizeHint(self, index):
         if index == 0:
-            return QSize(46 if self.flat else 66, self.HEIGHT)
+            return QSize(46 + self.FOOT if self.flat else 66, self.HEIGHT)
         # Measured in the fuller weight, so nothing moves when it becomes the open one. Many tabs share the
         # line evenly before it starts to scroll.
         wish = self.INSET * 2 + self.PAD + round(self.words(index)) + 4 + TabCloseButton.SIDE + 2 + (30 if self.flat else 0) \
             + (22 if self.tabData(index) in self.shared else 0)
-        share = (self.width() - (86 if self.flat else 0)) // max(1, self.count() - 1)
+        share = (self.width() - (86 + self.FOOT if self.flat else 0)) // max(1, self.count() - 1)
         return QSize(max(self.NARROW, min(self.WIDE, wish, max(share, self.NARROW))), self.HEIGHT)
 
     def minimumTabSizeHint(self, index):
@@ -490,9 +491,9 @@ class WorkspaceTabBar(QTabBar):
         draw_symbol(p, "people", colour)
         p.restore()
 
-    def flat_shape(self, box, r=8.0):
+    def flat_shape(self, box, r=8.0, closed=True):
         """A tab of the title row: rounded at its top, and curving out into the row at its foot, so the open
-        one and the masthead under it are one surface."""
+        one and the masthead under it are one surface. Not `closed`: only the line round it, open at its foot."""
         left, right, top, foot = box.left(), box.right(), box.top(), box.bottom()
         path = QPainterPath(QPointF(left - r, foot))
         path.arcTo(QRectF(left - 2 * r, foot - 2 * r, 2 * r, 2 * r), 270, 90)
@@ -502,12 +503,13 @@ class WorkspaceTabBar(QTabBar):
         path.arcTo(QRectF(right - 2 * r, top, 2 * r, 2 * r), 90, -90)
         path.lineTo(right, foot - r)
         path.arcTo(QRectF(right, foot - 2 * r, 2 * r, 2 * r), 180, 90)
-        path.closeSubpath()
+        if closed:
+            path.closeSubpath()
         return path
 
     def paint_flat(self, p, trial):
         """Shine Up's tabs, as a browser's: the open one is the masthead's own surface rising into the row,
-        with a thin line of the one colour along its top; the others lie flat on the row, parted by short
+        with a thin line of the one colour round it; the others lie flat on the row, parted by short
         rules that step aside next to the open one and the one under the pointer."""
         from app.identity import text_font
         from app.widgets.rail_icons import paint_symbol
@@ -526,7 +528,8 @@ class WorkspaceTabBar(QTabBar):
             jelly = self.jellies.get(self.tabButton(index, RIGHT))
             if jelly:
                 rect.translate(jelly.shift, 0)
-            boxes[index] = QRectF(rect.left() + 1, 6, rect.width() - 2, self.height() - 6)
+            room = self.FOOT if index == 0 else 0            # home stands at the row's end: its foot needs its own
+            boxes[index] = QRectF(rect.left() + 1 + room, 6, rect.width() - 2 - room, self.height() - 6)
         under = self.index_of(self.under) if self.under else -1
         # The rules between neighbours, first, under everything.
         for a, b in zip(visible, visible[1:]):
@@ -547,17 +550,11 @@ class WorkspaceTabBar(QTabBar):
                 shape = self.flat_shape(box)
                 p.setPen(Qt.PenStyle.NoPen)
                 p.fillPath(shape, tinted(sheet) if together else sheet)
-                p.setPen(QPen(rule, hair))
+                # One line all the way round, down both sides and out along the curves at its foot.
                 p.setBrush(Qt.BrushStyle.NoBrush)
-                edge = QPainterPath(shape)
-                p.save()
-                p.setClipRect(QRectF(-20, 0, self.width() + 40, self.height() - hair))
-                p.drawPath(edge)
-                p.restore()
-                p.save()
-                p.setClipPath(shape)
-                p.fillRect(QRectF(box.left(), box.top(), box.width(), 2), accent if together is None else FRIEND)
-                p.restore()
+                p.setPen(QPen(accent if together is None else FRIEND, self.LINE, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+                half = self.LINE / 2
+                p.drawPath(self.flat_shape(box.adjusted(half, half, -half, -half), closed=False))
             elif over or together:
                 shade = QPainterPath()
                 shade.addRoundedRect(box.adjusted(2, 3, -2, -4), 6, 6)

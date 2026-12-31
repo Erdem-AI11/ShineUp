@@ -1,7 +1,8 @@
 """A code box's settings in the panel on the right."""
-from PySide6.QtWidgets import QButtonGroup, QComboBox, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 from PySide6.QtCore import Signal
 
+from app.widgets.choice_box import ChoiceBox
 from app.code_colours import LANGUAGES
 from app.code_items import SIZE, SMALLEST
 from app.core import localized_widget, msg, set_caption
@@ -22,7 +23,7 @@ class CodePanel(QWidget):
         column.setContentsMargins(0, 6, 0, 6)
         column.setSpacing(0)
         self._heading(column, "Code language")
-        self.language = QComboBox()
+        self.language = ChoiceBox()
         self.language.setFixedHeight(34)
         for key, name in LANGUAGES.items():
             self.language.addItem(msg(name) if key == "text" else name, key)

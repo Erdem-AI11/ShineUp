@@ -6,6 +6,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QCursor, QImage, QPainter
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
+from app.widgets.choice_box import ChoiceBox, NumberBox
 from app.core import menu_caption, msg, presentation_menu
 from app.graphics import studio_action_icon
 
@@ -239,7 +240,7 @@ class ExportMixin:
         import shine_video
         from PySide6.QtCore import QEventLoop, QUrl
         from PySide6.QtGui import QDesktopServices
-        from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QProgressDialog, QSpinBox
+        from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QProgressDialog
         from app.entrances import entry_plan
         from app.widgets.canvas import SlideCanvas
         self.close_slide_master()
@@ -249,7 +250,7 @@ class ExportMixin:
             dialog.deleteLater()
             QMessageBox.information(self, msg("Export video"), msg("All slides are skipped."))
             return
-        quality = QComboBox()
+        quality = ChoiceBox()
         for key, caption in (("2160", "4K (2160p)"), ("1080", "Full HD (1080p)"), ("720", "HD (720p)")):
             quality.addItem(str(msg(caption)), key)
         quality.setCurrentIndex(max(0, quality.findData(str(self.settings.get("video_quality", "1080")))))
@@ -257,7 +258,7 @@ class ExportMixin:
         layout.addWidget(quality)
         row = QHBoxLayout()
         row.addWidget(QLabel(str(msg("Seconds per slide"))), 1)
-        seconds = QSpinBox()
+        seconds = NumberBox()
         seconds.setRange(1, 600)
         seconds.setValue(int(self.settings.get("video_seconds", 5) or 5))
         row.addWidget(seconds)

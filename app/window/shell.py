@@ -982,8 +982,6 @@ class ShellMixin:
                              for widget in (panel, self.menu_button, self.corner_menu))
                 if not inside:
                     self.menu_button.setChecked(False)
-        if event.type()==QEvent.Type.Resize and watched is getattr(self,"preview_panel",None):
-            self.fit_dock_tools()
         if event.type()==QEvent.Type.Resize and watched is getattr(self,"library_viewport",None):
             self.fit_live_layout()
         if event.type()==QEvent.Type.Resize and hasattr(self,"home_scroll") and watched is self.home_scroll.viewport():

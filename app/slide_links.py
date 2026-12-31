@@ -10,8 +10,9 @@ from urllib.parse import urlparse
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QUrl
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton
 
+from app.widgets.choice_box import ChoiceBox
 from app.core import msg
 
 LINK_KINDS = ("next", "previous", "first", "last", "slide", "url")
@@ -170,13 +171,13 @@ def edit_link(parent, link, pages, current):
     layout.addWidget(note)
     layout.addSpacing(16)
 
-    kind_box = QComboBox()
+    kind_box = ChoiceBox()
     for kind in LINK_KINDS:
         kind_box.addItem(str(msg(LINK_NAMES[kind])), kind)
     layout.addWidget(kind_box)
     layout.addSpacing(8)
 
-    slide_box = QComboBox()
+    slide_box = ChoiceBox()
     for number, page in enumerate(pages):
         if number != current:
             slide_box.addItem(page_label(number, page), number)
