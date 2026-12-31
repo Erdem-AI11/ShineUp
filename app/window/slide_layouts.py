@@ -34,8 +34,10 @@ def layout_of_slide(editor, row):
              and not item.get("countdown") and str(item.get("text", "")).strip()]
     title = max(texts, key=lambda item: item.get("font", 0), default=None)
     fixed = ("shape", "image", "line", "drawing", "text")
+    waiting = [item for item in page["items"] if item.get("unwritten")]       # still to be written in: it stays on this slide
     for item in page["items"]:
-        if item.get("from_master") or item.get("hidden") or item.get("type", "text") not in fixed or item.get("model") or item.get("camera"):
+        if item.get("from_master") or item.get("hidden") or item.get("type", "text") not in fixed or item.get("model") or item.get("camera") \
+                or any(item is one for one in waiting):
             continue
         entry = {key: value for key, value in item.items() if key not in ("uid", "morph_id", "anims", "link", "master_ref", "layout_slot", "slot")}
         if any(item is text for text in texts):
@@ -45,7 +47,7 @@ def layout_of_slide(editor, row):
         items.append(entry)
     stored = stored_items(items)
     kept = [item for item in page["items"] if item.get("from_master") or item.get("hidden") or item.get("type", "text") not in fixed
-            or item.get("model") or item.get("camera") or any(item is text for text in texts)]
+            or item.get("model") or item.get("camera") or any(item is text for text in texts + waiting)]
     layout = new_layout(editor, items=stored, background=QColor(page["background"]).name(), background_image=page.get("background_image", ""))
     page["items"] = kept                                 # the fixed ones come back from the layout
     page["undo"], page["redo"] = [], []

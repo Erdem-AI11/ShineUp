@@ -7,7 +7,6 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -20,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from app.widgets.choice_box import ChoiceBox
 from app.color_pick import color_dialog, get_color
 from app.core import (
     APP_DIR,
@@ -316,7 +316,6 @@ class SettingsMixin:
             self.property_alignment_button.setIcon(self.make_alignment_icon(self.property_alignment))
             self.refresh_list_icons()
             self.refresh_script_icons()
-            self.property_font.view().setStyleSheet(f"QListView {{background:{surface};color:{ink};selection-background-color:#62696f;selection-color:white;border:1px solid {edge};outline:0;}}")
             self.typography_toolbar.setStyleSheet(f"""
                 QFrame#floatingTypographyBar {{background:{surface};border:0;border-radius:18px;}}
                 QLabel,QLabel#toolbarValuePill {{background:transparent;color:{ink};border:0;}}
@@ -726,7 +725,7 @@ class SettingsMixin:
 
         def pick(layout, key, title, options, hint=None):
             """The same for a choice among a few."""
-            combo = self.option_combos[key] = choice(QComboBox(), options, key, DEFAULTS[key])
+            combo = self.option_combos[key] = choice(ChoiceBox(), options, key, DEFAULTS[key])
             return row(layout, title, hint, combo)
 
         def option(layout, key, title, hint=None):
@@ -747,7 +746,7 @@ class SettingsMixin:
         category("appearance", "contrast", "Appearance", "How Shine Up looks on this computer.")
         group = section()
         looks = [("Dark", "dark"), ("Light", "light"), ("Use device setting", "system")]
-        self.theme_selector = choice(QComboBox(), looks, "theme_mode", "system")      # what the two switches stand for
+        self.theme_selector = choice(ChoiceBox(), looks, "theme_mode", "system")      # what the two switches stand for
         self.theme_switch = ThemeSwitch(msg("App theme"))
         self.theme_selector.setParent(self.theme_switch)
         self.theme_selector.hide()
@@ -758,7 +757,7 @@ class SettingsMixin:
             lambda on: self.choose_theme("system" if on else "light" if self._theme_is_light else "dark"))
         row(group, "Use device setting", None, self.device_theme_check)
         group = section()
-        self.language_selector = QComboBox()
+        self.language_selector = ChoiceBox()
         for code, name in LANGUAGE_NAMES.items():
             self.language_selector.addItem(name, code)
         self.language_selector.setCurrentIndex(max(0, self.language_selector.findData(self.settings.get("language", "tr"))))
@@ -773,7 +772,7 @@ class SettingsMixin:
 
         category("startup", "power", "Startup", "What you see when Shine Up opens.")
         group = section()
-        self.startup_selector = choice(QComboBox(), [("Home", "home"), ("All slides", "all_slides"), ("Launch Slide", "live_control")],
+        self.startup_selector = choice(ChoiceBox(), [("Home", "home"), ("All slides", "all_slides"), ("Launch Slide", "live_control")],
                                        "startup_page", "home")
         row(group, "Startup page", None, self.startup_selector)
         self.reopen_last_project_check = switch("reopen_last_project")
@@ -782,7 +781,7 @@ class SettingsMixin:
 
         category("editing", "pencil", "Editing", "How you work while preparing a presentation.")
         group = section("New presentations")
-        sizes = choice(QComboBox(), [(title, key) for title, key, _size in DECK_SIZES], "new_deck_size", "wide")
+        sizes = choice(ChoiceBox(), [(title, key) for title, key, _size in DECK_SIZES], "new_deck_size", "wide")
         self.option_combos["new_deck_size"] = sizes
         row(group, "Slide size", None, sizes)
         self.default_color_button = QToolButton()
@@ -803,14 +802,14 @@ class SettingsMixin:
 
         from app.widgets.panels import text_fonts
         group = section("New text boxes")
-        fonts, wanted = QComboBox(), str(self.settings.get("new_text_font") or "Segoe UI")
+        fonts, wanted = ChoiceBox(), str(self.settings.get("new_text_font") or "Segoe UI")
         for name in dict.fromkeys(["Segoe UI", *text_fonts(), wanted]):
             fonts.addItem(name, name)
         fonts.setCurrentIndex(fonts.findData(wanted))
         fonts.setMaxVisibleItems(12)
         self.option_combos["new_text_font"] = dressed(fonts)
         row(group, "Font", None, fonts)
-        heights = QComboBox()
+        heights = ChoiceBox()
         for size in TEXT_SIZES:
             heights.addItem(str(size), size)
         heights.setCurrentIndex(max(0, heights.findData(self.settings.get("new_text_size", 36))))

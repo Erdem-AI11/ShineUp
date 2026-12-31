@@ -3,8 +3,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QSize, Qt
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QAbstractItemView, QComboBox, QDialogButtonBox, QFileDialog, QHBoxLayout, QLabel, QCheckBox, QMessageBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget, QTableWidgetItem
+from PySide6.QtWidgets import QAbstractItemView, QDialogButtonBox, QFileDialog, QHBoxLayout, QLabel, QCheckBox, QMessageBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget, QTableWidgetItem
 
+from app.widgets.choice_box import ChoiceBox
 from app.core import localized_widget, msg, set_caption
 from app.table_data import (OLD_SUFFIXES, SUFFIXES, NotATable, fill_table, has_header, read_file, renew_table, source_cells, source_part,
                             to_table, with_names)
@@ -210,7 +211,7 @@ class EditorTableImportMixin:
         dialog.setMinimumWidth(780)
         light = self._theme_is_light
         card, ink, edge, head = (("#ffffff", "#2b3036", "#e1e3e6", "#f1f2f4") if light else ("#202226", "#e2e8f0", "#33363b", "#2a2c31"))
-        names = QComboBox()
+        names = ChoiceBox()
         names.setObjectName("tableSheets")
         for sheet in sheets:
             names.addItem(sheet.name)

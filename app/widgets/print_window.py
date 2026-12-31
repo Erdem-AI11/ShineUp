@@ -4,9 +4,10 @@ from collections import OrderedDict
 from PySide6.QtCore import QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPageSize, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
+    QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from app.widgets.choice_box import ChoiceBox, NumberBox
 from app.core import localized_widget, msg, set_caption
 from app.design import SMALL, face, tokens
 from app.printing import KINDS, PER_SHEET, Job, read_range
@@ -148,7 +149,7 @@ class PrintWindow(ToolWindow):
         self.words("Printer")
         line = QHBoxLayout()
         line.setSpacing(2)
-        self.printer = QComboBox()
+        self.printer = ChoiceBox()
         self.printer.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         set_caption(self.printer, "setAccessibleName", msg("Printer"))
         names, usual = printers if printers is not None else self.find_printers()
@@ -171,7 +172,7 @@ class PrintWindow(ToolWindow):
             column.setSpacing(6)
             label = localized_widget(QLabel, msg("Copies" if part == "copies" else "Paper"))
             label.setObjectName("toolMuted")
-            field = QSpinBox() if part == "copies" else QComboBox()
+            field = NumberBox() if part == "copies" else ChoiceBox()
             set_caption(field, "setAccessibleName", msg("Copies" if part == "copies" else "Paper"))
             column.addWidget(label)
             field.setFixedHeight(34)
@@ -260,7 +261,7 @@ class PrintWindow(ToolWindow):
         return group.values.get(group.checkedButton())
 
     def combo(self, name, choices):
-        box = QComboBox()
+        box = ChoiceBox()
         set_caption(box, "setAccessibleName", msg(name))
         for value, words in choices:
             box.addItem(str(msg(words)), value)

@@ -1582,7 +1582,6 @@ class InlineTextEdit(QTextEdit):
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
             canvas = self.parentWidget()             # the object stays chosen, as after a click; Esc once more lets go of it
-            canvas.fresh_text = None
             canvas.finish_inline_edit()
             canvas.setFocus()
             return

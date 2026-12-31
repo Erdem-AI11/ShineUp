@@ -28,7 +28,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QComboBox,
     QDialog,
     QFrame,
     QGraphicsDropShadowEffect,
@@ -40,7 +39,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSpinBox,
     QStackedWidget,
     QStyle,
     QStyledItemDelegate,
@@ -51,6 +49,7 @@ from PySide6.QtWidgets import (
 from app import design
 from app.core import LIVE_TAB, UPDATE_TAB, localized_widget, msg, presentation_menu, set_caption
 from app.graphics import transition_overlay
+from app.widgets.choice_box import ChoiceBox, ChoiceRow
 from app.widgets.common import hairline, real_size
 from app.widgets.media import SlideMotion
 from app.widgets.canvas import SlideCanvas
@@ -291,21 +290,15 @@ def text_fonts():
     return chosen or ["Segoe UI"]
 
 
-class FontPicker(QComboBox):
+class FontPicker(ChoiceBox):
     aboutToOpen = Signal()
 
     def __init__(self):
         super().__init__()
-        from PySide6.QtWidgets import QListView
-        view = QListView()
-        view.installEventFilter(self)
-        view.setUniformItemSizes(True)
-        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        view.setMinimumWidth(295)
-        self.setView(view)
-        view.setItemDelegate(FontPreviewDelegate(view))
+        self.view().installEventFilter(self)
+        self.view().setItemDelegate(FontRow(self))
         self.setMaxVisibleItems(12)
-        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setSizeAdjustPolicy(ChoiceBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.addItems(text_fonts())
 
     def eventFilter(self,watched,event):
@@ -322,62 +315,19 @@ class FontPicker(QComboBox):
             return True
         return super().event(event)
 
-    def paintEvent(self,event):
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(self.palette().buttonText().color(),1.7))
-        x,y = self.width()-12,self.height()//2
-        painter.drawLine(x-4,y-2,x,y+2)
-        painter.drawLine(x,y+2,x+4,y-2)
-        painter.end()
-
     def showPopup(self):
         self.aboutToOpen.emit()
         super().showPopup()
 
 
-class TypographySizeBox(QSpinBox):
-    def paintEvent(self,event):
-        from PySide6.QtWidgets import QStyleOptionSpinBox,QStyle
-        super().paintEvent(event)
-        opt = QStyleOptionSpinBox()
-        self.initStyleOption(opt)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(self.palette().buttonText().color(),1.5))
-        for control,direction in ((QStyle.SC_SpinBoxUp,-1),(QStyle.SC_SpinBoxDown,1)):
-            center = self.style().subControlRect(QStyle.CC_SpinBox,opt,control,self).center()
-            x,y = center.x(),center.y()
-            painter.drawLine(x-3,y-direction,x,y+direction)
-            painter.drawLine(x,y+direction,x+3,y-direction)
-        painter.end()
+class FontRow(ChoiceRow):
+    """A typeface: its name, and what it looks like."""
 
+    def tail(self, _index):
+        return "Aa"
 
-class FontPreviewDelegate(QStyledItemDelegate):
-    def sizeHint(self, option, index):
-        return QSize(272,32)
-
-    def paint(self,painter,option,index):
-        from PySide6.QtWidgets import QStyleOptionViewItem, QStyle
-        from PySide6.QtGui import QPalette
-        styled = QStyleOptionViewItem(option)
-        self.initStyleOption(styled,index)
-        family = styled.text
-        styled.text = ""
-        view = option.widget
-        view.style().drawControl(QStyle.CE_ItemViewItem,styled,painter,view)
-        selected = bool(option.state & QStyle.State_Selected)
-        painter.save()
-        painter.setPen(option.palette.color(QPalette.HighlightedText if selected else QPalette.Text))
-        bounds = option.rect.adjusted(10,0,-10,0)
-        name = bounds.adjusted(0,0,-58,0)
-        painter.setFont(view.font())
-        painter.drawText(name,Qt.AlignVCenter|Qt.AlignLeft,
-                         painter.fontMetrics().elidedText(family,Qt.ElideRight,name.width()))
-        painter.setFont(QFont(family,13))
-        painter.drawText(bounds.adjusted(name.width()+6,0,0,0),Qt.AlignVCenter|Qt.AlignRight,"Aa")
-        painter.restore()
+    def tail_font(self, index):
+        return QFont(str(index.data()), 13)
 
 
 class DesignPreview(QDialog):

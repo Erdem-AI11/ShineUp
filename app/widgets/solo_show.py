@@ -918,11 +918,12 @@ class SoloShow(DesignPreview):
         stop_phone_remote(self)
 
     def phone_state(self):
+        from app.phone_picture import seen_key
         page = self.pages[self.index] if self.pages else {}
         return {"slide": self.index + 1, "total": len(self.pages), "mode": self.screen_mode, "end": self.at_end,
                 "notes": page.get("speaker_notes", "") if self.wants("phone_notes") else "", "elapsed": time.monotonic() - self.shown_at,
                 "light": bool(getattr(self.editor, "_theme_is_light", False)),
-                "thumb_key": (self.index, self.at_end)}
+                "thumb_key": (self.index, self.at_end, *seen_key(self.renderer))}
 
     @property
     def phone_music(self):
@@ -943,6 +944,15 @@ class SoloShow(DesignPreview):
                 self, lambda: PresenterTools(self, self.slide_rect, lambda: self.pixmap, boxed=False, by_hand=False))
         return laser
 
+    @property
+    def phone_models(self):
+        models = self.__dict__.get("_phone_models")
+        if models is None:
+            from app.phone_models import PhoneModels
+            models = self._phone_models = PhoneModels(
+                self, lambda: self.renderer, lambda: not (self.screen_mode or self.at_end or self.board_shown()), self.render_frame)
+        return models
+
     def phone_slide_music(self):
         from app.widgets.music_player import track_name
         track = self.current_slide_track()
@@ -954,7 +964,8 @@ class SoloShow(DesignPreview):
     def phone_thumbnail(self):
         if self.at_end or not self.pages:
             return None
-        return self.editor.render_design_page(self.pages[self.index], 480, 480)
+        from app.phone_picture import seen_picture
+        return seen_picture(self.editor, self.renderer)
 
     def phone_action(self, action):
         self.remote_action(action)

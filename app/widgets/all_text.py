@@ -245,7 +245,6 @@ class AllTextView(QWidget):
             self.pages, self.placed = list(host.design_pages), list(self.entries)
             self.current = self.entries[host.design_index]
             self.active = True
-            host.dock_lift.arrive()
             self.cover()
             self.restyle()
             self._sync_cards()
@@ -286,7 +285,6 @@ class AllTextView(QWidget):
             self.active = False
             self.hide()
             self._clear()
-            self.host.dock_lift.arrive()
             self.host.refresh_history_buttons()
 
     def leave(self, entry=None):
@@ -301,7 +299,6 @@ class AllTextView(QWidget):
         index = self.entries.index(entry) if entry in self.entries else host.design_index
         self.active = False
         self.hide()
-        host.dock_lift.arrive()
         host.show_design_page(index)
         host.rebuild_slide_strip(icons)
         self._clear()

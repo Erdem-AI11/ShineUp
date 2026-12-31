@@ -1,5 +1,20 @@
 # Sürüm geçmişi
 
+## 3.5
+
+### Yeni
+- Sunarken 3D nesneler telefondan döndürülebilir.
+
+### Değişen
+- Slaytın altındaki araçlar tek şeritte, hepsinin adı altında yazıyor. Dar pencerede sondakiler "Daha fazla" altına girer.
+- Yeni listeler ve sayı kutuları: solda eksi, sağda artı, seçili satırın yanında onay işareti.
+- Açık sekmenin çevresini baştan sona turuncu bir çizgi sarar, Ana ekranınkini de.
+- Telefon ve bilgisayar aynı ağdayken lazer çok daha hızlı tepki verir ve daha sabit durur.
+
+### Düzelen
+- Telefon, slaytta yalnızca gelmiş olan yazıları gösterir.
+- Yeni metin kutusu, içine henüz bir şey yazmasan da koyduğun yerde kalır.
+
 ## 3.4
 
 ### Yeni

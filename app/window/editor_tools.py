@@ -748,7 +748,7 @@ class EditorToolsMixin:
             if item.get("countdown"):
                 yield "◔", f"{msg('Countdown')} {item.get('text', '')}"
             elif kind == "text":
-                yield "T", item.get("text", "").replace("\n", " ")
+                yield "T", str(msg("New text")) if item.get("unwritten") else item.get("text", "").replace("\n", " ")
             elif item.get("model"):
                 yield "▧", item["model"].get("name") or str(msg("3D model"))
             elif item.get("camera"):

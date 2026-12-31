@@ -277,7 +277,6 @@ class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCod
         self.hovered = -1
         self.empty_timers = {}
         self.snug_text = False
-        self.fresh_text = None          # (box, how it was) of a new text while nothing is written in it
         self.selectionChanged.connect(self.sync_empty_timers)
         self.drag_frame = QTimer(self)
         self.drag_frame.setTimerType(Qt.PreciseTimer)
@@ -601,6 +600,8 @@ class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCod
             if item.get("runs"):
                 item["runs"] = remap_runs(item.get("text", ""), text, item["runs"])
             item["text"] = text
+            if text:
+                item.pop("unwritten", None)
             keep_scripts(editor, item)
             keep_looks(editor, item)
             from app.lists import editor_entries, has_lists, store
@@ -743,7 +744,7 @@ class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCod
         selected.add(self.selected)
         waiting = {id(item):item for index,item in enumerate(self.items)
                    if index not in selected and item.get("type","text")=="text"
-                   and not item.get("text","").strip()}
+                   and not item.get("text","").strip() and not item.get("unwritten")}
         for key in self.empty_timers.keys()-waiting.keys():
             timer = self.empty_timers.pop(key)
             timer.stop()
@@ -2664,6 +2665,14 @@ class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCod
             from app.countdown import paint_countdown
             paint_countdown(painter, self, item, rect, getattr(self, "countdowns", {}).get(index))
 
+        elif item.get("unwritten"):
+            if show_selection:                      # the editor's own slide; the faint words also stay behind the cursor
+                ink = QColor(item.get("color", QColor("#FFFFFF")))
+                ink.setAlphaF(ink.alphaF() * .5)
+                words = {**item, "text": str(msg("New text")), "color": ink}
+                painter.setPen(ink)
+                self.text_layout(words).draw(painter, QPointF(rect.left(), rect.top()))
+
         elif not (show_selection and self.edited_item is item):
             layout = self.text_layout(item)
             painter.setPen(item.get("color", QColor("#FFFFFF")))
@@ -3949,25 +3958,6 @@ class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCod
             painter.setPen(QPen(QColor(90, 90, 100, 200), 1.2 * self.slide_w / max(1, self.width())))
             painter.drawEllipse(QPointF(*hover), reach, reach)
 
-    def drop_untouched_text(self, event):
-        """A new box in which nothing was written goes when the slide is clicked beside it."""
-        fresh, self.fresh_text = self.fresh_text, None
-        if fresh is None or not any(item is fresh[0] for item in self.items) or len(self.undo_stack) != fresh[2]:
-            return
-        item, before, _steps = fresh
-        x, y = self.scene_position(event.position())
-        if (item != before or self.hit_resize_handle(item, x, y)
-                or QRectF(item["x"], item["y"], item["w"], item["h"]).contains(x, y)):
-            self.fresh_text = fresh
-            return
-        self.finish_inline_edit()
-        self.items = [other for other in self.items if other is not item]
-        self.selected = self.hovered = -1
-        if self.undo_stack:
-            self.undo_stack.pop()                    # as if it had never been put there
-        self.update()
-        self.selectionChanged.emit(-1)
-
     def place_text(self,x,y,wide=0):
         self.placing_text = False
         self.unsetCursor()
@@ -3984,13 +3974,13 @@ class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCod
         self.add_text(str(msg("New text")),x,y,width,height,size)
         item = self.items[self.selected]
         item["font_family"] = family
+        # Nothing is written in it yet: it stays where it was put and says so here only, never in the show, on paper or in a file.
+        item["text"], item["unwritten"] = "", True
         if not sample.isNull():
             item["color"] = self._auto_text_color(sample.pixelColor(0,0))
         if not drawn:
             item["_grows"] = width                   # it widens with the words until it is given a width by hand
         self.start_inline_edit(item,point,new=True)
-        self.inline_editor.selectAll()
-        self.fresh_text = (item, dict(item), len(self.undo_stack))
 
     def mousePressEvent(self, event):
         if self.trigger_pick is not None:
@@ -4009,7 +3999,6 @@ class SlideCanvas(TriggerMixin, ModelMixin, CameraMixin, CommentMarks, CanvasCod
             return
         self.stop_entry_reveal()
         self.pending_text_edit = None
-        self.drop_untouched_text(event)
         self.finish_inline_edit()
         if event.button() == Qt.MouseButton.LeftButton and not self.draw_tool:
             # A click on a table chooses the cell under it: the panel's row, column and colour act on it.

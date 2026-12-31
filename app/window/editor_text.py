@@ -18,33 +18,6 @@ class EditorTextMixin:
             return
         toolbar.setVisible(not self.slide_canvas.items[index].get("countdown"))
 
-    def fit_dock_tools(self):
-        """Insert bar: labelled buttons when there is room, icons only on narrow windows."""
-        if not hasattr(self, "insert_buttons"):
-            return
-        labelled = Qt.ToolButtonStyle.ToolButtonTextUnderIcon
-        first = next(iter(self.insert_buttons.values()))
-        if first.toolButtonStyle() == labelled:
-            self._insert_bar_width = self.bottom_dock.sizeHint().width()
-        needed = getattr(self, "_insert_bar_width", 600) + self.editor_nav.sizeHint().width() + self.editor_zoom.sizeHint().width() + 40
-        style = labelled if self.preview_panel.width() >= needed else Qt.ToolButtonStyle.ToolButtonIconOnly
-        for button in self.insert_buttons.values():
-            if button.toolButtonStyle() != style:
-                button.setToolButtonStyle(style)
-                if style == labelled:
-                    button.setMinimumWidth(54)
-                    button.setMaximumWidth(16777215)
-                else:
-                    button.setFixedWidth(46)
-        if style != labelled:
-            # Closer together before the last ones would go under the panel beside them.
-            buttons = [button for button in self.insert_buttons.values() if not button.isHidden()]
-            others = self.bottom_dock.sizeHint().width() - sum(button.width() for button in buttons)
-            width = max(28, min(46, (self.preview_panel.width() - 16 - others) // max(1, len(buttons))))
-            for button in self.insert_buttons.values():
-                button.setFixedWidth(width)
-        self.slide_position_label.setVisible(self.preview_panel.width() >= 420)
-
     def finish_workshop_motion(self):
         if self.workshop_motion.state() == self.workshop_motion.State.Running:
             self.workshop_motion.stop()

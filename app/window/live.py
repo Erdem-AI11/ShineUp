@@ -1725,7 +1725,12 @@ class LiveMixin:
         index = getattr(self, "selected_index", -1)
         return self.slides[index] if 0 <= index < len(self.slides) else None
 
+    def phone_sees_live(self, path):
+        """The slide on air is drawn from its objects, with what a click brings in; any other is a finished picture."""
+        return bool(path and path == self.output_path and getattr(self, "live_designed", False))
+
     def phone_state(self):
+        from app.phone_picture import seen_key
         path = self.phone_slide_path()
         notes = getattr(self, "live_page_meta", {}).get(path.name, {}).get("speaker_notes", "") if path else ""
         if not self.settings.get("phone_notes", True):
@@ -1737,8 +1742,9 @@ class LiveMixin:
         except OSError:
             stamp = 0
         started = self.session_started
+        shown = seen_key(self.live_renderer) if self.phone_sees_live(path) else None
         return {"slide": self.selected_index + 1 if path else 0, "total": len(self.slides), "mode": mode,
-                "end": ended, "notes": notes, "thumb_key": (str(path), stamp),
+                "end": ended, "notes": notes, "thumb_key": (str(path), stamp, shown),
                 "light": bool(getattr(self, "_theme_is_light", False)),
                 "elapsed": time.monotonic() - started if started is not None else None}
 
@@ -1760,6 +1766,16 @@ class LiveMixin:
             laser = self._phone_laser = PhoneLaser(self, lambda: self.make_live_tools(by_hand=False))
         return laser
 
+    @property
+    def phone_models(self):
+        models = self.__dict__.get("_phone_models")
+        if models is None:
+            from app.phone_models import PhoneModels
+            models = self._phone_models = PhoneModels(
+                self, lambda: self.live_renderer,
+                lambda: bool(self.live_designed and not (self.is_black or self.held or self.live_board_shown())), self.draw_live_motion)
+        return models
+
     def phone_tracks(self):
         panel = getattr(self, "playlist_window", None)
         if panel is not None:
@@ -1779,6 +1795,9 @@ class LiveMixin:
     def phone_thumbnail(self):
         from PySide6.QtGui import QImage
         path = self.phone_slide_path()
+        if self.phone_sees_live(path):
+            from app.phone_picture import seen_picture
+            return seen_picture(self, self.live_renderer)
         return QImage(str(path)) if path else None
 
     def phone_action(self, action):

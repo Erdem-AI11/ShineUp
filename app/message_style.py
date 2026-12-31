@@ -42,10 +42,12 @@ def _style_sheet(c):
         QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border-color: {c['accent_hi']}; }}
         QComboBox::drop-down {{ border: 0; width: 26px; background: transparent; }}
         QComboBox::down-arrow {{ image: url({arrow}); width: 12px; height: 12px; }}
+        QAbstractSpinBox {{ padding: 5px 28px; qproperty-alignment: AlignCenter; }}
         QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button {{ border: 0;
-            background: transparent; width: 26px; }}
-        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({arrow.replace("chevron-down", "chevron-up")}); width: 12px; height: 12px; }}
-        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({arrow}); width: 12px; height: 12px; }}
+            background: transparent; width: 26px; subcontrol-origin: border; subcontrol-position: center right; }}
+        QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-position: center left; }}
+        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({arrow.replace("chevron-down", "plus")}); width: 12px; height: 12px; }}
+        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({arrow.replace("chevron-down", "minus")}); width: 12px; height: 12px; }}
         QComboBox QAbstractItemView {{ background: {c['back']}; color: {c['ink']}; border: 1px solid {c['line']};
             selection-background-color: {c['pick']}; }}
         QCheckBox {{ color: {c['ink']}; background: transparent; }}

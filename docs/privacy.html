@@ -9,7 +9,7 @@
   <meta name="description" content="What Shine Up and its website collect, why, and for how long.">
   <meta name="theme-color" content="#f7f9fc">
   <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="stylesheet" href="style.css?v=20261222a">
+  <link rel="stylesheet" href="style.css?v=20261230a">
 </head>
 <body>
   <header class="nav">
@@ -86,7 +86,7 @@
       <p>The server gives the poll a 6-digit code. Nothing is sent for a presentation without polls, or before a poll is shown.</p>
       <p>A question in a <b>contest</b> is sent the same way, with its right answer and time limit, under a 5-digit code. The server also keeps each player's nickname, answers and points while the contest runs, and your show receives them for the scoreboard. You can remove a player from the joining page.</p>
       <h3>Phone remote</h3>
-      <p>Only when you choose <b>Control with your phone</b>, Shine Up shows a QR code holding a random key. The phone that opens it first becomes the remote; another phone that opens it is refused. While it is connected, Shine Up sends that phone the slide number, a small picture of the current slide, its speaker notes (you can turn these off in <b>Settings → Privacy</b>) and, when the presentation has music, the names of the tracks and what is playing, never the sound itself. The phone sends back next, previous, black screen, white screen the music buttons you press and, while you use the laser, the place on the slide it points at. The phone works that place out itself from how you turn it; its motion readings never leave it. These messages pass through a live channel at Supabase named after the key and are not stored. The key is part of the address after <code>#</code>, which the browser sends to no server, and it stops working when the presentation ends or you turn the remote off.</p>
+      <p>Only when you choose <b>Control with your phone</b>, Shine Up shows a QR code holding a random key. The phone that opens it first becomes the remote; another phone that opens it is refused. While it is connected, Shine Up sends that phone the slide number, a small picture of the current slide, its speaker notes (you can turn these off in <b>Settings → Privacy</b>) and, when the presentation has music, the names of the tracks and what is playing, never the sound itself. The phone sends back next, previous, black screen, white screen, the music buttons you press, how far you turn a 3D model and, while you use the laser, the place on the slide it points at. The phone works that place out itself from how you turn it; its motion readings never leave it. These messages pass through a live channel at Supabase named after the key and are not stored. For the laser and 3D models the phone and your computer also try to talk directly over your own network; to find each other they pass their addresses on that network through the same channel once, and these are not stored either. The key is part of the address after <code>#</code>, which the browser sends to no server, and it stops working when the presentation ends or you turn the remote off.</p>
       <p>Without internet, Shine Up offers to use your phone's hotspot or the Wi-Fi you share, and serves the remote page itself from your computer. The phone then talks straight to your computer on that local network, and nothing goes to Supabase or anywhere else. Only phones that hold the key from the QR code receive anything, and Shine Up stops serving the page when the presentation ends.</p>
 
       <h3>Live captions</h3>
@@ -139,7 +139,7 @@
   <footer class="footer">
     <div class="wrap footer-inner">
       <span class="brand small"><img src="img/mark.png" alt="" width="22" height="22"> Shine Up</span>
-      <span class="muted">© 2026 Berkay Erdem</span>
+      <span class="maker"><img src="img/steelstead.png" alt="Steelstead" width="115" height="20"><span>©</span> 2026</span>
       <a href="./">Home</a>
       <a href="https://github.com/Erdem-AI11/ShineUp">GitHub</a>
     </div>

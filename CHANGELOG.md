@@ -1,5 +1,20 @@
 # Version history
 
+## 3.5
+
+### New
+- 3D objects can be turned from the phone during a show.
+
+### Changed
+- The tools under the slide stand in one strip, each with its name. In a narrow window the last ones go under "More".
+- New drop-down lists and number boxes: minus on the left, plus on the right, a tick beside the chosen line.
+- An orange line runs all the way round the open tab, Home too.
+- The phone laser answers much faster and holds steadier when the phone and the computer are on the same network.
+
+### Fixed
+- The phone shows only the lines that have already come in on the slide.
+- A new text box stays where you put it, even if you write nothing in it yet.
+
 ## 3.4
 
 ### New

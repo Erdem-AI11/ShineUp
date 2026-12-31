@@ -1,7 +1,8 @@
 """Choosing a slide's size: the usual shapes and one of one's own."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
+from app.widgets.choice_box import NumberBox
 from app.core import msg, presentation_menu
 from app.slide_size import CHOICES, LONGEST, size_value, slide_size
 from app.widgets.tool_parts import ToolWindow
@@ -48,7 +49,7 @@ class SizeDialog(ToolWindow):
         for name, value in zip(("Width", "Height"), sides):
             part = QVBoxLayout()
             part.setSpacing(5)
-            label, field = QLabel(str(msg(name))), QSpinBox()
+            label, field = QLabel(str(msg(name))), NumberBox()
             field.setRange(1, 9999)
             field.setValue(value)
             field.setFixedWidth(130)

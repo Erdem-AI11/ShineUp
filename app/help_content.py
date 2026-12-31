@@ -285,7 +285,9 @@ EN = [
          ("p", "Click a slide on the left to look at it first, then <b>Take to air</b>. <b>Slide 2 / 10</b> above the slide jumps to any slide. "
                "The phone key at the top lets a phone move the slides. In a small window, keys that do not fit are in the <b>⋯</b> menu."),
          ("p", "On the phone, <b>Laser</b> turns the phone into a pointer: turn it and the dot on the slide follows. <b>Sensitivity</b> sets how "
-               "far it goes, <b>Centre</b> puts it in the middle. Without internet, drag the dot with a finger."),
+               "far it goes, <b>Centre</b> puts it in the middle. Without internet, drag the dot with a finger. The laser is quickest "
+               "with the phone and the computer on the same Wi-Fi."),
+         ("p", "A 3D model on the slide has a dashed frame on the phone: drag inside it to turn the model."),
          ("h", "Objects to move during the show"),
          ("p", "For matching, sorting and filling gaps: choose an object and turn on <b>Can be moved in the show</b> on the right, or with "
                "a right click. In the show it is dragged with a finger, a pen or the mouse; what is not marked stays where it is."),
@@ -741,7 +743,9 @@ TR = [
          ("p", "Soldan bir slayta tıklayınca önce sen görürsün, <b>Yayına al</b> deyince seyirci görür. Slaytın üstündeki <b>Slayt 2 / 10</b> "
                "istediğin slayta götürür. Üstteki telefon tuşuyla slaytları telefondan değiştirirsin. Küçük pencerede sığmayan tuşlar <b>⋯</b> menüsündedir."),
          ("p", "Telefondaki <b>Lazer</b> telefonu işaretçi yapar: telefonu hareket ettirdikçe slayttaki nokta da hareket eder. <b>Hassasiyet</b> ne "
-               "kadar gideceğini ayarlar, <b>Ortala</b> ortaya getirir. İnternet yoksa noktayı parmağınla sürükle."),
+               "kadar gideceğini ayarlar, <b>Ortala</b> ortaya getirir. İnternet yoksa noktayı parmağınla sürükle. "
+               "Lazer en hızlı, telefonla bilgisayar aynı Wi-Fi'deyken çalışır."),
+         ("p", "Slayttaki 3D model telefonda kesik çizgili bir çerçeveyle görünür: çerçevenin içinde parmağını sürükle, model döner."),
          ("h", "Sunarken taşınan nesneler"),
          ("p", "Eşleştirme, sıralama ve boşluk doldurma için: bir nesneyi seç, sağdaki <b>Sunarken taşınabilir</b> düğmesini aç; sağ tıkla da "
                "olur. Sunumda parmakla, kalemle ya da fareyle sürüklenir; açılmayan nesneler yerinde kalır."),

@@ -23,8 +23,9 @@ from PySide6.QtGui import (
     QRadialGradient,
     QTransform,
 )
-from PySide6.QtWidgets import QComboBox, QGraphicsOpacityEffect, QLabel, QWidget
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QWidget
 
+from app.widgets.choice_box import ChoiceBox
 from app.shape_forms import ASPECT, FORMS, outline
 from app.core import LINES, MOTION_SUFFIXES, PENS, SHAPE_EFFECTS, SQUARE_SHAPES, msg, set_caption
 from app.ink_shape import SHAPED, ink_pressure, saved_outline, spline_controls  # noqa: F401 (ink_pressure: used by the canvas)
@@ -1167,7 +1168,7 @@ def motion_item(item):
 
 
 def playback_mode():
-    combo = QComboBox()
+    combo = ChoiceBox()
     for key in ("Start automatically","Start manually"):
         combo.addItem(msg(key))
         combo.setItemData(combo.count()-1,key,Qt.UserRole+1)

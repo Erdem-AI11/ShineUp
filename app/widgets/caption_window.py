@@ -7,10 +7,11 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-    QStyledItemDelegate, QWidget,
+    QWidget,
 )
 
 from app import caption_models, pro
+from app.widgets.choice_box import ChoiceBox, ChoiceRow
 from app.captions import LANGUAGES, Microphone, loudness
 from app.core import localized_widget, msg, set_caption
 from app.design import tokens
@@ -41,18 +42,11 @@ def choices(window):
             "place": "top" if stored.get("place") == "top" else "bottom", "seen": bool(stored.get("seen"))}
 
 
-class Soon(QStyledItemDelegate):
+class Soon(ChoiceRow):
     """Says beside the languages that cannot be chosen yet that they are coming."""
 
-    def paint(self, painter, option, index):
-        super().paint(painter, option, index)
-        if not index.flags() & Qt.ItemFlag.ItemIsEnabled:
-            painter.save()
-            painter.setFont(option.font)
-            painter.setPen(QColor(tokens(self.parent())["muted"]))
-            painter.drawText(option.rect.adjusted(0, 0, -12, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                             str(msg("Coming soon")))
-            painter.restore()
+    def tail(self, index):
+        return "" if index.flags() & Qt.ItemFlag.ItemIsEnabled else str(msg("Coming soon"))
 
 
 class Level(QWidget):
@@ -99,23 +93,23 @@ class CaptionWindow(ToolWindow):
             widget.setAccessibleName(str(msg(words)))
             return widget
 
-        self.mic = row(0, "Microphone", QComboBox())
+        self.mic = row(0, "Microphone", ChoiceBox())
         self.mic.addItem(str(msg("System default")), "")
         for ident, name in Microphone.every():
             self.mic.addItem(name, ident)
         self.mic.setCurrentIndex(max(0, self.mic.findData(self.look["mic"])))
         self.level = Level()
         grid.addWidget(self.level, 1, 1)
-        self.speak = row(2, "Spoken language", QComboBox())
+        self.speak = row(2, "Spoken language", ChoiceBox())
         for code, name in sorted(LANGUAGES.items(), key=lambda one: not caption_models.spoken(one[0])):
             self.speak.addItem(name, code)
             if not caption_models.spoken(code):
                 item = self.speak.model().item(self.speak.count() - 1)
                 item.setEnabled(False)
                 item.setData(f"{name}, {msg('Coming soon')}", Qt.ItemDataRole.AccessibleTextRole)
-        self.speak.setItemDelegate(Soon(self.speak))
+        self.speak.view().setItemDelegate(Soon(self.speak))
         self.speak.setCurrentIndex(self.speak.findData(self.look["speak"]))
-        self.into = row(3, "Translate to", QComboBox())
+        self.into = row(3, "Translate to", ChoiceBox())
         self.both = localized_widget(QCheckBox, msg("Show the spoken language as well"))
         self.both.setChecked(self.look["both"])
         grid.addWidget(self.both, 4, 1)

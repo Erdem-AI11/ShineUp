@@ -4,8 +4,9 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton,
-                               QSpinBox, QVBoxLayout, QWidget, QWidgetAction)
+                               QVBoxLayout, QWidget, QWidgetAction)
 
+from app.widgets.choice_box import NumberBox
 from app.color_pick import get_color
 from app.core import localized_widget, msg, presentation_menu, set_caption
 from app.table_items import add_col, add_row, label, remove_col, remove_row
@@ -127,7 +128,7 @@ class EditorTableMixin:
 
         size_row = QHBoxLayout()
         size_row.addWidget(localized_widget(QLabel, msg("Text size")))
-        self.table_font = QSpinBox()
+        self.table_font = NumberBox()
         self.table_font.setRange(6, 96)
         self.table_font.setKeyboardTracking(False)
         self.table_font.valueChanged.connect(lambda value: self.table_set(font=int(value)))

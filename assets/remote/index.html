@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#191a1d">
   <title>Shine Up · Kumanda</title>
   <link rel="icon" type="image/png" href="../favicon.png">
-  <link rel="stylesheet" href="remote.css?v=5">
-  <script src="remote.js?v=4" defer></script>
+  <link rel="stylesheet" href="remote.css?v=6">
+  <script src="remote.js?v=5" defer></script>
 </head>
 <body>
   <main class="remote">
@@ -26,7 +26,8 @@
       </nav>
 
       <div id="slideView" class="view" role="tabpanel" aria-labelledby="tabSlide">
-        <div class="slide"><img id="thumb" alt=""><span id="shade" class="shade" hidden></span></div>
+        <div class="slide"><img id="thumb" alt=""><span id="models" class="models"></span><span id="shade" class="shade" hidden></span></div>
+        <template id="turnMark"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M4 12c0-2.2 3.6-4 8-4s8 1.8 8 4-3.6 4-8 4M14.5 13.3 11.7 16l2.8 2.7"/></svg></template>
         <div id="notes" class="notes" hidden></div>
         <div id="noNotes" class="gap"></div>
         <div id="mini" class="mini" hidden>

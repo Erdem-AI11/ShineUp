@@ -7,7 +7,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
-    QComboBox,
     QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
@@ -17,6 +16,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
 )
 
+from app.widgets.choice_box import ChoiceBox
 from app.charts import CHART_KINDS, CHART_NAMES, FIRST_ONLY, NO_LEGEND, clean_values, draw_chart, number_text, sample_chart
 from app.core import localized_widget, msg, presentation_menu, set_caption
 from app.widgets.slide_menu import menu_colours
@@ -129,7 +129,7 @@ class EditorChartsMixin:
 
         options = QHBoxLayout()
         options.setSpacing(12)
-        kind_box = QComboBox()
+        kind_box = ChoiceBox()
         kind_box.setObjectName("chartKind")
         kind_box.setIconSize(PICTURE * .6)
         colours = menu_colours(self)

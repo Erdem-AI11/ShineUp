@@ -4,9 +4,10 @@ from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QMessageBox
+from PySide6.QtWidgets import QHBoxLayout, QMessageBox
 
 from app import core, deck_file, vault
+from app.widgets.choice_box import ChoiceBox
 from app.core import msg
 from app.slide_size import put_size, refit_items, slide_size
 
@@ -72,7 +73,7 @@ class DeckSlidesMixin:
             QMessageBox.information(self, msg("Slides from another presentation"), msg("There is no other presentation yet."))
             return
         dialog, layout = self.tool_dialog("Slides from another presentation")
-        names = QComboBox()
+        names = ChoiceBox()
         names.setAccessibleName(str(msg("Presentation name")))
         names.setMaxVisibleItems(12)
         for name, _folder in decks:
