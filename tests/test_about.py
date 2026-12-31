@@ -33,14 +33,14 @@ def test_the_makers_logo():
     from app.widgets.common import StartupSplash
     window = QWidget()
     logo, = AboutDialog(window).findChildren(CompanyLogo)
-    assert logo.accessibleName() == "Steelstead" and logo.width() >= company_room(logo.height())
+    assert logo.accessibleName() == "Steelstead Studios" and logo.width() >= company_room(logo.height())
     for light, ground, word in ((True, "#ffffff", "#1a1c20"), (False, "#1d1f22", "#ffffff")):
         for ratio in (1, 1.5):
-            image = QImage(round(200 * ratio), round(40 * ratio), QImage.Format.Format_RGB32)
+            image = QImage(round(240 * ratio), round(40 * ratio), QImage.Format.Format_RGB32)
             image.setDevicePixelRatio(ratio)
             image.fill(QColor(ground))
             painter = QPainter(image)
-            paint_company(painter, QRectF(10, 7, 150, 26), light)
+            paint_company(painter, QRectF(10, 7, 190, 26), light)
             painter.end()
             wide, high = image.width(), image.height()
             drawn = [(x, y) for x in range(wide) for y in range(high) if image.pixelColor(x, y) != QColor(ground)]

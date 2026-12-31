@@ -445,9 +445,9 @@ class LiveMixin:
         state["laps"].clear()
         state["lap_list"].clear()
         state["lap_list"].hide()
-        state["display"].setText("00:00.0")
-        if not any(timer["started"] is not None for timer in self.stopwatches):
-            self.clock_timer.stop()
+        if state["started"] is None:
+            set_caption(state["toggle"], "setText", msg("Start"))
+        self.tick_session()             # the clock at the top shows the first one
 
     def start_live_session(self):
         from PySide6.QtCore import QSettings
@@ -805,10 +805,13 @@ class LiveMixin:
         if not self.has_projector or not self.projector.isVisible():
             return
 
-        if self.is_black:
+        kept = self.current_view.original if self.held and self.output_path else QPixmap()
+        if self.is_black or not kept.isNull():
             self.projector.loading_scene.hide()
             self.projector.loading = False
-            self.projector.set_blackout(True)
+            self.projector.pixmap = kept        # held: what the audience saw, not the slide with everything on it
+            self.projector.set_blackout(self.is_black, bool(getattr(self, "blank_white", False)))
+            self.live_web_enter(self.live_renderer.items, (self.live_renderer.slide_w, self.live_renderer.slide_h))
         elif self.output_path:
             self.projector.set_image(self.output_path)
             self.draw_live_motion()
@@ -1105,9 +1108,15 @@ class LiveMixin:
     def refresh_step_buttons(self):
         """The last slide may still hold objects that come in "on click", or a question that goes on to its answer
         and the podium: "next" is for those, too. The same the other way round on the first slide."""
-        hub, designed = self.__dict__.get("_live_polls"), getattr(self, "live_designed", False)
+        if self.is_black and not self.show_ended():         # the first step brings the slide back
+            self.next_button.setEnabled(bool(self.slides))
+            self.previous_button.setEnabled(bool(self.slides))
+            return
+        # A held picture has no steps: "next" and "previous" only pick the slide that comes after it.
+        hub = None if self.held else self.__dict__.get("_live_polls")
+        designed = getattr(self, "live_designed", False) and not self.held
         renderer = self.live_renderer
-        stage = getattr(self, "live_web", None)
+        stage = None if self.held else getattr(self, "live_web", None)
         web = stage is not None and stage.item is not None      # a page of HTML steps through its own slides
         self.next_button.setEnabled(bool(self.slides) and bool(
             web or self.selected_index < len(self.slides) - 1 or getattr(self, "live_options", None) and self.live_loops() or designed and renderer.entry_click_steps()
@@ -1378,9 +1387,9 @@ class LiveMixin:
             self.session_output = self.slides[index]
         shown = getattr(self, "output_index", index)
         self.output_index = index
-        self.output_path = self.slides[index]
+        another, self.output_path = self.output_path != self.slides[index], self.slides[index]
         tools = getattr(self, "live_tools", None)
-        if tools is not None and tools.is_open():
+        if another and tools is not None and tools.is_open():      # after a black or held screen the ink is still there
             tools.new_slide()
         self.mark_live_slide(index)
         self.sync_live_music(self.output_path)
@@ -1470,8 +1479,8 @@ class LiveMixin:
         """A click on a linked object on the live slide (presenter or audience screen)."""
         if self.live_tool() or self.live_board_shown():
             return False     # the pen, laser and spotlight own the clicks
-        if self.pages.currentWidget() is not self.live_page or self.is_black or not self.slides:
-            return False
+        if self.pages.currentWidget() is not self.live_page or self.is_black or self.held or not self.slides:
+            return False     # nobody would see what it does
         renderer = self.live_renderer
         if not renderer.items or not self.active_project_path:
             return False
@@ -1603,8 +1612,11 @@ class LiveMixin:
     def next_slide(self):
         if getattr(self, "_desk_board", None) is not None and self.leave_live_board():
             return
-        # On a poll that is still taking votes, "next" first closes the voting.
-        hub = self.__dict__.get("_live_polls")
+        if self.is_black and not self.show_ended():
+            self.toggle_blackout()      # as in the show on one screen: the first step only brings the slide back
+            return
+        # On a poll that is still taking votes, "next" first closes the voting; not while nobody sees it.
+        hub = None if self.is_black or self.held else self.__dict__.get("_live_polls")
         if hub is not None and hub.advance():
             return
         if self.live_build_step(1) or self.live_web_press(1):
@@ -1624,11 +1636,11 @@ class LiveMixin:
     def previous_slide(self):
         if getattr(self, "_desk_board", None) is not None and self.leave_live_board():
             return
-        if self.show_ended():
+        if self.is_black:
             self.toggle_blackout()
             return
         # On a poll closed a moment ago, "previous" opens the voting again.
-        hub = self.__dict__.get("_live_polls")
+        hub = None if self.held else self.__dict__.get("_live_polls")
         if hub is not None and hub.back():
             return
         if self.live_build_step(-1) or self.live_web_press(-1):
@@ -1824,10 +1836,7 @@ class LiveMixin:
             self.live_web.hide_page(self.is_black)
 
         if not self.is_black:
-            if self.held and self.output_path:
-                self.current_view.set_image(self.output_path)
-                self.projector.set_image(self.output_path)
-            else:
+            if not (self.held and self.output_path):       # a held picture comes back just as it was
                 self.send_to_output(self.selected_index)
 
         self.update_interface()
@@ -1886,7 +1895,7 @@ class LiveMixin:
                 self.live_captions.toggle()
         elif key == Qt.Key.Key_Escape:
             self.restore_output()
-        elif key == Qt.Key.Key_S and not event.modifiers() and self.__dict__.get("_live_wheels") and self.live_wheels.here:
+        elif key == Qt.Key.Key_S and not event.modifiers() and self.__dict__.get("_live_wheels") and self.live_wheels.here and self.live_shown():
             self.live_wheels.spin()
         elif key in (Qt.Key.Key_T, Qt.Key.Key_R, Qt.Key.Key_Plus) and self.__dict__.get("_live_countdowns"):
             hub = self.live_countdowns

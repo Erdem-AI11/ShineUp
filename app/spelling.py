@@ -316,8 +316,8 @@ class SpellHighlighter(QSyntaxHighlighter):
 def attach(editor):
     """Spell checking in a QTextEdit or QPlainTextEdit; returns its highlighter."""
     if getattr(editor, "_spelling", None) is None:
+        # Kept by the editor itself. It must not be made the document's child here: with Qt 6.12.1 opening an editor hung.
         highlighter = editor._spelling = SpellHighlighter(None)
-        highlighter.setParent(editor.document())
         highlighter.editor = editor
 
         def start():

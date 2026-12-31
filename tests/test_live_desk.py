@@ -125,7 +125,11 @@ def test_ink_reaches_the_wall_and_goes_with_the_slide():
     state.add_ink(*[QPointF(.3 + n * .02, .5) for n in range(20)])
     state.end_ink()
     state.changed.emit()
-    assert wall(window, .5, .5) != COLOURS[0] and window.tool_keys["clear"].isEnabled()
+    drawn = wall(window, .5, .5)
+    assert drawn != COLOURS[0] and window.tool_keys["clear"].isEnabled()
+    for key in (window.black_button, window.black_button, window.hold_button, window.hold_button):
+        key.click()
+    assert wall(window, .5, .5) == drawn                        # a black or held screen does not take it away
     window.tool_keys["clear"].click()
     assert wall(window, .5, .5) == COLOURS[0]
     window.tool_keys["pen"].click()
@@ -344,6 +348,16 @@ def test_the_desk_fits_every_window():
         window.leave_live_board()
 
 
+def test_a_narrow_key_keeps_its_symbol_or_its_whole_name():
+    from app.widgets.live_desk import DeskKey
+    ink = lambda key: len({key.grab().toImage().pixelColor(x, y).name() for x in range(4, key.width() - 4) for y in range(6, 28)})
+    for kind, words in (("pause", None), ("play", "Next slide")):
+        key = DeskKey(kind, "Next slide", None, "field", words)
+        for width in (34, 90, 200):
+            key.resize(width, 34)
+            assert ink(key) > 1, (kind, words, width)           # never an empty key
+
+
 def test_fingers_on_the_desk():
     from PySide6.QtTest import QTest
     from app import touch
@@ -368,6 +382,119 @@ def test_fingers_on_the_desk():
     hold()
     assert len(asked) == 1                               # a pen that rests asks for no menu
     window.close_live_toolbox()
+
+
+def test_a_black_screen_gives_the_slide_back_first():
+    window = desk()
+    window.black_button.click()
+    assert window.next_button.isEnabled() and window.previous_button.isEnabled()
+    window.next_slide()
+    assert not window.is_black and window.selected_index == 0 and wall(window, .1, .1) == COLOURS[0]
+    window.next_slide()
+    window.white_button.click()
+    window.previous_slide()
+    assert not window.is_black and window.selected_index == 1
+
+
+def test_a_vote_nobody_sees_is_left_alone():
+    window, calls = desk(), []
+    hub = SimpleNamespace(contest=None, clouds=None, can_advance=lambda: True, can_go_back=lambda: True, enter=lambda *_: None, leave=lambda: None,
+                          advance=lambda: calls.append("on") or True, back=lambda: calls.append("back") or True)
+    window.__dict__["_live_polls"] = hub
+    try:
+        window.toggle_blackout()
+        window.next_slide()
+        assert not calls and not window.is_black
+        window.toggle_hold()
+        window.next_slide()
+        window.previous_slide()
+        assert not calls
+    finally:
+        window.__dict__.pop("_live_polls")
+
+
+def test_a_held_picture_stays_as_the_audience_saw_it():
+    """Also after a black screen, and on a screen connected again: what waits for a click must not show."""
+    window = desk()
+    window.navigate_live(1)
+    screen, item = window.live_output_screen(), window.live_renderer.items[0]
+    item.update(x=300, y=150, w=360, h=240, color=QColor("#ffee00"), entry_effect="fade", entry_start="click")
+    window.live_renderer.show_entry_step(0)
+    window.draw_live_motion()
+    assert wall(window, .5, .5) == COLOURS[1]
+    saved_picture = window.slides[1].read_bytes()
+    picture = window.projector.grab().toImage()
+    picture.fill(QColor("#ffee00"))
+    picture.save(str(window.slides[1]))                         # the saved picture shows every object
+    try:
+        window.toggle_hold()
+        window.toggle_blackout()
+        window.toggle_blackout()
+        assert wall(window, .5, .5) == COLOURS[1] and window.held
+        window.set_live_output_screen(None)
+        window.set_live_output_screen(screen)
+        assert wall(window, .5, .5) == COLOURS[1]
+        window.toggle_hold()
+        assert wall(window, .5, .5) == COLOURS[1]
+    finally:
+        window.slides[1].write_bytes(saved_picture)
+        window.live_motion_key = None
+
+
+def test_a_white_screen_stays_white_on_a_screen_connected_again():
+    window = desk()
+    screen = window.live_output_screen()
+    window.blank_screen(True)
+    window.set_live_output_screen(None)
+    window.set_live_output_screen(screen)
+    assert wall(window, .5, .5) == "#ffffff"
+    window.toggle_blackout()
+    assert wall(window, .1, .1) == COLOURS[0]
+
+
+def test_a_stopped_clock_goes_back_to_zero():
+    window = desk()
+    clock = window.stopwatches[0]
+    if clock["started"] is not None:
+        window.toggle_live_stopwatch(clock)
+    clock["elapsed"] = 65
+    window.tick_session()
+    assert window.clock_summary.text() == "01:05"
+    window.reset_live_stopwatch(clock)
+    assert window.clock_summary.text() == "00:00" and str(clock["toggle"].text()) == "Start"
+    window.toggle_live_stopwatch(clock)
+
+
+def test_the_show_on_one_screen_at_its_end_and_on_black():
+    from app.widgets.solo_show import SoloShow
+    pages = [dict(page) for page in editor.design_pages]
+    show = SoloShow(editor, pages, len(pages) - 1)
+    show.resize(960, 540)
+    show.show()
+    QTest.qWait(80)
+    at = lambda: show.grab().toImage().pixelColor(480, 270).name()
+    built = []
+    keep_page = show.show_page
+    show.show_page = lambda built_=False, **more: (built.append(more.get("built", built_)), keep_page(**more))
+    show.go(1)
+    assert show.at_end
+    show.go(-1)
+    assert not show.at_end and built == [True]                  # complete, as it was left
+    state = show.open_toolbox().state
+    state.set_tool("pen")
+    state.begin_ink(QPointF(.3, .5))
+    state.add_ink(*[QPointF(.3 + n * .02, .5) for n in range(20)])
+    state.end_ink()
+    state.changed.emit()
+    QTest.qWait(20)
+    drawn = at()
+    assert drawn != COLOURS[2]
+    show.set_screen_mode("black")
+    assert at() == "#000000"
+    QTest.mouseClick(show.tools.layer, Qt.MouseButton.LeftButton, pos=QPoint(700, 300))
+    assert not show.screen_mode and at() == drawn               # the tap brought the slide back, with its ink
+    show.close_toolbox()
+    show.reject()
 
 
 def test_the_end_closes_the_window():

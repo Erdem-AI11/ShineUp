@@ -46,7 +46,7 @@ _company = {}                                  # (light, pixels high): the maker
 
 def company_width(height):
     """How wide the maker's logo is at this height."""
-    return height * 2400 / 416
+    return height * 3000 / 426
 
 
 def company_sign(height):

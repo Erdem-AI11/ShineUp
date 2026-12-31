@@ -343,7 +343,7 @@ class SoloShow(DesignPreview):
                 self.reject()
             else:
                 self.at_end = False
-                self.show_page()
+                self.show_page(built=True)      # the last slide as it was left: complete
             return
         renderer = self.renderer
         if (step > 0 and renderer.entry_click_steps()) or (step < 0 and renderer.entry_step):
@@ -941,7 +941,7 @@ class SoloShow(DesignPreview):
             from app.phone_laser import PhoneLaser
             from app.widgets.toolbox import PresenterTools
             laser = self._phone_laser = PhoneLaser(
-                self, lambda: PresenterTools(self, self.slide_rect, lambda: self.pixmap, boxed=False, by_hand=False))
+                self, lambda: PresenterTools(self, self.slide_rect, lambda: self.pixmap, boxed=False, by_hand=False, blank=self.blank))
         return laser
 
     @property
@@ -977,12 +977,16 @@ class SoloShow(DesignPreview):
         rect.moveCenter(QRectF(self.rect()).center())
         return rect
 
+    def blank(self):
+        """No slide is seen: what was drawn on it is not either."""
+        return bool(self.screen_mode or self.at_end)
+
     def open_toolbox(self):
         from app.widgets.toolbox import PresenterTools
         tools = getattr(self, "tools", None)
         if tools is not None and tools.is_open():
             return tools
-        self.tools = PresenterTools(self, self.slide_rect, lambda: self.pixmap)
+        self.tools = PresenterTools(self, self.slide_rect, lambda: self.pixmap, blank=self.blank)
         return self.tools
 
     def close_toolbox(self):

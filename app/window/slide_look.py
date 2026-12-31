@@ -706,6 +706,7 @@ class SlideLookMixin:
             self.anim_tabs[kind] = tab
             tabs.addWidget(tab, number // 2, number % 2)
         body.addLayout(tabs)
+        self._chip_grids = [(tabs, list(self.anim_tabs.values()))]
 
         self.entrance_chips, self.anim_chips = {}, {}
         chip_group = QButtonGroup(drawer)
@@ -728,6 +729,7 @@ class SlideLookMixin:
                 if kind == "entr":
                     self.entrance_chips[key] = chip
                 chips.addWidget(chip, number // 2, number % 2)
+            self._chip_grids.append((chips, [chips.itemAt(n).widget() for n in range(chips.count())]))
             return chips
 
         self.anim_pages = QStackedWidget()
@@ -874,12 +876,30 @@ class SlideLookMixin:
         column.addWidget(self.anim_pane_empty)
         hint = localized_widget(QLabel, msg("Drag to reorder · double-click to play"))
         hint.setObjectName("animPaneHint")
+        hint.setWordWrap(True)
         self.anim_pane_hint = hint
         column.addWidget(hint)
         body.addSpacing(4)
         body.addWidget(pane)
         body.addStretch(1)
         self.set_anim_kind("entr", refresh=False)
+
+    def _arrange_chips(self):
+        """Two chips to a row; a name too long for half the drawer has a row of its own, or the drawer's edge would cut it."""
+        body = self.anim_pages.parentWidget()
+        room = body.parentWidget().width() - 20             # beside the scroll bar, whether it is there yet or not
+        for grid, chips in self._chip_grids:
+            for chip in chips:
+                chip.ensurePolished()
+            half = (room - grid.spacing()) / 2
+            wide = [chip.minimumSizeHint().width() > half for chip in chips]
+            row = column = 0
+            for number, chip in enumerate(chips):
+                whole = wide[number] or column == 0 and number + 1 < len(chips) and wide[number + 1]
+                grid.removeWidget(chip)
+                grid.addWidget(chip, row, column, 1, 2 if whole else 1)
+                column = 0 if whole else 1 - column
+                row += column == 0
 
     def _kind_icon(self, kind):
         """PowerPoint's colours for the four kinds: green in, yellow emphasis, red out, blue paths."""
@@ -916,11 +936,11 @@ class SlideLookMixin:
         self.anim_tabs[kind].setChecked(True)
         shown = self._anim_page_index[kind]
         for number in range(self.anim_pages.count()):
-            # The stack is as tall as the page shown, not as its tallest page.
+            # The stack is as tall and wide as the page shown, not as its largest page.
             policy = QSizePolicy.Policy.Preferred if number == shown else QSizePolicy.Policy.Ignored
-            self.anim_pages.widget(number).setSizePolicy(QSizePolicy.Policy.Preferred, policy)
+            self.anim_pages.widget(number).setSizePolicy(policy, policy)
         self.anim_pages.setCurrentIndex(shown)
-        self.anim_pages.adjustSize()
+        self.anim_pages.resize(self.anim_pages.width(), self.anim_pages.sizeHint().height())     # as wide as the drawer
         if refresh:
             self.refresh_entrance_drawer()
 
@@ -933,6 +953,7 @@ class SlideLookMixin:
             return
         self._entrance_history = (None, None, 0.0)
         self._open_look_drawer(self.entrance_drawer)
+        self._arrange_chips()
         self.refresh_entrance_drawer()
 
     def entrance_targets(self):
